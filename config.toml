@@ -40,10 +40,12 @@ max_subagent_depth    = 2
 # Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
 warn_usd    = 0.30
 warn_tokens = 180000
-# Cota de assinatura POR PROVEDOR. Cada `claude -p` ou chamada ao proxy que casa
-# com [quota] conta contra o provedor correspondente. Seja mesquinho: é a mesma
-# cota do seu uso interativo.
-max_subscription_calls = { codex = 3, claude = 3, gemini = 3 }
+# Cota de assinatura POR PROVEDOR. Cada completion pelo proxy que casa com [quota]
+# conta 1 contra o provedor. Uma tarefa normal faz 10-40 completions, então isto é
+# proteção-contra-runaway na escala de max_llm_calls — NÃO um teto "mesquinho".
+# (O caminho legado `claude -p` via ClaudeAgentRunner conta 1 por invocação inteira;
+#  se voltar a usá-lo, considere um teto separado bem menor.)
+max_subscription_calls = { codex = 300, claude = 150, gemini = 300 }
 
 [tools]
 allow_commands = ["pytest", "python -m pytest", "ruff", "mypy",
@@ -105,4 +107,4 @@ max_llm_calls         = 150
 max_wall_seconds      = 3600
 max_tool_calls        = 400
 max_subagent_depth    = 3
-max_subscription_calls = { codex = 20, claude = 20, gemini = 20 }
+max_subscription_calls = { codex = 1200, claude = 600, gemini = 1200 }
