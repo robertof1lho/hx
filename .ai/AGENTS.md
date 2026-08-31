@@ -10,7 +10,9 @@ as execuções.
 
 ## Convenções
 - Python 3.11+, `from __future__ import annotations` em todo módulo.
-- Sem dependências novas sem ADR. O núcleo depende apenas da stdlib + litellm.
+- Sem dependências novas sem ADR. O núcleo depende APENAS da stdlib. Extras
+  opcionais (ex.: langfuse) ficam em [project.optional-dependencies] e nunca são
+  importados por kernel/.
 - Uma ferramenta = uma função pura + schema. Ferramentas nunca levantam exceção para o
   loop: devolvem a mensagem de erro como texto, porque o erro é observação para o modelo.
 - Nada de estado global. Orçamento e log são injetados.

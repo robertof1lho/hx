@@ -1,24 +1,34 @@
 # Configuração única do harness. Lida uma vez no startup.
 #
-# DUAS FONTES DE MODELO, com naturezas diferentes:
-#
-#   [models]  → open-weights via API (LiteLLM). Recurso escasso: DÓLAR.
-#               Perfis com runtime = "model" usam o NOSSO loop.
-#
-#   claude -p → assinatura Claude. Recurso escasso: COTA (compartilhada com o seu
-#               Claude Code interativo). Perfis com runtime = "claude_agent" delegam
-#               a tarefa inteira ao Claude Code, que traz o próprio loop e ferramentas.
-#               Nunca use --bare nesse caminho: bare mode ignora o login da assinatura.
+# Modelos vêm por UMA porta: o CLIProxyAPI local (dialeto OpenAI). Ele roteia
+# para a assinatura Claude, a assinatura ChatGPT e o Gemini. Ver ADR-0010.
+# O `reviewer` é a exceção: usa `claude -p` (ADR-0004), não [models].
+
+[llm]
+base_url    = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"          # a chave é lida do ambiente, nunca daqui
 
 [models]
-# Trabalho de volume: barato, pago por token, sem tocar na cota da assinatura.
-main   = "openrouter/z-ai/glm-5.2"
-strong = "openrouter/deepseek/deepseek-v4-pro"
-# Só usado por perfis com runtime="model". O reviewer não usa (ver .ai/agents/reviewer.md).
-reviewer = ""
+main     = "gpt-5.5"
+strong   = "gpt-5.6-terra"
+reviewer = ""                         # reviewer usa claude -p (ADR-0004), não [models]
+
+# Estimativa de custo em runtime. Langfuse tem o número oficial; isto alimenta
+# só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
+# só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
+[prices]
+"gpt-5.5"       = { input = 1.25, output = 10.0 }
+"gpt-5.6-terra" = { input = 2.50, output = 20.0 }
+
+# Qual cota de assinatura cada modelo consome. Glob no id (primeiro match vence).
+[quota]
+"gpt-*"    = "codex"
+"claude-*" = "claude"
+"gemini-*" = "gemini"
 
 [budget]
-# Teto em dólar: vale para o caminho LiteLLM.
+# Teto rígido em dólar: backstop sobre a estimativa de [prices]. No caminho do
+# proxy quem morde de verdade é max_tokens/max_llm_calls (o custo é estimado).
 max_usd               = 0.50
 max_tokens            = 250000
 max_llm_calls         = 40
@@ -27,9 +37,13 @@ max_tool_calls        = 120
 max_correction_loops  = 3
 max_model_escalations = 1
 max_subagent_depth    = 2
-# Teto em CHAMADAS: vale para o caminho da assinatura. Cada `claude -p` pode custar
-# 200k-500k tokens da sua cota. Seja mesquinho aqui — é a cota do seu uso interativo.
-max_subscription_calls = 3
+# Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
+warn_usd    = 0.30
+warn_tokens = 180000
+# Cota de assinatura POR PROVEDOR. Cada `claude -p` ou chamada ao proxy que casa
+# com [quota] conta contra o provedor correspondente. Seja mesquinho: é a mesma
+# cota do seu uso interativo.
+max_subscription_calls = { codex = 3, claude = 3, gemini = 3 }
 
 [tools]
 allow_commands = ["pytest", "python -m pytest", "ruff", "mypy",
@@ -56,37 +70,34 @@ enabled = false   # ligue quando a base estiver anotada
 name = "testes"
 cmd  = "python -m pytest -q"
 
-# Rede de segurança do modo `hx run --agentic`. Não é governança de fluxo — o
-# perfil 'manager' decide sozinho quando validar/revisar/commitar (ADR-0006). Isto
-# só existe para impedir runaway literal, por isso é bem mais generoso que [budget].
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
-# input_tokens da última chamada ultrapassa o teto abaixo. Ajuste conforme a janela
-# real do seu models.main — o padrão é conservador para caber em modelos de ~200k+.
+# input_tokens da última chamada ultrapassa o teto abaixo.
 [context]
 enabled              = true
 threshold_tokens     = 200000
 keep_last_turns      = 6
-# summarizer_model = "openrouter/z-ai/glm-5.2"   # opcional; default = modelo do agente
+# summarizer_model = "gpt-5.5"   # opcional; default = modelo do agente
 
-# Hooks interceptivos (ADR-0008). Módulos .py em .ai/hooks/*.py, cada um com
-# register(hooks, cfg). Executam com privilégio total do processo — só ligue para
-# repositórios em que você confia.
+# Hooks interceptivos (ADR-0008). Módulos .py em .ai/hooks/*.py. Executam com
+# privilégio total do processo — só ligue para repositórios em que você confia.
 [hooks]
 enabled = true
 
 # Onde as ferramentas de arquivo/busca/shell realmente executam (ADR-0009).
-# "local" é o padrão e deve continuar sendo, seguindo o veredito de
-# decodingai.com/p/run-coding-agents-safely: sandbox não é para todo dia, é
-# para tarefa não supervisionada, usuário não-técnico, ou paralelismo real.
 [operations]
 backend = "local"   # "local" | "ssh" | "container"
-# Para ssh/container, "root" é o caminho no host/container REMOTO, não local:
-# root         = "/home/user/projeto"
-# ssh_host     = "meuvps"
-# ssh_opts     = ["-o", "StrictHostKeyChecking=accept-new"]
-# container_name = "hx-sandbox"
-# timeout      = 30
 
+# Exportador de observabilidade (ADR-0011). Desligado por padrão — o núcleo roda
+# offline. Ligar exige: pip install -e ".[observability]" e as env vars LANGFUSE_*.
+[observability]
+enabled        = false
+provider       = "langfuse"
+host_env       = "LANGFUSE_HOST"
+public_key_env = "LANGFUSE_PUBLIC_KEY"
+secret_key_env = "LANGFUSE_SECRET_KEY"
+
+# Rede de segurança do modo `hx run --agentic` (ADR-0006). Não é governança de
+# fluxo — o perfil 'manager' decide sozinho. Só impede runaway literal.
 [budget_agentic]
 max_usd               = 5.0
 max_tokens            = 2000000
@@ -94,4 +105,4 @@ max_llm_calls         = 150
 max_wall_seconds      = 3600
 max_tool_calls        = 400
 max_subagent_depth    = 3
-max_subscription_calls = 20
+max_subscription_calls = { codex = 20, claude = 20, gemini = 20 }

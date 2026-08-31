@@ -11,6 +11,7 @@
 | Sem compactação de contexto | Gatilho determinístico + resumo por LLM em fronteira de turno | ADR-0007 |
 | Sem hooks interceptivos | `HookRegistry` (filtro + portão), `.ai/hooks/*.py` | ADR-0008 |
 | Ferramentas hardcoded para filesystem local | `Operations` (local/SSH/container) | ADR-0009 |
+| Sem observabilidade externa de custo/uso | Exportador Langfuse opcional, plugin do `EventLog` | ADR-0011 |
 
 ## Abertas — curto prazo (próximo gatilho razoável)
 

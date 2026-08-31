@@ -47,6 +47,15 @@ def main(argv=None) -> int:
         print(f"skills:    {sorted(orch.skills)}")
         print(f"tools:     {orch.registry.names()}")
         print(f"gates:     {[g['name'] for g in cfg.gates]}")
+        print(f"llm:       {cfg.llm['base_url']}  (chave via ${cfg.llm['api_key_env']})")
+        print(f"quota:     {cfg.quota or '(sem mapa de cota)'}")
+        print(f"obs:       langfuse={'on' if cfg.observability.get('enabled') else 'off'}")
+        try:
+            import urllib.request
+            with urllib.request.urlopen(f"{cfg.llm['base_url']}/models", timeout=2) as r:
+                print(f"proxy:     OK ({r.status})")
+        except Exception as e:  # noqa: BLE001 - doctor nunca falha por causa do proxy
+            print(f"proxy:     inacessível — {e}")
         return 0
 
     if args.budget_usd:
