@@ -53,7 +53,7 @@ def test_assinatura_consome_cota_e_nao_o_teto_em_dolar(monkeypatch, tmp_path, pe
     spend = Spend()
     ClaudeAgentRunner(EventLog(tmp_path, echo=False), spend, Budget()).run(perfil, None, "t")
 
-    assert spend.subscription_calls == 1
+    assert spend.subscription_for("claude") == 1
     assert spend.usd == 0.0, "na assinatura não há cobrança por token"
     assert spend.usd_equivalent == pytest.approx(0.90)
     spend.check(Budget(max_usd=0.50))  # não estoura o teto em dólar
@@ -63,7 +63,7 @@ def test_cota_de_assinatura_esgotada_bloqueia_antes_de_invocar(monkeypatch, tmp_
     chamou = []
     monkeypatch.setattr(subprocess, "run", _fake_run(chamou, {"result": "x"}))
     spend = Spend()
-    spend.subscription_calls = 3
+    spend.subscription_calls = {"claude": 3}
     res = ClaudeAgentRunner(EventLog(tmp_path, echo=False), spend,
                             Budget(max_subscription_calls=3)).run(perfil, None, "t")
     assert not res.ok and res.reason == "subscription_quota_exceeded"
@@ -77,7 +77,7 @@ def test_runtime_claude_api_vira_fatura_em_dolar(monkeypatch, tmp_path, perfil):
     spend = Spend()
     ApiClaudeRunner(EventLog(tmp_path, echo=False), spend, Budget()).run(perfil, None, "t")
     assert spend.usd == pytest.approx(0.20)
-    assert spend.subscription_calls == 0
+    assert spend.subscription_for("claude") == 0
 
 
 def test_claude_ausente_falha_de_forma_legivel(monkeypatch, tmp_path, perfil):
