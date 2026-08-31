@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -52,10 +53,20 @@ class Orchestrator:
         self.cfg = cfg
         self.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S") + "-" + uuid.uuid4().hex[:6]
         self.run_dir = cfg.path(cfg.runs_dir) / self.run_id
-        self.log = EventLog(self.run_dir, echo=echo)
+        subscribers = []
+        if cfg.observability.get("enabled"):
+            from ..observability.langfuse import LangfuseExporter
+            subscribers.append(LangfuseExporter.from_config(cfg))
+        self.log = EventLog(self.run_dir, echo=echo, subscribers=subscribers)
         self.spend = Spend()
         self.budget: Budget = cfg.budget
-        self.llm = LLMClient(default_model=cfg.models.get("main", "gpt-4o-mini"))
+        self.llm = LLMClient(
+            base_url=cfg.llm["base_url"],
+            api_key=os.environ.get(cfg.llm["api_key_env"], ""),
+            default_model=cfg.models.get("main", "gpt-5.5"),
+            prices=cfg.prices,
+            quota_map=cfg.quota,
+        )
         self.yolo = yolo
 
         self.skills = load_skills([cfg.path(d) for d in cfg.skills_dirs])
