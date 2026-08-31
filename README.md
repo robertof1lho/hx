@@ -30,8 +30,9 @@ git init && git add -A && git commit -m "chore: fiação inicial do harness"
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-export OPENAI_API_KEY=...        # ou ANTHROPIC_API_KEY, GEMINI_API_KEY, DEEPSEEK_API_KEY…
-hx doctor                        # mostra a fiação carregada
+# Modelos vêm pelo CLIProxyAPI local (ADR-0010). Suba-o e exporte a chave local:
+export HX_PROXY_KEY=...           # a mesma de `api-keys:` no config.yaml do proxy
+hx doctor                        # mostra a fiação carregada (e pinga o proxy)
 hx check                         # roda só os portões determinísticos
 hx run "adicione a ferramenta glob ao registry, com teste" --budget-usd 0.20
 ```
@@ -71,15 +72,17 @@ docs/spec/  docs/adr/    especificação e decisões
 | | `runtime = "model"` | `runtime = "claude_agent"` |
 |---|---|---|
 | Executor | nosso `AgentLoop` | `claude -p` (Claude Code) |
-| Modelos | open-weights via LiteLLM | sua assinatura Claude |
+| Modelos | via CLIProxyAPI local (Claude/ChatGPT/Gemini) | sua assinatura Claude, como agente |
 | Ferramentas | nossas, com *least privilege* | as do Claude Code, via `--allowedTools` |
-| Teto | `max_usd` | `max_subscription_calls` |
+| Teto | `max_tokens` / `max_llm_calls` (+ `max_usd` backstop) | `max_subscription_calls[provedor]` |
 | Bom para | volume: implementar, corrigir | julgamento: revisar, planejar |
 
-A assinatura não expõe completions para uso próprio — `--bare` exige `ANTHROPIC_API_KEY`
-e ignora o login. Por isso Claude entra como **agente inteiro**, não como modelo. Trocar
-um papel entre assinatura e API é uma linha no frontmatter: `runtime: claude_api`.
-Ver [ADR-0004](docs/adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md).
+O CLIProxy (ADR-0010) expõe as assinaturas Claude/ChatGPT/Gemini como um endpoint
+OpenAI-compatible local — é assim que Claude vira um modelo plugável no `AgentLoop`. Mas
+o `reviewer` continua em `claude -p` (`runtime: claude_agent`): ali Claude é **agente
+inteiro**, com as ferramentas e a compactação do Claude Code, e é o que julgamento pede.
+Ver [ADR-0004](docs/adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md) e
+[ADR-0010](docs/adr/ADR-0010-cliproxy-no-lugar-do-litellm.md).
 
 > A Anthropic pausou em 15/06/2026 a separação do uso programático em crédito próprio.
 > É pausa, não decisão final — reconfira o artigo 15036540 antes de escalar volume.
@@ -122,13 +125,23 @@ namespace/cgroup — protege contra acidente, não contra um agente adversarial
 determinado. Ver [ADR-0009](docs/adr/ADR-0009-abstracao-de-operacoes.md), que também
 documenta quando isolar vale a pena (não é "sempre").
 
+## Observabilidade (opcional)
+
+`[observability].enabled = true` + `pip install -e ".[observability]"` +
+`LANGFUSE_*` no ambiente liga um exportador que espelha cada run e cada chamada de
+modelo para um Langfuse self-hosted. Desligado, o harness roda offline e a
+observabilidade é o `events.jsonl` de sempre. O custo oficial em dólar vive no
+Langfuse; o `[budget]` só tem estimativa (`[prices]`) e avisos (`warn_usd` /
+`warn_tokens`, que emitem `budget_warning` e não param). Ver
+[ADR-0011](docs/adr/ADR-0011-observabilidade-via-langfuse.md).
+
 ## Invariantes
 
 1. Um só loop de agente — papéis são perfis, não classes.
 2. O fluxo é código; nenhum LLM decide transição, retry ou parada.
 3. Validação determinística sempre antes de revisão por LLM.
 4. Revisor de **família diferente** do coder (viés de auto-preferência).
-   Coder open-weights + revisor Claude satisfaz isso naturalmente.
+   Coder ChatGPT/Gemini (via proxy) + revisor Claude (`claude -p`) satisfaz isso.
 5. Hooks podem interceptar, mas nunca em segredo: `.ai/hooks/` é visível no
    repositório, `[hooks].enabled` é um interruptor único e explícito.
 6. Onde as ferramentas executam é configuração, não código — trocar de backend
@@ -139,6 +152,9 @@ documenta quando isolar vale a pena (não é "sempre").
 
 ## Custo
 
-Coder open-weights: um `run` típico (uma correção + uma revisão) fica em ~40k tokens,
-~US$ 0,01. Revisor na assinatura: US$ 0,00 de fatura, mas consome cota — a mesma que o
-seu Claude Code interativo usa. Por isso `max_subscription_calls = 3` por execução.
+Tudo pelo proxy consome **cota de assinatura**, não dólar: um `run` típico (uma
+correção + uma revisão) gasta ~40k tokens da janela do provedor de `models.main` mais
+1-2 chamadas da cota do `claude` (o revisor). Por isso
+`max_subscription_calls = { codex = 3, claude = 3, gemini = 3 }` por execução — cada
+provedor tem seu contador. O `usd` no `report.json` é **estimativa** de `[prices]`; o
+número oficial vem do Langfuse.

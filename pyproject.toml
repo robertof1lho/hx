@@ -3,10 +3,11 @@ name = "hx"
 version = "0.1.0"
 description = "Harness agêntico artesanal para engenharia de software"
 requires-python = ">=3.11"
-dependencies = ["litellm>=1.50"]
+dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+observability = ["langfuse>=2,<4"]
 
 [project.scripts]
 hx = "harness.cli:main"

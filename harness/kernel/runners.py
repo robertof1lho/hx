@@ -35,9 +35,10 @@ class ClaudeAgentRunner:
         return shutil.which(self.binary) is not None
 
     def run(self, profile, tools, task: str, extra_context: str = "") -> AgentResult:
-        if self.spend.subscription_calls >= self.budget.max_subscription_calls:
+        cap = self.budget.cap_for("claude")
+        if cap is not None and self.spend.subscription_for("claude") >= cap:
             self.log.emit("subscription_quota_stop", agent=profile.name,
-                          calls=self.spend.subscription_calls)
+                          calls=self.spend.subscription_for("claude"))
             return AgentResult(False, "cota de chamadas à assinatura esgotada", 0,
                                "subscription_quota_exceeded")
         if not self.available():
@@ -62,7 +63,7 @@ class ClaudeAgentRunner:
         except subprocess.TimeoutExpired:
             return AgentResult(False, f"timeout de {self.timeout}s", 0, "timeout")
 
-        self.spend.bump("subscription_calls")
+        self.spend.bump_subscription("claude")
         try:
             payload = json.loads(proc.stdout or "{}")
         except json.JSONDecodeError:
@@ -102,5 +103,5 @@ class ApiClaudeRunner:
         with self.spend._lock:
             moved, self.spend.usd_equivalent = self.spend.usd_equivalent, 0.0
         self.spend.add_llm(Usage(0, 0, moved))
-        self.spend.bump("subscription_calls", -1)
+        self.spend.bump_subscription("claude", -1)
         return res
