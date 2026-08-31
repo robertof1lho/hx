@@ -47,6 +47,7 @@ class AgentLoop:
                       model=profile.model or self.llm.default_model, tools=tools.names())
 
         last_input_tokens = 0
+        warned: set[str] = set()
         for i in range(1, profile.max_iterations + 1):
             try:
                 self.spend.check(self.budget)
@@ -72,6 +73,13 @@ class AgentLoop:
                                           agent=profile.name, depth=self.depth)
             self.spend.add_llm(reply.usage)
             last_input_tokens = reply.usage.input_tokens
+            if reply.provider:
+                self.spend.bump_subscription(reply.provider)
+            for w in self.spend.warnings(self.budget):
+                if w not in warned:
+                    warned.add(w)
+                    self.log.emit("budget_warning", limit=w,
+                                  usd=round(self.spend.usd, 4), tokens=self.spend.tokens)
             self.log.emit("llm_call", agent=profile.name, iteration=i,
                           in_tokens=reply.usage.input_tokens,
                           out_tokens=reply.usage.output_tokens,
