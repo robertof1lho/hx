@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+.ai/runs/
+.env
+*.pyc

@@ -1,0 +1,140 @@
+"""O loop do agente. É UM só: agente principal e sub-agentes usam este código."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+
+from ..hooks.registry import (
+    AFTER_LLM_REPLY,
+    AFTER_TOOL_CALL,
+    AGENT_DONE,
+    AGENT_SETTLED,
+    BEFORE_LLM_CALL,
+    HookRegistry,
+)
+from ..subagents.profiles import AgentProfile
+from ..tools import ToolRegistry
+from .budget import Budget, BudgetExceeded, Spend
+from .compaction import CompactionConfig, compact, needs_compaction
+from .events import EventLog
+from .llm import LLMClient
+
+
+@dataclass
+class AgentResult:
+    ok: bool
+    output: str
+    iterations: int
+    reason: str = "completed"
+
+
+class AgentLoop:
+    def __init__(self, llm: LLMClient, log: EventLog, spend: Spend, budget: Budget,
+                 depth: int = 0, compaction: CompactionConfig | None = None,
+                 hooks: HookRegistry | None = None):
+        self.llm, self.log, self.spend, self.budget, self.depth = llm, log, spend, budget, depth
+        self.compaction = compaction or CompactionConfig()
+        self.hooks = hooks or HookRegistry()
+
+    def run(self, profile: AgentProfile, tools: ToolRegistry, task: str,
+            extra_context: str = "") -> AgentResult:
+        messages = [
+            {"role": "system", "content": profile.system_prompt},
+            {"role": "user", "content": (extra_context + "\n\n" if extra_context else "") + task},
+        ]
+        schemas = tools.schemas()
+        self.log.emit("agent_start", agent=profile.name, depth=self.depth,
+                      model=profile.model or self.llm.default_model, tools=tools.names())
+
+        last_input_tokens = 0
+        for i in range(1, profile.max_iterations + 1):
+            try:
+                self.spend.check(self.budget)
+            except BudgetExceeded as exc:
+                self.log.emit("budget_stop", agent=profile.name, limit=exc.limit)
+                result = AgentResult(False, f"parado por orçamento: {exc}", i, "budget_exceeded")
+                self.hooks.notify(AGENT_SETTLED, result, agent=profile.name)
+                return result
+
+            if needs_compaction(last_input_tokens, self.compaction):
+                before = len(messages)
+                messages = compact(messages, self.llm, self.spend, self.compaction,
+                                   self.log, default_model=profile.model or self.llm.default_model)
+                if len(messages) < before:
+                    self.log.emit("context_compacted", agent=profile.name,
+                                  before=before, after=len(messages))
+                last_input_tokens = 0  # evita recompactar em loop se ainda ficou grande
+
+            messages = self.hooks.run_filter(BEFORE_LLM_CALL, messages,
+                                             agent=profile.name, depth=self.depth)
+            reply = self.llm.complete(messages, schemas, model=profile.model)
+            reply = self.hooks.run_filter(AFTER_LLM_REPLY, reply,
+                                          agent=profile.name, depth=self.depth)
+            self.spend.add_llm(reply.usage)
+            last_input_tokens = reply.usage.input_tokens
+            self.log.emit("llm_call", agent=profile.name, iteration=i,
+                          in_tokens=reply.usage.input_tokens,
+                          out_tokens=reply.usage.output_tokens,
+                          usd=round(reply.usage.cost_usd, 6),
+                          tool_calls=[c["name"] for c in reply.tool_calls])
+
+            if not reply.tool_calls:
+                self.log.emit("agent_done", agent=profile.name, iterations=i)
+                result = AgentResult(True, reply.content or "", i)
+                self.hooks.notify(AGENT_DONE, result, agent=profile.name)
+                self.hooks.notify(AGENT_SETTLED, result, agent=profile.name)
+                return result
+
+            messages.append({
+                "role": "assistant",
+                "content": reply.content,
+                "tool_calls": [{"id": c["id"], "type": "function",
+                                "function": {"name": c["name"], "arguments": c["arguments"]}}
+                               for c in reply.tool_calls],
+            })
+            for call in reply.tool_calls:
+                result = self._execute_tool_call(call, tools, profile)
+                self.log.emit("tool_call", agent=profile.name, tool=call["name"],
+                              args=_trim(call["arguments"]), result=_trim(result))
+                messages.append({"role": "tool", "tool_call_id": call["id"],
+                                 "name": call["name"], "content": result})
+
+        self.log.emit("agent_max_iterations", agent=profile.name)
+        result = AgentResult(False, "limite de iterações atingido", profile.max_iterations,
+                             "max_iterations")
+        self.hooks.notify(AGENT_SETTLED, result, agent=profile.name)
+        return result
+
+    def _execute_tool_call(self, call: dict, tools: ToolRegistry, profile: AgentProfile) -> str:
+        """Passa pelo portão (se houver) antes de tocar a ferramenta de verdade.
+        Chamada vetada nunca chega a `tools.call` — o motivo vira a resposta."""
+        args_dict = None
+        if self.hooks.has_gates():
+            try:
+                raw = call["arguments"]
+                args_dict = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                args_dict = None  # deixa tools.call reportar o erro de JSON normalmente
+
+        if args_dict is not None:
+            decision = self.hooks.check_tool_call(call["name"], args_dict,
+                                                   agent=profile.name, depth=self.depth)
+            if not decision.allow:
+                self.log.emit("tool_call_blocked", agent=profile.name, tool=call["name"],
+                              reason=decision.reason)
+                return f"BLOQUEADO por hook: {decision.reason or 'sem motivo informado'}"
+            final_args = decision.arguments if decision.arguments is not None else args_dict
+        else:
+            final_args = call["arguments"]
+
+        self.spend.bump("tool_calls")
+        result = tools.call(call["name"], final_args)
+        return self.hooks.run_filter(AFTER_TOOL_CALL, result,
+                                     agent=profile.name, tool=call["name"])
+
+
+def _trim(value, limit: int = 300) -> str:
+    s = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    return s if len(s) <= limit else s[:limit] + "…"
+
+

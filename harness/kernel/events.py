@@ -1,0 +1,26 @@
+"""Observabilidade fase 1: um arquivo JSONL por run. Zero dependências."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+
+class EventLog:
+    def __init__(self, run_dir: Path, echo: bool = True):
+        self.run_dir = Path(run_dir)
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.path = self.run_dir / "events.jsonl"
+        self.echo = echo
+
+    def emit(self, kind: str, **fields) -> None:
+        rec = {"ts": round(time.time(), 3), "kind": kind, **fields}
+        with self.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
+        if self.echo:
+            print(f"  · {kind}: {self._short(fields)}", flush=True)
+
+    @staticmethod
+    def _short(fields: dict, limit: int = 160) -> str:
+        s = json.dumps(fields, ensure_ascii=False, default=str)
+        return s if len(s) <= limit else s[: limit - 1] + "…"
