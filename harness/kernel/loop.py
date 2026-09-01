@@ -81,6 +81,8 @@ class AgentLoop:
                     self.log.emit("budget_warning", limit=w,
                                   usd=round(self.spend.usd, 4), tokens=self.spend.tokens)
             self.log.emit("llm_call", agent=profile.name, iteration=i,
+                          model=profile.model or self.llm.default_model,
+                          provider=reply.provider,
                           in_tokens=reply.usage.input_tokens,
                           out_tokens=reply.usage.output_tokens,
                           usd=round(reply.usage.cost_usd, 6),

@@ -2,7 +2,6 @@
 #
 # Modelos vêm por UMA porta: o CLIProxyAPI local (dialeto OpenAI). Ele roteia
 # para a assinatura Claude, a assinatura ChatGPT e o Gemini. Ver ADR-0010.
-# O `reviewer` é a exceção: usa `claude -p` (ADR-0004), não [models].
 
 [llm]
 base_url    = "http://127.0.0.1:8317/v1"
@@ -11,14 +10,17 @@ api_key_env = "HX_PROXY_KEY"          # a chave é lida do ambiente, nunca daqui
 [models]
 main     = "gpt-5.5"
 strong   = "gpt-5.6-terra"
-reviewer = ""                         # reviewer usa claude -p (ADR-0004), não [models]
+# reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → claude-sonnet-5,
+# via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
+reviewer = ""
 
 # Estimativa de custo em runtime. Langfuse tem o número oficial; isto alimenta
 # só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
 # só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
 [prices]
-"gpt-5.5"       = { input = 1.25, output = 10.0 }
-"gpt-5.6-terra" = { input = 2.50, output = 20.0 }
+"gpt-5.5"         = { input = 1.25, output = 10.0 }
+"gpt-5.6-terra"   = { input = 2.50, output = 20.0 }
+"claude-sonnet-5" = { input = 3.0, output = 15.0 }   # reviewer (ADR-0013)
 
 # Qual cota de assinatura cada modelo consome. Glob no id (primeiro match vence).
 [quota]
@@ -40,10 +42,12 @@ max_subagent_depth    = 2
 # Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
 warn_usd    = 0.30
 warn_tokens = 180000
-# Cota de assinatura POR PROVEDOR. Cada `claude -p` ou chamada ao proxy que casa
-# com [quota] conta contra o provedor correspondente. Seja mesquinho: é a mesma
-# cota do seu uso interativo.
-max_subscription_calls = { codex = 3, claude = 3, gemini = 3 }
+# Cota de assinatura POR PROVEDOR. Cada completion pelo proxy que casa com [quota]
+# conta 1 contra o provedor. Uma tarefa normal faz 10-40 completions, então isto é
+# proteção-contra-runaway na escala de max_llm_calls — NÃO um teto "mesquinho".
+# (O caminho legado `claude -p` via ClaudeAgentRunner conta 1 por invocação inteira;
+#  se voltar a usá-lo, considere um teto separado bem menor.)
+max_subscription_calls = { codex = 300, claude = 150, gemini = 300 }
 
 [tools]
 allow_commands = ["pytest", "python -m pytest", "ruff", "mypy",
@@ -105,4 +109,4 @@ max_llm_calls         = 150
 max_wall_seconds      = 3600
 max_tool_calls        = 400
 max_subagent_depth    = 3
-max_subscription_calls = { codex = 20, claude = 20, gemini = 20 }
+max_subscription_calls = { codex = 1200, claude = 600, gemini = 1200 }

@@ -3,10 +3,9 @@ sem mudar comportamento; é o que faz `Sandbox(caminho_local)` continuar funcion
 exatamente como antes (ver o construtor inteligente de Sandbox em tools/fs.py)."""
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
-from . import RunResult
+from . import RunResult, run_shell
 
 
 class LocalOperations:
@@ -31,9 +30,4 @@ class LocalOperations:
         return [(c.name, c.is_dir()) for c in Path(path).iterdir()]
 
     def run(self, command: str, timeout: int) -> RunResult:
-        try:
-            r = subprocess.run(command, shell=True, cwd=self.root, timeout=timeout,
-                               capture_output=True, text=True, check=False)
-            return RunResult(r.returncode, r.stdout or "", r.stderr or "")
-        except subprocess.TimeoutExpired:
-            return RunResult(-1, "", f"timeout de {timeout}s excedido", timed_out=True)
+        return run_shell(command, self.root, timeout)

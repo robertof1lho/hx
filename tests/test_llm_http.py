@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -10,9 +11,9 @@ from harness.kernel.llm import LLMClient, LLMError
 
 
 class _Handler(BaseHTTPRequestHandler):
-    RESPONSE: dict = {}
-    STATUS: int = 200
-    last_body: dict = {}
+    RESPONSE: ClassVar[dict] = {}
+    STATUS: ClassVar[int] = 200
+    last_body: ClassVar[dict] = {}
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length", 0))

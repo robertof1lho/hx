@@ -44,6 +44,24 @@ def test_local_operations_run_respeita_timeout(tmp_path):
     assert r.exit_code == -1
 
 
+def test_local_operations_run_usa_shell_posix_quando_disponivel(tmp_path):
+    """Comandos POSIX (find, grep, test, `;`) precisam de um shell POSIX. No Windows
+    o `shell=True` cai no cmd.exe e nada disso existe — o backend local roda via bash
+    quando ele está no PATH (Git Bash), com fallback pro shell do sistema."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("x", encoding="utf-8")
+    ops = LocalOperations(str(tmp_path))
+    r = ops.run("find . -type f -name '*.py' | sed 's|^\\./||'", timeout=10)
+    assert r.exit_code == 0
+    assert "src/app.py" in r.stdout
+
+
+def test_local_operations_run_encadeia_com_ponto_e_virgula(tmp_path):
+    ops = LocalOperations(str(tmp_path))
+    r = ops.run("echo um; echo dois", timeout=10)
+    assert r.stdout.split() == ["um", "dois"]
+
+
 # ---------- Sandbox com backend falso (prova de agnosticismo de backend) ----------
 
 class FakeOps:

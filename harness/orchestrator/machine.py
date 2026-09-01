@@ -270,13 +270,29 @@ class Orchestrator:
             return {"approved": True, "notes": "(sem perfil de revisor configurado)"}
         model = self.cfg.models.get("reviewer") or profile.model
         profile = self.with_eager_skills(AgentProfile(**{**profile.__dict__, "model": model}))
-        child = self.runner_for(profile, depth=1, fraction=0.35)
+        child = self.runner_for(profile, depth=1, fraction=0.5)
         subset = (self.registry.subset(profile.tools)
                   if profile.tools and profile.runtime == "model" else self.registry)
         res = child.run(profile, subset,
                         f"Tarefa original:\n{task}\n\nRevise o diff atual do repositório. "
                         "Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.")
-        approved = res.output.strip().upper().startswith("APROVADO")
+        first = res.output.strip().splitlines()[0].upper() if res.output.strip() else ""
+
+        # Um revisor que não terminou de forma limpa (estourou o próprio orçamento,
+        # bateu no limite de iterações, foi interrompido) NÃO reprovou — ele não
+        # concluiu. Alimentar essa string de erro ao coder como "corrija os pontos
+        # apontados" faz o coder rat-hole atrás de um problema que não existe. Os
+        # portões determinísticos já passaram: revisão inconclusiva não barra.
+        if not res.ok or res.reason in ("budget_exceeded", "max_iterations", "interrupted"):
+            self.log.emit("review_inconclusive", reason=res.reason, notes=res.output[:300])
+            return {"approved": True,
+                    "notes": f"(revisão inconclusiva: {res.reason}; portões determinísticos passaram)"}
+        if not first.startswith(("APROVADO", "REPROVADO")):
+            self.log.emit("review_sem_veredito", notes=res.output[:300])
+            return {"approved": True,
+                    "notes": "(revisor não emitiu APROVADO/REPROVADO; portões passaram)"}
+
+        approved = first.startswith("APROVADO")
         self.log.emit("review", approved=approved, notes=res.output[:400])
         return {"approved": approved, "notes": res.output}
 

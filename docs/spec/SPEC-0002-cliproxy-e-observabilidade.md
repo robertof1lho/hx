@@ -1,7 +1,12 @@
 # SPEC-0002 — CLIProxy no lugar do litellm, e observabilidade via Langfuse
 
-- **Status:** proposta
+- **Status:** implementada (merge `faa50da`) e validada contra modelo real em 2026-08-31.
 - **Data:** 2026-08-31
+- **Emendas pós-validação:** o `reviewer` **não** ficou em `claude -p` — passou a
+  `runtime: model` com Claude via CLIProxy (ver ADR-0013). E `max_subscription_calls`
+  foi recalibrado de `3` para a escala de `max_llm_calls` (a contagem por completion,
+  não por invocação de agente, tornou `3` inviável). As menções a "reviewer intacto em
+  `claude -p`" e ao teto "mesquinho" abaixo estão superadas pela ADR-0013.
 - **Escopo:** trocar a camada de acesso a modelos (`kernel/llm.py`) de `litellm` para
   um cliente HTTP falando com o [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
   local; adicionar custo estimado + avisos suaves ao orçamento; adicionar um exportador

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from .config import Config
@@ -52,7 +53,11 @@ def main(argv=None) -> int:
         print(f"obs:       langfuse={'on' if cfg.observability.get('enabled') else 'off'}")
         try:
             import urllib.request
-            with urllib.request.urlopen(f"{cfg.llm['base_url']}/models", timeout=2) as r:
+            key = os.environ.get(cfg.llm["api_key_env"], "")
+            req = urllib.request.Request(
+                f"{cfg.llm['base_url']}/models",
+                headers={"Authorization": f"Bearer {key}"})
+            with urllib.request.urlopen(req, timeout=2) as r:
                 print(f"proxy:     OK ({r.status})")
         except Exception as e:  # noqa: BLE001 - doctor nunca falha por causa do proxy
             print(f"proxy:     inacessível — {e}")
