@@ -111,32 +111,54 @@ Também mapeou o que ainda falta, curto e longo prazo — virou
 | 0007 | Compactação: gatilho determinístico, resumo por LLM, corte só em fronteira de turno |
 | 0008 | Hooks: filtro + portão; ferramenta vetada nunca executa |
 | 0009 | `Operations` plugável (local/ssh/container); sandbox ≠ segurança forte por padrão |
+| 0010 | CLIProxyAPI no lugar do litellm — núcleo vira stdlib pura; emenda ao 0004 |
+| 0011 | Observabilidade via Langfuse self-hosted — plugin do `EventLog`, opcional |
+| 0013 | Reviewer via CLIProxy (`claude-sonnet-5` como modelo), não `claude -p` — supersede a escolha de runtime do 0004/0010 para esse papel |
+
+> Não existe ADR-0012 (número reservado para a TUI da SPEC-0003, ainda não implementada).
 
 ## Estado atual (verificável, não apenas declarado)
 
 ```bash
-hx doctor   # mostra tudo que carregou: agentes, skills, tools, gates
-hx check    # 92 testes, ruff limpo, roda em segundos, sem chave de API
+hx doctor   # fiação + ping no CLIProxy;  hx check → 122 testes, ruff limpo, offline
 ```
 
-- **Testado e verde:** os dois modos de orquestração com LLM falso (offline, sem
-  rede), `SSHOperations`/`ContainerOperations` com `subprocess` mockado (prova de
-  construção de comando), hooks vetando/transformando de verdade, compactação
-  nunca separando `tool_call` de `tool_result`.
-- **NUNCA testado contra infraestrutura real:** `backend=ssh`/`container` — este
-  ambiente de desenvolvimento não teve acesso a um host SSH nem a um daemon Docker.
-  Validar manualmente antes de confiar em produção.
-- **Nunca rodado com um modelo de verdade** — toda a suíte usa `FakeLLM`/scripts.
-  O primeiro `hx run` com API key real é o próximo teste que falta, e é o tipo de
-  teste que só um humano (ou você, Claude Code) decide quando vale rodar, por
-  causa do custo.
+- **Modelos:** vêm todos pelo **CLIProxyAPI local** (`localhost:8317`, dialeto
+  OpenAI). Sem litellm. `main = gpt-5.5` (assinatura ChatGPT), `reviewer =
+  claude-sonnet-5` (assinatura Claude) — cross-family satisfeito por um proxy só.
+  Chave local em `$HX_PROXY_KEY`. Binário e `config.yaml` do proxy em
+  `~/.local/bin/cliproxy/` (fora do repo).
+- **Validado contra modelo real (2026-09-01):** `hx run` determinístico completo —
+  coder implementa, gates verdes, reviewer Claude revisa, custo estimado de
+  `[prices]`, cota contada por provedor (`{codex: N, claude: M}`), avisos suaves
+  (`budget_warning`), circuit breaker. A validação achou 6 bugs de calibração/config
+  (nenhum de arquitetura) — todos corrigidos, ver merge `0c4d619`.
+- **Observabilidade:** `[observability].enabled` + `pip install -e ".[observability]"`
+  + env `LANGFUSE_*` liga o exportador. Langfuse v2 self-hosted testado em
+  `~/.local/hx-langfuse/docker-compose.yml` (`localhost:3000`, keys
+  `pk-lf-hx-local`/`sk-lf-hx-local`). Traces chegam com generations + model + usage.
+- **NUNCA testado contra infra real:** `backend=ssh`/`container`. Validar antes de confiar.
+- **Modo `--agentic` nunca rodado com modelo real** — só o determinístico foi validado.
+
+## Fila de specs (2026-09-01)
+
+| Spec | Tema | Estado |
+|---|---|---|
+| 0001 | Fiação inicial | implementada |
+| 0002 | CLIProxy + Langfuse | implementada e **validada** contra modelo real |
+| 0003 | Modo interativo TUI (REPL estilo Claude Code) | **spec escrita** (`docs/spec/SPEC-0003-*`), falta plano + implementação |
+| 0004 | Config cascade global→projeto + MCP | não escrita — gatilho do MCP já disparou |
+| 0005 | Plugins (bundle skills+agents+hooks+mcp) | não escrita; depende de 0004 |
+| 0006 | Memória de longo prazo (`.ai/memory/`, Akita `ai-memory` via MCP) | não escrita; gatilho "mesmo erro 3×" ainda não disparou |
 
 ## Por onde começar
 
 1. Leia `.ai/AGENTS.md` (curto, de propósito) e `docs/spec/SPEC-0001-fiacao-inicial.md`.
 2. Leia `docs/spec/ROADMAP-lacunas-conhecidas.md` — é a lista priorizada do que
    falta, já separada em curto/longo prazo com o gatilho de cada item.
-3. Rode `hx doctor` e `hx check` antes de mexer em qualquer coisa.
+3. Rode `hx doctor` e `hx check` antes de mexer em qualquer coisa. Suba o CLIProxy
+   primeiro (`~/.local/bin/cliproxy/cli-proxy-api.exe -config .../config.yaml`) e
+   `export HX_PROXY_KEY=...`, senão qualquer `hx run` dá `LLMError`.
 4. Se a tarefa for extensão (novo agente, nova skill, novo portão): não precisa
    tocar Python — são arquivos em `.ai/`. Ver a tabela "Estender" no `README.md`.
 5. Se a tarefa for tocar o núcleo (`harness/kernel/`, `harness/orchestrator/`):
