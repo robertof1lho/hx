@@ -31,17 +31,29 @@ class AgentResult:
 class AgentLoop:
     def __init__(self, llm: LLMClient, log: EventLog, spend: Spend, budget: Budget,
                  depth: int = 0, compaction: CompactionConfig | None = None,
-                 hooks: HookRegistry | None = None):
+                 hooks: HookRegistry | None = None, *,
+                 cancel=None, on_chunk=None, steering=None):
         self.llm, self.log, self.spend, self.budget, self.depth = llm, log, spend, budget, depth
         self.compaction = compaction or CompactionConfig()
         self.hooks = hooks or HookRegistry()
+        self.cancel = cancel
+        self.on_chunk = on_chunk
+        self.steering = steering
+        self.mutated = False
+        self.messages: list[dict] = []
 
     def run(self, profile: AgentProfile, tools: ToolRegistry, task: str,
             extra_context: str = "") -> AgentResult:
-        messages = [
-            {"role": "system", "content": profile.system_prompt},
-            {"role": "user", "content": (extra_context + "\n\n" if extra_context else "") + task},
-        ]
+        if self.messages:
+            messages = self.messages
+        else:
+            messages = [
+                {"role": "system", "content": profile.system_prompt},
+                {"role": "user",
+                 "content": (extra_context + "\n\n" if extra_context else "") + task},
+            ]
+        self.messages = messages
+        self.mutated = False
         schemas = tools.schemas()
         self.log.emit("agent_start", agent=profile.name, depth=self.depth,
                       model=profile.model or self.llm.default_model, tools=tools.names())
@@ -49,6 +61,11 @@ class AgentLoop:
         last_input_tokens = 0
         warned: set[str] = set()
         for i in range(1, profile.max_iterations + 1):
+            if self.cancel is not None and self.cancel.is_set():
+                self.log.emit("interrupted", agent=profile.name, iteration=i)
+                result = AgentResult(False, "interrompido pelo usuário", i, "interrupted")
+                self.hooks.notify(AGENT_SETTLED, result, agent=profile.name)
+                return result
             try:
                 self.spend.check(self.budget)
             except BudgetExceeded as exc:
@@ -66,9 +83,22 @@ class AgentLoop:
                                   before=before, after=len(messages))
                 last_input_tokens = 0  # evita recompactar em loop se ainda ficou grande
 
+            if self.steering is not None:
+                while not self.steering.empty():
+                    try:
+                        m = self.steering.get_nowait()
+                    except Exception:  # noqa: BLE001 - fila vazia por corrida, ignora
+                        break
+                    messages.append({"role": "user", "content": "[steering] " + m})
+                    self.log.emit("steering_injected", agent=profile.name, text=m[:200])
+
             messages = self.hooks.run_filter(BEFORE_LLM_CALL, messages,
                                              agent=profile.name, depth=self.depth)
-            reply = self.llm.complete(messages, schemas, model=profile.model)
+            if self.on_chunk is not None:
+                reply = self.llm.complete(messages, schemas, model=profile.model,
+                                          on_chunk=self.on_chunk)
+            else:
+                reply = self.llm.complete(messages, schemas, model=profile.model)
             reply = self.hooks.run_filter(AFTER_LLM_REPLY, reply,
                                           agent=profile.name, depth=self.depth)
             self.spend.add_llm(reply.usage)
@@ -139,6 +169,9 @@ class AgentLoop:
 
         self.spend.bump("tool_calls")
         result = tools.call(call["name"], final_args)
+        tool = tools._tools.get(call["name"])
+        if tool is not None and getattr(tool, "mutates", False):
+            self.mutated = True
         return self.hooks.run_filter(AFTER_TOOL_CALL, result,
                                      agent=profile.name, tool=call["name"])
 
