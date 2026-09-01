@@ -31,6 +31,7 @@ from ..tools import shell as shell_tools
 from ..tools import subagent as subagent_tools
 from ..tools import team as team_tools
 from ..validation.gates import run_gates
+from .session import AgentSession, Channel
 
 
 @dataclass
@@ -262,6 +263,32 @@ class Orchestrator:
             json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
         self.log.emit("agentic_run_end", **summary)
         return summary
+
+    def open_session(self) -> tuple[AgentSession, Channel]:
+        """Sessão interativa: o loop do 'manager' fica vivo entre os inputs do
+        usuário. Reaproveita registry, with_eager_skills e runner_for."""
+        manager = self.with_eager_skills(self.profiles.get("manager"))
+        if manager is None:
+            raise FileNotFoundError(
+                f"perfil 'manager' não encontrado em {self.cfg.path(self.cfg.agents_dir)}/manager.md")
+        tools = self.registry.subset(manager.tools) if manager.tools else self.registry
+        channel = Channel()
+        self.log.subscribers.append(lambda rec: channel.put_event(rec))
+
+        def loop_factory(cancel, on_chunk, steering):
+            return AgentLoop(self.llm, self.log, self.spend, self.cfg.budget_agentic,
+                             depth=0, compaction=self.cfg.compaction, hooks=self.hooks,
+                             cancel=cancel, on_chunk=on_chunk, steering=steering)
+
+        session = AgentSession(
+            loop_factory, self.cfg.gates, self.cfg.project_root, channel,
+            system_prompt=manager.system_prompt,
+            context=self._context_block(),
+            max_corrections=self.cfg.budget.max_correction_loops,
+        )
+        session._profile, session._tools = manager, tools
+        self.log.emit("session_open", run_id=self.run_id, manager=manager.name)
+        return session, channel
 
     def _review(self, task: str) -> dict:
         """Revisor de FAMÍLIA DIFERENTE do coder — mitigação de self-preference bias."""
