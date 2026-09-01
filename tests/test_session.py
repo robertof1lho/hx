@@ -26,7 +26,8 @@ def _profile():
                         system_prompt="s", max_iterations=20)
 
 
-def _make_session(tmp_path, llm, *, gates=None, mutating_tool=False, max_corrections=3):
+def _make_session(tmp_path, llm, *, gates=None, mutating_tool=False, max_corrections=3,
+                  system_prompt="", context=""):
     reg = ToolRegistry()
     reg.add(Tool("touch", "d", {"type": "object", "properties": {}},
                  lambda: "ok", mutates=mutating_tool))
@@ -38,7 +39,7 @@ def _make_session(tmp_path, llm, *, gates=None, mutating_tool=False, max_correct
                          on_chunk=on_chunk, steering=steering)
 
     sess = AgentSession(factory, gates or [], tmp_path, ch,
-                        system_prompt="", context="",
+                        system_prompt=system_prompt, context=context,
                         max_corrections=max_corrections)
     sess._profile, sess._tools = _profile(), reg
     return sess, ch
@@ -81,6 +82,23 @@ def test_send_com_mutacao_roda_gates_e_recorre_ate_o_teto(tmp_path):
     assert "sempre_falha" in (res.gate_summary or "")
     assert any("[validação falhou]" in m["content"]
                for m in sess.messages if m["role"] == "user")
+
+
+def test_seeding_system_prompt_e_context_so_no_primeiro_send(tmp_path):
+    llm = _LLM([LLMReply("assentou", [], None, Usage(1, 1, 0.0)),
+                LLMReply("assentou de novo", [], None, Usage(1, 1, 0.0))])
+    sess, _ = _make_session(tmp_path, llm, system_prompt="s", context="ctx")
+
+    sess.send("primeira")
+    assert sess.messages[0] == {"role": "system", "content": "s"}
+    assert sess.messages[1]["role"] == "user"
+    assert sess.messages[1]["content"] == "ctx\n\nprimeira"
+
+    sess.send("segunda")
+    # system NÃO re-semeado, context NÃO re-prefixado:
+    assert [m for m in sess.messages if m["role"] == "system"] == \
+        [{"role": "system", "content": "s"}]
+    assert any(m == {"role": "user", "content": "segunda"} for m in sess.messages)
 
 
 def test_channel_transporta_os_tres_tipos(tmp_path):
