@@ -2,7 +2,6 @@
 #
 # Modelos vêm por UMA porta: o CLIProxyAPI local (dialeto OpenAI). Ele roteia
 # para a assinatura Claude, a assinatura ChatGPT e o Gemini. Ver ADR-0010.
-# O `reviewer` é a exceção: usa `claude -p` (ADR-0004), não [models].
 
 [llm]
 base_url    = "http://127.0.0.1:8317/v1"
@@ -11,14 +10,17 @@ api_key_env = "HX_PROXY_KEY"          # a chave é lida do ambiente, nunca daqui
 [models]
 main     = "gpt-5.5"
 strong   = "gpt-5.6-terra"
-reviewer = ""                         # reviewer usa claude -p (ADR-0004), não [models]
+# reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → claude-sonnet-5,
+# via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
+reviewer = ""
 
 # Estimativa de custo em runtime. Langfuse tem o número oficial; isto alimenta
 # só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
 # só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
 [prices]
-"gpt-5.5"       = { input = 1.25, output = 10.0 }
-"gpt-5.6-terra" = { input = 2.50, output = 20.0 }
+"gpt-5.5"         = { input = 1.25, output = 10.0 }
+"gpt-5.6-terra"   = { input = 2.50, output = 20.0 }
+"claude-sonnet-5" = { input = 3.0, output = 15.0 }   # reviewer (ADR-0013)
 
 # Qual cota de assinatura cada modelo consome. Glob no id (primeiro match vence).
 [quota]

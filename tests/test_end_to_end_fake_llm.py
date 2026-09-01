@@ -95,6 +95,30 @@ def test_reprovacao_do_revisor_reabre_o_loop_de_correcao(projeto):
     assert summary["correction_loops"] == 1
 
 
+def test_revisor_que_estoura_o_proprio_orcamento_nao_vira_reprovacao_falsa(projeto):
+    """Um revisor que não terminou (estourou orçamento/iterações) NÃO reprovou.
+    A máquina não pode alimentar o erro de orçamento ao coder como 'corrija os
+    pontos apontados' — isso faz o coder caçar um problema que não existe."""
+    (projeto / "feito.txt").write_text("já existe", encoding="utf-8")
+    # implementação passa direto; o revisor só emite tool calls e nunca um veredito,
+    # então bate no max_llm_calls do próprio orçamento-filho.
+    fake = FakeLLM(
+        [{"content": "implementei"}]
+        + [{"tool_calls": [_call(str(i), "read_file", path="feito.txt")]} for i in range(30)]
+    )
+    orch = Orchestrator(Config.load(projeto), echo=False)
+    orch.llm = fake
+    orch.registry = orch._build_registry()
+    summary = orch.run("qualquer coisa")
+
+    assert summary["outcome"] == "completed"        # não travou num loop de correção
+    assert summary["correction_loops"] == 0          # revisão inconclusiva não abre CORRECT
+    eventos = [json.loads(l)["kind"]
+               for a in (projeto / ".ai" / "runs").rglob("events.jsonl")
+               for l in a.read_text(encoding="utf-8").splitlines()]
+    assert "review_inconclusive" in eventos
+
+
 def test_orcamento_estoura_e_a_execucao_para_sem_gastar_mais(projeto):
     fake = FakeLLM([{"tool_calls": [_call(str(i), "read_file", path="config.toml")]}
                     for i in range(50)])

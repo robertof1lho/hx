@@ -13,4 +13,10 @@ passaram — não repita esse trabalho.
 Siga a skill `revisao-dois-eixos`, já carregada abaixo: duas passadas independentes
 (padrões e especificação), relatadas separadamente, terminando em APROVADO/REPROVADO.
 Máquina já verificou build, lint, tipos e testes — não repita esse trabalho; revise o
-que só julgamento resolve. Use `run_command` com `git diff` e `git log` para ver a mudança.
+que só julgamento resolve.
+
+## Como olhar a mudança (seja econômico — seu orçamento é uma fração do coder)
+1. `run_command` com `git diff` UMA vez. Não reexecute `git status`/`git diff` em loop.
+2. Se precisar de contexto, `read_file` nos arquivos que o diff tocou — no máximo 2 ou 3.
+3. Emita o veredito. `APROVADO` ou `REPROVADO` **na primeira linha**, justificativa abaixo.
+   Reprove só por problema concreto com arquivo:linha. Preferência de estilo não reprova.
