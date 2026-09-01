@@ -12,13 +12,13 @@
 | Sem hooks interceptivos | `HookRegistry` (filtro + portão), `.ai/hooks/*.py` | ADR-0008 |
 | Ferramentas hardcoded para filesystem local | `Operations` (local/SSH/container) | ADR-0009 |
 | Sem observabilidade externa de custo/uso | Exportador Langfuse opcional, plugin do `EventLog` | ADR-0011 |
+| Sem steering (humano não intervém numa execução rodando) | Ctrl+C limpo + fila de steering na TUI | ADR-0012 |
 
 ## Abertas — curto prazo (próximo gatilho razoável)
 
 | Lacuna | Fonte | Gatilho para atacar |
 |---|---|---|
 | **Execução durável / retomada após crash** — `state.json` é escrito mas nunca lido para resumir uma execução interrompida | Lição 6 do curso Decode ("Remote Headless Mode & Durability"); Pi tem histórico em árvore navegável | Quando uma execução longa (agêntica, várias horas) cair por instabilidade de rede/energia pela primeira vez |
-| **Steering** — nenhuma forma de um humano intervir numa execução RODANDO (só budgets/hooks decidem, nunca um humano ao vivo) | "The Bare-Bones Coding Agent Loop" (fila de steering do Pi/Decode) | Quando o modo interativo (fora do headless) for cogitado |
 
 ## Abertas — longo prazo (mudança de escopo real)
 

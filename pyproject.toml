@@ -8,6 +8,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
 observability = ["langfuse>=2,<3"]
+interactive = ["prompt_toolkit>=3", "rich>=13"]
 
 [project.scripts]
 hx = "harness.cli:main"
