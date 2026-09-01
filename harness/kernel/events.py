@@ -1,6 +1,10 @@
 """Observabilidade: um arquivo JSONL por run, mais assinantes opcionais.
 Zero dependências no núcleo. Um assinante (ex.: exportador Langfuse) recebe cada
-registro; falha de assinante nunca derruba a execução nem re-emite evento."""
+registro; falha de assinante nunca derruba a execução nem re-emite evento.
+
+Todo registro carrega `run_id` (derivado do nome do diretório da run), para que um
+assinante consiga correlacionar eventos emitidos de dentro do AgentLoop — que não
+conhece o run_id — com a run que os originou."""
 from __future__ import annotations
 
 import json
@@ -15,12 +19,13 @@ class EventLog:
                  subscribers: list[Callable[[dict], None]] | None = None):
         self.run_dir = Path(run_dir)
         self.run_dir.mkdir(parents=True, exist_ok=True)
+        self.run_id = self.run_dir.name
         self.path = self.run_dir / "events.jsonl"
         self.echo = echo
         self.subscribers = list(subscribers or [])
 
     def emit(self, kind: str, **fields) -> None:
-        rec = {"ts": round(time.time(), 3), "kind": kind, **fields}
+        rec = {"ts": round(time.time(), 3), "run_id": self.run_id, "kind": kind, **fields}
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
         if self.echo:
