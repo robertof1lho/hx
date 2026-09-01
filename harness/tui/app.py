@@ -4,6 +4,7 @@ no início da próxima iteração do loop; digitar com o worker vivo enfileira
 steering. patch_stdout mantém o input fixado embaixo enquanto o worker imprime."""
 from __future__ import annotations
 
+import queue
 import threading
 import time
 
@@ -17,6 +18,27 @@ from .render import event_to_text, result_summary
 
 _console = Console()
 _DOUBLE_CTRLC_WINDOW = 1.0
+
+
+def _drain_once(channel, console, *, timeout: float = 0.2) -> bool:
+    """Consome UMA mensagem do Channel e a renderiza no console.
+
+    Devolve ``False`` quando a fila estava vazia (nada foi impresso);
+    ``True`` depois de tratar uma mensagem. É o corpo do pump de streaming,
+    extraído para poder ser testado sem terminal."""
+    try:
+        kind, payload = channel.get(timeout=timeout)
+    except queue.Empty:
+        return False
+    if kind == "event":
+        line = event_to_text(payload)
+        if line:
+            console.print(line)
+    elif kind == "chunk":
+        console.print(payload, end="")
+    elif kind == "send_result":
+        console.print(result_summary(payload))
+    return True
 
 
 class _Repl:
@@ -41,8 +63,7 @@ class _Repl:
 
     def _run_send(self, text: str) -> None:
         try:
-            res = self.session.send(text)
-            _console.print(result_summary(res))
+            self.session.send(text)  # o pump imprime o SendResult via Channel
         finally:
             self._busy = False
 
@@ -59,15 +80,6 @@ class _Repl:
         self.session.cancel.set()
         _console.print("[yellow]⏸ interrompendo… (Ctrl+C de novo para sair)[/yellow]")
         return False
-
-    def pump_channel(self) -> None:
-        for kind, payload in self.channel.drain():
-            if kind == "event":
-                line = event_to_text(payload)
-                if line:
-                    _console.print(line)
-            elif kind == "chunk":
-                _console.print(payload, end="")
 
 
 def build_app(session, channel, *, input=None, output=None) -> Application:
@@ -98,21 +110,33 @@ def run_tui(cfg, initial: str | None = None) -> int:
     repl = _Repl(session, channel)
     _console.print("[bold]hx[/bold] — modo interativo. Ctrl+C interrompe, Ctrl+D sai.")
 
-    ps = PromptSession()
-    if initial:
-        repl.submit(initial)
+    stop = threading.Event()
 
+    def _pump() -> None:
+        # ÚNICO dono da saída do console: eventos, chunks de token e o SendResult.
+        # Roda concorrente com ps.prompt() (que bloqueia a thread principal o turno
+        # inteiro), então a prosa e as tool calls aparecem ao vivo.
+        while not stop.is_set():
+            _drain_once(channel, _console)
+
+    pump = threading.Thread(target=_pump, daemon=True)
+    ps = PromptSession()
     with patch_stdout():
+        pump.start()
+        if initial:
+            repl.submit(initial)
         while True:
             try:
                 text = ps.prompt("hx› ")
-            except (EOFError, KeyboardInterrupt):
+            except EOFError:  # Ctrl+D — sai sempre
+                break
+            except KeyboardInterrupt:  # Ctrl+C — interrompe; 2º dentro da janela sai
                 if repl.interrupt():
                     break
                 continue
-            repl.pump_channel()
             repl.submit(text)
-            repl.pump_channel()
+    stop.set()
     session.cancel.set()
     repl._join_worker()
+    pump.join(timeout=1.0)
     return 0

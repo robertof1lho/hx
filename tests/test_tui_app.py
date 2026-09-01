@@ -56,3 +56,47 @@ def test_build_app_aceita_input_e_output_injetados():
     with create_pipe_input() as pipe:
         app = build_app(sess, Channel(), input=pipe, output=DummyOutput())
         assert app is not None
+
+
+class _FakeConsole:
+    def __init__(self):
+        self.calls = []
+
+    def print(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+
+
+def test_pump_drena_e_renderiza_cada_tipo_de_mensagem():
+    from harness.tui.app import _drain_once
+
+    ch = Channel()
+    ch.put_event({"kind": "tool_call", "tool": "Read", "args": {"path": "x"}})
+    ch.put_chunk("prosa ao vivo ")
+    ch.put_result(SendResult("settled", None, "ok"))
+
+    con = _FakeConsole()
+    assert _drain_once(ch, con, timeout=0.05) is True   # event
+    assert _drain_once(ch, con, timeout=0.05) is True   # chunk
+    assert _drain_once(ch, con, timeout=0.05) is True   # send_result
+    assert _drain_once(ch, con, timeout=0.05) is False  # fila vazia -> nada impresso
+
+    assert len(con.calls) == 3
+    assert "Read" in con.calls[0][0][0]
+    assert con.calls[1][0][0] == "prosa ao vivo "
+    assert con.calls[1][1].get("end") == ""
+    assert "settled" in con.calls[2][0][0]
+
+
+def test_run_send_nao_imprime_summary_direto(monkeypatch):
+    import harness.tui.app as app_mod
+
+    printed = []
+    monkeypatch.setattr(app_mod._console, "print", lambda *a, **k: printed.append(a))
+
+    sess = _FakeSession()
+    repl = _Repl(sess, Channel())
+    repl.submit("faça algo")
+    repl._join_worker()
+
+    assert sess.sent == ["faça algo"]
+    assert printed == []  # o SendResult sai pelo pump (Channel), não pelo worker
