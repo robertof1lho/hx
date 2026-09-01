@@ -5,6 +5,7 @@ import queue
 import threading
 
 from harness.kernel.budget import Budget, Spend
+from harness.kernel.compaction import CompactionConfig
 from harness.kernel.events import EventLog
 from harness.kernel.llm import LLMReply, Usage
 from harness.kernel.loop import AgentLoop
@@ -18,9 +19,11 @@ class _LLM:
     def __init__(self, replies):
         self._r = list(replies)
         self.seen: list[list[dict]] = []
+        self.last_messages: list[dict] | None = None
 
     def complete(self, messages, tools=None, model=None, *, on_chunk=None):
         self.seen.append([dict(m) for m in messages])
+        self.last_messages = messages  # a lista REAL, não uma cópia
         return self._r.pop(0)
 
 
@@ -96,3 +99,38 @@ def test_mutated_marca_true_so_com_ferramenta_que_muta(tmp_path):
     loop2 = AgentLoop(llm2, EventLog(tmp_path / "b", echo=False), Spend(), Budget())
     loop2.run(_profile(), reg, "faça")
     assert loop2.mutated is True
+
+
+def test_messages_acompanha_a_lista_apos_compactacao(tmp_path):
+    """Após compactação, compact() re-liga `messages` a uma lista NOVA. O loop
+    segue .append()-ando nela; self.messages precisa apontar para essa mesma
+    lista, senão o AgentSession (Task 3) resume um histórico obsoleto."""
+    reg = ToolRegistry()
+    reg.add(Tool("noop", "d", {"type": "object", "properties": {}}, lambda: "ok"))
+    lo = Usage(50, 5, 0.0)
+    hi = Usage(5_000, 5, 0.0)
+    llm = _LLM([
+        LLMReply(None, [_tc("t1", "noop")], None, lo),   # iter 1
+        LLMReply(None, [_tc("t2", "noop")], None, lo),   # iter 2
+        LLMReply(None, [_tc("t3", "noop")], None, lo),   # iter 3
+        LLMReply(None, [_tc("t4", "noop")], None, hi),   # iter 4 -> estoura o teto
+        LLMReply("resumo denso do meio", [], None, lo),  # chamada do resumidor (compact)
+        LLMReply(None, [_tc("c5", "noop")], None, lo),   # iter 5: turno APÓS a compactação
+        LLMReply("terminei", [], None, lo),              # iter 6: encerra
+    ])
+    cfg = CompactionConfig(threshold_tokens=100, keep_last_turns=1)
+    loop = AgentLoop(llm, EventLog(tmp_path, echo=False), Spend(),
+                     Budget(max_tokens=10_000_000), compaction=cfg)
+    loop.run(_profile(), reg, "faça")
+
+    # self.messages é a MESMA lista que o loop terminou usando (a que foi para o LLM)
+    assert loop.messages is llm.last_messages
+    assert loop.messages[0]["role"] == "system"
+    # estrutura pós-compactação: o resumo automático está presente...
+    assert any("compactadas automaticamente" in str(m.get("content", ""))
+               for m in loop.messages)
+    # ...e um turno acrescentado DEPOIS da compactação também está
+    assert any(m.get("tool_call_id") == "c5" for m in loop.messages)
+    # e a lista encolheu de verdade (pré-compactação seriam 2 + 5 turnos*2 = 12)
+    assert len(loop.messages) < 12
+    assert "context_compacted" in [e["kind"] for e in _events(tmp_path)]

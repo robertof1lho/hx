@@ -94,6 +94,11 @@ class AgentLoop:
 
             messages = self.hooks.run_filter(BEFORE_LLM_CALL, messages,
                                              agent=profile.name, depth=self.depth)
+            # compact() (acima) e o filtro BEFORE_LLM_CALL podem devolver uma lista
+            # NOVA; re-aponta self.messages para a lista que o loop de fato continua
+            # a .append()-ar, senão o AgentSession (Task 3) resume um histórico que
+            # diverge do que o modelo viu depois da 1ª compactação.
+            self.messages = messages
             if self.on_chunk is not None:
                 reply = self.llm.complete(messages, schemas, model=profile.model,
                                           on_chunk=self.on_chunk)
@@ -169,7 +174,7 @@ class AgentLoop:
 
         self.spend.bump("tool_calls")
         result = tools.call(call["name"], final_args)
-        tool = tools._tools.get(call["name"])
+        tool = tools.get(call["name"])
         if tool is not None and getattr(tool, "mutates", False):
             self.mutated = True
         return self.hooks.run_filter(AFTER_TOOL_CALL, result,
