@@ -1,9 +1,10 @@
 """Portões determinísticos. Custam ~0 e rodam ANTES de qualquer revisão por LLM."""
 from __future__ import annotations
 
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+from ..operations import run_shell
 
 MAX_OUTPUT = 6_000
 
@@ -50,13 +51,12 @@ def run_gates(gates: list[dict], cwd: Path, timeout: int = 300,
         if not gate.get("enabled", True):
             results.append(GateResult(name, True, 0, "", skipped=True))
             continue
-        try:
-            r = subprocess.run(cmd, shell=True, cwd=cwd, timeout=timeout,
-                               capture_output=True, text=True, check=False)
-            out = ((r.stdout or "") + (r.stderr or ""))[:MAX_OUTPUT]
-            results.append(GateResult(name, r.returncode == 0, r.returncode, out.strip()))
-        except subprocess.TimeoutExpired:
+        r = run_shell(cmd, cwd, timeout)
+        if r.timed_out:
             results.append(GateResult(name, False, -1, f"timeout de {timeout}s"))
+        else:
+            out = (r.stdout + r.stderr)[:MAX_OUTPUT]
+            results.append(GateResult(name, r.exit_code == 0, r.exit_code, out.strip()))
         if stop_on_first_failure and not results[-1].passed:
             break
     return ValidationReport(results)

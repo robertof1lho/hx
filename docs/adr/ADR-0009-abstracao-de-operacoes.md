@@ -109,3 +109,20 @@ nenhum dos dois. Antes de usar em produção, validar manualmente contra um alvo
 **Risco aceito conscientemente:** o backend `container` dá uma falsa sensação de
 segurança forte se lido sem o contexto da escada acima. Documentado explicitamente
 para não virar suposição errada mais tarde.
+
+## Adendo (2026-09-01): shell POSIX no backend local
+
+`search.py` e os portões emitem comandos POSIX (`find`, `grep -E`, `test`, `;`,
+pipes). O `LocalOperations.run` original usava `subprocess(shell=True)`, que no
+Windows cai no `cmd.exe` — sem nenhum desses. A validação da SPEC-0002 mostrou o
+impacto: `pytest` (portão) falhava por 6 testes de `search`/`gates`, o modo
+determinístico entrava em `CORRECT`, e o agente queimava o orçamento tentando
+"consertar" o harness em vez da tarefa.
+
+Correção: `harness/operations/__init__.py::run_shell` é o único ponto onde o
+processo local abre um shell — usa `bash`/`sh` do PATH (Git Bash no Windows) e só
+cai no `shell=True` do sistema se nenhum existir. `LocalOperations.run` e
+`validation.gates.run_gates` passam por ele, para não divergirem. Linux/Mac ficam
+idênticos; Windows-com-git passa a rodar os comandos POSIX; Windows-sem-git fica
+como era. A troca `regex Python → grep -E` do texto acima continua valendo — o
+adendo só garante que existe um `grep` para executar.
