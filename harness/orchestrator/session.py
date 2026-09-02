@@ -84,8 +84,7 @@ class AgentSession:
 
         while True:
             loop = self._loop_factory(self.cancel, self._channel.put_chunk, self.steering)
-            loop.messages = self.messages
-            res = loop.run(self._profile, self._tools, "")
+            res = loop.run(self._profile, self._tools, "", continue_from=self.messages)
             # o loop trabalha sobre a MESMA lista; sincroniza a referência
             self.messages = loop.messages
 

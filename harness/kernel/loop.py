@@ -43,9 +43,9 @@ class AgentLoop:
         self.messages: list[dict] = []
 
     def run(self, profile: AgentProfile, tools: ToolRegistry, task: str,
-            extra_context: str = "") -> AgentResult:
-        if self.messages:
-            messages = self.messages
+            extra_context: str = "", *, continue_from: list[dict] | None = None) -> AgentResult:
+        if continue_from is not None:
+            messages = continue_from
         else:
             messages = [
                 {"role": "system", "content": profile.system_prompt},
