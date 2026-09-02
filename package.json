@@ -1,0 +1,16 @@
+{
+  "name": "hx",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "bin": { "hx": "src/cli.ts" },
+  "scripts": {
+    "check": "bun test --pass-with-no-tests && tsc --noEmit && biome check src test",
+    "lint": "biome check src test",
+    "fmt": "biome format --write src test"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@biomejs/biome": "^1.9.0"
+  }
+}
