@@ -102,3 +102,72 @@ def test_http_erro_vira_LLMError(server):
     with pytest.raises(LLMError) as exc:
         client.complete([{"role": "user", "content": "oi"}])
     assert "500" in str(exc.value)
+
+
+class _SSEHandler(BaseHTTPRequestHandler):
+    CHUNKS: ClassVar[list[str]] = []
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(n)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for c in _SSEHandler.CHUNKS:
+            self.wfile.write(f"data: {c}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture()
+def sse_server():
+    httpd = HTTPServer(("127.0.0.1", 0), _SSEHandler)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    host, port = httpd.server_address
+    yield f"http://{host}:{port}/v1", _SSEHandler
+    httpd.shutdown()
+
+
+def test_on_chunk_recebe_deltas_e_reply_final_igual(sse_server):
+    base_url, handler = sse_server
+    handler.CHUNKS = [
+        json.dumps({"choices": [{"delta": {"content": "Oi"}}]}),
+        json.dumps({"choices": [{"delta": {"content": " mundo"}}]}),
+        json.dumps({"choices": [{"delta": {}}], "usage": {
+            "prompt_tokens": 10, "completion_tokens": 3}}),
+    ]
+    got = []
+    client = LLMClient(base_url=base_url, api_key="k", default_model="gpt-5.5")
+    reply = client.complete([{"role": "user", "content": "oi"}], on_chunk=got.append)
+
+    assert "".join(got) == "Oi mundo"
+    assert reply.content == "Oi mundo"
+    assert reply.tool_calls == []
+    assert reply.usage.input_tokens == 10 and reply.usage.output_tokens == 3
+
+
+def test_on_chunk_monta_tool_calls_fragmentados(sse_server):
+    base_url, handler = sse_server
+    handler.CHUNKS = [
+        json.dumps({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "id": "c1", "function": {"name": "grep", "arguments": '{"pat'}}]}}]}),
+        json.dumps({"choices": [{"delta": {"tool_calls": [
+            {"index": 0, "function": {"arguments": 'tern":"x"}'}}]}}]}),
+        json.dumps({"choices": [{"delta": {}}], "usage": {
+            "prompt_tokens": 5, "completion_tokens": 4}}),
+    ]
+    client = LLMClient(base_url=base_url, api_key="k", default_model="m")
+    reply = client.complete([{"role": "user", "content": "oi"}], on_chunk=lambda _s: None)
+    assert reply.tool_calls == [{"id": "c1", "name": "grep", "arguments": '{"pattern":"x"}'}]
+
+
+def test_on_chunk_sem_usage_estima_tokens(sse_server):
+    base_url, handler = sse_server
+    handler.CHUNKS = [json.dumps({"choices": [{"delta": {"content": "abcd" * 10}}]})]
+    client = LLMClient(base_url=base_url, api_key="k", default_model="m")
+    reply = client.complete([{"role": "user", "content": "oi"}], on_chunk=lambda _s: None)
+    assert reply.usage.output_tokens == 10  # 40 chars // 4
+    assert reply.raw.get("usage_estimated") is True

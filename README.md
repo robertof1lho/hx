@@ -23,6 +23,19 @@ por construção, não por instrução de prompt. Tudo o mais (quando validar, s
 revisa, como decompor o trabalho entre `implementer`/`researcher`/`reviewer` via
 `delegate` sequencial ou `spawn_team` paralelo) é decisão do `manager`.
 
+## Modo interativo (TUI)
+
+`hx` sem argumentos abre um REPL de terminal estilo Claude Code: você conversa
+com o agente `manager`, vê as tool calls e a prosa aparecendo ao vivo, e
+redireciona com Ctrl+C (interrompe limpo) ou digitando enquanto ele trabalha
+(entra numa fila de steering). Precisa dos extras:
+
+    pip install -e ".[interactive]"
+
+`hx run "tarefa"` e `hx --headless "tarefa"` continuam rodando sem TUI, até o fim,
+imprimindo o `report.json` — é o caminho para fila/CI. Ver
+[ADR-0012](docs/adr/ADR-0012-modo-interativo-tui.md).
+
 ## Começar
 
 ```bash

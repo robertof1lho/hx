@@ -33,6 +33,9 @@ class ToolRegistry:
     def add(self, tool: Tool) -> None:
         self._tools[tool.name] = tool
 
+    def get(self, name: str) -> Tool | None:
+        return self._tools.get(name)
+
     def subset(self, names: list[str]) -> ToolRegistry:
         """Perfis de agente recebem apenas as ferramentas que precisam.
         Least privilege é o que separa um sub-agente leitor de um escritor."""

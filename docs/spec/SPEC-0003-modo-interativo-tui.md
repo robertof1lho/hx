@@ -1,6 +1,6 @@
 # SPEC-0003 — Modo interativo: TUI de terminal estilo Claude Code
 
-- **Status:** proposta
+- **Status:** implementada (plano `docs/superpowers/plans/2026-09-01-spec-0003-tui.md`).
 - **Data:** 2026-08-31
 - **Escopo:** um REPL de terminal onde o usuário conversa com o agente `manager` e
   vê o time trabalhando em tempo real (eventos + streaming de token), com steering

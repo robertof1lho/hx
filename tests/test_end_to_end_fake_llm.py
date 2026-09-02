@@ -30,6 +30,25 @@ class FakeLLM:
                         usage=Usage(1000, 200, 0.001))
 
 
+class _CapturingLLM:
+    """Como o FakeLLM, mas guarda o `messages` recebido em cada complete()."""
+
+    def __init__(self, script):
+        self.default_model = "fake/coder"
+        self.script = list(script)
+        self.seen_messages = []          # cópia do `messages` de cada complete()
+        self.models_used = []
+
+    def complete(self, messages, tools=None, model=None, *, on_chunk=None):
+        self.seen_messages.append([dict(m) for m in messages])
+        self.models_used.append(model or self.default_model)
+        step = self.script.pop(0)
+        return LLMReply(content=step.get("content"),
+                        tool_calls=step.get("tool_calls", []),
+                        raw=None,
+                        usage=Usage(1000, 200, 0.001))
+
+
 def _call(cid, name, **args):
     return {"id": cid, "name": name, "arguments": json.dumps(args)}
 
@@ -77,6 +96,35 @@ def test_ciclo_completo_implementa_falha_corrige_e_e_aprovado(projeto):
                for linha in arquivo.read_text(encoding="utf-8").splitlines()]
     assert {"run_start", "validation", "correction_loop", "review", "run_end"} <= set(eventos)
     assert summary["spend"]["llm_calls"] == 5
+
+
+def test_correct_recebe_o_feedback_dos_portoes_nas_mensagens(projeto):
+    """Regressão: a fase CORRECT precisa começar uma conversa NOVA cujo turno de
+    usuário é o feedback do portão. Se o loop reaproveitar o histórico do IMPLEMENT
+    (SPEC-0003 Task 2), o feedback some e o agente só revê a própria resposta."""
+    fake = _CapturingLLM([
+        # IMPLEMENT: escreve o arquivo errado -> portão falha
+        {"tool_calls": [_call("1", "write_file", path="errado.txt", content="x")]},
+        {"content": "implementei"},
+        # CORRECT: escreve o arquivo certo -> portão passa
+        {"tool_calls": [_call("2", "write_file", path="feito.txt", content="ok")]},
+        {"content": "corrigido"},
+        # revisor aprova
+        {"content": "APROVADO\nnada a apontar"},
+    ])
+    orch = Orchestrator(Config.load(projeto), echo=False)
+    orch.llm = fake
+    orch.registry = orch._build_registry()
+    summary = orch.run("crie feito.txt")
+
+    assert summary["outcome"] == "completed"
+    # alguma chamada ao LLM (a da fase CORRECT) viu o feedback do portão
+    achou = any(
+        "falhou na validação determinística" in (m.get("content") or "")
+        for msgs in fake.seen_messages
+        for m in msgs
+    )
+    assert achou, "o feedback dos portões não chegou às mensagens da fase CORRECT"
 
 
 def test_reprovacao_do_revisor_reabre_o_loop_de_correcao(projeto):
