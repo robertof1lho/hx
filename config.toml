@@ -8,8 +8,11 @@ base_url    = "http://127.0.0.1:8317/v1"
 api_key_env = "HX_PROXY_KEY"          # a chave é lida do ambiente, nunca daqui
 
 [models]
-main     = "gpt-5.5"
-strong   = "gpt-5.6-terra"
+# Default de DESENVOLVIMENTO da reescrita TS (Fases 1–5): Haiku 4.5, barato pra
+# rodar `hx run` durante o port. Voltar para gpt-5.5 / gpt-5.6-terra quando a
+# reescrita alcançar paridade e o `reference/` for removido.
+main     = "claude-haiku-4-5-20251001"
+strong   = "claude-haiku-4-5-20251001"
 # reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → claude-sonnet-5,
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
@@ -18,9 +21,11 @@ reviewer = ""
 # só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
 # só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
 [prices]
-"gpt-5.5"         = { input = 1.25, output = 10.0 }
-"gpt-5.6-terra"   = { input = 2.50, output = 20.0 }
-"claude-sonnet-5" = { input = 3.0, output = 15.0 }   # reviewer (ADR-0013)
+"gpt-5.5"                    = { input = 1.25, output = 10.0 }
+"gpt-5.6-terra"              = { input = 2.50, output = 20.0 }
+"claude-sonnet-5"            = { input = 3.0, output = 15.0 }   # reviewer (ADR-0013)
+"claude-haiku-4-5-20251001" = { input = 1.0, output = 5.0 }    # teste Fase 1
+"claude-3-5-haiku-20241022" = { input = 0.80, output = 4.0 }
 
 # Qual cota de assinatura cada modelo consome. Glob no id (primeiro match vence).
 [quota]
