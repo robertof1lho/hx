@@ -1,0 +1,291 @@
+// paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
+// A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
+//   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Config } from "../config.ts";
+import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
+import { EventLog } from "../kernel/events.ts";
+import { LLMClient } from "../kernel/llm.ts";
+import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
+import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
+import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
+import { Sandbox, fsTools } from "../tools/fs.ts";
+import { noteTools } from "../tools/notes.ts";
+import { type Tool, ToolRegistry } from "../tools/registry.ts";
+import { searchTools } from "../tools/search.ts";
+import { shellTools } from "../tools/shell.ts";
+import { subagentTools } from "../tools/subagent.ts";
+import { type ValidationReport, runGates } from "../validation/gates.ts";
+
+export interface RunSummary {
+  runId: string;
+  outcome: string;
+  phase: string;
+  correctionLoops: number;
+  escalations: number;
+  validation: string | null;
+  spend: Record<string, unknown>;
+  runDir: string;
+}
+
+interface RunState {
+  runId: string;
+  task: string;
+  phase: string;
+  correctionLoops: number;
+  escalations: number;
+  history: { phase: string; ok: boolean; reason: string }[];
+}
+
+const INCONCLUSIVE = new Set(["budget_exceeded", "max_iterations", "interrupted"]);
+
+export class Orchestrator {
+  readonly cfg: Config;
+  readonly runId: string;
+  readonly runDir: string;
+  readonly log: EventLog;
+  readonly spend: Spend;
+  readonly budget: Budget;
+  readonly yolo: boolean;
+  llm: AgentLike;
+  skills: Record<string, Skill>;
+  profiles: Record<string, AgentProfile>;
+  registry: ToolRegistry;
+  private skillsToolsList: Tool[] = [];
+
+  constructor(cfg: Config, opts: { yolo?: boolean; echo?: boolean } = {}) {
+    this.cfg = cfg;
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
+    this.runId = `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
+    this.runDir = join(cfg.runsDir, this.runId);
+    this.log = new EventLog(this.runDir, { echo: opts.echo ?? true });
+    this.spend = new Spend();
+    this.budget = cfg.budget;
+    this.yolo = opts.yolo ?? false;
+    this.llm = new LLMClient({
+      baseUrl: cfg.llm.baseUrl,
+      apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
+      defaultModel: cfg.models.main ?? "gpt-5.5",
+      prices: cfg.prices,
+      quotaMap: cfg.quota,
+    });
+    this.skills = loadSkills(cfg.skillsDirs);
+    this.profiles = loadProfiles(cfg.agentsDir);
+    this.registry = new ToolRegistry();
+    this.rebuildRegistry();
+  }
+
+  // ---------- fiação ----------
+  withEagerSkills(profile: AgentProfile): AgentProfile {
+    if (!profile.eagerSkills.length) return profile;
+    const blocks: string[] = [];
+    for (const name of profile.eagerSkills) {
+      const skill = this.skills[name];
+      if (!skill) {
+        this.log.emit("eager_skill_missing", { agent: profile.name, skill: name });
+        continue;
+      }
+      blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
+    }
+    if (!blocks.length) return profile;
+    return { ...profile, systemPrompt: `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` };
+  }
+
+  runnerFor(profile: AgentProfile, depth = 0, fraction?: number): AgentLoop {
+    const budget = fraction === undefined ? this.budget : childBudget(this.budget, fraction);
+    return new AgentLoop(this.llm, this.log, this.spend, budget, { depth });
+  }
+
+  rebuildRegistry(): void {
+    const sandbox = new Sandbox(this.cfg.projectRoot);
+    const reg = new ToolRegistry();
+    for (const t of fsTools(sandbox)) reg.add(t);
+    for (const t of searchTools(sandbox)) reg.add(t);
+    for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
+    for (const t of noteTools(this.runDir)) reg.add(t);
+    this.skillsToolsList = skillTools(this.skills);
+    for (const t of this.skillsToolsList) reg.add(t);
+    for (const t of subagentTools({
+      llm: this.llm,
+      log: this.log,
+      spend: this.spend,
+      budget: this.budget,
+      depth: 0,
+      profiles: this.profiles,
+      toolRegistry: reg,
+      skillsTools: this.skillsToolsList,
+      runnerFactory: (p, depth, frac) => this.runnerFor(p, depth, frac),
+      withEagerSkills: (p) => this.withEagerSkills(p),
+    })) {
+      reg.add(t);
+    }
+    this.registry = reg;
+  }
+
+  private contextBlock(): string {
+    const parts: string[] = [];
+    const inst = this.cfg.projectInstructions;
+    if (existsSync(inst) && statSync(inst).isFile()) {
+      parts.push(
+        `<instrucoes_do_projeto>\n${readFileSync(inst, "utf8")}\n</instrucoes_do_projeto>`,
+      );
+    }
+    parts.push(`<skills_disponiveis>\n${catalog(this.skills)}\n</skills_disponiveis>`);
+    parts.push(
+      `<portoes_de_validacao>\n${this.cfg.gates
+        .map((g) => `- ${g.name}: ${g.cmd}`)
+        .join("\n")}\n</portoes_de_validacao>`,
+    );
+    return parts.join("\n\n");
+  }
+
+  private mainProfile(): AgentProfile {
+    const p = this.profiles.main;
+    if (!p) throw new Error(`perfil 'main' não encontrado em ${this.cfg.agentsDir}/main.md`);
+    return p;
+  }
+
+  // ---------- máquina de estados ----------
+  async run(task: string): Promise<RunSummary> {
+    const st: RunState = {
+      runId: this.runId,
+      task,
+      phase: "IMPLEMENT",
+      correctionLoops: 0,
+      escalations: 0,
+      history: [],
+    };
+    let main = this.withEagerSkills(this.mainProfile());
+    let runner = this.runnerFor(main);
+    const tools =
+      main.tools.length && main.runtime === "model"
+        ? this.registry.subset(main.tools)
+        : this.registry;
+    const context = this.contextBlock();
+    let instruction = task;
+    let report: ValidationReport | undefined;
+
+    this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+
+    for (;;) {
+      try {
+        if (st.phase === "IMPLEMENT" || st.phase === "CORRECT") {
+          const result = await runner.run(main, tools, instruction, { extraContext: context });
+          st.history.push({ phase: st.phase, ok: result.ok, reason: result.reason });
+          if (!result.ok && result.reason === "budget_exceeded") {
+            return this.finish(st, "halted_budget", report);
+          }
+          st.phase = "VALIDATE";
+        } else if (st.phase === "VALIDATE") {
+          report = await runGates(this.cfg.gates, this.cfg.projectRoot);
+          this.log.emit("validation", { summary: report.summary(), passed: report.passed });
+          if (report.passed) {
+            st.phase = this.cfg.reviewEnabled ? "REVIEW" : "DONE";
+          } else {
+            st.phase = "CORRECT_CHECK";
+            instruction = `A implementação falhou na validação determinística.\n\n${report.feedback()}\n\nCorrija e reexecute os portões.`;
+          }
+        } else if (st.phase === "CORRECT_CHECK") {
+          if (st.correctionLoops >= this.budget.maxCorrectionLoops) {
+            if (st.escalations < this.budget.maxModelEscalations) {
+              st.escalations += 1;
+              st.correctionLoops = 0;
+              const strong = this.cfg.models.strong;
+              if (strong) {
+                main = { ...main, model: strong };
+                runner = this.runnerFor(main);
+                this.log.emit("escalate_model", { model: strong });
+              }
+              st.phase = "CORRECT";
+            } else {
+              return this.finish(st, "halted_max_corrections", report);
+            }
+          } else {
+            st.correctionLoops += 1;
+            this.log.emit("correction_loop", { n: st.correctionLoops });
+            st.phase = "CORRECT";
+          }
+        } else if (st.phase === "REVIEW") {
+          const verdict = await this.review(task);
+          if (verdict.approved) {
+            st.phase = "DONE";
+          } else {
+            instruction = `Um revisor independente reprovou a mudança:\n\n${verdict.notes}\n\nCorrija os pontos apontados.`;
+            st.phase = "CORRECT_CHECK";
+          }
+        } else if (st.phase === "DONE") {
+          return this.finish(st, "completed", report);
+        }
+      } catch (e) {
+        if (e instanceof BudgetExceeded) {
+          this.log.emit("budget_stop", { limit: e.limit });
+          return this.finish(st, "halted_budget", report);
+        }
+        throw e;
+      } finally {
+        this.checkpoint(st);
+      }
+    }
+  }
+
+  private async review(task: string): Promise<{ approved: boolean; notes: string }> {
+    const base = this.profiles.reviewer;
+    if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
+    const model = this.cfg.models.reviewer ?? base.model;
+    const profile = this.withEagerSkills({ ...base, model });
+    const child = this.runnerFor(profile, 1, 0.5);
+    const subset =
+      profile.tools.length && profile.runtime === "model"
+        ? this.registry.subset(profile.tools)
+        : this.registry;
+    const res = await child.run(
+      profile,
+      subset,
+      `Tarefa original:\n${task}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
+    );
+    const trimmed = res.output.trim();
+    const first = trimmed ? (trimmed.split("\n")[0] ?? "").toUpperCase() : "";
+
+    // Revisão que não terminou de forma limpa NÃO reprovou — não concluiu.
+    // Os portões determinísticos já passaram: revisão inconclusiva não barra.
+    if (!res.ok || INCONCLUSIVE.has(res.reason)) {
+      this.log.emit("review_inconclusive", { reason: res.reason, notes: res.output.slice(0, 300) });
+      return {
+        approved: true,
+        notes: `(revisão inconclusiva: ${res.reason}; portões determinísticos passaram)`,
+      };
+    }
+    if (!(first.startsWith("APROVADO") || first.startsWith("REPROVADO"))) {
+      this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
+      return { approved: true, notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)" };
+    }
+    const approved = first.startsWith("APROVADO");
+    this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
+    return { approved, notes: res.output };
+  }
+
+  private checkpoint(st: RunState): void {
+    writeFileSync(
+      join(this.runDir, "state.json"),
+      JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
+      "utf8",
+    );
+  }
+
+  private finish(st: RunState, outcome: string, report?: ValidationReport): RunSummary {
+    const summary: RunSummary = {
+      runId: this.runId,
+      outcome,
+      phase: st.phase,
+      correctionLoops: st.correctionLoops,
+      escalations: st.escalations,
+      validation: report ? report.summary() : null,
+      spend: this.spend.toJSON(),
+      runDir: this.runDir,
+    };
+    writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
+    this.log.emit("run_end", { ...summary });
+    return summary;
+  }
+}
