@@ -46,3 +46,34 @@ cmd = "bun test"
   expect(cfg.budget.maxSubscriptionCalls).toEqual({ codex: 3, claude: 3 });
   expect(cfg.gates).toEqual([{ name: "testes", cmd: "bun test" }]);
 });
+
+test("[observability] ausente → default desligado", async () => {
+  const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(cfg.observability).toEqual({
+    enabled: false,
+    provider: "langfuse",
+    hostEnv: "LANGFUSE_HOST",
+    publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
+    secretKeyEnv: "LANGFUSE_SECRET_KEY",
+  });
+});
+
+test("[observability] lido do toml; [budget] warn_* chega no budget", async () => {
+  const cfg = await loadConfig(
+    withToml(`
+[models]
+main = "m"
+[budget]
+warn_usd = 0.3
+warn_tokens = 180000
+[observability]
+enabled = true
+host_env = "LF_HOST"
+`),
+  );
+  expect(cfg.observability.enabled).toBe(true);
+  expect(cfg.observability.hostEnv).toBe("LF_HOST");
+  expect(cfg.observability.provider).toBe("langfuse"); // default preservado
+  expect(cfg.budget.warnUsd).toBe(0.3);
+  expect(cfg.budget.warnTokens).toBe(180000);
+});

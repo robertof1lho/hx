@@ -20,6 +20,14 @@ const DEFAULT_ALLOW = [
   "cat",
 ];
 
+const DEFAULT_OBSERVABILITY = {
+  enabled: false,
+  provider: "langfuse",
+  hostEnv: "LANGFUSE_HOST",
+  publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
+  secretKeyEnv: "LANGFUSE_SECRET_KEY",
+} as const;
+
 const BUDGET_KEYS: (keyof Budget)[] = [
   "maxUsd",
   "maxTokens",
@@ -30,6 +38,8 @@ const BUDGET_KEYS: (keyof Budget)[] = [
   "maxModelEscalations",
   "maxSubagentDepth",
   "maxSubscriptionCalls",
+  "warnUsd",
+  "warnTokens",
 ];
 
 export interface Config {
@@ -42,6 +52,13 @@ export interface Config {
   gates: GateSpec[];
   allowCommands: string[];
   reviewEnabled: boolean;
+  observability: {
+    enabled: boolean;
+    provider: string;
+    hostEnv: string;
+    publicKeyEnv: string;
+    secretKeyEnv: string;
+  };
   agentsDir: string;
   skillsDirs: string[];
   runsDir: string;
@@ -56,6 +73,13 @@ interface RawConfig {
   budget?: Record<string, unknown>;
   validation?: { gates?: GateSpec[]; review_enabled?: boolean };
   tools?: { allow_commands?: string[] };
+  observability?: {
+    enabled?: boolean;
+    provider?: string;
+    host_env?: string;
+    public_key_env?: string;
+    secret_key_env?: string;
+  };
 }
 
 function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
@@ -92,6 +116,13 @@ export async function loadConfig(root = "."): Promise<Config> {
     gates: raw.validation?.gates ?? [],
     allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
     reviewEnabled: raw.validation?.review_enabled ?? true,
+    observability: {
+      enabled: raw.observability?.enabled ?? DEFAULT_OBSERVABILITY.enabled,
+      provider: raw.observability?.provider ?? DEFAULT_OBSERVABILITY.provider,
+      hostEnv: raw.observability?.host_env ?? DEFAULT_OBSERVABILITY.hostEnv,
+      publicKeyEnv: raw.observability?.public_key_env ?? DEFAULT_OBSERVABILITY.publicKeyEnv,
+      secretKeyEnv: raw.observability?.secret_key_env ?? DEFAULT_OBSERVABILITY.secretKeyEnv,
+    },
     agentsDir: join(abs, ".ai/agents"),
     skillsDirs: [join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
