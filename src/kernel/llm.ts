@@ -90,7 +90,7 @@ export class LLMClient {
   ): Promise<LLMReply> {
     const m = model ?? this.defaultModel;
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
-    if (tools && tools.length) body.tools = tools;
+    if (tools?.length) body.tools = tools;
     if (onChunk) {
       body.stream = true;
       body.stream_options = { include_usage: true };

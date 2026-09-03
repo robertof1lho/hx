@@ -1,0 +1,68 @@
+import type { ToolSchema } from "../kernel/llm.ts";
+
+export interface Tool {
+  readonly name: string;
+  readonly description: string;
+  readonly parameters: Record<string, unknown>;
+  readonly fn: (args: Record<string, unknown>) => string | Promise<string>;
+  readonly mutates?: boolean;
+  readonly dangerous?: boolean;
+}
+
+function schemaOf(t: Tool): ToolSchema {
+  return {
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.parameters },
+  };
+}
+
+export class ToolRegistry {
+  private readonly tools = new Map<string, Tool>();
+
+  constructor(tools: Tool[] = []) {
+    for (const t of tools) this.tools.set(t.name, t);
+  }
+
+  add(tool: Tool): void {
+    this.tools.set(tool.name, tool);
+  }
+
+  get(name: string): Tool | undefined {
+    return this.tools.get(name);
+  }
+
+  subset(names: string[]): ToolRegistry {
+    const missing = names.filter((n) => !this.tools.has(n));
+    if (missing.length) {
+      throw new Error(`ferramentas inexistentes: ${JSON.stringify(missing)}`);
+    }
+    return new ToolRegistry(names.map((n) => this.tools.get(n) as Tool));
+  }
+
+  names(): string[] {
+    return [...this.tools.keys()].sort();
+  }
+
+  schemas(): ToolSchema[] {
+    return this.names().map((n) => schemaOf(this.tools.get(n) as Tool));
+  }
+
+  async call(name: string, args: string | Record<string, unknown>): Promise<string> {
+    const tool = this.tools.get(name);
+    if (!tool) {
+      return `ERRO: ferramenta desconhecida '${name}'. Disponíveis: ${JSON.stringify(this.names())}`;
+    }
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = typeof args === "string" ? JSON.parse(args) : args;
+    } catch (e) {
+      return `ERRO: argumentos não são JSON válido (${String(e)})`;
+    }
+    try {
+      return String(await tool.fn(parsed));
+    } catch (e) {
+      const kind = e instanceof Error ? e.name : "Error";
+      return `ERRO ao executar '${name}': ${kind}: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+}
