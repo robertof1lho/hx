@@ -5,9 +5,11 @@ import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
 import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
+import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
+import { LangfuseExporter } from "../observability/langfuse.ts";
 import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -54,12 +56,18 @@ export class Orchestrator {
   registry: ToolRegistry;
   private skillsToolsList: Tool[] = [];
 
-  constructor(cfg: Config, opts: { yolo?: boolean; echo?: boolean } = {}) {
+  constructor(
+    cfg: Config,
+    opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
+  ) {
     this.cfg = cfg;
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
     this.runId = `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
     this.runDir = join(cfg.runsDir, this.runId);
-    this.log = new EventLog(this.runDir, { echo: opts.echo ?? true });
+    this.log = new EventLog(this.runDir, {
+      echo: opts.echo ?? true,
+      subscribers: opts.subscribers ?? [],
+    });
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
@@ -74,6 +82,17 @@ export class Orchestrator {
     this.profiles = loadProfiles(cfg.agentsDir);
     this.registry = new ToolRegistry();
     this.rebuildRegistry();
+  }
+
+  static async create(
+    cfg: Config,
+    opts: { yolo?: boolean; echo?: boolean } = {},
+  ): Promise<Orchestrator> {
+    const subscribers: EventSubscriber[] = [];
+    if (cfg.observability.enabled) {
+      subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
+    }
+    return new Orchestrator(cfg, { ...opts, subscribers });
   }
 
   // ---------- fiação ----------

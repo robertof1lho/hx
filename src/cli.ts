@@ -37,7 +37,7 @@ if (cmd === "check") {
   process.exit(rep.passed ? 0 : 1);
 } else if (cmd === "doctor") {
   const cfg = await loadConfig(root);
-  const orch = new Orchestrator(cfg, { echo: false });
+  const orch = await Orchestrator.create(cfg, { echo: false });
   console.log(`projeto:   ${cfg.projectRoot}`);
   console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
   console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
@@ -46,7 +46,17 @@ if (cmd === "check") {
   console.log(`tools:     ${orch.registry.names().join(", ")}`);
   console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
   console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
-  console.log(`quota:     ${JSON.stringify(cfg.quota)}`);
+  const obs = cfg.observability;
+  console.log(
+    `observabilidade: ${obs.provider} (${obs.enabled ? `ligada → $${obs.hostEnv}` : "desligada"})`,
+  );
+  console.log(
+    `cota:      ${
+      Object.entries(cfg.quota)
+        .map(([g, p]) => `${g}→${p}`)
+        .join(", ") || "(nenhuma)"
+    }`,
+  );
   try {
     const key = process.env[cfg.llm.apiKeyEnv] ?? "";
     const r = await fetch(`${cfg.llm.baseUrl}/models`, {
@@ -67,7 +77,8 @@ if (cmd === "check") {
   const budgetFlag = flag("--budget-usd");
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
-  const summary = await new Orchestrator(cfg).run(task);
+  const orch = await Orchestrator.create(cfg);
+  const summary = await orch.run(task);
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   process.exit(summary.outcome === "completed" ? 0 : 1);
 } else {
