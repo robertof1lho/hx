@@ -1,30 +1,40 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_end_to_end_fake_llm.py
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 
-function projeto(): string {
+function projeto(
+  o: {
+    models?: string;
+    reviewerModel?: string;
+    reviewerMaxIter?: number;
+    budget?: string;
+    gateCmd?: string;
+  } = {},
+): string {
   const d = mkdtempSync(join(tmpdir(), "hx-e2e-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
-  for (const [name, tools] of [
-    ["main", "write_file, read_file"],
-    ["reviewer", "read_file"],
-  ] as const) {
-    writeFileSync(
-      join(d, ".ai", "agents", `${name}.md`),
-      `---\nname: ${name}\ndescription: d\ntools: ${tools}\n---\nprompt de ${name}\n`,
-    );
-  }
+  writeFileSync(
+    join(d, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\ntools: write_file, read_file\n---\nprompt de main\n",
+  );
+  const revExtra =
+    (o.reviewerModel ? `model: ${o.reviewerModel}\n` : "") +
+    (o.reviewerMaxIter ? `max_iterations: ${o.reviewerMaxIter}\n` : "");
+  writeFileSync(
+    join(d, ".ai", "agents", "reviewer.md"),
+    `---\nname: reviewer\ndescription: d\ntools: read_file\n${revExtra}---\nprompt de reviewer\n`,
+  );
+  const models = o.models ?? 'main = "fake/coder"\nreviewer = "fake/reviewer"';
+  const budget = o.budget ?? "max_correction_loops = 2";
+  const gateCmd = o.gateCmd ?? "test -f feito.txt";
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n' +
-      "[budget]\nmax_correction_loops = 2\n" +
-      "[validation]\nreview_enabled = true\n" +
-      '[[validation.gates]]\nname = "testes"\ncmd = "test -f feito.txt"\n',
+    `[models]\n${models}\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "${gateCmd}"\n`,
   );
   return d;
 }
@@ -53,6 +63,15 @@ class FakeLLM {
   }
 }
 
+function orchWith(dir: string, fake: FakeLLM): Promise<Orchestrator> {
+  return loadConfig(dir).then((cfg) => {
+    const orch = new Orchestrator(cfg, { echo: false });
+    orch.llm = fake as never;
+    orch.rebuildRegistry();
+    return orch;
+  });
+}
+
 test("ciclo completo: implementa, falha o portão, corrige, é aprovado (A1,A3,A7)", async () => {
   const dir = projeto();
   const fake = new FakeLLM([
@@ -62,9 +81,7 @@ test("ciclo completo: implementa, falha o portão, corrige, é aprovado (A1,A3,A
     reply({ content: "corrigido" }),
     reply({ content: "APROVADO\nnada a apontar" }),
   ]);
-  const orch = new Orchestrator(await loadConfig(dir), { echo: false });
-  orch.llm = fake as never;
-  orch.rebuildRegistry();
+  const orch = await orchWith(dir, fake);
   const s = await orch.run("crie feito.txt");
   expect(s.outcome).toBe("completed");
   expect(s.correctionLoops).toBe(1);
@@ -87,4 +104,46 @@ test("orçamento estoura e a execução para sem gastar mais (A4)", async () => 
   const s = await orch.run("loop infinito");
   expect(s.outcome).toBe("halted_budget");
   expect(s.spend.llmCalls as number).toBeLessThanOrEqual(5);
+});
+
+test("reviewer='' no config cai no model: do perfil, não manda '' ao proxy (A7)", async () => {
+  const dir = projeto({
+    models: 'main = "fake/coder"\nreviewer = ""',
+    reviewerModel: "fake/reviewer",
+    gateCmd: "true",
+  });
+  const fake = new FakeLLM([reply({ content: "implementei" }), reply({ content: "APROVADO\nok" })]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  expect(s.outcome).toBe("completed");
+  expect(fake.modelsUsed).toContain("fake/reviewer");
+  expect(fake.modelsUsed).not.toContain("");
+});
+
+test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003", async () => {
+  const dir = projeto({ gateCmd: "true", reviewerMaxIter: 1 });
+  const fake = new FakeLLM([
+    reply({ content: "implementei" }),
+    reply({ toolCalls: [tc("r", "read_file", { path: "config.toml" })] }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  expect(s.outcome).toBe("completed");
+  expect(s.correctionLoops).toBe(0);
+  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"review_inconclusive"');
+});
+
+test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections (A5)", async () => {
+  const dir = projeto({
+    models: 'main = "fake/coder"\nstrong = "fake/strong"\nreviewer = "fake/reviewer"',
+    budget: "max_correction_loops = 0\nmax_model_escalations = 1",
+    gateCmd: "false",
+  });
+  const fake = new FakeLLM([reply({ content: "impl" }), reply({ content: "impl2" })]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  expect(s.outcome).toBe("halted_max_corrections");
+  expect(s.escalations).toBe(1);
+  expect(fake.modelsUsed).toContain("fake/strong");
 });

@@ -8,8 +8,9 @@ import type { Tool } from "./registry.ts";
 const MAX_READ_CHARS = 40_000;
 const SKIP_NAMES = new Set([".git", "__pycache__", ".venv", "node_modules"]);
 
-// equivalente a str.splitlines() do Python: sem string vazia no fim.
+// equivalente a str.splitlines() do Python: "" → [], sem string vazia no fim.
 function splitLines(text: string): string[] {
+  if (text === "") return [];
   const parts = text.split(/\r\n|\r|\n/);
   if (parts.length > 1 && parts[parts.length - 1] === "") parts.pop();
   return parts;
@@ -34,8 +35,11 @@ export class Sandbox {
   }
 
   resolve(rel: string): string {
-    const candidate = posix.normalize(posix.join(this.root, rel));
-    const rootNorm = posix.normalize(this.root);
+    // a contenção é feita com string posix pura; no Windows a raiz vem com "\",
+    // e um segmento "..\x" não é o token posix "..", então escaparia a checagem.
+    // Normaliza as duas pontas para "/" antes de comparar.
+    const rootNorm = posix.normalize(this.root.replace(/\\/g, "/"));
+    const candidate = posix.normalize(posix.join(rootNorm, rel.replace(/\\/g, "/")));
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {
       throw new Error(`caminho fora do sandbox: ${rel}`);
     }
@@ -43,7 +47,7 @@ export class Sandbox {
   }
 
   relative(absolute: string): string {
-    return posix.relative(this.root, absolute);
+    return posix.relative(this.root.replace(/\\/g, "/"), absolute.replace(/\\/g, "/"));
   }
 }
 
@@ -82,7 +86,9 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const n = oldText === "" ? 0 : src.split(oldText).length - 1;
     if (n === 0) return "ERRO: 'old' não encontrado. Leia o arquivo antes de editar.";
     if (n > 1) return `ERRO: 'old' aparece ${n} vezes; inclua mais contexto para torná-lo único.`;
-    ops.writeText(p, src.replace(oldText, newText));
+    // splice por índice: substituição literal (String.replace interpreta `$&`, `$1`…).
+    const at = src.indexOf(oldText);
+    ops.writeText(p, src.slice(0, at) + newText + src.slice(at + oldText.length));
     return `ok: ${path} editado`;
   };
 

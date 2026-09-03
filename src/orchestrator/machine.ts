@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Config } from "../config.ts";
 import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
 import { EventLog } from "../kernel/events.ts";
-import { LLMClient } from "../kernel/llm.ts";
+import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
@@ -222,6 +222,10 @@ export class Orchestrator {
           this.log.emit("budget_stop", { limit: e.limit });
           return this.finish(st, "halted_budget", report);
         }
+        if (e instanceof LLMError) {
+          this.log.emit("llm_error", { message: e.message });
+          return this.finish(st, "halted_llm_error", report);
+        }
         throw e;
       } finally {
         this.checkpoint(st);
@@ -232,7 +236,9 @@ export class Orchestrator {
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {
     const base = this.profiles.reviewer;
     if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
-    const model = this.cfg.models.reviewer ?? base.model;
+    // `||` e não `??`: config.toml traz `reviewer = ""` de propósito (usar o
+    // `model:` do próprio perfil, ADR-0013). `??` não cai em string vazia.
+    const model = this.cfg.models.reviewer || base.model;
     const profile = this.withEagerSkills({ ...base, model });
     const child = this.runnerFor(profile, 1, 0.5);
     const subset =

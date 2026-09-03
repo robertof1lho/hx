@@ -7,9 +7,25 @@ import { runGates } from "./validation/gates.ts";
 
 const [, , cmd, ...rest] = process.argv;
 
+const VALUE_FLAGS = new Set(["--root", "--budget-usd"]);
+
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
   return i >= 0 ? rest[i + 1] : undefined;
+}
+
+// primeiro argumento posicional, pulando flags E o valor das flags que têm valor.
+function positional(): string | undefined {
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    if (a === undefined) continue;
+    if (a.startsWith("--")) {
+      if (VALUE_FLAGS.has(a)) i += 1;
+      continue;
+    }
+    return a;
+  }
+  return undefined;
 }
 
 const root = flag("--root") ?? ".";
@@ -42,7 +58,7 @@ if (cmd === "check") {
     console.log(`proxy:     inacessível — ${String(e)}`);
   }
 } else if (cmd === "run") {
-  const task = rest.find((a) => !a.startsWith("--") && a !== root);
+  const task = positional();
   if (!task) {
     console.error('uso: hx run "<tarefa>"');
     process.exit(2);

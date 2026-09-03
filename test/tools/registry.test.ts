@@ -21,6 +21,28 @@ test("call: ferramenta desconhecida vira ERRO, nao throw", async () => {
   expect(await r.call("nada", {})).toMatch(/ERRO: ferramenta desconhecida/);
 });
 
+test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () => {
+  const r = new ToolRegistry();
+  let chamou = false;
+  r.add({
+    ...echo,
+    fn: () => {
+      chamou = true;
+      return "x";
+    },
+  });
+  const out = await r.call("echo", {});
+  expect(out).toMatch(/^ERRO: argumentos inválidos para 'echo'/);
+  expect(out).toContain("x"); // nomeia a chave que falta
+  expect(chamou).toBe(false);
+});
+
+test("call: argumento não-objeto vira ERRO", async () => {
+  const r = new ToolRegistry();
+  r.add(echo);
+  expect(await r.call("echo", "[1,2]")).toMatch(/esperava um objeto JSON/);
+});
+
 test("call: excecao da fn vira ERRO de retorno", async () => {
   const r = new ToolRegistry();
   r.add({

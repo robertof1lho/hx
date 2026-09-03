@@ -62,7 +62,7 @@ export class AgentLoop {
     ];
     this.messages = messages;
     const schemas = tools.schemas();
-    const model = profile.model ?? this.llm.defaultModel ?? null;
+    const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
     this.log.emit("agent_start", {
       agent: profile.name,
       depth: this.depth,
@@ -86,7 +86,7 @@ export class AgentLoop {
         throw e;
       }
 
-      const rep = await this.llm.complete(messages, schemas, profile.model ?? null);
+      const rep = await this.llm.complete(messages, schemas, profile.model || null);
       this.spend.addLlm(rep.usage);
       if (rep.provider) this.spend.bumpSubscription(rep.provider);
       this.log.emit("llm_call", {

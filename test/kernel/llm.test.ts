@@ -114,6 +114,21 @@ test("streaming: onChunk recebe deltas e reply final igual", async () => {
   expect(got.join("")).toBe("Oi mundo");
   expect(r.content).toBe("Oi mundo");
   expect(r.usage.inputTokens).toBe(10);
+  expect(r.usage.outputTokens).toBe(3); // usa o usage real do chunk final, não estima
+});
+
+test("streaming: usage:{} vazio ainda estima outputTokens (não é 0)", async () => {
+  const s = fakeServer(
+    () =>
+      new Response(
+        `data: ${JSON.stringify({ choices: [{ delta: { content: "abcd".repeat(10) } }], usage: {} })}\n\ndata: [DONE]\n\n`,
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  s.stop();
+  expect(r.usage.outputTokens).toBe(10); // {} não conta como "veio usage"
 });
 
 test("streaming sem usage estima outputTokens", async () => {

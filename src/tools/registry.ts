@@ -1,3 +1,4 @@
+// paridade: reference/harness/tools/__init__.py
 import type { ToolSchema } from "../kernel/llm.ts";
 
 export interface Tool {
@@ -57,6 +58,18 @@ export class ToolRegistry {
       parsed = typeof args === "string" ? JSON.parse(args) : args;
     } catch (e) {
       return `ERRO: argumentos não são JSON válido (${String(e)})`;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return `ERRO: argumentos inválidos para '${name}': esperava um objeto JSON`;
+    }
+    // valida o mínimo do schema: chaves obrigatórias presentes (equivale ao
+    // TypeError de `fn(**args)` no Python quando falta um parâmetro).
+    const req = (tool.parameters as { required?: unknown }).required;
+    if (Array.isArray(req)) {
+      const missing = req.filter((k) => typeof k === "string" && !(k in parsed));
+      if (missing.length) {
+        return `ERRO: argumentos inválidos para '${name}': faltam ${JSON.stringify(missing)}`;
+      }
     }
     try {
       return String(await tool.fn(parsed));

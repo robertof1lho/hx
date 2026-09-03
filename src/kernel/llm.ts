@@ -1,3 +1,4 @@
+// paridade: reference/harness/kernel/llm.py
 import type { Usage } from "./budget.ts";
 
 export class LLMError extends Error {
@@ -73,7 +74,7 @@ export class LLMClient {
   readonly timeout: number;
 
   constructor(opts: LLMClientOpts = {}) {
-    this.baseUrl = opts.baseUrl ?? "http://127.0.0.1:8317/v1";
+    this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
     this.apiKey = opts.apiKey ?? "";
     this.defaultModel = opts.defaultModel ?? "gpt-5.5";
     this.prices = opts.prices ?? {};
@@ -88,7 +89,7 @@ export class LLMClient {
     model: string | null = null,
     onChunk: ((delta: string) => void) | null = null,
   ): Promise<LLMReply> {
-    const m = model ?? this.defaultModel;
+    const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
     if (tools?.length) body.tools = tools;
     if (onChunk) {
@@ -140,7 +141,8 @@ export class LLMClient {
     if (!reader) throw new LLMError("resposta de streaming sem corpo");
     const decoder = new TextDecoder();
     let buf = "";
-    for (;;) {
+    let streamDone = false;
+    while (!streamDone) {
       const { done, value } = await reader.read();
       if (done) break;
       buf += decoder.decode(value, { stream: true });
@@ -150,14 +152,18 @@ export class LLMClient {
         const t = line.trim();
         if (!t.startsWith("data: ")) continue;
         const data = t.slice(6);
-        if (data === "[DONE]") continue;
+        if (data === "[DONE]") {
+          streamDone = true;
+          break;
+        }
         let chunk: RawPayload;
         try {
           chunk = JSON.parse(data) as RawPayload;
         } catch {
           continue;
         }
-        if (chunk.usage) usage = chunk.usage;
+        // objeto `usage` vazio não conta como "veio usage" (em JS `{}` é truthy)
+        if (chunk.usage && Object.keys(chunk.usage).length > 0) usage = chunk.usage;
         const delta = chunk.choices?.[0]?.delta ?? {};
         if (delta.content) {
           parts.push(delta.content);

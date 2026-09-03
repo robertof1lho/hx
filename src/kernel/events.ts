@@ -1,3 +1,4 @@
+// paridade: reference/harness/kernel/events.py
 import { appendFileSync, mkdirSync } from "node:fs";
 import { basename } from "node:path";
 
