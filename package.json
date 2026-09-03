@@ -7,7 +7,7 @@
     "hx": "src/cli.ts"
   },
   "scripts": {
-    "check": "bun test --pass-with-no-tests && tsc --noEmit && biome check src test",
+    "check": "bun test && tsc --noEmit && biome check src test",
     "lint": "biome check src test",
     "fmt": "biome format --write src test"
   },
