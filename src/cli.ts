@@ -1,0 +1,60 @@
+#!/usr/bin/env bun
+// paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
+// hx run "<task>" [--root .] [--budget-usd N] [--no-review] · hx check · hx doctor
+import { loadConfig } from "./config.ts";
+import { Orchestrator } from "./orchestrator/machine.ts";
+import { runGates } from "./validation/gates.ts";
+
+const [, , cmd, ...rest] = process.argv;
+
+function flag(name: string): string | undefined {
+  const i = rest.indexOf(name);
+  return i >= 0 ? rest[i + 1] : undefined;
+}
+
+const root = flag("--root") ?? ".";
+
+if (cmd === "check") {
+  const cfg = await loadConfig(root);
+  const rep = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false });
+  console.log(rep.summary());
+  process.exit(rep.passed ? 0 : 1);
+} else if (cmd === "doctor") {
+  const cfg = await loadConfig(root);
+  const orch = new Orchestrator(cfg, { echo: false });
+  console.log(`projeto:   ${cfg.projectRoot}`);
+  console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
+  console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
+  console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
+  console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
+  console.log(`tools:     ${orch.registry.names().join(", ")}`);
+  console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
+  console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
+  console.log(`quota:     ${JSON.stringify(cfg.quota)}`);
+  try {
+    const key = process.env[cfg.llm.apiKeyEnv] ?? "";
+    const r = await fetch(`${cfg.llm.baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(2000),
+    });
+    console.log(`proxy:     ${r.ok ? `OK (${r.status})` : `HTTP ${r.status}`}`);
+  } catch (e) {
+    console.log(`proxy:     inacessível — ${String(e)}`);
+  }
+} else if (cmd === "run") {
+  const task = rest.find((a) => !a.startsWith("--") && a !== root);
+  if (!task) {
+    console.error('uso: hx run "<tarefa>"');
+    process.exit(2);
+  }
+  const cfg = await loadConfig(root);
+  const budgetFlag = flag("--budget-usd");
+  if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
+  if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
+  const summary = await new Orchestrator(cfg).run(task);
+  console.log(`\n${JSON.stringify(summary, null, 2)}`);
+  process.exit(summary.outcome === "completed" ? 0 : 1);
+} else {
+  console.error("uso: hx run | check | doctor");
+  process.exit(2);
+}

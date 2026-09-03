@@ -4,6 +4,11 @@
 > "fechadas") ou novas são identificadas. Origem: comparação com Pi (pi.dev) e com
 > o curso "Building a Coding Agent From Scratch" (decodingai.com, Paul Iusztin).
 
+> **Em espera (2026-09-02):** a fila de specs 0004–0007 (higiene de contexto, MCP,
+> plugins, memória de longo prazo) fica pausada até a reescrita em TypeScript
+> (ADR-0015 / SPEC-0005..0009) alcançar paridade com o `reference/` Python.
+> Retomar como Fases 6+.
+
 ## Fechadas
 
 | Lacuna | Como foi fechada | Onde |

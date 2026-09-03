@@ -1,6 +1,6 @@
 # ADR-0012: Modo interativo (TUI de terminal)
 
-- **Status:** aceito
+- **Status:** substituído por SPEC-0005 (Bun é async-nativo; a decisão threads-vs-asyncio deixou de existir)
 - **Data:** 2026-09-01
 
 ## Contexto

@@ -50,29 +50,25 @@ warn_tokens = 180000
 max_subscription_calls = { codex = 300, claude = 150, gemini = 300 }
 
 [tools]
-allow_commands = ["pytest", "python -m pytest", "ruff", "mypy",
+allow_commands = ["bun test", "bun x tsc", "bun x biome",
                   "git status", "git diff", "git add", "ls", "cat"]
 
 [validation]
 review_enabled = true
 
 # Ordem importa: barato e rápido primeiro. Para no primeiro que falhar.
+# Reescrita TS (SPEC-0005): os portões rodam a toolchain Bun.
 [[validation.gates]]
-name = "sintaxe"
-cmd  = "python -m compileall -q harness"
+name = "tipos"
+cmd  = "bun x tsc --noEmit"
 
 [[validation.gates]]
 name = "lint"
-cmd  = "ruff check ."
-
-[[validation.gates]]
-name = "tipos"
-cmd  = "mypy harness"
-enabled = false   # ligue quando a base estiver anotada
+cmd  = "bun x biome check src test"
 
 [[validation.gates]]
 name = "testes"
-cmd  = "python -m pytest -q"
+cmd  = "bun test"
 
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
 # input_tokens da última chamada ultrapassa o teto abaixo.
