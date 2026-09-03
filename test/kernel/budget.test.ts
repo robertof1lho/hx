@@ -57,3 +57,34 @@ test("int no maxSubscriptionCalls vira _default", () => {
   expect(b.maxSubscriptionCalls).toEqual({ _default: 3 });
   expect(capFor(b, "qualquer")).toBe(3);
 });
+
+test("warnings: só limites ligados e já cruzados, com >=", () => {
+  const b = defaultBudget({ warnUsd: 0.1, warnTokens: 1000 });
+  const s = new Spend();
+  s.addLlm(U(400, 100, 0.05)); // usd 0.05, tokens 500
+  expect(s.warnings(b)).toEqual([]);
+  s.addLlm(U(400, 100, 0.05)); // usd 0.10, tokens 1000 — cruza os dois (>=)
+  expect(s.warnings(b).sort()).toEqual(["warnTokens", "warnUsd"]);
+});
+
+test("warnings: limiar 0 fica desligado mesmo com gasto alto", () => {
+  const b = defaultBudget({ warnUsd: 0, warnTokens: 0 });
+  const s = new Spend();
+  s.addLlm(U(999_999, 999_999, 999));
+  expect(s.warnings(b)).toEqual([]);
+});
+
+test("warnings não altera o circuit breaker (check)", () => {
+  const b = defaultBudget({ warnUsd: 0.01, maxUsd: 1 });
+  const s = new Spend();
+  s.addLlm(U(10, 10, 0.5));
+  expect(s.warnings(b)).toEqual(["warnUsd"]);
+  expect(() => s.check(b)).not.toThrow(); // 0.5 < maxUsd 1
+});
+
+test("childBudget escala warnUsd e warnTokens", () => {
+  const parent = defaultBudget({ warnUsd: 0.3, warnTokens: 1000 });
+  const child = childBudget(parent, 0.5);
+  expect(child.warnUsd).toBeCloseTo(0.15);
+  expect(child.warnTokens).toBe(500);
+});
