@@ -1,0 +1,48 @@
+import { expect, test } from "bun:test";
+// paridade: reference/tests/test_config_spec0002.py (subconjunto)
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../src/config.ts";
+
+function withToml(body: string): string {
+  const d = mkdtempSync(join(tmpdir(), "hx-cfg-"));
+  writeFileSync(join(d, "config.toml"), body);
+  return d;
+}
+
+test("defaults quando o toml é mínimo", async () => {
+  const cfg = await loadConfig(withToml('[models]\nmain = "gpt-5.5"\n'));
+  expect(cfg.models.main).toBe("gpt-5.5");
+  expect(cfg.llm.baseUrl).toBe("http://127.0.0.1:8317/v1");
+  expect(cfg.llm.apiKeyEnv).toBe("HX_PROXY_KEY");
+  expect(cfg.budget.maxUsd).toBe(0.5);
+  expect(cfg.reviewEnabled).toBe(true);
+});
+
+test("lê [llm], [prices], [quota], [budget], [[validation.gates]]", async () => {
+  const cfg = await loadConfig(
+    withToml(`
+[llm]
+base_url = "http://localhost:9999/v1"
+[models]
+main = "gpt-5.5"
+[prices]
+"gpt-5.5" = { input = 1.25, output = 10.0 }
+[quota]
+"gpt-*" = "codex"
+[budget]
+max_usd = 0.2
+max_subscription_calls = { codex = 3, claude = 3 }
+[[validation.gates]]
+name = "testes"
+cmd = "bun test"
+`),
+  );
+  expect(cfg.llm.baseUrl).toBe("http://localhost:9999/v1");
+  expect(cfg.prices["gpt-5.5"]).toEqual({ input: 1.25, output: 10 });
+  expect(cfg.quota).toEqual({ "gpt-*": "codex" });
+  expect(cfg.budget.maxUsd).toBe(0.2);
+  expect(cfg.budget.maxSubscriptionCalls).toEqual({ codex: 3, claude: 3 });
+  expect(cfg.gates).toEqual([{ name: "testes", cmd: "bun test" }]);
+});
