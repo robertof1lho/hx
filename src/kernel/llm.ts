@@ -1,5 +1,7 @@
 // paridade: reference/harness/kernel/llm.py
 import type { Usage } from "./budget.ts";
+import { providerFor } from "./quota.ts";
+export { providerFor };
 
 export class LLMError extends Error {
   constructor(message: string) {
@@ -31,13 +33,6 @@ export interface LLMReply {
   raw: unknown;
   usage: Usage;
   provider: string | null;
-}
-
-export function providerFor(model: string, quotaMap: Record<string, string>): string | null {
-  for (const [pattern, provider] of Object.entries(quotaMap)) {
-    if (new Bun.Glob(pattern).match(model)) return provider;
-  }
-  return null;
 }
 
 export interface LLMClientOpts {
