@@ -64,8 +64,8 @@ export class LangfuseExporter {
     const obs = cfg.observability;
     let mod: { Langfuse: new (o: Record<string, unknown>) => LangfuseClient };
     try {
-      // @ts-expect-error pacote opcional, resolvido em runtime
-      mod = (await import("langfuse")) as unknown as typeof mod;
+      const spec = "langfuse";
+      mod = (await import(spec)) as unknown as typeof mod;
     } catch {
       throw new Error(
         "[observability] pacote 'langfuse' não instalado — rode: bun add --optional langfuse",

@@ -1,15 +1,33 @@
 // paridade: reference/tests/test_observability.py
 import { expect, test } from "bun:test";
-import { type LangfuseClient, LangfuseExporter } from "../../src/observability/langfuse.ts";
+import {
+  type LangfuseClient,
+  LangfuseExporter,
+  type LangfuseTrace,
+} from "../../src/observability/langfuse.ts";
+
+type TraceArgs = Parameters<LangfuseClient["trace"]>[0];
+type GenArgs = Parameters<LangfuseTrace["generation"]>[0];
+type UpdateArgs = Parameters<LangfuseTrace["update"]>[0];
 
 function fakeClient() {
   const calls: string[] = [];
-  const trace = {
-    generation: (a: { name: string; model: string }) => calls.push(`gen:${a.name}:${a.model}`),
-    update: (a: { output?: unknown }) => calls.push(`update:${String(a.output)}`),
+  const traceArgs: TraceArgs[] = [];
+  const genArgs: GenArgs[] = [];
+  const updateArgs: UpdateArgs[] = [];
+  const trace: LangfuseTrace = {
+    generation: (a) => {
+      genArgs.push(a);
+      calls.push(`gen:${a.name}:${a.model}`);
+    },
+    update: (a) => {
+      updateArgs.push(a);
+      calls.push(`update:${String(a.output)}`);
+    },
   };
   const client: LangfuseClient = {
     trace: (a) => {
+      traceArgs.push(a);
       calls.push(`trace:${String(a.input)}`);
       return trace;
     },
@@ -17,7 +35,7 @@ function fakeClient() {
       calls.push("flush");
     },
   };
-  return { client, calls };
+  return { client, calls, traceArgs, genArgs, updateArgs };
 }
 
 test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
@@ -36,6 +54,37 @@ test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
   });
   sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: { usd: 0.001 } });
   expect(calls).toEqual(["trace:faça X", "gen:main#2:m", "update:completed", "flush"]);
+});
+
+test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update", () => {
+  const { client, traceArgs, genArgs, updateArgs } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "run_start", runId: "r1", task: "faça X" });
+  sub({
+    kind: "llm_call",
+    runId: "r1",
+    agent: "main",
+    iteration: 2,
+    model: "m",
+    inTokens: 100,
+    outTokens: 20,
+    usd: 0.001,
+  });
+  sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: { usd: 0.001 } });
+
+  expect(traceArgs).toHaveLength(1);
+  expect(traceArgs[0]?.input).toBe("faça X");
+  expect(traceArgs[0]?.metadata).toEqual({ runId: "r1" });
+
+  expect(genArgs).toHaveLength(1);
+  expect(genArgs[0]?.name).toBe("main#2");
+  expect(genArgs[0]?.model).toBe("m");
+  expect(genArgs[0]?.usage).toEqual({ input: 100, output: 20 });
+  expect(genArgs[0]?.metadata).toEqual({ usdEstimado: 0.001 });
+
+  expect(updateArgs).toHaveLength(1);
+  expect(updateArgs[0]?.output).toBe("completed");
+  expect(updateArgs[0]?.metadata).toEqual({ usd: 0.001 });
 });
 
 test("llm_call sem run_start correspondente é ignorado (não lança)", () => {
