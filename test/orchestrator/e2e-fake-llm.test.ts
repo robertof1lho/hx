@@ -14,7 +14,6 @@ function projeto(
     reviewerMaxIter?: number;
     budget?: string;
     gateCmd?: string;
-    prices?: string;
   } = {},
 ): string {
   const d = mkdtempSync(join(tmpdir(), "hx-e2e-"));
@@ -33,10 +32,9 @@ function projeto(
   const models = o.models ?? 'main = "fake/coder"\nreviewer = "fake/reviewer"';
   const budget = o.budget ?? "max_correction_loops = 2";
   const gateCmd = o.gateCmd ?? "test -f feito.txt";
-  const pricesBlock = o.prices ? `[prices]\n${o.prices}\n` : "";
   writeFileSync(
     join(d, "config.toml"),
-    `[models]\n${models}\n[budget]\n${budget}\n${pricesBlock}[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "${gateCmd}"\n`,
+    `[models]\n${models}\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "${gateCmd}"\n`,
   );
   return d;
 }
@@ -137,10 +135,7 @@ test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003"
 });
 
 test("Orchestrator.create com observability desligada roda igual ao construtor (B3, B4)", async () => {
-  const dir = projeto({
-    gateCmd: "true",
-    prices: '"fake/coder" = { input = 1, output = 1 }',
-  });
+  const dir = projeto({ gateCmd: "true" });
   const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
   const cfg = await loadConfig(dir);
   const orch = await Orchestrator.create(cfg, { echo: false });
@@ -148,7 +143,26 @@ test("Orchestrator.create com observability desligada roda igual ao construtor (
   orch.rebuildRegistry();
   const s = await orch.run("x");
   expect(s.outcome).toBe("completed");
-  expect((s.spend.usd as number) > 0).toBe(true);
+  // B4 (custo estimado de [prices]) é coberto em test/kernel/llm.test.ts; aqui o FakeLLM devolve custo fixo
+  expect(s.spend.usd as number).toBeGreaterThanOrEqual(0);
+});
+
+test("construtor repassa opts.subscribers ao EventLog (seam de observabilidade)", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const seen: string[] = [];
+  const spy = (rec: Record<string, unknown>) => {
+    seen.push(String(rec.kind));
+  };
+  const cfg = await loadConfig(dir);
+  const orch = new Orchestrator(cfg, { echo: false, subscribers: [spy] });
+  orch.llm = new FakeLLM([
+    reply({ content: "feito" }),
+    reply({ content: "APROVADO\nok" }),
+  ]) as never;
+  orch.rebuildRegistry();
+  await orch.run("x");
+  expect(seen).toContain("run_start");
+  expect(seen).toContain("run_end");
 });
 
 test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
