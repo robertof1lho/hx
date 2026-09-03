@@ -37,7 +37,10 @@ export class Sandbox {
   resolve(rel: string): string {
     // a contenção é feita com string posix pura; no Windows a raiz vem com "\",
     // e um segmento "..\x" não é o token posix "..", então escaparia a checagem.
-    // Normaliza as duas pontas para "/" antes de comparar.
+    // Normaliza as duas pontas para "/" antes de comparar. DIVERGÊNCIA DELIBERADA
+    // do reference/ Python (que não normaliza "\"): no alvo Windows/Git-Bash é
+    // necessário; o custo é que um nome de arquivo POSIX legítimo com "\" vira
+    // separador. Não "restaurar paridade" aqui.
     const rootNorm = posix.normalize(this.root.replace(/\\/g, "/"));
     const candidate = posix.normalize(posix.join(rootNorm, rel.replace(/\\/g, "/")));
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {

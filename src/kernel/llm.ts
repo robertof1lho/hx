@@ -182,6 +182,8 @@ export class LLMClient {
         }
       }
     }
+    // saímos no [DONE] sem drenar o corpo — libera o socket para reuso.
+    if (streamDone) await reader.cancel().catch(() => {});
 
     const text = parts.join("");
     const calls: ToolCall[] = [...frags.keys()]

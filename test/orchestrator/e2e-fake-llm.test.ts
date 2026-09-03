@@ -134,7 +134,7 @@ test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003"
   expect(events).toContain('"review_inconclusive"');
 });
 
-test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections (A5)", async () => {
+test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
   const dir = projeto({
     models: 'main = "fake/coder"\nstrong = "fake/strong"\nreviewer = "fake/reviewer"',
     budget: "max_correction_loops = 0\nmax_model_escalations = 1",

@@ -66,7 +66,7 @@ export class ToolRegistry {
     // TypeError de `fn(**args)` no Python quando falta um parâmetro).
     const req = (tool.parameters as { required?: unknown }).required;
     if (Array.isArray(req)) {
-      const missing = req.filter((k) => typeof k === "string" && !(k in parsed));
+      const missing = req.filter((k) => typeof k === "string" && !Object.hasOwn(parsed, k));
       if (missing.length) {
         return `ERRO: argumentos inválidos para '${name}': faltam ${JSON.stringify(missing)}`;
       }

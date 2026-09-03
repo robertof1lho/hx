@@ -33,3 +33,28 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("modelos:");
   expect(out).toContain("llm:");
 });
+
+test("hx run: flag antes da tarefa não vira a tarefa; erro de proxy é limpo", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn(
+    [
+      BUN,
+      "run",
+      CLI,
+      "run",
+      "--budget-usd",
+      "0.10",
+      "minha tarefa real",
+      "--root",
+      dir,
+      "--no-review",
+    ],
+    { stdout: "pipe", stderr: "pipe", env: { ...process.env, HX_PROXY_KEY: "invalida" } },
+  );
+  const code = await proc.exited;
+  const out = await new Response(proc.stdout).text();
+  const err = await new Response(proc.stderr).text();
+  expect(code).toBe(1);
+  expect(`${err}${out}`).toContain('"task":"minha tarefa real"'); // #4: não pegou "0.10"
+  expect(out).toContain('"outcome": "halted_llm_error"'); // #6: sem stack crua
+});

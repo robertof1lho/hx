@@ -33,7 +33,7 @@ test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () =>
   });
   const out = await r.call("echo", {});
   expect(out).toMatch(/^ERRO: argumentos inválidos para 'echo'/);
-  expect(out).toContain("x"); // nomeia a chave que falta
+  expect(out).toContain('"x"'); // nomeia a chave que falta
   expect(chamou).toBe(false);
 });
 
