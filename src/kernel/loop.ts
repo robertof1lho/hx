@@ -63,6 +63,7 @@ export class AgentLoop {
     this.messages = messages;
     const schemas = tools.schemas();
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
+    const warned = new Set<string>();
     this.log.emit("agent_start", {
       agent: profile.name,
       depth: this.depth,
@@ -89,6 +90,16 @@ export class AgentLoop {
       const rep = await this.llm.complete(messages, schemas, profile.model || null);
       this.spend.addLlm(rep.usage);
       if (rep.provider) this.spend.bumpSubscription(rep.provider);
+      for (const w of this.spend.warnings(this.budget)) {
+        if (!warned.has(w)) {
+          warned.add(w);
+          this.log.emit("budget_warning", {
+            limit: w,
+            usd: Math.round(this.spend.usd * 1e4) / 1e4,
+            tokens: this.spend.tokens,
+          });
+        }
+      }
       this.log.emit("llm_call", {
         agent: profile.name,
         iteration: i,
