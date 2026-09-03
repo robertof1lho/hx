@@ -6,6 +6,32 @@ dizer que o próprio trabalho está certo.
 
 > Especificação completa: [`docs/spec/SPEC-0001-fiacao-inicial.md`](docs/spec/SPEC-0001-fiacao-inicial.md)
 
+## Reescrita em TypeScript (em andamento)
+
+O harness está sendo portado de Python para TypeScript sobre o runtime **Bun**
+(ADR-0015). A aposta é de ecossistema: TS/Node é onde vivem Claude Code, o Codex
+CLI, o SDK da Anthropic e o Ink.
+
+- **`reference/`** — o Python congelado (`git tag v0-python`): `harness/`, `tests/`,
+  `pyproject.toml`. É a especificação executável do port e roda os 151 testes
+  originais; a paridade se verifica rodando as duas suítes.
+- **`src/`** — a implementação TS. Núcleo com **zero dependência de runtime** (Bun
+  cobre TS, test runner, `Bun.spawn`, `fetch`, import de `.toml`). `ink`+`react`
+  só entram na Fase 4.
+- **`bun run check`** — `bun test && tsc --noEmit && biome check src test`.
+
+A reescrita avança em 5 fases (SPEC-0005..0009), cada uma portando uma spec/ADR e
+passando pelos mesmos critérios de aceitação:
+
+1. **Fase 1 (SPEC-0005)** — corte + núcleo + orquestrador determinístico. ✅
+2. Fase 2 — CLIProxy avançado + observabilidade (SPEC-0002).
+3. Fase 3 — modo agêntico, hooks, operations SSH/container.
+4. Fase 4 — TUI interativa em React Ink (SPEC-0003).
+5. Fase 5 — microcompactação de contexto (ADR-0007).
+
+O `reference/` só é removido quando as 5 fases passam. As specs 0004–0007
+(higiene de contexto, MCP, plugins, memória) ficam **em espera** até lá.
+
 ## Dois modos de orquestração
 
 `hx` tem dois jeitos de rodar uma tarefa, e nenhum é "melhor" — a pesquisa (ADR-0006)

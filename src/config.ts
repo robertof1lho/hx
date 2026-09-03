@@ -1,0 +1,100 @@
+// paridade: reference/harness/config.py (subconjunto da Fase 1)
+// Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { type Budget, defaultBudget } from "./kernel/budget.ts";
+import type { GateSpec } from "./validation/gates.ts";
+
+const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
+const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
+const DEFAULT_ALLOW = [
+  "bun test",
+  "bun x tsc",
+  "bun x biome",
+  "git status",
+  "git diff",
+  "git add",
+  "git commit",
+  "ls",
+  "cat",
+];
+
+const BUDGET_KEYS: (keyof Budget)[] = [
+  "maxUsd",
+  "maxTokens",
+  "maxLlmCalls",
+  "maxWallSeconds",
+  "maxToolCalls",
+  "maxCorrectionLoops",
+  "maxModelEscalations",
+  "maxSubagentDepth",
+  "maxSubscriptionCalls",
+];
+
+export interface Config {
+  projectRoot: string;
+  models: Record<string, string>;
+  budget: Budget;
+  llm: { baseUrl: string; apiKeyEnv: string };
+  prices: Record<string, { input: number; output: number }>;
+  quota: Record<string, string>;
+  gates: GateSpec[];
+  allowCommands: string[];
+  reviewEnabled: boolean;
+  agentsDir: string;
+  skillsDirs: string[];
+  runsDir: string;
+  projectInstructions: string;
+}
+
+interface RawConfig {
+  models?: Record<string, string>;
+  llm?: { base_url?: string; api_key_env?: string };
+  prices?: Record<string, { input: number; output: number }>;
+  quota?: Record<string, string>;
+  budget?: Record<string, unknown>;
+  validation?: { gates?: GateSpec[]; review_enabled?: boolean };
+  tools?: { allow_commands?: string[] };
+}
+
+function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(o).map(([k, v]) => [k.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()), v]),
+  );
+}
+
+function budgetFromToml(table: Record<string, unknown>): Budget {
+  const camel = snakeToCamel(table);
+  const overrides: Record<string, unknown> = {};
+  for (const key of BUDGET_KEYS) {
+    if (key in camel) overrides[key] = camel[key];
+  }
+  return defaultBudget(overrides as Partial<Budget>);
+}
+
+export async function loadConfig(root = "."): Promise<Config> {
+  const abs = resolve(root);
+  const path = join(abs, "config.toml");
+  const raw: RawConfig = existsSync(path)
+    ? ((await import(pathToFileURL(path).href, { with: { type: "toml" } })).default as RawConfig)
+    : {};
+  return {
+    projectRoot: abs,
+    models: raw.models ?? { main: "gpt-5.5" },
+    budget: budgetFromToml(raw.budget ?? {}),
+    llm: {
+      baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
+      apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,
+    },
+    prices: raw.prices ?? {},
+    quota: raw.quota ?? {},
+    gates: raw.validation?.gates ?? [],
+    allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
+    reviewEnabled: raw.validation?.review_enabled ?? true,
+    agentsDir: join(abs, ".ai/agents"),
+    skillsDirs: [join(abs, ".ai/skills")],
+    runsDir: join(abs, ".ai/runs"),
+    projectInstructions: join(abs, ".ai/AGENTS.md"),
+  };
+}

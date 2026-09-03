@@ -1,0 +1,12 @@
+# Fim de linha normalizado: os blobs são LF e o checkout mantém LF em qualquer
+# plataforma. Sem isto, core.autocrlf=true (padrão do Git for Windows) materializa
+# CRLF e o `biome check` (lineEnding=lf) — logo `bun run check` e o portão `lint`
+# — falham num clone limpo. Ver ADR-0015 / SPEC-0005 A9.
+* text=auto eol=lf
+
+# Binários: nunca mexer.
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.pdf binary

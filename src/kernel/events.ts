@@ -1,0 +1,45 @@
+// paridade: reference/harness/kernel/events.py
+import { appendFileSync, mkdirSync } from "node:fs";
+import { basename } from "node:path";
+
+export type EventSubscriber = (rec: Record<string, unknown>) => void;
+
+export class EventLog {
+  readonly runDir: string;
+  readonly runId: string;
+  readonly path: string;
+  echo: boolean;
+  subscribers: EventSubscriber[];
+
+  constructor(runDir: string, opts: { echo?: boolean; subscribers?: EventSubscriber[] } = {}) {
+    this.runDir = runDir;
+    this.runId = basename(runDir);
+    this.path = `${runDir}/events.jsonl`;
+    this.echo = opts.echo ?? true;
+    this.subscribers = opts.subscribers ?? [];
+    mkdirSync(runDir, { recursive: true });
+  }
+
+  emit(kind: string, fields: Record<string, unknown> = {}): void {
+    const rec: Record<string, unknown> = {
+      ts: Math.round(Date.now() / 10) / 100,
+      runId: this.runId,
+      kind,
+      ...fields,
+    };
+    appendFileSync(this.path, `${JSON.stringify(rec)}\n`, "utf8");
+    if (this.echo) {
+      const short = JSON.stringify(fields);
+      process.stdout.write(
+        `  · ${kind}: ${short.length <= 160 ? short : `${short.slice(0, 159)}…`}\n`,
+      );
+    }
+    for (const sub of this.subscribers) {
+      try {
+        sub(rec);
+      } catch (e) {
+        process.stderr.write(`[observability] assinante falhou em '${kind}': ${String(e)}\n`);
+      }
+    }
+  }
+}

@@ -1,0 +1,151 @@
+// paridade: reference/harness/kernel/budget.py
+export interface Usage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly costUsd: number;
+}
+
+export interface Budget {
+  readonly maxUsd: number;
+  readonly maxTokens: number;
+  readonly maxLlmCalls: number;
+  readonly maxWallSeconds: number;
+  readonly maxToolCalls: number;
+  readonly maxCorrectionLoops: number;
+  readonly maxModelEscalations: number;
+  readonly maxSubagentDepth: number;
+  readonly maxSubscriptionCalls: Record<string, number>;
+}
+
+const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
+  maxUsd: 0.5,
+  maxTokens: 250_000,
+  maxLlmCalls: 40,
+  maxWallSeconds: 900,
+  maxToolCalls: 120,
+  maxCorrectionLoops: 3,
+  maxModelEscalations: 1,
+  maxSubagentDepth: 2,
+};
+
+function normSubs(value: unknown): Record<string, number> {
+  if (typeof value === "number") return { _default: value };
+  if (value && typeof value === "object") return { ...(value as Record<string, number>) };
+  return { _default: 6 };
+}
+
+export function defaultBudget(overrides: Partial<Budget> = {}): Budget {
+  const { maxSubscriptionCalls, ...rest } = overrides;
+  return {
+    ...DEFAULTS,
+    ...rest,
+    maxSubscriptionCalls: normSubs(maxSubscriptionCalls),
+  };
+}
+
+export function childBudget(b: Budget, fraction = 0.3): Budget {
+  return {
+    maxUsd: Math.round(b.maxUsd * fraction * 1e6) / 1e6,
+    maxTokens: Math.floor(b.maxTokens * fraction),
+    maxLlmCalls: Math.max(3, Math.floor(b.maxLlmCalls * fraction)),
+    maxWallSeconds: Math.floor(b.maxWallSeconds * fraction),
+    maxToolCalls: Math.max(5, Math.floor(b.maxToolCalls * fraction)),
+    maxCorrectionLoops: 0,
+    maxModelEscalations: 0,
+    maxSubagentDepth: Math.max(0, b.maxSubagentDepth - 1),
+    maxSubscriptionCalls: Object.fromEntries(
+      Object.entries(b.maxSubscriptionCalls).map(([k, v]) => [k, Math.max(1, Math.floor(v / 2))]),
+    ),
+  };
+}
+
+export function capFor(b: Budget, provider: string): number | undefined {
+  return b.maxSubscriptionCalls[provider] ?? b.maxSubscriptionCalls._default;
+}
+
+export class BudgetExceeded extends Error {
+  constructor(
+    readonly limit: string,
+    readonly spent: number,
+    readonly cap: number,
+  ) {
+    super(`budget_exceeded: ${limit} (gasto=${spent} teto=${cap})`);
+    this.name = "BudgetExceeded";
+  }
+}
+
+export class Spend {
+  usd = 0;
+  inputTokens = 0;
+  outputTokens = 0;
+  llmCalls = 0;
+  toolCalls = 0;
+  correctionLoops = 0;
+  escalations = 0;
+  subscriptionCalls: Record<string, number> = {};
+  private readonly startedAt = Date.now();
+
+  get tokens(): number {
+    return this.inputTokens + this.outputTokens;
+  }
+
+  get elapsedSeconds(): number {
+    return (Date.now() - this.startedAt) / 1000;
+  }
+
+  addLlm(u: Usage): void {
+    this.usd += u.costUsd;
+    this.inputTokens += u.inputTokens;
+    this.outputTokens += u.outputTokens;
+    this.llmCalls += 1;
+  }
+
+  bump(field: "toolCalls" | "correctionLoops" | "escalations", amount = 1): void {
+    this[field] += amount;
+  }
+
+  bumpSubscription(provider: string, amount = 1): void {
+    this.subscriptionCalls[provider] = (this.subscriptionCalls[provider] ?? 0) + amount;
+  }
+
+  check(b: Budget): void {
+    if (this.usd >= b.maxUsd) {
+      throw new BudgetExceeded("maxUsd", Math.round(this.usd * 1e4) / 1e4, b.maxUsd);
+    }
+    if (this.tokens >= b.maxTokens) throw new BudgetExceeded("maxTokens", this.tokens, b.maxTokens);
+    if (this.llmCalls >= b.maxLlmCalls) {
+      throw new BudgetExceeded("maxLlmCalls", this.llmCalls, b.maxLlmCalls);
+    }
+    if (this.toolCalls >= b.maxToolCalls) {
+      throw new BudgetExceeded("maxToolCalls", this.toolCalls, b.maxToolCalls);
+    }
+    if (this.elapsedSeconds >= b.maxWallSeconds) {
+      throw new BudgetExceeded(
+        "maxWallSeconds",
+        Math.round(this.elapsedSeconds * 10) / 10,
+        b.maxWallSeconds,
+      );
+    }
+    for (const [provider, used] of Object.entries(this.subscriptionCalls)) {
+      const cap = capFor(b, provider);
+      if (cap !== undefined && used >= cap) {
+        throw new BudgetExceeded(`maxSubscriptionCalls[${provider}]`, used, cap);
+      }
+    }
+  }
+
+  toJSON(): Record<string, unknown> {
+    return {
+      usd: Math.round(this.usd * 1e6) / 1e6,
+      inputTokens: this.inputTokens,
+      outputTokens: this.outputTokens,
+      tokens: this.tokens,
+      llmCalls: this.llmCalls,
+      toolCalls: this.toolCalls,
+      subscriptionCalls: this.subscriptionCalls,
+      correctionLoops: this.correctionLoops,
+      escalations: this.escalations,
+      elapsedS: Math.round(this.elapsedSeconds * 100) / 100,
+    };
+  }
+}
