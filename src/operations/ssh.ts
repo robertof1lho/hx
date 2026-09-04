@@ -1,0 +1,132 @@
+// paridade: reference/harness/operations/ssh.py
+// Backend remoto via `ssh`/stdin — sem biblioteca nova (nada de paramiko), só
+// Bun.spawn/Bun.spawnSync + o cliente ssh do sistema. `root` é um caminho no HOST
+// REMOTO, não no disco local. Escrita usa `cat > arquivo` por stdin (evita limite
+// de tamanho de argumento e o escaping que um `ssh host "echo '...' > arquivo"` teria).
+import type { Operations, RunResult } from "./local.ts";
+
+// Quoting POSIX de aspas simples: fecha a aspa, escapa a `'`, reabre a aspa.
+export function shQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+export class SSHOperations implements Operations {
+  readonly root: string;
+  private readonly host: string;
+  private readonly sshOpts: string[];
+  private readonly timeoutS: number;
+
+  constructor(root: string, host: string, sshOpts: string[] = [], timeoutS = 30) {
+    this.root = root;
+    this.host = host;
+    this.sshOpts = [...sshOpts];
+    this.timeoutS = timeoutS;
+  }
+
+  // --- Construção de comando: puro, público, testável sem spawn. ---
+
+  // argv do processo local (`ssh <opts> <host> <remoteCmd>`).
+  sshArgv(remoteCmd: string): string[] {
+    return ["ssh", ...this.sshOpts, this.host, remoteCmd];
+  }
+
+  // O comando REMOTO exato que `run()` envia: entra em `root` e roda o comando.
+  runRemoteCmd(command: string): string {
+    return `cd ${shQuote(this.root)} && ${command}`;
+  }
+
+  // O comando REMOTO exato que `writeText()` envia: cria o diretório-pai e abre
+  // `cat > arquivo` para receber o conteúdo por stdin.
+  writeRemoteCmd(path: string): string {
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    return `mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`;
+  }
+
+  protected sshSync(remoteCmd: string, input?: string): RunResult {
+    const [bin, ...args] = this.sshArgv(remoteCmd);
+    try {
+      const p = Bun.spawnSync([bin!, ...args], {
+        stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: this.timeoutS * 1000,
+        killSignal: "SIGKILL",
+      });
+      if (p.exitedDueToTimeout) {
+        return {
+          exitCode: -1,
+          stdout: "",
+          stderr: `timeout de ${this.timeoutS}s excedido`,
+          timedOut: true,
+        };
+      }
+      return {
+        exitCode: p.exitCode,
+        stdout: Buffer.from(p.stdout).toString(),
+        stderr: Buffer.from(p.stderr).toString(),
+        timedOut: false,
+      };
+    } catch (e) {
+      return {
+        exitCode: -1,
+        stdout: "",
+        stderr: `ssh não encontrado no PATH local: ${String(e)}`,
+        timedOut: false,
+      };
+    }
+  }
+
+  readText(path: string): string {
+    const r = this.sshSync(`cat ${shQuote(path)}`);
+    if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `falha ao ler ${path} via ssh`);
+    return r.stdout;
+  }
+
+  writeText(path: string, content: string): void {
+    const r = this.sshSync(this.writeRemoteCmd(path), content);
+    if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `falha ao escrever ${path} via ssh`);
+  }
+
+  exists(path: string): boolean {
+    return this.sshSync(`test -e ${shQuote(path)}`).exitCode === 0;
+  }
+
+  isDir(path: string): boolean {
+    return this.sshSync(`test -d ${shQuote(path)}`).exitCode === 0;
+  }
+
+  listEntries(path: string): [string, boolean][] {
+    const r = this.sshSync(`find ${shQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %f\\n'`);
+    const out: [string, boolean][] = [];
+    for (const line of r.stdout.split("\n")) {
+      const sp = line.indexOf(" ");
+      if (sp < 0) continue;
+      const kind = line.slice(0, sp);
+      const name = line.slice(sp + 1);
+      if (name) out.push([name, kind === "d"]);
+    }
+    return out;
+  }
+
+  async run(command: string, timeoutS: number): Promise<RunResult> {
+    const [bin, ...args] = this.sshArgv(this.runRemoteCmd(command));
+    const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe" });
+    let timedOut = false;
+    const t = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, timeoutS * 1000);
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    clearTimeout(t);
+    return {
+      exitCode,
+      stdout,
+      stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
+      timedOut,
+    };
+  }
+}

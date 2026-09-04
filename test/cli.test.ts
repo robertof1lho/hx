@@ -12,6 +12,10 @@ function projeto(): string {
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   writeFileSync(join(d, ".ai", "agents", "main.md"), "---\nname: main\ndescription: d\n---\np\n");
   writeFileSync(
+    join(d, ".ai", "agents", "manager.md"),
+    "---\nname: manager\ndescription: d\n---\np\n",
+  );
+  writeFileSync(
     join(d, "config.toml"),
     '[models]\nmain = "m"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n',
   );
@@ -66,4 +70,17 @@ test("hx run: flag antes da tarefa não vira a tarefa; erro de proxy é limpo", 
   expect(code).toBe(1);
   expect(`${err}${out}`).toContain('"task":"minha tarefa real"'); // #4: não pegou "0.10"
   expect(out).toContain('"outcome": "halted_llm_error"'); // #6: sem stack crua
+});
+
+test("hx run --agentic usa o modo orquestrador-é-o-modelo", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "run", "faça algo", "--root", dir, "--agentic"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, HX_PROXY_KEY: "invalida" },
+  });
+  const code = await proc.exited;
+  const out = `${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`;
+  expect(out).toContain("agentic_run_start"); // entrou no caminho agêntico
+  expect(code).toBe(1); // proxy inválido → não completa
 });

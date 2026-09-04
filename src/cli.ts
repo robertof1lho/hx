@@ -78,7 +78,7 @@ if (cmd === "check") {
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const orch = await Orchestrator.create(cfg);
-  const summary = await orch.run(task);
+  const summary = rest.includes("--agentic") ? await orch.runAgentic(task) : await orch.run(task);
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   process.exit(summary.outcome === "completed" ? 0 : 1);
 } else {

@@ -4,20 +4,26 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
+import { loadHooks } from "../hooks/loader.ts";
+import { HookRegistry } from "../hooks/registry.ts";
 import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
+import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
+import { buildOperations } from "../operations/factory.ts";
 import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
+import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
+import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 
 export interface RunSummary {
@@ -27,6 +33,14 @@ export interface RunSummary {
   correctionLoops: number;
   escalations: number;
   validation: string | null;
+  spend: Record<string, unknown>;
+  runDir: string;
+}
+
+export interface AgenticSummary {
+  runId: string;
+  outcome: string;
+  managerIterations: number;
   spend: Record<string, unknown>;
   runDir: string;
 }
@@ -50,6 +64,7 @@ export class Orchestrator {
   readonly spend: Spend;
   readonly budget: Budget;
   readonly yolo: boolean;
+  readonly hooks: HookRegistry;
   llm: AgentLike;
   skills: Record<string, Skill>;
   profiles: Record<string, AgentProfile>;
@@ -58,7 +73,12 @@ export class Orchestrator {
 
   constructor(
     cfg: Config,
-    opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
+    opts: {
+      yolo?: boolean;
+      echo?: boolean;
+      subscribers?: EventSubscriber[];
+      hooks?: HookRegistry;
+    } = {},
   ) {
     this.cfg = cfg;
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
@@ -71,6 +91,7 @@ export class Orchestrator {
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
+    this.hooks = opts.hooks ?? new HookRegistry();
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
@@ -92,7 +113,8 @@ export class Orchestrator {
     if (cfg.observability.enabled) {
       subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
     }
-    return new Orchestrator(cfg, { ...opts, subscribers });
+    const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
+    return new Orchestrator(cfg, { ...opts, subscribers, hooks });
   }
 
   // ---------- fiação ----------
@@ -111,13 +133,26 @@ export class Orchestrator {
     return { ...profile, systemPrompt: `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` };
   }
 
-  runnerFor(profile: AgentProfile, depth = 0, fraction?: number): AgentLoop {
-    const budget = fraction === undefined ? this.budget : childBudget(this.budget, fraction);
-    return new AgentLoop(this.llm, this.log, this.spend, budget, { depth });
+  runnerFor(
+    profile: AgentProfile,
+    depth = 0,
+    opts: { fraction?: number; budget?: Budget } = {},
+  ): Runner {
+    const budget =
+      opts.budget ??
+      (opts.fraction === undefined ? this.budget : childBudget(this.budget, opts.fraction));
+    if (profile.runtime === "claude_agent") {
+      return new ClaudeAgentRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
+    }
+    if (profile.runtime === "claude_api") {
+      return new ApiClaudeRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
+    }
+    return new AgentLoop(this.llm, this.log, this.spend, budget, { depth, hooks: this.hooks });
   }
 
   rebuildRegistry(): void {
-    const sandbox = new Sandbox(this.cfg.projectRoot);
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const sandbox = new Sandbox(ops);
     const reg = new ToolRegistry();
     for (const t of fsTools(sandbox)) reg.add(t);
     for (const t of searchTools(sandbox)) reg.add(t);
@@ -134,7 +169,20 @@ export class Orchestrator {
       profiles: this.profiles,
       toolRegistry: reg,
       skillsTools: this.skillsToolsList,
-      runnerFactory: (p, depth, frac) => this.runnerFor(p, depth, frac),
+      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
+      withEagerSkills: (p) => this.withEagerSkills(p),
+    })) {
+      reg.add(t);
+    }
+    for (const t of agenticTools(this.cfg, this.log)) reg.add(t);
+    for (const t of teamTools({
+      log: this.log,
+      budget: this.budget,
+      depth: 0,
+      profiles: this.profiles,
+      toolRegistry: reg,
+      skillsTools: this.skillsToolsList,
+      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
       withEagerSkills: (p) => this.withEagerSkills(p),
     })) {
       reg.add(t);
@@ -176,7 +224,7 @@ export class Orchestrator {
       history: [],
     };
     let main = this.withEagerSkills(this.mainProfile());
-    let runner = this.runnerFor(main);
+    let runner: Runner = this.runnerFor(main);
     const tools =
       main.tools.length && main.runtime === "model"
         ? this.registry.subset(main.tools)
@@ -252,6 +300,55 @@ export class Orchestrator {
     }
   }
 
+  // ---------- modo orquestrador-é-o-modelo (ADR-0006) ----------
+  // Sem máquina de estados: um loop só (o 'gerente'), que decide sozinho quando
+  // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
+  // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
+  // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
+  async runAgentic(task: string): Promise<AgenticSummary> {
+    if (!this.profiles.manager) {
+      throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
+    }
+    const manager = this.withEagerSkills(this.profiles.manager);
+    const runner = this.runnerFor(manager, 0, { budget: this.cfg.budgetAgentic });
+    const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
+
+    this.log.emit("agentic_run_start", {
+      runId: this.runId,
+      task,
+      safetyNet: { ...this.cfg.budgetAgentic },
+    });
+
+    // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
+    // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
+    // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
+    try {
+      const result = await runner.run(manager, tools, task, {
+        extraContext: this.contextBlock(),
+      });
+      return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
+    } catch (e) {
+      if (e instanceof LLMError) {
+        this.log.emit("llm_error", { message: e.message });
+        return this.finishAgentic("halted_llm_error", 0);
+      }
+      throw e;
+    }
+  }
+
+  private finishAgentic(outcome: string, managerIterations: number): AgenticSummary {
+    const summary: AgenticSummary = {
+      runId: this.runId,
+      outcome,
+      managerIterations,
+      spend: this.spend.toJSON(),
+      runDir: this.runDir,
+    };
+    writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
+    this.log.emit("agentic_run_end", { ...summary });
+    return summary;
+  }
+
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {
     const base = this.profiles.reviewer;
     if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
@@ -259,7 +356,7 @@ export class Orchestrator {
     // `model:` do próprio perfil, ADR-0013). `??` não cai em string vazia.
     const model = this.cfg.models.reviewer || base.model;
     const profile = this.withEagerSkills({ ...base, model });
-    const child = this.runnerFor(profile, 1, 0.5);
+    const child: Runner = this.runnerFor(profile, 1, { fraction: 0.5 });
     const subset =
       profile.tools.length && profile.runtime === "model"
         ? this.registry.subset(profile.tools)

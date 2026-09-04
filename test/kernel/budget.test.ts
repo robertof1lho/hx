@@ -88,3 +88,22 @@ test("childBudget escala warnUsd e warnTokens", () => {
   expect(child.warnUsd).toBeCloseTo(0.15);
   expect(child.warnTokens).toBe(500);
 });
+
+test("usdEquivalent acumula à parte de usd e não dispara o circuit breaker", () => {
+  const b = defaultBudget({ maxUsd: 0.1 });
+  const s = new Spend();
+  s.usdEquivalent += 5.0;
+  expect(s.usd).toBe(0);
+  expect(() => s.check(b)).not.toThrow();
+  expect(s.toJSON().usdEquivalent).toBe(5);
+});
+
+test("subscriptionFor devolve a contagem por provedor (0 se ausente)", () => {
+  const s = new Spend();
+  expect(s.subscriptionFor("claude")).toBe(0);
+  s.bumpSubscription("claude");
+  s.bumpSubscription("claude");
+  expect(s.subscriptionFor("claude")).toBe(2);
+  s.bumpSubscription("claude", -1);
+  expect(s.subscriptionFor("claude")).toBe(1);
+});

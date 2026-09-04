@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
+import type { OperationsConfig } from "./operations/factory.ts";
 import type { GateSpec } from "./validation/gates.ts";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
@@ -26,6 +27,16 @@ const DEFAULT_OBSERVABILITY = {
   hostEnv: "LANGFUSE_HOST",
   publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
   secretKeyEnv: "LANGFUSE_SECRET_KEY",
+} as const;
+
+const DEFAULT_BUDGET_AGENTIC = {
+  maxUsd: 5.0,
+  maxTokens: 2_000_000,
+  maxLlmCalls: 150,
+  maxWallSeconds: 3600,
+  maxToolCalls: 400,
+  maxSubagentDepth: 3,
+  maxSubscriptionCalls: 20,
 } as const;
 
 const BUDGET_KEYS: (keyof Budget)[] = [
@@ -63,6 +74,10 @@ export interface Config {
   skillsDirs: string[];
   runsDir: string;
   projectInstructions: string;
+  operations: OperationsConfig;
+  hooksEnabled: boolean;
+  hooksDir: string;
+  budgetAgentic: Budget;
 }
 
 interface RawConfig {
@@ -80,6 +95,16 @@ interface RawConfig {
     public_key_env?: string;
     secret_key_env?: string;
   };
+  operations?: {
+    backend?: string;
+    root?: string;
+    ssh_host?: string;
+    ssh_opts?: string[];
+    container_name?: string;
+    timeout?: number;
+  };
+  hooks?: { enabled?: boolean };
+  budget_agentic?: Record<string, unknown>;
 }
 
 function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
@@ -88,8 +113,11 @@ function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
-function budgetFromToml(table: Record<string, unknown>): Budget {
-  const camel = snakeToCamel(table);
+function budgetFromToml(
+  table: Record<string, unknown>,
+  defaults: Record<string, unknown> = {},
+): Budget {
+  const camel = snakeToCamel({ ...defaults, ...table });
   const overrides: Record<string, unknown> = {};
   for (const key of BUDGET_KEYS) {
     if (key in camel) overrides[key] = camel[key];
@@ -127,5 +155,16 @@ export async function loadConfig(root = "."): Promise<Config> {
     skillsDirs: [join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
+    operations: {
+      backend: (raw.operations?.backend ?? "local") as OperationsConfig["backend"],
+      root: raw.operations?.root ?? "",
+      sshHost: raw.operations?.ssh_host ?? "",
+      sshOpts: raw.operations?.ssh_opts ?? [],
+      containerName: raw.operations?.container_name ?? "",
+      timeout: raw.operations?.timeout ?? 30,
+    },
+    hooksEnabled: raw.hooks?.enabled ?? true,
+    hooksDir: join(abs, ".ai/hooks"),
+    budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
   };
 }

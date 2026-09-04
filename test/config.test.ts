@@ -77,3 +77,36 @@ host_env = "LF_HOST"
   expect(cfg.budget.warnUsd).toBe(0.3);
   expect(cfg.budget.warnTokens).toBe(180000);
 });
+
+test("[operations] default = local; lido do toml com snake_case", async () => {
+  const d1 = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(d1.operations).toEqual({
+    backend: "local",
+    root: "",
+    sshHost: "",
+    sshOpts: [],
+    containerName: "",
+    timeout: 30,
+  });
+  const d2 = await loadConfig(
+    withToml(
+      '[models]\nmain = "m"\n[operations]\nbackend = "ssh"\nssh_host = "u@h"\nroot = "/app"\nssh_opts = ["-p", "22"]\n',
+    ),
+  );
+  expect(d2.operations.backend).toBe("ssh");
+  expect(d2.operations.sshHost).toBe("u@h");
+  expect(d2.operations.sshOpts).toEqual(["-p", "22"]);
+});
+
+test("[hooks].enabled default true; [budget_agentic] usa DEFAULT_BUDGET_AGENTIC + overrides", async () => {
+  const d1 = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(d1.hooksEnabled).toBe(true);
+  expect(d1.budgetAgentic.maxUsd).toBe(5.0);
+  expect(d1.budgetAgentic.maxSubagentDepth).toBe(3);
+  const d2 = await loadConfig(
+    withToml('[models]\nmain = "m"\n[hooks]\nenabled = false\n[budget_agentic]\nmax_usd = 9\n'),
+  );
+  expect(d2.hooksEnabled).toBe(false);
+  expect(d2.budgetAgentic.maxUsd).toBe(9);
+  expect(d2.budgetAgentic.maxLlmCalls).toBe(150); // default preservado
+});
