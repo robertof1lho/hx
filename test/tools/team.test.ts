@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
-import { AgentLoop } from "../../src/kernel/loop.ts";
+import { AgentLoop, type AgentResult } from "../../src/kernel/loop.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { teamTools } from "../../src/tools/team.ts";
@@ -80,4 +80,71 @@ test("spawn_team: assignments inválido → ERRO; profundidade máxima → BLOQU
   expect(await spawnDeep!.fn({ assignments: JSON.stringify([{ agent: "a", task: "x" }]) })).toMatch(
     /^BLOQUEADO/,
   );
+});
+
+// paridade: test_spawn_team_roda_de_verdade_em_paralelo — prova que é Promise.all,
+// não um for-await serial (que daria max === 1).
+test("spawn_team roda de verdade em paralelo (sobreposição no tempo)", async () => {
+  let inFlight = 0;
+  let max = 0;
+  const runnerFactory = (_p: AgentProfile, _d: number) => ({
+    async run(_prof: AgentProfile, _t: ToolRegistry, task: string): Promise<AgentResult> {
+      inFlight += 1;
+      max = Math.max(max, inFlight);
+      await Bun.sleep(20);
+      inFlight -= 1;
+      return { ok: true, output: `done ${task}`, iterations: 1, reason: "completed" };
+    },
+  });
+  const [spawn] = teamTools(deps({ runnerFactory }));
+  const out = await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "parte 1" },
+      { agent: "b", task: "parte 2" },
+    ]),
+  });
+  expect(max).toBeGreaterThanOrEqual(2);
+  expect(out).toContain("done parte 1");
+  expect(out).toContain("done parte 2");
+});
+
+// paridade: test_spawn_team_recusa_agente_inexistente_sem_derrubar_os_outros
+test("spawn_team: um agente inválido não derruba os irmãos", async () => {
+  const [spawn] = teamTools(deps());
+  const out = await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "boa" },
+      { agent: "ninguem", task: "ruim" },
+    ]),
+  });
+  expect(out).toContain("ERRO: agente 'ninguem' não existe");
+  expect(out).toContain("## a ✓");
+  expect(out).toContain("feito por a");
+});
+
+// risco #4 da spec: results.sort(...) por agente antes de juntar.
+test("spawn_team: ordena os relatórios por agente", async () => {
+  const [spawn] = teamTools(deps());
+  const out = await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "b", task: "tB" },
+      { agent: "a", task: "tA" },
+    ]),
+  });
+  expect(out.indexOf("## a")).toBeLessThan(out.indexOf("## b"));
+});
+
+// paridade: test_spawn_team_json_invalido_retorna_erro_legivel
+test("spawn_team: JSON inválido cai no ramo de erro de parse", async () => {
+  const [spawn] = teamTools(deps());
+  expect(await spawn!.fn({ assignments: "não é json" })).toMatch(
+    /^ERRO: 'assignments' precisa ser uma lista JSON/,
+  );
+});
+
+// delegable exclui "manager" (o gerente não delega para si mesmo).
+test("spawn_team: 'manager' não é delegável", async () => {
+  const [spawn] = teamTools(deps());
+  const out = await spawn!.fn({ assignments: JSON.stringify([{ agent: "manager", task: "x" }]) });
+  expect(out).toContain("ERRO: agente 'manager' não existe");
 });
