@@ -1,0 +1,87 @@
+// paridade: reference/harness/tools/agentic.py
+// Ferramentas do modo agêntico. Duas delas carregam a ÚNICA garantia que continua
+// sendo código no modo agent-as-orchestrator: validação determinística sempre roda
+// antes de qualquer commit. O modelo decide QUANDO chamar `commit`; o que acontece
+// DENTRO da ferramenta não é decisão dele.
+import type { Config } from "../config.ts";
+import type { EventLog } from "../kernel/events.ts";
+import { runGates } from "../validation/gates.ts";
+import type { Tool } from "./registry.ts";
+
+const MAX_OUTPUT = 4_000;
+
+export function agenticTools(cfg: Config, log: EventLog): Tool[] {
+  // Só relata. Nunca commita. O gerente pode chamar quantas vezes quiser, a
+  // qualquer momento — é assim que ele decide "quando validar", que no modo
+  // determinístico era uma transição fixa da máquina de estados.
+  const runValidation = async (): Promise<string> => {
+    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false });
+    log.emit("validation", { summary: report.summary(), passed: report.passed });
+    if (report.passed) return `ok: ${report.summary()}`;
+    return `REPROVADO: ${report.summary()}\n\n${report.feedback()}`;
+  };
+
+  // A ÚNICA porta de saída do trabalho. Roda os portões primeiro; se algum falhar,
+  // RECUSA o commit e devolve o motivo — não existe caminho no código que permita
+  // commitar sem os portões verdes, mesmo que o modelo tente.
+  const commit = async (args: Record<string, unknown>): Promise<string> => {
+    const message = String(args.message);
+    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true });
+    log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
+    if (!report.passed) {
+      return `RECUSADO: a validação determinística falhou, commit bloqueado.\n${report.feedback()}\nCorrija e chame commit novamente.`;
+    }
+    const add = Bun.spawnSync(["git", "add", "-A"], {
+      cwd: cfg.projectRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (add.exitCode !== 0) {
+      const out = (Buffer.from(add.stdout).toString() + Buffer.from(add.stderr).toString()).slice(
+        0,
+        MAX_OUTPUT,
+      );
+      return `ERRO ao commitar: ${out}`;
+    }
+    const r = Bun.spawnSync(["git", "commit", "-m", message], {
+      cwd: cfg.projectRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (r.exitCode !== 0) {
+      const out = (Buffer.from(r.stdout).toString() + Buffer.from(r.stderr).toString()).slice(
+        0,
+        MAX_OUTPUT,
+      );
+      return `ERRO no git commit (exit=${r.exitCode}):\n${out}`;
+    }
+    log.emit("commit_done", { message: message.slice(0, 120) });
+    return `ok: commit realizado — ${report.summary()}`;
+  };
+
+  return [
+    {
+      name: "run_validation",
+      description:
+        "Roda os portões determinísticos (build, lint, tipos, testes) e relata " +
+        "o resultado, sem commitar. Use para saber se o estado atual está bom " +
+        "antes de decidir o próximo passo.",
+      parameters: { type: "object", properties: {} },
+      fn: runValidation,
+    },
+    {
+      name: "commit",
+      description:
+        "Registra o trabalho no git. SEMPRE roda a validação determinística " +
+        "primeiro e RECUSA o commit se algo falhar — não há como contornar " +
+        "isso. Esta é a única forma válida de encerrar uma entrega.",
+      parameters: {
+        type: "object",
+        properties: { message: { type: "string" } },
+        required: ["message"],
+      },
+      fn: commit,
+      mutates: true,
+    },
+  ];
+}
