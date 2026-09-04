@@ -1,0 +1,200 @@
+// paridade: reference/harness/kernel/runners.py
+// Dois modos de executar um perfil de agente.
+// - runtime = "model"        → AgentLoop: nós controlamos o loop, o modelo só completa.
+// - runtime = "claude_agent" → `claude -p`: o Claude Code faz o loop inteiro com as
+//   ferramentas dele. É a única forma sancionada de usar a ASSINATURA. Nunca passe
+//   `--bare`: bare mode ignora o login da assinatura e exige ANTHROPIC_API_KEY.
+//
+// No modo `model` o recurso escasso é o dólar; no modo `claude_agent` sobre assinatura
+// o recurso escasso é a COTA (limites de uso do plano). Por isso orçamentos separados.
+import type { AgentProfile } from "../subagents/profiles.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+import { type Budget, type Spend, capFor } from "./budget.ts";
+import type { EventLog } from "./events.ts";
+import type { AgentResult } from "./loop.ts";
+
+export interface Runner {
+  run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts?: { extraContext?: string },
+  ): Promise<AgentResult>;
+}
+
+export interface ClaudeRunnerOpts {
+  binary?: string;
+  permissionMode?: string;
+  timeout?: number;
+  cwd?: string;
+}
+
+// `--output-format json` do Claude Code. total_cost_usd é ESTIMATIVA do cliente.
+interface ClaudeCliPayload {
+  result?: string;
+  total_cost_usd?: number;
+  num_turns?: number;
+  session_id?: string;
+}
+
+function round(value: number, digits: number): number {
+  const f = 10 ** digits;
+  return Math.round(value * f) / f;
+}
+
+export class ClaudeAgentRunner implements Runner {
+  private readonly log: EventLog;
+  private readonly spend: Spend;
+  private readonly budget: Budget;
+  readonly binary: string;
+  readonly permissionMode: string;
+  readonly timeout: number;
+  readonly cwd: string | undefined;
+
+  constructor(log: EventLog, spend: Spend, budget: Budget, opts: ClaudeRunnerOpts = {}) {
+    this.log = log;
+    this.spend = spend;
+    this.budget = budget;
+    this.binary = opts.binary ?? "claude";
+    this.permissionMode = opts.permissionMode ?? "acceptEdits";
+    this.timeout = opts.timeout ?? 900;
+    this.cwd = opts.cwd;
+  }
+
+  available(): boolean {
+    return Bun.which(this.binary) != null;
+  }
+
+  async run(
+    profile: AgentProfile,
+    _tools: ToolRegistry,
+    task: string,
+    opts: { extraContext?: string } = {},
+  ): Promise<AgentResult> {
+    const cap = capFor(this.budget, "claude");
+    if (cap !== undefined && this.spend.subscriptionFor("claude") >= cap) {
+      this.log.emit("subscription_quota_stop", {
+        agent: profile.name,
+        calls: this.spend.subscriptionFor("claude"),
+      });
+      return {
+        ok: false,
+        output: "cota de chamadas à assinatura esgotada",
+        iterations: 0,
+        reason: "subscription_quota_exceeded",
+      };
+    }
+    if (!this.available()) {
+      return {
+        ok: false,
+        output: `binário '${this.binary}' não encontrado no PATH`,
+        iterations: 0,
+        reason: "claude_cli_missing",
+      };
+    }
+
+    const prompt = (opts.extraContext ? `${opts.extraContext}\n\n` : "") + task;
+    const argv = [
+      this.binary,
+      "-p",
+      prompt,
+      "--output-format",
+      "json",
+      "--permission-mode",
+      this.permissionMode,
+    ];
+    if (profile.systemPrompt) argv.push("--append-system-prompt", profile.systemPrompt);
+    if (profile.tools.length) argv.push("--allowedTools", profile.tools.join(","));
+    if (profile.model) argv.push("--model", profile.model);
+
+    this.log.emit("claude_agent_start", {
+      agent: profile.name,
+      allowedTools: profile.tools,
+      model: profile.model,
+    });
+
+    const proc = Bun.spawn(argv, { cwd: this.cwd, stdout: "pipe", stderr: "pipe" });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, this.timeout * 1000);
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    clearTimeout(timer);
+    if (timedOut) {
+      return {
+        ok: false,
+        output: `timeout de ${this.timeout}s`,
+        iterations: 0,
+        reason: "timeout",
+      };
+    }
+
+    this.spend.bumpSubscription("claude");
+
+    let payload: ClaudeCliPayload;
+    try {
+      payload = JSON.parse(stdout || "{}") as ClaudeCliPayload;
+    } catch {
+      this.log.emit("claude_agent_bad_output", { exit: exitCode, stderr: stderr.slice(0, 300) });
+      return {
+        ok: false,
+        output: (stdout || stderr || "").slice(0, 2000),
+        iterations: 0,
+        reason: "invalid_json",
+      };
+    }
+
+    const output = payload.result ?? "";
+    // Sobre assinatura você não é cobrado por token: isso é referência de grandeza,
+    // não fatura — fica fora de max_usd.
+    const cost = Number(payload.total_cost_usd ?? 0) || 0;
+    this.spend.usdEquivalent += cost;
+    this.log.emit("claude_agent_done", {
+      agent: profile.name,
+      exit: exitCode,
+      usdEquivalent: round(cost, 4),
+      turns: payload.num_turns,
+      session: payload.session_id,
+    });
+    return {
+      ok: exitCode === 0,
+      output,
+      iterations: Number(payload.num_turns ?? 1) || 1,
+      reason: exitCode === 0 ? "completed" : "claude_cli_error",
+    };
+  }
+}
+
+export class ApiClaudeRunner implements Runner {
+  private readonly inner: ClaudeAgentRunner;
+  private readonly spend: Spend;
+
+  constructor(log: EventLog, spend: Spend, budget: Budget, opts: ClaudeRunnerOpts = {}) {
+    this.inner = new ClaudeAgentRunner(log, spend, budget, opts);
+    this.spend = spend;
+  }
+
+  available(): boolean {
+    return this.inner.available();
+  }
+
+  async run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts: { extraContext?: string } = {},
+  ): Promise<AgentResult> {
+    const res = await this.inner.run(profile, tools, task, opts);
+    // Aqui o custo É fatura: move de usdEquivalent para usd (sem _lock — Bun single-thread).
+    const moved = this.spend.usdEquivalent;
+    this.spend.usdEquivalent = 0;
+    this.spend.addLlm({ inputTokens: 0, outputTokens: 0, costUsd: moved });
+    this.spend.bumpSubscription("claude", -1);
+    return res;
+  }
+}
