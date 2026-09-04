@@ -23,6 +23,10 @@ test("openSession devolve AgentSession + Channel e emite session_open", async ()
   const { session, channel } = orch.openSession();
   expect(session).toBeInstanceOf(AgentSession);
   expect(channel).toBeInstanceOf(Channel);
+  const opened = channel
+    .drain()
+    .find((it) => it.kind === "event" && it.rec.kind === "session_open");
+  expect(opened).toBeDefined();
 });
 
 test("openSession: eventos do EventLog chegam no Channel", async () => {

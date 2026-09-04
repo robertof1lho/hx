@@ -6,12 +6,10 @@ export type MountApp = (orch: Orchestrator, seed: string | undefined) => Promise
 
 const MISSING_MODULE = /Cannot find (module|package)|ERR_MODULE_NOT_FOUND|Could not resolve/i;
 
-const APP_MODULE = "./app.tsx";
-
 export async function runTui(
   cfg: Config,
   seed?: string,
-  load: () => Promise<{ mountApp: MountApp }> = () => import(APP_MODULE),
+  load: () => Promise<{ mountApp: MountApp }> = () => import("./app.tsx"),
 ): Promise<number> {
   const orch = await Orchestrator.create(cfg, { echo: false });
   let mod: { mountApp: MountApp };

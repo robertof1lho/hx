@@ -53,7 +53,6 @@ export function App(props: {
   }, []);
   const [history] = useState<string[]>(loadHistory);
   const histIdx = useRef<number | null>(null);
-  const queued = useRef<string[]>([]);
   const lastCtrlC = useRef(0);
   const busyRef = useRef(false);
   const seededRef = useRef(false);
@@ -64,7 +63,6 @@ export function App(props: {
       if (!t) return;
       if (busyRef.current) {
         session.steering.push(t);
-        queued.current.push(t);
         setLines((l) => [...l, { text: `⏳ na fila: ${t}`, color: "magenta" }]);
         return;
       }
@@ -72,7 +70,14 @@ export function App(props: {
       setBusy(true);
       history.push(t);
       appendHistory(t);
-      void session.send(t);
+      session.send(t).catch((e: unknown) => {
+        setLines((l) => [
+          ...l,
+          { text: `erro: ${e instanceof Error ? e.message : String(e)}`, color: "red" },
+        ]);
+        busyRef.current = false;
+        setBusy(false);
+      });
     },
     [session, history],
   );
@@ -92,12 +97,10 @@ export function App(props: {
         setLines((l) => [...l, { text: resultSummary(it.res), bold: true }]);
         busyRef.current = false;
         setBusy(false);
-        const next = queued.current.shift();
-        if (next) submit(next);
       }
     });
     return off;
-  }, [channel, submit]);
+  }, [channel]);
 
   useEffect(() => {
     if (props.seed && !seededRef.current) {
@@ -205,7 +208,7 @@ export function App(props: {
 export const mountApp: MountApp = async (orch: Orchestrator, seed: string | undefined) => {
   const { session, channel } = orch.openSession();
   const { waitUntilExit } = render(
-    <App session={session} channel={channel} seed={seed} onExit={() => {}} />,
+    <App session={session} channel={channel} seed={seed} onExit={() => session.cancel.abort()} />,
   );
   process.stdout.write("hx — modo interativo. Ctrl+C interrompe, Ctrl+D sai.\n");
   await waitUntilExit();
