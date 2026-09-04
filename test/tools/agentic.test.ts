@@ -37,6 +37,20 @@ test.skipIf(!hasGit)("commit: portão vermelho RECUSA o commit e devolve o feedb
   expect(log.trim().split("\n").length).toBe(1); // só o root
 });
 
+test.skipIf(!hasGit)("commit: erro no git commit vira texto (exit != 0)", async () => {
+  // paridade test_agentic_tools.py::test_commit_erro_no_git_vira_texto
+  // portão verde, mas nada para commitar → `git commit` sai != 0 ("nothing to commit")
+  const dir = gitRepo();
+  // EventLog num dir SEPARADO → o projectRoot fica limpo → `git add -A` não
+  // stageia nada → `git commit` sai != 0 ("nothing to commit").
+  const [, commit] = agenticTools(
+    cfgFor(dir, [{ name: "t", cmd: "true" }]),
+    new EventLog(mkdtempSync(join(tmpdir(), "hx-agentic-log-")), { echo: false }),
+  );
+  const out = await commit!.fn({ message: "sem nada" });
+  expect(out).toMatch(/^ERRO no git commit \(exit=/);
+});
+
 test.skipIf(!hasGit)("commit: portão verde → git add -A && git commit", async () => {
   const dir = gitRepo();
   Bun.write(join(dir, "novo.txt"), "oi");

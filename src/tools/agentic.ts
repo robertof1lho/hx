@@ -35,7 +35,14 @@ export function agenticTools(cfg: Config, log: EventLog): Tool[] {
       cwd: cfg.projectRoot,
       stdout: "pipe",
       stderr: "pipe",
+      timeout: 60_000,
+      killSignal: "SIGKILL",
     });
+    // Bun.spawnSync é síncrono e travaria o event loop — paridade com o
+    // timeout=60 do subprocess.run do Python.
+    if (add.exitedDueToTimeout) {
+      return "ERRO ao commitar: timeout de 60s excedido";
+    }
     if (add.exitCode !== 0) {
       const out = (Buffer.from(add.stdout).toString() + Buffer.from(add.stderr).toString()).slice(
         0,
@@ -47,7 +54,12 @@ export function agenticTools(cfg: Config, log: EventLog): Tool[] {
       cwd: cfg.projectRoot,
       stdout: "pipe",
       stderr: "pipe",
+      timeout: 60_000,
+      killSignal: "SIGKILL",
     });
+    if (r.exitedDueToTimeout) {
+      return "ERRO no git commit (exit=-1):\ntimeout de 60s excedido";
+    }
     if (r.exitCode !== 0) {
       const out = (Buffer.from(r.stdout).toString() + Buffer.from(r.stderr).toString()).slice(
         0,

@@ -194,11 +194,16 @@ test("hook BEFORE_LLM_CALL pode transformar as mensagens; AFTER_TOOL_CALL o resu
 });
 
 test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () => {
-  const { HookRegistry, BEFORE_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const { HookRegistry, BEFORE_TOOL_CALL, AFTER_TOOL_CALL } = await import(
+    "../../src/hooks/registry.ts"
+  );
   const hooks = new HookRegistry();
   hooks.on(BEFORE_TOOL_CALL, (name: string) =>
     name === "perigo" ? { allow: false, arguments: null, reason: "vetado" } : null,
   );
+  // paridade loop.py::_execute_tool_call — o aviso de bloqueio NÃO passa pelo
+  // filtro AFTER_TOOL_CALL; uma ferramenta que executa, sim.
+  hooks.on(AFTER_TOOL_CALL, (r: unknown) => `${String(r)} [FILTERED]`);
   let executou = false;
   const reg = new ToolRegistry();
   reg.add({
@@ -210,8 +215,19 @@ test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () =>
       return "rodou";
     },
   });
+  reg.add({
+    name: "ok",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "rodou-ok",
+  });
   const llm = new FakeLLM([
-    reply({ toolCalls: [{ id: "1", name: "perigo", arguments: "{}" }] }),
+    reply({
+      toolCalls: [
+        { id: "1", name: "perigo", arguments: "{}" },
+        { id: "2", name: "ok", arguments: "{}" },
+      ],
+    }),
     reply({ content: "fim" }),
   ]);
   const spend = new Spend();
@@ -220,7 +236,10 @@ test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () =>
   });
   await loop.run(profile(), reg, "faça");
   expect(executou).toBe(false);
-  expect(spend.toolCalls).toBe(0); // ferramenta bloqueada não conta (paridade loop.py:175)
-  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
-  expect(String(toolMsg?.content)).toMatch(/^BLOQUEADO por hook: vetado/);
+  expect(spend.toolCalls).toBe(1); // só a `ok` conta (paridade loop.py:175)
+  const toolMsgs = llm.seen[1]!.filter((m) => m.role === "tool");
+  const blocked = toolMsgs.find((m) => m.tool_call_id === "1");
+  const ran = toolMsgs.find((m) => m.tool_call_id === "2");
+  expect(String(blocked?.content)).toBe("BLOQUEADO por hook: vetado"); // sem [FILTERED]
+  expect(String(ran?.content)).toBe("rodou-ok [FILTERED]"); // filtro aplicado à que executou
 });

@@ -176,12 +176,27 @@ export class AgentLoop {
               tool: call.name,
               reason: decision.reason,
             });
+            // paridade loop.py::_execute_tool_call — o aviso de bloqueio é
+            // early-return: NÃO passa pelo filtro AFTER_TOOL_CALL (que poderia
+            // apagar/anotar o motivo que o modelo precisa ver).
             result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
-          } else {
-            // paridade loop.py:175 — só conta a chamada que de fato executa
-            this.spend.bump("toolCalls");
-            result = await tools.call(call.name, decision.arguments ?? parsed);
+            this.log.emit("tool_call", {
+              agent: profile.name,
+              tool: call.name,
+              args: trim(call.arguments),
+              result: trim(result),
+            });
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.name,
+              content: result,
+            });
+            continue;
           }
+          // paridade loop.py:175 — só conta a chamada que de fato executa
+          this.spend.bump("toolCalls");
+          result = await tools.call(call.name, decision.arguments ?? parsed);
         } else {
           this.spend.bump("toolCalls");
           result = await tools.call(call.name, call.arguments);

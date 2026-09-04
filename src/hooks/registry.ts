@@ -11,8 +11,8 @@ export const AGENT_SETTLED = "agent_settled";
 
 export interface ToolCallDecision {
   allow: boolean;
-  arguments: Record<string, unknown> | null;
-  reason: string;
+  arguments?: Record<string, unknown> | null;
+  reason?: string;
 }
 
 export type HookCtx = Record<string, unknown>;
@@ -60,7 +60,10 @@ export class HookRegistry {
       const out = fn(name, current, ctx);
       if (out === null || out === undefined) continue;
       if (!out.allow) return out;
-      if (out.arguments !== null) current = out.arguments;
+      // `!= null` (frouxo): um hook devolvendo `{ allow: true }` (sem `arguments`)
+      // não deve zerar a reescrita de um gate anterior nem passar `undefined`
+      // adiante — bate com o guard de runFilter.
+      if (out.arguments != null) current = out.arguments;
     }
     return { allow: true, arguments: current, reason: "" };
   }

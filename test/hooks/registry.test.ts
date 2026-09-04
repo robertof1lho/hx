@@ -52,6 +52,30 @@ test("checkToolCall: gate pode reescrever os argumentos para o próximo gate / e
   expect(d.arguments).toEqual({ path: "x", sanitized: true });
 });
 
+test("checkToolCall: gate sem `arguments` não corrompe a cadeia p/ o próximo gate", () => {
+  // paridade test_hooks.py::test_portao_pode_modificar_argumentos_para_o_proximo
+  const h = new HookRegistry();
+  let sawExtra: unknown;
+  h.on(
+    BEFORE_TOOL_CALL,
+    (_n: string, args: Record<string, unknown>): ToolCallDecision => ({
+      allow: true,
+      arguments: { ...args, extra: 1 },
+      reason: "",
+    }),
+  );
+  h.on(BEFORE_TOOL_CALL, (_n: string, args: Record<string, unknown>): ToolCallDecision => {
+    sawExtra = args.extra;
+    return { allow: true }; // forma natural: sem `arguments`
+  });
+  let d: ToolCallDecision | undefined;
+  expect(() => {
+    d = h.checkToolCall("x", { path: "/" });
+  }).not.toThrow();
+  expect(sawExtra).toBe(1);
+  expect(d?.arguments).toEqual({ path: "/", extra: 1 });
+});
+
 test("HookRegistry vazio: runFilter devolve o payload, hasGates false, checkToolCall allow", () => {
   const h = new HookRegistry();
   expect(h.runFilter(BEFORE_LLM_CALL, 42)).toBe(42);
