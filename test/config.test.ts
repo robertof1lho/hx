@@ -16,7 +16,7 @@ test("defaults quando o toml é mínimo", async () => {
   expect(cfg.models.main).toBe("gpt-5.5");
   expect(cfg.llm.baseUrl).toBe("http://127.0.0.1:8317/v1");
   expect(cfg.llm.apiKeyEnv).toBe("HX_PROXY_KEY");
-  expect(cfg.budget.maxUsd).toBe(0.5);
+  expect(cfg.budget.maxUsd).toBe(0); // tetos rígidos desligados por padrão (só warn_* protege)
   expect(cfg.reviewEnabled).toBe(true);
 });
 
@@ -101,12 +101,12 @@ test("[operations] default = local; lido do toml com snake_case", async () => {
 test("[hooks].enabled default true; [budget_agentic] usa DEFAULT_BUDGET_AGENTIC + overrides", async () => {
   const d1 = await loadConfig(withToml('[models]\nmain = "m"\n'));
   expect(d1.hooksEnabled).toBe(true);
-  expect(d1.budgetAgentic.maxUsd).toBe(5.0);
+  expect(d1.budgetAgentic.maxUsd).toBe(0); // teto rígido desligado por padrão
   expect(d1.budgetAgentic.maxSubagentDepth).toBe(3);
   const d2 = await loadConfig(
     withToml('[models]\nmain = "m"\n[hooks]\nenabled = false\n[budget_agentic]\nmax_usd = 9\n'),
   );
   expect(d2.hooksEnabled).toBe(false);
   expect(d2.budgetAgentic.maxUsd).toBe(9);
-  expect(d2.budgetAgentic.maxLlmCalls).toBe(150); // default preservado
+  expect(d2.budgetAgentic.maxLlmCalls).toBe(0); // default (desligado) preservado
 });

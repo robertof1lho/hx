@@ -20,12 +20,16 @@ export interface Budget {
   readonly warnTokens: number;
 }
 
+// Tetos RÍGIDOS (abortam o run): 0 = desligado — e é o default. A proteção
+// padrão é SUAVE (warnUsd/warnTokens): emite budget_warning e SEGUE.
+// maxCorrectionLoops/maxModelEscalations/maxSubagentDepth são guardas
+// estruturais do fluxo, não tetos de gasto — seguem ligados.
 const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
-  maxUsd: 0.5,
-  maxTokens: 250_000,
-  maxLlmCalls: 40,
-  maxWallSeconds: 900,
-  maxToolCalls: 120,
+  maxUsd: 0,
+  maxTokens: 0,
+  maxLlmCalls: 0,
+  maxWallSeconds: 0,
+  maxToolCalls: 0,
   maxCorrectionLoops: 3,
   maxModelEscalations: 1,
   maxSubagentDepth: 2,
@@ -36,7 +40,7 @@ const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
 function normSubs(value: unknown): Record<string, number> {
   if (typeof value === "number") return { _default: value };
   if (value && typeof value === "object") return { ...(value as Record<string, number>) };
-  return { _default: 6 };
+  return { _default: 0 }; // teto rígido desligado por padrão (0 = off, ver check())
 }
 
 export function defaultBudget(overrides: Partial<Budget> = {}): Budget {
@@ -49,19 +53,26 @@ export function defaultBudget(overrides: Partial<Budget> = {}): Budget {
 }
 
 export function childBudget(b: Budget, fraction = 0.3): Budget {
+  // Teto desligado (<= 0) no pai continua desligado no filho — nunca ressuscita
+  // via piso mínimo.
+  const scaledFloor = (v: number, floor: number) =>
+    v <= 0 ? 0 : Math.max(floor, Math.floor(v * fraction));
   return {
-    maxUsd: Math.round(b.maxUsd * fraction * 1e6) / 1e6,
-    maxTokens: Math.floor(b.maxTokens * fraction),
-    maxLlmCalls: Math.max(3, Math.floor(b.maxLlmCalls * fraction)),
-    maxWallSeconds: Math.floor(b.maxWallSeconds * fraction),
-    maxToolCalls: Math.max(5, Math.floor(b.maxToolCalls * fraction)),
+    maxUsd: b.maxUsd <= 0 ? 0 : Math.round(b.maxUsd * fraction * 1e6) / 1e6,
+    maxTokens: b.maxTokens <= 0 ? 0 : Math.floor(b.maxTokens * fraction),
+    maxLlmCalls: scaledFloor(b.maxLlmCalls, 3),
+    maxWallSeconds: b.maxWallSeconds <= 0 ? 0 : Math.floor(b.maxWallSeconds * fraction),
+    maxToolCalls: scaledFloor(b.maxToolCalls, 5),
     maxCorrectionLoops: 0,
     maxModelEscalations: 0,
     maxSubagentDepth: Math.max(0, b.maxSubagentDepth - 1),
-    warnUsd: Math.round(b.warnUsd * fraction * 1e6) / 1e6,
-    warnTokens: Math.floor(b.warnTokens * fraction),
+    warnUsd: b.warnUsd <= 0 ? 0 : Math.round(b.warnUsd * fraction * 1e6) / 1e6,
+    warnTokens: b.warnTokens <= 0 ? 0 : Math.floor(b.warnTokens * fraction),
     maxSubscriptionCalls: Object.fromEntries(
-      Object.entries(b.maxSubscriptionCalls).map(([k, v]) => [k, Math.max(1, Math.floor(v / 2))]),
+      Object.entries(b.maxSubscriptionCalls).map(([k, v]) => [
+        k,
+        v <= 0 ? 0 : Math.max(1, Math.floor(v / 2)),
+      ]),
     ),
   };
 }
@@ -120,18 +131,22 @@ export class Spend {
     return this.subscriptionCalls[provider] ?? 0;
   }
 
+  // Todo teto rígido: 0 (ou negativo) = desligado. Cruzar um teto ligado LANÇA
+  // BudgetExceeded e aborta o run. Os limiares SUAVES vivem em warnings().
   check(b: Budget): void {
-    if (this.usd >= b.maxUsd) {
+    if (b.maxUsd > 0 && this.usd >= b.maxUsd) {
       throw new BudgetExceeded("maxUsd", Math.round(this.usd * 1e4) / 1e4, b.maxUsd);
     }
-    if (this.tokens >= b.maxTokens) throw new BudgetExceeded("maxTokens", this.tokens, b.maxTokens);
-    if (this.llmCalls >= b.maxLlmCalls) {
+    if (b.maxTokens > 0 && this.tokens >= b.maxTokens) {
+      throw new BudgetExceeded("maxTokens", this.tokens, b.maxTokens);
+    }
+    if (b.maxLlmCalls > 0 && this.llmCalls >= b.maxLlmCalls) {
       throw new BudgetExceeded("maxLlmCalls", this.llmCalls, b.maxLlmCalls);
     }
-    if (this.toolCalls >= b.maxToolCalls) {
+    if (b.maxToolCalls > 0 && this.toolCalls >= b.maxToolCalls) {
       throw new BudgetExceeded("maxToolCalls", this.toolCalls, b.maxToolCalls);
     }
-    if (this.elapsedSeconds >= b.maxWallSeconds) {
+    if (b.maxWallSeconds > 0 && this.elapsedSeconds >= b.maxWallSeconds) {
       throw new BudgetExceeded(
         "maxWallSeconds",
         Math.round(this.elapsedSeconds * 10) / 10,
@@ -140,7 +155,7 @@ export class Spend {
     }
     for (const [provider, used] of Object.entries(this.subscriptionCalls)) {
       const cap = capFor(b, provider);
-      if (cap !== undefined && used >= cap) {
+      if (cap !== undefined && cap > 0 && used >= cap) {
         throw new BudgetExceeded(`maxSubscriptionCalls[${provider}]`, used, cap);
       }
     }
