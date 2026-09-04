@@ -1,6 +1,6 @@
 # SPEC-0008 — Reescrita em TypeScript, Fase 4: TUI interativa (React Ink)
 
-- **Status:** proposta
+- **Status:** implementada (branch ts-fase-4)
 - **Data:** 2026-09-03
 - **Depende de:** SPEC-0005 (Fase 1), SPEC-0006 (Fase 2), SPEC-0007 (Fase 3, `main` `059f683`), ADR-0015 (charter).
 - **Porta:** SPEC-0003 (modo interativo TUI). Substitui `prompt_toolkit`+`rich` por **React Ink**.
