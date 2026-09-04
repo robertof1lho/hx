@@ -90,6 +90,7 @@ export class Spend {
   correctionLoops = 0;
   escalations = 0;
   subscriptionCalls: Record<string, number> = {};
+  usdEquivalent = 0;
   private readonly startedAt = Date.now();
 
   get tokens(): number {
@@ -113,6 +114,10 @@ export class Spend {
 
   bumpSubscription(provider: string, amount = 1): void {
     this.subscriptionCalls[provider] = (this.subscriptionCalls[provider] ?? 0) + amount;
+  }
+
+  subscriptionFor(provider: string): number {
+    return this.subscriptionCalls[provider] ?? 0;
   }
 
   check(b: Budget): void {
@@ -151,6 +156,7 @@ export class Spend {
   toJSON(): Record<string, unknown> {
     return {
       usd: Math.round(this.usd * 1e6) / 1e6,
+      usdEquivalent: Math.round(this.usdEquivalent * 1e6) / 1e6,
       inputTokens: this.inputTokens,
       outputTokens: this.outputTokens,
       tokens: this.tokens,
