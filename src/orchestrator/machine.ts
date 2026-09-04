@@ -318,13 +318,29 @@ export class Orchestrator {
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
     });
-    const result = await runner.run(manager, tools, task, {
-      extraContext: this.contextBlock(),
-    });
+
+    // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
+    // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
+    // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
+    try {
+      const result = await runner.run(manager, tools, task, {
+        extraContext: this.contextBlock(),
+      });
+      return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
+    } catch (e) {
+      if (e instanceof LLMError) {
+        this.log.emit("llm_error", { message: e.message });
+        return this.finishAgentic("halted_llm_error", 0);
+      }
+      throw e;
+    }
+  }
+
+  private finishAgentic(outcome: string, managerIterations: number): AgenticSummary {
     const summary: AgenticSummary = {
       runId: this.runId,
-      outcome: result.ok ? "completed" : result.reason,
-      managerIterations: result.iterations,
+      outcome,
+      managerIterations,
       spend: this.spend.toJSON(),
       runDir: this.runDir,
     };

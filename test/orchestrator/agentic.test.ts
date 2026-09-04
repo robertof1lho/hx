@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 
 function projetoManager(): string {
@@ -46,6 +46,24 @@ test("runAgentic roda o manager num loop só e escreve report.json", async () =>
   expect(s.managerIterations).toBe(1);
   const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"));
   expect(report.outcome).toBe("completed");
+});
+
+test("runAgentic: LLMError vira halted_llm_error (não estoura stack) — paridade com run()", async () => {
+  const dir = projetoManager();
+  const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
+  orch.llm = {
+    defaultModel: "fake/m",
+    async complete() {
+      throw new LLMError("HTTP 401 do proxy");
+    },
+  } as never;
+  orch.rebuildRegistry();
+  const s = await orch.runAgentic("x"); // resolve, não rejeita
+  expect(s.outcome).toBe("halted_llm_error");
+  const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"));
+  expect(report.outcome).toBe("halted_llm_error");
+  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"agentic_run_end"');
 });
 
 test("runAgentic: manager ausente → erro claro", async () => {
