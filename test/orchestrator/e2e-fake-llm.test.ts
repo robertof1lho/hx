@@ -165,6 +165,26 @@ test("construtor repassa opts.subscribers ao EventLog (seam de observabilidade)"
   expect(seen).toContain("run_end");
 });
 
+test("runnerFor despacha claude_agent → ClaudeAgentRunner (não o AgentLoop)", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const cfg = await loadConfig(dir);
+  const orch = await Orchestrator.create(cfg, { echo: false });
+  const { ClaudeAgentRunner } = await import("../../src/kernel/runners.ts");
+  const r = orch.runnerFor({ ...orch.profiles.main, runtime: "claude_agent" } as never);
+  expect(r).toBeInstanceOf(ClaudeAgentRunner);
+});
+
+test("Orchestrator.create com hooks vazios + operations local roda igual (C1/C8)", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+  const cfg = await loadConfig(dir);
+  const orch = await Orchestrator.create(cfg, { echo: false });
+  orch.llm = fake as never;
+  orch.rebuildRegistry();
+  const s = await orch.run("x");
+  expect(s.outcome).toBe("completed");
+});
+
 test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
   const dir = projeto({
     models: 'main = "fake/coder"\nstrong = "fake/strong"\nreviewer = "fake/reviewer"',
