@@ -23,19 +23,43 @@ export class SSHOperations implements Operations {
     this.timeoutS = timeoutS;
   }
 
-  // Público e puro: a construção do argv é a peça testável sem spawn.
+  // --- Construção de comando: puro, público, testável sem spawn. ---
+
+  // argv do processo local (`ssh <opts> <host> <remoteCmd>`).
   sshArgv(remoteCmd: string): string[] {
     return ["ssh", ...this.sshOpts, this.host, remoteCmd];
   }
 
-  private sshSync(remoteCmd: string, input?: string): RunResult {
+  // O comando REMOTO exato que `run()` envia: entra em `root` e roda o comando.
+  runRemoteCmd(command: string): string {
+    return `cd ${shQuote(this.root)} && ${command}`;
+  }
+
+  // O comando REMOTO exato que `writeText()` envia: cria o diretório-pai e abre
+  // `cat > arquivo` para receber o conteúdo por stdin.
+  writeRemoteCmd(path: string): string {
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    return `mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`;
+  }
+
+  protected sshSync(remoteCmd: string, input?: string): RunResult {
     const [bin, ...args] = this.sshArgv(remoteCmd);
     try {
       const p = Bun.spawnSync([bin!, ...args], {
         stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
         stdout: "pipe",
         stderr: "pipe",
+        timeout: this.timeoutS * 1000,
+        killSignal: "SIGKILL",
       });
+      if (p.exitedDueToTimeout) {
+        return {
+          exitCode: -1,
+          stdout: "",
+          stderr: `timeout de ${this.timeoutS}s excedido`,
+          timedOut: true,
+        };
+      }
       return {
         exitCode: p.exitCode,
         stdout: Buffer.from(p.stdout).toString(),
@@ -59,8 +83,7 @@ export class SSHOperations implements Operations {
   }
 
   writeText(path: string, content: string): void {
-    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
-    const r = this.sshSync(`mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`, content);
+    const r = this.sshSync(this.writeRemoteCmd(path), content);
     if (r.exitCode !== 0) throw new Error(r.stderr.trim() || `falha ao escrever ${path} via ssh`);
   }
 
@@ -86,7 +109,7 @@ export class SSHOperations implements Operations {
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
-    const [bin, ...args] = this.sshArgv(`cd ${shQuote(this.root)} && ${command}`);
+    const [bin, ...args] = this.sshArgv(this.runRemoteCmd(command));
     const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe" });
     let timedOut = false;
     const t = setTimeout(() => {

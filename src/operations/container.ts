@@ -16,19 +16,42 @@ export class ContainerOperations implements Operations {
     this.timeoutS = timeoutS;
   }
 
-  // Público e puro: a construção do argv é a peça testável sem spawn.
+  // --- Construção de comando: puro, público, testável sem spawn. ---
+
+  // argv do processo local (`docker exec [-i] <container> sh -c <remoteCmd>`).
   execArgv(remoteCmd: string, withStdin: boolean): string[] {
     return ["docker", "exec", ...(withStdin ? ["-i"] : []), this.container, "sh", "-c", remoteCmd];
   }
 
-  private execSync(remoteCmd: string, input?: string): RunResult {
+  // O comando exato que `run()` roda dentro do container.
+  runRemoteCmd(command: string): string {
+    return `cd ${shQuote(this.root)} && ${command}`;
+  }
+
+  // O comando exato que `writeText()` roda dentro do container.
+  writeRemoteCmd(path: string): string {
+    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    return `mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`;
+  }
+
+  protected execSync(remoteCmd: string, input?: string): RunResult {
     const [bin, ...args] = this.execArgv(remoteCmd, input !== undefined);
     try {
       const p = Bun.spawnSync([bin!, ...args], {
         stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
         stdout: "pipe",
         stderr: "pipe",
+        timeout: this.timeoutS * 1000,
+        killSignal: "SIGKILL",
       });
+      if (p.exitedDueToTimeout) {
+        return {
+          exitCode: -1,
+          stdout: "",
+          stderr: `timeout de ${this.timeoutS}s excedido`,
+          timedOut: true,
+        };
+      }
       return {
         exitCode: p.exitCode,
         stdout: Buffer.from(p.stdout).toString(),
@@ -52,8 +75,7 @@ export class ContainerOperations implements Operations {
   }
 
   writeText(path: string, content: string): void {
-    const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
-    const r = this.execSync(`mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`, content);
+    const r = this.execSync(this.writeRemoteCmd(path), content);
     if (r.exitCode !== 0)
       throw new Error(r.stderr.trim() || `falha ao escrever ${path} no container`);
   }
@@ -80,7 +102,7 @@ export class ContainerOperations implements Operations {
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
-    const [bin, ...args] = this.execArgv(`cd ${shQuote(this.root)} && ${command}`, false);
+    const [bin, ...args] = this.execArgv(this.runRemoteCmd(command), false);
     const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe" });
     let timedOut = false;
     const t = setTimeout(() => {

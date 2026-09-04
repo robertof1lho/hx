@@ -4,9 +4,10 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContainerOperations } from "../../src/operations/container.ts";
+import type { RunResult } from "../../src/operations/local.ts";
 import { SSHOperations, shQuote } from "../../src/operations/ssh.ts";
 
-// --- C4: construção do comando remoto é pura e determinística (sem spawn) ---
+// --- C4: construção do comando é pura e determinística (sem spawn) ---
 
 test("shQuote: quoting POSIX de aspas simples", () => {
   expect(shQuote("/remoto/app")).toBe("'/remoto/app'");
@@ -14,7 +15,7 @@ test("shQuote: quoting POSIX de aspas simples", () => {
   expect(shQuote("x'y")).toBe(`'x'\\''y'`);
 });
 
-test("sshArgv: ssh <opts> <host> <remoteCmd>", () => {
+test("SSHOperations.sshArgv: ssh <opts> <host> <remoteCmd>", () => {
   const ops = new SSHOperations("/remoto/app", "user@host", ["-p", "2222"]);
   expect(ops.sshArgv("cd '/remoto/app' && ls -la")).toEqual([
     "ssh",
@@ -23,31 +24,22 @@ test("sshArgv: ssh <opts> <host> <remoteCmd>", () => {
     "user@host",
     "cd '/remoto/app' && ls -la",
   ]);
+  expect(new SSHOperations("/remoto/app", "h").sshArgv("x")).toEqual(["ssh", "h", "x"]);
 });
 
-test("sshArgv: sem opts", () => {
-  const ops = new SSHOperations("/remoto/app", "h");
-  expect(ops.sshArgv("x")).toEqual(["ssh", "h", "x"]);
-});
-
-test("run(): comando remoto é `cd <root> && <cmd>`", () => {
-  const ops = new SSHOperations("/remoto/app", "user@host", ["-p", "2222"]);
-  const remote = `cd ${shQuote("/remoto/app")} && ls -la`;
-  expect(remote).toBe("cd '/remoto/app' && ls -la");
-  expect(ops.sshArgv(remote)).toEqual([
-    "ssh",
-    "-p",
-    "2222",
-    "user@host",
+test("SSHOperations.runRemoteCmd: `cd <root> && <cmd>` (o que run() envia)", () => {
+  expect(new SSHOperations("/remoto/app", "h").runRemoteCmd("ls -la")).toBe(
     "cd '/remoto/app' && ls -la",
-  ]);
+  );
 });
 
-test("writeText(): comando remoto é `mkdir -p <parent> && cat > <path>`", () => {
-  const path = "/remoto/app/x.txt";
-  const parent = path.slice(0, path.lastIndexOf("/"));
-  const remote = `mkdir -p ${shQuote(parent)} && cat > ${shQuote(path)}`;
-  expect(remote).toBe("mkdir -p '/remoto/app' && cat > '/remoto/app/x.txt'");
+test("SSHOperations.writeRemoteCmd: `mkdir -p <parent> && cat > <path>` (o que writeText() envia)", () => {
+  expect(new SSHOperations("/remoto/app", "h").writeRemoteCmd("/remoto/app/x.txt")).toBe(
+    "mkdir -p '/remoto/app' && cat > '/remoto/app/x.txt'",
+  );
+  expect(new SSHOperations("/remoto/app", "h").writeRemoteCmd("sembarra")).toBe(
+    "mkdir -p '.' && cat > 'sembarra'",
+  );
 });
 
 test("ContainerOperations.execArgv: docker exec [-i] <container> sh -c <cmd>", () => {
@@ -64,7 +56,46 @@ test("ContainerOperations.execArgv: docker exec [-i] <container> sh -c <cmd>", (
   ]);
 });
 
-// --- tests baseados em spawn: fragéis no Windows / sem shell POSIX ---
+test("ContainerOperations.runRemoteCmd / writeRemoteCmd: mesmo wrapping do SSH", () => {
+  const ops = new ContainerOperations("/app", "c1");
+  expect(ops.runRemoteCmd("pytest")).toBe("cd '/app' && pytest");
+  expect(ops.writeRemoteCmd("/app/a/b.txt")).toBe("mkdir -p '/app/a' && cat > '/app/a/b.txt'");
+});
+
+// --- caminho de erro: exitCode != 0 → throw (puro, sem spawn) ---
+
+const FAIL: RunResult = { exitCode: 1, stdout: "", stderr: "no such file", timedOut: false };
+
+class FailingSSH extends SSHOperations {
+  protected sshSync(): RunResult {
+    return FAIL;
+  }
+}
+class FailingContainer extends ContainerOperations {
+  protected execSync(): RunResult {
+    return FAIL;
+  }
+}
+
+test("SSHOperations.readText: propaga erro quando o comando remoto falha", () => {
+  expect(() => new FailingSSH("/r", "h").readText("/r/x")).toThrow(/no such file/);
+});
+
+test("SSHOperations.writeText: propaga erro quando o comando remoto falha", () => {
+  expect(() => new FailingSSH("/r", "h").writeText("/r/x", "c")).toThrow(/no such file/);
+});
+
+test("ContainerOperations.readText: propaga erro quando o comando falha", () => {
+  expect(() => new FailingContainer("/r", "c").readText("/r/x")).toThrow(/no such file/);
+});
+
+test("exitCode != 0 em exists/isDir → false (não lança)", () => {
+  const ops = new FailingSSH("/r", "h");
+  expect(ops.exists("/r/x")).toBe(false);
+  expect(ops.isDir("/r/x")).toBe(false);
+});
+
+// --- teste baseado em spawn: frágil no Windows / sem shell POSIX ---
 
 const hasBash = !!(Bun.which("bash") ?? Bun.which("sh"));
 const skipSpawn = process.platform === "win32" || !hasBash;
