@@ -41,6 +41,26 @@ test("childBudget fatia e corta a recursao", () => {
   expect(childBudget(child, 0.3).maxSubagentDepth).toBe(0);
 });
 
+test("check: teto rígido 0 fica desligado mesmo com gasto alto", () => {
+  const b = defaultBudget(); // todos os tetos rígidos = 0 por padrão
+  const s = new Spend();
+  s.addLlm(U(9_999_999, 9_999_999, 9_999));
+  s.bump("toolCalls", 100_000);
+  s.bumpSubscription("claude", 100_000);
+  expect(() => s.check(b)).not.toThrow();
+});
+
+test("childBudget: teto desligado no pai continua desligado no filho", () => {
+  const child = childBudget(defaultBudget(), 0.3);
+  expect(child.maxUsd).toBe(0);
+  expect(child.maxLlmCalls).toBe(0);
+  expect(child.maxToolCalls).toBe(0);
+  expect(child.maxWallSeconds).toBe(0);
+  const s = new Spend();
+  s.addLlm(U(9_999_999, 9_999_999, 9_999));
+  expect(() => s.check(child)).not.toThrow();
+});
+
 test("cota per-provider e independente", () => {
   const b = defaultBudget({ maxSubscriptionCalls: { codex: 2, claude: 5 } });
   const s = new Spend();

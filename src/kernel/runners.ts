@@ -104,7 +104,7 @@ export class ClaudeAgentRunner implements Runner {
     opts: { extraContext?: string } = {},
   ): Promise<AgentResult> {
     const cap = capFor(this.budget, "claude");
-    if (cap !== undefined && this.spend.subscriptionFor("claude") >= cap) {
+    if (cap !== undefined && cap > 0 && this.spend.subscriptionFor("claude") >= cap) {
       this.log.emit("subscription_quota_stop", {
         agent: profile.name,
         calls: this.spend.subscriptionFor("claude"),

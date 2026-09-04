@@ -34,25 +34,24 @@ reviewer = ""
 "gemini-*" = "gemini"
 
 [budget]
-# Teto rígido em dólar: backstop sobre a estimativa de [prices]. No caminho do
-# proxy quem morde de verdade é max_tokens/max_llm_calls (o custo é estimado).
-max_usd               = 0.50
-max_tokens            = 250000
-max_llm_calls         = 40
-max_wall_seconds      = 900
-max_tool_calls        = 120
+# TETOS RÍGIDOS (abortam o run) — todos DESLIGADOS por escolha: 0 = off.
+# A proteção padrão é SUAVE: warn_usd/warn_tokens emitem budget_warning e SEGUEM.
+# Religue qualquer um pondo um valor > 0.
+max_usd               = 0
+max_tokens            = 0
+max_llm_calls         = 0
+max_wall_seconds      = 0
+max_tool_calls        = 0
+# Guardas ESTRUTURAIS do fluxo (não são teto de gasto) — seguem ligadas.
 max_correction_loops  = 3
 max_model_escalations = 1
 max_subagent_depth    = 2
 # Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
+# Esta é a única proteção de gasto ativa.
 warn_usd    = 0.30
 warn_tokens = 180000
-# Cota de assinatura POR PROVEDOR. Cada completion pelo proxy que casa com [quota]
-# conta 1 contra o provedor. Uma tarefa normal faz 10-40 completions, então isto é
-# proteção-contra-runaway na escala de max_llm_calls — NÃO um teto "mesquinho".
-# (O caminho legado `claude -p` via ClaudeAgentRunner conta 1 por invocação inteira;
-#  se voltar a usá-lo, considere um teto separado bem menor.)
-max_subscription_calls = { codex = 300, claude = 150, gemini = 300 }
+# Cota de assinatura POR PROVEDOR. 0 = desligado (idem tetos rígidos acima).
+max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }
 
 [tools]
 allow_commands = ["bun test", "bun x tsc", "bun x biome",
@@ -102,12 +101,16 @@ public_key_env = "LANGFUSE_PUBLIC_KEY"
 secret_key_env = "LANGFUSE_SECRET_KEY"
 
 # Rede de segurança do modo `hx run --agentic` (ADR-0006). Não é governança de
-# fluxo — o perfil 'manager' decide sozinho. Só impede runaway literal.
+# fluxo — o perfil 'manager' decide sozinho.
+# Tetos rígidos DESLIGADOS (0 = off); só os limiares SUAVES avisam e seguem.
 [budget_agentic]
-max_usd               = 5.0
-max_tokens            = 2000000
-max_llm_calls         = 150
-max_wall_seconds      = 3600
-max_tool_calls        = 400
-max_subagent_depth    = 3
-max_subscription_calls = { codex = 1200, claude = 600, gemini = 1200 }
+max_usd               = 0
+max_tokens            = 0
+max_llm_calls         = 0
+max_wall_seconds      = 0
+max_tool_calls        = 0
+max_subagent_depth    = 3            # guarda estrutural, segue ligada
+max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }
+# Única proteção de gasto ativa no modo agêntico: avisa no EventLog e SEGUE.
+warn_usd    = 2.0
+warn_tokens = 1500000

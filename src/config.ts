@@ -29,14 +29,17 @@ const DEFAULT_OBSERVABILITY = {
   secretKeyEnv: "LANGFUSE_SECRET_KEY",
 } as const;
 
+// Tetos rígidos desligados por padrão (0 = off). A proteção contra runaway no
+// modo agêntico é SUAVE: warn_usd/warn_tokens em [budget_agentic] emitem
+// budget_warning e seguem. maxSubagentDepth continua ligado (guarda estrutural).
 const DEFAULT_BUDGET_AGENTIC = {
-  maxUsd: 5.0,
-  maxTokens: 2_000_000,
-  maxLlmCalls: 150,
-  maxWallSeconds: 3600,
-  maxToolCalls: 400,
+  maxUsd: 0,
+  maxTokens: 0,
+  maxLlmCalls: 0,
+  maxWallSeconds: 0,
+  maxToolCalls: 0,
   maxSubagentDepth: 3,
-  maxSubscriptionCalls: 20,
+  maxSubscriptionCalls: 0,
 } as const;
 
 const BUDGET_KEYS: (keyof Budget)[] = [
