@@ -1,5 +1,13 @@
-// paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, sem hooks/compaction)
+// paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, com hooks, sem compaction)
 // O loop do agente. É UM só: agente principal e sub-agentes usam este código.
+import {
+  AFTER_LLM_REPLY,
+  AFTER_TOOL_CALL,
+  AGENT_DONE,
+  AGENT_SETTLED,
+  BEFORE_LLM_CALL,
+  HookRegistry,
+} from "../hooks/registry.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
@@ -34,6 +42,7 @@ export class AgentLoop {
   readonly spend: Spend;
   readonly budget: Budget;
   readonly depth: number;
+  readonly hooks: HookRegistry;
   messages: Message[] = [];
 
   constructor(
@@ -41,13 +50,14 @@ export class AgentLoop {
     log: EventLog,
     spend: Spend,
     budget: Budget,
-    opts: { depth?: number } = {},
+    opts: { depth?: number; hooks?: HookRegistry } = {},
   ) {
     this.llm = llm;
     this.log = log;
     this.spend = spend;
     this.budget = budget;
     this.depth = opts.depth ?? 0;
+    this.hooks = opts.hooks ?? new HookRegistry();
   }
 
   async run(
@@ -56,7 +66,7 @@ export class AgentLoop {
     task: string,
     opts: { extraContext?: string; continueFrom?: Message[] } = {},
   ): Promise<AgentResult> {
-    const messages: Message[] = opts.continueFrom ?? [
+    let messages: Message[] = opts.continueFrom ?? [
       { role: "system", content: profile.systemPrompt },
       { role: "user", content: (opts.extraContext ? `${opts.extraContext}\n\n` : "") + task },
     ];
@@ -77,17 +87,31 @@ export class AgentLoop {
       } catch (e) {
         if (e instanceof BudgetExceeded) {
           this.log.emit("budget_stop", { agent: profile.name, limit: e.limit });
-          return {
+          const res: AgentResult = {
             ok: false,
             output: `parado por orçamento: ${e.message}`,
             iterations: i,
             reason: "budget_exceeded",
           };
+          this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+          return res;
         }
         throw e;
       }
 
-      const rep = await this.llm.complete(messages, schemas, profile.model || null);
+      messages = this.hooks.runFilter(BEFORE_LLM_CALL, messages, {
+        agent: profile.name,
+        depth: this.depth,
+      });
+      // BEFORE_LLM_CALL pode devolver uma lista NOVA; re-aponta this.messages
+      // para a que o loop de fato continua a .push()-ar (contrato de resume da TUI).
+      this.messages = messages;
+
+      let rep = await this.llm.complete(messages, schemas, profile.model || null);
+      rep = this.hooks.runFilter(AFTER_LLM_REPLY, rep, {
+        agent: profile.name,
+        depth: this.depth,
+      });
       this.spend.addLlm(rep.usage);
       if (rep.provider) this.spend.bumpSubscription(rep.provider);
       for (const w of this.spend.warnings(this.budget)) {
@@ -113,7 +137,15 @@ export class AgentLoop {
 
       if (rep.toolCalls.length === 0) {
         this.log.emit("agent_done", { agent: profile.name, iterations: i });
-        return { ok: true, output: rep.content ?? "", iterations: i, reason: "completed" };
+        const res: AgentResult = {
+          ok: true,
+          output: rep.content ?? "",
+          iterations: i,
+          reason: "completed",
+        };
+        this.hooks.notify(AGENT_DONE, res, { agent: profile.name });
+        this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+        return res;
       }
 
       messages.push({
@@ -127,7 +159,35 @@ export class AgentLoop {
       });
       for (const call of rep.toolCalls) {
         this.spend.bump("toolCalls");
-        const result = await tools.call(call.name, call.arguments);
+        let result: string;
+        if (this.hooks.hasGates()) {
+          let parsed: Record<string, unknown> = {};
+          try {
+            parsed = JSON.parse(call.arguments) as Record<string, unknown>;
+          } catch {
+            parsed = {};
+          }
+          const decision = this.hooks.checkToolCall(call.name, parsed, {
+            agent: profile.name,
+            depth: this.depth,
+          });
+          if (!decision.allow) {
+            this.log.emit("tool_call_blocked", {
+              agent: profile.name,
+              tool: call.name,
+              reason: decision.reason,
+            });
+            result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
+          } else {
+            result = await tools.call(call.name, decision.arguments ?? parsed);
+          }
+        } else {
+          result = await tools.call(call.name, call.arguments);
+        }
+        result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {
+          agent: profile.name,
+          tool: call.name,
+        });
         this.log.emit("tool_call", {
           agent: profile.name,
           tool: call.name,
@@ -138,11 +198,13 @@ export class AgentLoop {
       }
     }
     this.log.emit("agent_max_iterations", { agent: profile.name });
-    return {
+    const res: AgentResult = {
       ok: false,
       output: "limite de iterações atingido",
       iterations: profile.maxIterations,
       reason: "max_iterations",
     };
+    this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+    return res;
   }
 }

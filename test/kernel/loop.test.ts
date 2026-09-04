@@ -154,3 +154,77 @@ test("budget_warning: emite uma vez ao cruzar warnUsd, loop segue até o fim nor
   expect(warns.length).toBe(1); // cruzou 0.1 na 2ª iteração (0.12), só 1 evento apesar da 3ª também estar acima
   expect(warns[0]).toContain('"limit":"warnUsd"');
 });
+
+test("hook BEFORE_LLM_CALL pode transformar as mensagens; AFTER_TOOL_CALL o resultado", async () => {
+  const { HookRegistry, BEFORE_LLM_CALL, AFTER_TOOL_CALL } = await import(
+    "../../src/hooks/registry.ts"
+  );
+  const hooks = new HookRegistry();
+  let sawSystem = "";
+  hooks.on(BEFORE_LLM_CALL, (msgs: unknown) => {
+    const m = msgs as { role: string; content: string }[];
+    sawSystem = m[0]?.content ?? "";
+    return msgs;
+  });
+  hooks.on(AFTER_TOOL_CALL, (r: unknown) => `${String(r)} [filtrado]`);
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "echo",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "eco",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "echo", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      hooks,
+    },
+  );
+  await loop.run(profile(), reg, "faça");
+  expect(sawSystem).toBe("s");
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toBe("eco [filtrado]");
+});
+
+test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () => {
+  const { HookRegistry, BEFORE_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const hooks = new HookRegistry();
+  hooks.on(BEFORE_TOOL_CALL, (name: string) =>
+    name === "perigo" ? { allow: false, arguments: null, reason: "vetado" } : null,
+  );
+  let executou = false;
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "perigo",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => {
+      executou = true;
+      return "rodou";
+    },
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "perigo", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      hooks,
+    },
+  );
+  await loop.run(profile(), reg, "faça");
+  expect(executou).toBe(false);
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toMatch(/^BLOQUEADO por hook: vetado/);
+});
