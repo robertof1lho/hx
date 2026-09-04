@@ -247,6 +247,48 @@ aparecendo só como histórico em (b).** Se o objetivo é o oposto — abrir a T
 `hx` e ter Claude Code de verdade raciocinando ali dentro — isso é o cenário (c),
 uma peça de trabalho separada, não incluída nesta recomendação.
 
+## 5.2 Claude Code é compilado — a TUI dele não é plugável
+
+Confirmado: o binário do Claude Code é fechado/compilado, sem API de plugin para
+telas/painéis. Os pontos de extensão reais — MCP servers (tools), subagents em
+markdown (`.claude/agents/*.md`), hooks de ciclo de vida, skills, slash commands, e
+uma `statusLine` customizável (uma linha de texto só) — mudam o que ele FAZ ou
+mostra na própria interface dele, nenhum permite embutir um painel/dashboard
+estranho dentro da sessão dele. **Isso não é uma limitação a contornar com mais
+engenharia — é fronteira estrutural.**
+
+Consequência direta: o cenário (a) do §5.1 (Claude Code na frente, `hx` invisível
+atrás) não é preferência de design, é a única opção enquanto o Claude Code for
+fechado. Pra ter visibilidade das duas coisas ao mesmo tempo, o caminho realista é
+**dois terminais lado a lado** (`tmux`/painel dividido) — Claude Code numa janela,
+`ControlCenter` do `hx` noutra — não uma interface fundida.
+
+### 5.2.1 O que isso implica pra observabilidade
+
+A `ControlCenter` (TUI do `hx`, código ainda não commitado) já foi desenhada com um
+ponto de extensão pra isso — `MetricsProvider`/`SessionProvider` em
+`src/tui/providers.ts`, com um `LangfuseMetricsProvider` hoje placeholder (lança
+erro "não configurado"). Usar o Langfuse como fonte central resolve dois problemas
+de uma vez: (1) visibilidade de sessões rodadas por processos/máquinas diferentes
+(uma subtarefa que o Claude Code delegou aparece lá igual a qualquer outro run),
+(2) atualização por polling de verdade, em vez do `refresh()` de disparo único que a
+`ControlCenter` tem hoje.
+
+**Mas há um bug bloqueante primeiro:** `LangfuseExporter.subscriber`
+(`src/observability/langfuse.ts`) só reage a `kind === "run_start"`/`"run_end"` —
+os nomes de evento do caminho `Orchestrator.run()`. O modo agêntico emite
+`agentic_run_start`/`agentic_run_end` (nomes diferentes, mesmos campos:
+`task`/`outcome`/`spend`) — o `if` nunca casa, o `Map` de traces nunca abre entrada
+pro `runId`, e todo `llm_call` subsequente é descartado silenciosamente
+(`if (!trace) return;`). A sessão interativa (`openSession()`) nem tenta — só emite
+`session_open`, sem evento de fechamento equivalente. **Resultado: hoje, os dois
+caminhos que mais interessam pra esse painel (delegação agêntica, sessão
+interativa) são invisíveis pro Langfuse.** Corrigir isso é bounded (mesmo arquivo,
+mesmo teste, sem API nova) para `run_start`/`agentic_run_start` — a sessão
+interativa exige desenho próprio (cada `send()` como trace, ou uma trace pai
+atualizada por `SendResult`), fica para quando o `LangfuseMetricsProvider` for
+implementado de verdade.
+
 ## 6. Por que esta é a recomendação (não a B — proxy-nível estilo CCR)
 
 - Reaproveita 5 fases de trabalho já feito no `hx` (`ClaudeAgentRunner`,
