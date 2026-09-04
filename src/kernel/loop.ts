@@ -158,7 +158,6 @@ export class AgentLoop {
         })),
       });
       for (const call of rep.toolCalls) {
-        this.spend.bump("toolCalls");
         let result: string;
         if (this.hooks.hasGates()) {
           let parsed: Record<string, unknown> = {};
@@ -179,9 +178,12 @@ export class AgentLoop {
             });
             result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
           } else {
+            // paridade loop.py:175 — só conta a chamada que de fato executa
+            this.spend.bump("toolCalls");
             result = await tools.call(call.name, decision.arguments ?? parsed);
           }
         } else {
+          this.spend.bump("toolCalls");
           result = await tools.call(call.name, call.arguments);
         }
         result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {

@@ -214,17 +214,13 @@ test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () =>
     reply({ toolCalls: [{ id: "1", name: "perigo", arguments: "{}" }] }),
     reply({ content: "fim" }),
   ]);
-  const loop = new AgentLoop(
-    llm,
-    new EventLog(tmp(), { echo: false }),
-    new Spend(),
-    defaultBudget(),
-    {
-      hooks,
-    },
-  );
+  const spend = new Spend();
+  const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), spend, defaultBudget(), {
+    hooks,
+  });
   await loop.run(profile(), reg, "faça");
   expect(executou).toBe(false);
+  expect(spend.toolCalls).toBe(0); // ferramenta bloqueada não conta (paridade loop.py:175)
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
   expect(String(toolMsg?.content)).toMatch(/^BLOQUEADO por hook: vetado/);
 });
