@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { Box, Static, Text, render, useApp, useInput } from "ink";
+import { Box, Static, Text, render, useApp, useInput, useStdin } from "ink";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Orchestrator } from "../orchestrator/machine.ts";
@@ -39,6 +39,9 @@ export function App(props: {
 }): ReactElement {
   const { session, channel } = props;
   const { exit } = useApp();
+  // sem TTY (pipe/redirecionamento) o Ink não suporta raw mode; useInput lançaria
+  // no mount. Deixe o handler de EOF do stdin encerrar limpo nesse caso.
+  const { isRawModeSupported } = useStdin();
   const [lines, setLines] = useState<RenderLine[]>([]);
   const [streaming, setStreaming] = useState("");
   const [busy, setBusy] = useState(false);
@@ -111,68 +114,74 @@ export function App(props: {
       exit();
     };
     process.stdin.on("end", onEnd);
+    // sem raw mode ninguém consome o stdin; force o fluxo p/ receber o EOF.
+    if (isRawModeSupported !== true) process.stdin.resume();
     return () => {
       process.stdin.off("end", onEnd);
     };
   }, []);
 
-  useInput((ch, key) => {
-    if (key.return) {
-      submit(inputRef.current);
-      setInputBoth("");
-      histIdx.current = null;
-      return;
-    }
-    if (key.ctrl && ch === "c") {
-      const now = Date.now();
-      if (!busyRef.current || now - lastCtrlC.current < 1000) {
+  useInput(
+    (ch, key) => {
+      if (key.return) {
+        submit(inputRef.current);
+        setInputBoth("");
+        histIdx.current = null;
+        return;
+      }
+      if (key.ctrl && ch === "c") {
+        const now = Date.now();
+        if (!busyRef.current || now - lastCtrlC.current < 1000) {
+          props.onExit();
+          exit();
+        } else {
+          lastCtrlC.current = now;
+          session.cancel.abort();
+          setLines((l) => [
+            ...l,
+            { text: "⏸ interrompendo… (Ctrl+C de novo p/ sair)", color: "yellow" },
+          ]);
+        }
+        return;
+      }
+      if (key.ctrl && ch === "d" && inputRef.current === "") {
         props.onExit();
         exit();
-      } else {
-        lastCtrlC.current = now;
-        session.cancel.abort();
-        setLines((l) => [
-          ...l,
-          { text: "⏸ interrompendo… (Ctrl+C de novo p/ sair)", color: "yellow" },
-        ]);
+        return;
       }
-      return;
-    }
-    if (key.ctrl && ch === "d" && inputRef.current === "") {
-      props.onExit();
-      exit();
-      return;
-    }
-    if (key.ctrl && ch === "l") {
-      setLines([]);
-      setStreaming("");
-      return;
-    }
-    if (key.upArrow) {
-      if (!history.length) return;
-      const idx = histIdx.current === null ? history.length - 1 : Math.max(0, histIdx.current - 1);
-      histIdx.current = idx;
-      setInputBoth(history[idx] ?? "");
-      return;
-    }
-    if (key.downArrow) {
-      if (histIdx.current === null) return;
-      const idx = histIdx.current + 1;
-      if (idx >= history.length) {
-        histIdx.current = null;
-        setInputBoth("");
-      } else {
+      if (key.ctrl && ch === "l") {
+        setLines([]);
+        setStreaming("");
+        return;
+      }
+      if (key.upArrow) {
+        if (!history.length) return;
+        const idx =
+          histIdx.current === null ? history.length - 1 : Math.max(0, histIdx.current - 1);
         histIdx.current = idx;
         setInputBoth(history[idx] ?? "");
+        return;
       }
-      return;
-    }
-    if (key.backspace || key.delete) {
-      setInputBoth(inputRef.current.slice(0, -1));
-      return;
-    }
-    if (ch && !key.ctrl && !key.meta) setInputBoth(inputRef.current + ch);
-  });
+      if (key.downArrow) {
+        if (histIdx.current === null) return;
+        const idx = histIdx.current + 1;
+        if (idx >= history.length) {
+          histIdx.current = null;
+          setInputBoth("");
+        } else {
+          histIdx.current = idx;
+          setInputBoth(history[idx] ?? "");
+        }
+        return;
+      }
+      if (key.backspace || key.delete) {
+        setInputBoth(inputRef.current.slice(0, -1));
+        return;
+      }
+      if (ch && !key.ctrl && !key.meta) setInputBoth(inputRef.current + ch);
+    },
+    { isActive: isRawModeSupported === true },
+  );
 
   return (
     <Box flexDirection="column">
