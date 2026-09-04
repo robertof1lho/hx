@@ -15,6 +15,9 @@ export interface Budget {
   readonly maxModelEscalations: number;
   readonly maxSubagentDepth: number;
   readonly maxSubscriptionCalls: Record<string, number>;
+  // Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
+  readonly warnUsd: number;
+  readonly warnTokens: number;
 }
 
 const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
@@ -26,6 +29,8 @@ const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
   maxCorrectionLoops: 3,
   maxModelEscalations: 1,
   maxSubagentDepth: 2,
+  warnUsd: 0,
+  warnTokens: 0,
 };
 
 function normSubs(value: unknown): Record<string, number> {
@@ -53,6 +58,8 @@ export function childBudget(b: Budget, fraction = 0.3): Budget {
     maxCorrectionLoops: 0,
     maxModelEscalations: 0,
     maxSubagentDepth: Math.max(0, b.maxSubagentDepth - 1),
+    warnUsd: Math.round(b.warnUsd * fraction * 1e6) / 1e6,
+    warnTokens: Math.floor(b.warnTokens * fraction),
     maxSubscriptionCalls: Object.fromEntries(
       Object.entries(b.maxSubscriptionCalls).map(([k, v]) => [k, Math.max(1, Math.floor(v / 2))]),
     ),
@@ -132,6 +139,13 @@ export class Spend {
         throw new BudgetExceeded(`maxSubscriptionCalls[${provider}]`, used, cap);
       }
     }
+  }
+
+  warnings(b: Budget): string[] {
+    const out: string[] = [];
+    if (b.warnUsd > 0 && this.usd >= b.warnUsd) out.push("warnUsd");
+    if (b.warnTokens > 0 && this.tokens >= b.warnTokens) out.push("warnTokens");
+    return out;
   }
 
   toJSON(): Record<string, unknown> {

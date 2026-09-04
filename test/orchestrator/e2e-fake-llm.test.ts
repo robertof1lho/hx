@@ -134,6 +134,37 @@ test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003"
   expect(events).toContain('"review_inconclusive"');
 });
 
+test("Orchestrator.create com observability desligada roda igual ao construtor (B3, B4)", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+  const cfg = await loadConfig(dir);
+  const orch = await Orchestrator.create(cfg, { echo: false });
+  orch.llm = fake as never;
+  orch.rebuildRegistry();
+  const s = await orch.run("x");
+  expect(s.outcome).toBe("completed");
+  // B4 (custo estimado de [prices]) é coberto em test/kernel/llm.test.ts; aqui o FakeLLM devolve custo fixo
+  expect(s.spend.usd as number).toBeGreaterThanOrEqual(0);
+});
+
+test("construtor repassa opts.subscribers ao EventLog (seam de observabilidade)", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const seen: string[] = [];
+  const spy = (rec: Record<string, unknown>) => {
+    seen.push(String(rec.kind));
+  };
+  const cfg = await loadConfig(dir);
+  const orch = new Orchestrator(cfg, { echo: false, subscribers: [spy] });
+  orch.llm = new FakeLLM([
+    reply({ content: "feito" }),
+    reply({ content: "APROVADO\nok" }),
+  ]) as never;
+  orch.rebuildRegistry();
+  await orch.run("x");
+  expect(seen).toContain("run_start");
+  expect(seen).toContain("run_end");
+});
+
 test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
   const dir = projeto({
     models: 'main = "fake/coder"\nstrong = "fake/strong"\nreviewer = "fake/reviewer"',

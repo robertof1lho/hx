@@ -34,6 +34,15 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("llm:");
 });
 
+test("hx doctor mostra observabilidade e cota", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  const out = await new Response(proc.stdout).text();
+  expect(out).toContain("observabilidade:");
+  expect(out).toContain("cota:");
+});
+
 test("hx run: flag antes da tarefa não vira a tarefa; erro de proxy é limpo", async () => {
   const dir = projeto();
   const proc = Bun.spawn(
