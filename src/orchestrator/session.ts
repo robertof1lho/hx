@@ -125,16 +125,15 @@ export class AgentSession {
     this.messages.push({ role: "user", content: firstUser });
     this.hadUserTurn = true;
 
-    const loop = this.deps.loopFactory(
-      this.cancel,
-      (t) => this.deps.channel.putChunk(t),
-      this.steering,
-    );
-
     let corrections = 0;
     let gateSummary: string | null = null;
 
     for (;;) {
+      const loop = this.deps.loopFactory(
+        this.cancel,
+        (t) => this.deps.channel.putChunk(t),
+        this.steering,
+      );
       const res = await loop.run(this.deps.profile, this.deps.tools, "", {
         continueFrom: this.messages,
       });

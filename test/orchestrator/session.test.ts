@@ -62,10 +62,9 @@ function session(turnsPerSend: Turn[][], gatesPass = true, maxCorrections = 3) {
   const channel = new Channel();
   const items: unknown[] = [];
   channel.subscribe((it) => items.push(it));
-  let call = 0;
+  const queue: Turn[] = turnsPerSend.flat();
   const s = new AgentSession({
-    loopFactory: (cancel, _onChunk, steering) =>
-      new FakeLoop(turnsPerSend[call++] ?? [{}], cancel, steering),
+    loopFactory: (cancel, _onChunk, steering) => new FakeLoop(queue, cancel, steering),
     gates: gatesPass ? [] : [{ name: "t", cmd: "false" }],
     projectRoot: tmp(),
     channel,
