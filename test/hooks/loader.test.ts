@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
 // test/hooks/loader.test.ts
 // paridade: reference/tests/test_hooks.py
+import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,5 +39,5 @@ test("enabled=false → registry vazio (não importa nada)", async () => {
 
 test("dir inexistente → registry vazio", async () => {
   const h = await loadHooks(join(tmpdir(), "nao-existe-hx-xyz"), fakeCfg, true);
-  expect(h.hasGates()).toBe(false);
+  expect(h.runFilter(BEFORE_LLM_CALL, "oi")).toBe("oi");
 });
