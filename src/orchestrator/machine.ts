@@ -37,6 +37,14 @@ export interface RunSummary {
   runDir: string;
 }
 
+export interface AgenticSummary {
+  runId: string;
+  outcome: string;
+  managerIterations: number;
+  spend: Record<string, unknown>;
+  runDir: string;
+}
+
 interface RunState {
   runId: string;
   task: string;
@@ -290,6 +298,39 @@ export class Orchestrator {
         this.checkpoint(st);
       }
     }
+  }
+
+  // ---------- modo orquestrador-é-o-modelo (ADR-0006) ----------
+  // Sem máquina de estados: um loop só (o 'gerente'), que decide sozinho quando
+  // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
+  // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
+  // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
+  async runAgentic(task: string): Promise<AgenticSummary> {
+    if (!this.profiles.manager) {
+      throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
+    }
+    const manager = this.withEagerSkills(this.profiles.manager);
+    const runner = this.runnerFor(manager, 0, { budget: this.cfg.budgetAgentic });
+    const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
+
+    this.log.emit("agentic_run_start", {
+      runId: this.runId,
+      task,
+      safetyNet: { ...this.cfg.budgetAgentic },
+    });
+    const result = await runner.run(manager, tools, task, {
+      extraContext: this.contextBlock(),
+    });
+    const summary: AgenticSummary = {
+      runId: this.runId,
+      outcome: result.ok ? "completed" : result.reason,
+      managerIterations: result.iterations,
+      spend: this.spend.toJSON(),
+      runDir: this.runDir,
+    };
+    writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
+    this.log.emit("agentic_run_end", { ...summary });
+    return summary;
   }
 
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {
