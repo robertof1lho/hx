@@ -25,6 +25,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
   runId: string;
@@ -347,6 +348,40 @@ export class Orchestrator {
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("agentic_run_end", { ...summary });
     return summary;
+  }
+
+  // ---------- sessão interativa (SPEC-0008) ----------
+  // O loop do 'manager' fica vivo entre os inputs do usuário. Reaproveita
+  // registry, withEagerSkills e o mesmo Budget agêntico do runAgentic.
+  openSession(): { session: AgentSession; channel: Channel } {
+    if (!this.profiles.manager) {
+      throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
+    }
+    const manager = this.withEagerSkills(this.profiles.manager);
+    const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
+    const channel = new Channel();
+    this.log.subscribers.push((rec) => channel.putEvent(rec));
+
+    const session = new AgentSession({
+      loopFactory: (cancel: Cancel, onChunk: (t: string) => void, steering: Steering) =>
+        new AgentLoop(this.llm, this.log, this.spend, this.cfg.budgetAgentic, {
+          depth: 0,
+          hooks: this.hooks,
+          cancel,
+          onChunk,
+          steering,
+        }),
+      gates: this.cfg.gates,
+      projectRoot: this.cfg.projectRoot,
+      channel,
+      profile: manager,
+      tools,
+      systemPrompt: manager.systemPrompt,
+      context: this.contextBlock(),
+      maxCorrections: this.budget.maxCorrectionLoops,
+    });
+    this.log.emit("session_open", { runId: this.runId, manager: manager.name });
+    return { session, channel };
   }
 
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {
