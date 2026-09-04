@@ -1,5 +1,9 @@
 // paridade: reference/harness/observability/langfuse.py
 // Exportador Langfuse: assinante do EventLog que espelha run/llm_call/run_end.
+// Casa tanto o caminho determinístico (run_start/run_end) quanto o agêntico
+// (agentic_run_start/agentic_run_end, ADR-0006) — mesmos campos (task/outcome/
+// spend), nomes de evento diferentes. A sessão interativa (openSession) ainda não
+// tem um evento de fechamento equivalente; fica de fora por ora.
 // O SDK só é importado em fromConfig() — com [observability] desligado (padrão),
 // este módulo nunca toca `langfuse` e o núcleo continua sem dependência de runtime.
 //
@@ -38,7 +42,7 @@ export class LangfuseExporter {
   readonly subscriber: EventSubscriber = (rec) => {
     const kind = rec.kind;
     const runId = String(rec.runId ?? "");
-    if (kind === "run_start") {
+    if (kind === "run_start" || kind === "agentic_run_start") {
       this.traces.set(
         runId,
         this.client.trace({ name: this.runName, input: rec.task, metadata: { runId } }),
@@ -52,7 +56,7 @@ export class LangfuseExporter {
         usage: { input: num(rec.inTokens), output: num(rec.outTokens) },
         metadata: { usdEstimado: num(rec.usd) },
       });
-    } else if (kind === "run_end") {
+    } else if (kind === "run_end" || kind === "agentic_run_end") {
       const trace = this.traces.get(runId);
       if (trace) trace.update({ output: rec.outcome, metadata: rec.spend });
       this.traces.delete(runId);

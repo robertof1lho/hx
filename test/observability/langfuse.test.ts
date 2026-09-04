@@ -105,6 +105,52 @@ test("llm_call sem run_start correspondente é ignorado (não lança)", () => {
   expect(calls).toEqual([]);
 });
 
+test("subscriber espelha agentic_run_start / llm_call / agentic_run_end (ADR-0006)", () => {
+  const { client, calls } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "agentic_run_start", runId: "r2", task: "delegue Y" });
+  sub({
+    kind: "llm_call",
+    runId: "r2",
+    agent: "manager",
+    iteration: 1,
+    model: "m",
+    inTokens: 50,
+    outTokens: 10,
+    usd: 0.0005,
+  });
+  sub({ kind: "agentic_run_end", runId: "r2", outcome: "completed", spend: { usd: 0.0005 } });
+  expect(calls).toEqual(["trace:delegue Y", "gen:manager#1:m", "update:completed", "flush"]);
+});
+
+test("run_start e agentic_run_start abrem traces independentes por runId", () => {
+  const { client, calls } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "run_start", runId: "det", task: "X" });
+  sub({ kind: "agentic_run_start", runId: "ag", task: "Y" });
+  sub({
+    kind: "llm_call",
+    runId: "ag",
+    agent: "manager",
+    iteration: 1,
+    model: "m",
+    inTokens: 1,
+    outTokens: 1,
+    usd: 0,
+  });
+  sub({ kind: "run_end", runId: "det", outcome: "completed", spend: {} });
+  sub({ kind: "agentic_run_end", runId: "ag", outcome: "completed", spend: {} });
+  expect(calls).toEqual([
+    "trace:X",
+    "trace:Y",
+    "gen:manager#1:m",
+    "update:completed",
+    "flush",
+    "update:completed",
+    "flush",
+  ]);
+});
+
 test("evento não mapeado é ignorado", () => {
   const { client, calls } = fakeClient();
   const sub = new LangfuseExporter(client).subscriber;
