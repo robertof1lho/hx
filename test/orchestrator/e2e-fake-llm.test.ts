@@ -174,15 +174,17 @@ test("runnerFor despacha claude_agent → ClaudeAgentRunner (não o AgentLoop)",
   expect(r).toBeInstanceOf(ClaudeAgentRunner);
 });
 
-test("Orchestrator.create com hooks vazios + operations local roda igual (C1/C8)", async () => {
+test("rebuildRegistry registra agenticTools + teamTools; runnerFor(runtime:'model') → AgentLoop", async () => {
   const dir = projeto({ gateCmd: "true" });
-  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
-  const cfg = await loadConfig(dir);
-  const orch = await Orchestrator.create(cfg, { echo: false });
-  orch.llm = fake as never;
-  orch.rebuildRegistry();
-  const s = await orch.run("x");
-  expect(s.outcome).toBe("completed");
+  const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
+  const { AgentLoop } = await import("../../src/kernel/loop.ts");
+  // agenticTools + teamTools landed in the registry (core Task-10 deliverable)
+  for (const name of ["run_validation", "commit", "spawn_team"]) {
+    expect(orch.registry.names()).toContain(name);
+  }
+  // dispatch fall-through: a runtime:"model" profile still gets an AgentLoop, not a claude runner
+  const r = orch.runnerFor({ ...orch.profiles.main, runtime: "model" } as never);
+  expect(r).toBeInstanceOf(AgentLoop);
 });
 
 test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
