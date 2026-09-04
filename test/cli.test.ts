@@ -113,3 +113,34 @@ test("hx --headless '<tarefa>' roda o caminho headless (proxy inválido → halt
   expect(out).toContain('"outcome": "halted_llm_error"');
   expect(code).toBe(1);
 });
+
+test("hx doctor --json imprime JSON estruturado", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    stdout: "pipe",
+  });
+  expect(await proc.exited).toBe(0);
+  const out = await new Response(proc.stdout).text();
+  const data = JSON.parse(out);
+  expect(typeof data).toBe("object");
+  expect(data).not.toBeNull();
+});
+
+test("hx doctor --json contém todos os campos esperados", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    stdout: "pipe",
+  });
+  expect(await proc.exited).toBe(0);
+  const out = await new Response(proc.stdout).text();
+  const data = JSON.parse(out);
+  expect(data).toHaveProperty("modelos");
+  expect(data).toHaveProperty("llm");
+  expect(data).toHaveProperty("agentes");
+  expect(data).toHaveProperty("skills");
+  expect(data).toHaveProperty("tools");
+  expect(data).toHaveProperty("gates");
+  expect(data).toHaveProperty("observabilidade");
+  expect(data).toHaveProperty("cota");
+  expect(data).toHaveProperty("proxy");
+});

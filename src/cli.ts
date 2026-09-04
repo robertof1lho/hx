@@ -39,34 +39,68 @@ if (cmd === "check") {
 } else if (cmd === "doctor") {
   const cfg = await loadConfig(root);
   const orch = await Orchestrator.create(cfg, { echo: false });
-  console.log(`projeto:   ${cfg.projectRoot}`);
-  console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
-  console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
-  console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
-  console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
-  console.log(`tools:     ${orch.registry.names().join(", ")}`);
-  console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
-  console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
-  const obs = cfg.observability;
-  console.log(
-    `observabilidade: ${obs.provider} (${obs.enabled ? `ligada → $${obs.hostEnv}` : "desligada"})`,
-  );
-  console.log(
-    `cota:      ${
-      Object.entries(cfg.quota)
-        .map(([g, p]) => `${g}→${p}`)
-        .join(", ") || "(nenhuma)"
-    }`,
-  );
+  const useJson = rest.includes("--json");
+
+  // Coleta de dados compartilhada
+  let proxyReachable = false;
+  let proxyError: string | null = null;
   try {
     const key = process.env[cfg.llm.apiKeyEnv] ?? "";
     const r = await fetch(`${cfg.llm.baseUrl}/models`, {
       headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(2000),
     });
-    console.log(`proxy:     ${r.ok ? `OK (${r.status})` : `HTTP ${r.status}`}`);
+    proxyReachable = r.ok;
+    if (!r.ok) proxyError = `HTTP ${r.status}`;
   } catch (e) {
-    console.log(`proxy:     inacessível — ${String(e)}`);
+    proxyReachable = false;
+    proxyError = String(e);
+  }
+
+  if (useJson) {
+    const output = {
+      modelos: cfg.models,
+      llm: {
+        baseUrl: cfg.llm.baseUrl,
+        apiKeyEnv: cfg.llm.apiKeyEnv,
+      },
+      agentes: Object.keys(orch.profiles).sort(),
+      skills: Object.keys(orch.skills).sort(),
+      tools: orch.registry.names(),
+      gates: cfg.gates.map((g) => g.name),
+      observabilidade: {
+        provider: cfg.observability.provider,
+        enabled: cfg.observability.enabled,
+        hostEnv: cfg.observability.hostEnv,
+      },
+      cota: cfg.quota,
+      proxy: {
+        reachable: proxyReachable,
+        error: proxyError,
+      },
+    };
+    console.log(JSON.stringify(output));
+  } else {
+    console.log(`projeto:   ${cfg.projectRoot}`);
+    console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
+    console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
+    console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
+    console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
+    console.log(`tools:     ${orch.registry.names().join(", ")}`);
+    console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
+    console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
+    const obs = cfg.observability;
+    console.log(
+      `observabilidade: ${obs.provider} (${obs.enabled ? `ligada → $${obs.hostEnv}` : "desligada"})`,
+    );
+    console.log(
+      `cota:      ${
+        Object.entries(cfg.quota)
+          .map(([g, p]) => `${g}→${p}`)
+          .join(", ") || "(nenhuma)"
+      }`,
+    );
+    console.log(`proxy:     ${proxyReachable ? "OK" : `inacessível — ${proxyError}`}`);
   }
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
   const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
