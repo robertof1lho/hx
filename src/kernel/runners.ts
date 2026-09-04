@@ -29,6 +29,16 @@ export interface ClaudeRunnerOpts {
   cwd?: string;
 }
 
+// Resultado bruto do subprocess `claude`. Isolado num método (`runProcess`) para que
+// o resto de `run()` — parse do JSON, contabilidade de cota/custo — seja testável em
+// qualquer OS sem invocar um binário real (espelha o seam de `sshSync`/`execSync`).
+export interface ProcessResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+
 // `--output-format json` do Claude Code. total_cost_usd é ESTIMATIVA do cliente.
 interface ClaudeCliPayload {
   result?: string;
@@ -62,7 +72,29 @@ export class ClaudeAgentRunner implements Runner {
   }
 
   available(): boolean {
+    // shutil.which → Bun.which. Divergência: para um caminho ABSOLUTO sem extensão no
+    // Windows, Bun.which devolve null onde shutil.which devolveria o caminho. Um binário
+    // `claude` real (com .exe/.cmd, ou nome no PATH) resolve nos dois. Se uma task futura
+    // passar um binary absoluto sem extensão, revisar aqui.
     return Bun.which(this.binary) != null;
+  }
+
+  // Seam: encapsula `Bun.spawn` + timeout + coleta de stdout/stderr. Sobrescrevível em
+  // teste para devolver output canned. A implementação real fica exatamente como era.
+  protected async runProcess(argv: string[], cwd?: string): Promise<ProcessResult> {
+    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe" });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      proc.kill();
+    }, this.timeout * 1000);
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    clearTimeout(timer);
+    return { exitCode, stdout, stderr, timedOut };
   }
 
   async run(
@@ -113,18 +145,7 @@ export class ClaudeAgentRunner implements Runner {
       model: profile.model,
     });
 
-    const proc = Bun.spawn(argv, { cwd: this.cwd, stdout: "pipe", stderr: "pipe" });
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      proc.kill();
-    }, this.timeout * 1000);
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(timer);
+    const { exitCode, stdout, stderr, timedOut } = await this.runProcess(argv, this.cwd);
     if (timedOut) {
       return {
         ok: false,
@@ -174,8 +195,14 @@ export class ApiClaudeRunner implements Runner {
   private readonly inner: ClaudeAgentRunner;
   private readonly spend: Spend;
 
-  constructor(log: EventLog, spend: Spend, budget: Budget, opts: ClaudeRunnerOpts = {}) {
-    this.inner = new ClaudeAgentRunner(log, spend, budget, opts);
+  constructor(
+    log: EventLog,
+    spend: Spend,
+    budget: Budget,
+    opts: ClaudeRunnerOpts = {},
+    inner?: ClaudeAgentRunner,
+  ) {
+    this.inner = inner ?? new ClaudeAgentRunner(log, spend, budget, opts);
     this.spend = spend;
   }
 
