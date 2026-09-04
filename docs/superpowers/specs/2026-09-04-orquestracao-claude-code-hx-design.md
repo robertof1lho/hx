@@ -105,13 +105,41 @@ Serve pra validar a hipótese: o `manager` real delega, `hx` executa, sem escrev
 nada.
 
 **A2 — MCP server envolvendo o `Orchestrator` (trabalho real, ergonomia melhor).**
-Um `delegate_subtask(task, profile)` como tool MCP de verdade, não bash cru. O
+Um `delegate_subtask(task, profile, mode)` como tool MCP de verdade, não bash cru. O
 Claude Code vê um schema estruturado em vez de um comando de shell; devolve
 `{outcome, spend, runDir}` estruturado em vez de parsear stdout; dá pra transmitir
 o `EventLog` da subtarefa como progress notification, então o orquestrador vê tool
 calls/gates da subtarefa acontecendo, não só o resultado final. Reaproveita
 `Orchestrator.runAgentic()`/`run()` como estão — não reescreve nada do que já
 existe, só expõe.
+
+### 3.2 O grau de determinismo da subtarefa não é fixo — é o 3º parâmetro da delegação
+
+Uma dúvida natural: se o `manager` de alto nível é um LLM decidindo o fluxo, isso
+significa que TUDO por baixo também é LLM decidindo? Não — o `hx` já tem os dois
+extremos prontos, e "delegar" não escolhe só *quem* faz o trabalho, escolhe também
+*quanto de discricionariedade* aquele pedaço de trabalho recebe:
+
+| `mode` da delegação | O que roda no `hx` | Quem decide o fluxo | Quando usar |
+|---|---|---|---|
+| `"deterministic"` | `Orchestrator.run(task)` (Fase 1) — máquina de estados fixa `IMPLEMENT→VALIDATE→(CORRECT↺)→REVIEW→REPORT` | Ninguém — o código decide sempre; o LLM só preenche o CONTEÚDO de cada fase | Subtarefa com estrutura conhecida: "implementa X seguindo o padrão Y e valida", "aplica esse refactor em todos os arquivos que casam" |
+| `"agentic"` | `Orchestrator.runAgentic(task)` (ADR-0006) — o `manager` interno decide pesquisar/delegar/`spawn_team`/parar | O LLM decide o fluxo, mas o `commit` tool só libera se os gates já passaram — essa garantia NUNCA é discricionária | Subtarefa que exige investigação: "descobre por que Y está falhando e conserta" |
+
+E mesmo dentro de cada um desses dois, o determinismo nunca é só "que modelo pra que
+tarefa" (`[models]` é um botão de config, não julgamento) — inclui sempre: rodar os
+gates depois de qualquer mutação (`runGates()`, incondicional), bloquear uma tool
+call específica (`HookRegistry.checkToolCall`), parar por orçamento estourado
+(`Spend.check()`), escalonar de modelo depois de N correções (`CORRECT_CHECK`), e
+liberar ou não um `commit`. Nenhuma dessas fica a critério do LLM em nenhum dos dois
+modos — a diferença entre `deterministic` e `agentic` é só quem escolhe a PRÓXIMA
+AÇÃO, não se as garantias estruturais valem.
+
+**O que ainda não existe:** um terceiro modo, sem loop de agente nenhum — "roda esses
+N comandos e reporta pass/fail", puro pipeline de gates, zero chamada de LLM. Hoje
+isso só existe embutido dentro da etapa `VALIDATE` de `run()`/`runAgentic()`, não como
+entrada isolada que o Claude Code pudesse chamar sozinha. Seria simples de adicionar
+(`delegate_subtask(..., mode: "gates-only")` → só `runGates()` + relatório) se o caso
+de uso aparecer.
 
 ## 4. Fluxo de utilização, ponta a ponta
 
@@ -127,9 +155,9 @@ sequenceDiagram
     participant M as modelo escolhido pelo hx
 
     Você->>CC: "implementa X e valida com os testes"
-    CC->>CC: raciocina — parte do trabalho é exploratória/repetitiva,
-    Note over CC: decide delegar essa parte
-    CC->>hx: delegate_subtask("mapear todos os call sites de Y", profile="explorer")
+    CC->>CC: raciocina — parte é exploratória (precisa investigar),
+    Note over CC: decide delegar essa parte em modo "agentic"
+    CC->>hx: delegate_subtask("mapear todos os call sites de Y", mode="agentic")
     hx->>hx: Orchestrator.runAgentic() — budget/gates/hooks próprios do hx
     hx->>Proxy: chamadas LLM do sub-run (LLMClient, formato OpenAI)
     Proxy->>M: roteia pro modelo que [models] configura para "explorer"
@@ -140,6 +168,12 @@ sequenceDiagram
     CC->>Você: "encontrei 12 call sites, implementando X agora..."
     CC->>Você: (edita arquivos com as próprias tools do Claude Code)
 ```
+
+(Se a subtarefa tivesse estrutura conhecida em vez de exigir investigação — "aplica
+esse patch nos 8 arquivos que casam com esse padrão" — o `CC` chamaria
+`delegate_subtask(..., mode="deterministic")` e o `hx` rodaria `Orchestrator.run()`
+em vez de `runAgentic()`: mesma tabela de responsabilidades, zero LLM decidindo o
+próximo passo dentro da subtarefa.)
 
 Pontos-chave desse fluxo:
 
@@ -168,6 +202,50 @@ Pontos-chave desse fluxo:
 | Escolha de modelo/provedor por subtarefa | `hx` (`[models]`, `config.toml`) |
 | Sessão interativa multi-turno com steering, TUI própria | `hx` (SPEC-0008) OU Claude Code, dependendo de qual harness você abriu primeiro |
 | Observabilidade (Langfuse, `EventLog`) | `hx`, por subtarefa; o orquestrador só vê o resumo que volta |
+
+## 5.1 E a TUI do `hx` nisso tudo?
+
+A tabela do §5 diz "TUI própria OU Claude Code, dependendo de qual harness você
+abriu primeiro" — vale desdobrar, porque são três cenários DIFERENTES, e só um
+deles funciona hoje sem trabalho novo:
+
+**(a) Você abre o Claude Code, ele delega pro `hx` por baixo.** É o fluxo do §4. A
+UI que você usa é a do Claude Code (a dele, não a do `hx`). A TUI do `hx`
+(SPEC-0008/`ControlCenter`) **não entra nesse caminho** — a subtarefa roda headless,
+sem interface nenhuma, só grava `events.jsonl`/`report.json` em `.ai/runs/`.
+Funciona hoje (variante A1) ou com trabalho pontual (A2).
+
+**(b) Você abre a TUI do `hx`, e ela mostra sessões que o Claude Code delegou.**
+Isso **já funciona parcialmente, de graça, como efeito colateral** — não foi
+desenhado pra isso, mas o `ControlCenter` (`LocalSessionProvider.list()`) varre
+QUALQUER diretório em `.ai/runs/` com um `events.jsonl` e um evento raiz
+reconhecido (`run_start`/`agentic_run_start`/`interactive_session_start`). Uma
+subtarefa que o Claude Code delegou via `hx run --agentic` escreve exatamente
+nesse formato — então ela aparece na lista de sessões do `ControlCenter` na
+próxima vez que você abrir/atualizar. **Limitação real:** não é ao vivo — o
+`refresh()` roda uma vez no mount (`useEffect(() => void refresh(), [refresh])`,
+sem `setInterval`), então uma subtarefa delegada enquanto o `ControlCenter` já
+está aberto não aparece sozinha; precisa reabrir a tela ou (se existir) uma tecla
+de atualizar na tela de sessões — hoje só a tela de métricas tem `r` bindado.
+
+**(c) Você abre a TUI do `hx`, digita uma tarefa, e por baixo quem raciocina é o
+Claude Code de verdade.** Isto é o INVERSO do §3 — a sessão AO VIVO
+(`Orchestrator.openSession()`) seria potencializada por `ClaudeAgentRunner` em vez
+do `AgentLoop` cru. **Isto NÃO funciona hoje**, e não é trivial: `openSession()`
+constrói um `AgentLoop` incondicionalmente (não olha `manager.runtime` como
+`runnerFor()` olha para o caminho headless), e mesmo se olhasse,
+`ClaudeAgentRunner` não implementa o contrato que a sessão interativa exige —
+streaming de chunk, `cancel` no meio da execução, dreno de `steering` — hoje ele só
+sabe rodar `claude -p` do início ao fim, bloqueante, uma vez. Dá pra construir
+(seria o inverso do que a Fase 4 fez pro `AgentLoop`), mas é trabalho novo, não
+reaproveita nada pronto — diferente de (a) e (b), que ou já funcionam ou usam só o
+que existe.
+
+**Resumindo a resposta direta: não, a arquitetura do §3 não usa a SUA TUI do `hx`
+como front-end — ela usa a do Claude Code, e o `hx` fica invisível por trás,
+aparecendo só como histórico em (b).** Se o objetivo é o oposto — abrir a TUI do
+`hx` e ter Claude Code de verdade raciocinando ali dentro — isso é o cenário (c),
+uma peça de trabalho separada, não incluída nesta recomendação.
 
 ## 6. Por que esta é a recomendação (não a B — proxy-nível estilo CCR)
 
@@ -199,3 +277,7 @@ Pontos-chave desse fluxo:
 - **Ainda não decidido:** se A2 vale a pena construir antes de validar A1 na
   prática, e se o `manager` do modo agêntico muda de perfil default ou fica como
   opção configurável por `config.toml`.
+- **Cenário (c) do §5.1 (TUI do `hx` potencializada por `claude -p` ao vivo)** é uma
+  peça de trabalho separada desta recomendação — exigiria dar a `ClaudeAgentRunner`
+  o mesmo contrato de streaming/cancel/steering que a Fase 4 deu ao `AgentLoop`. Não
+  descartado, só fora do escopo desta deliberação.
