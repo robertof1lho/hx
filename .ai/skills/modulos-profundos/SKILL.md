@@ -1,30 +1,31 @@
 ---
 name: modulos-profundos
-description: Vocabulário e disciplina para projetar módulos profundos — muita funcionalidade atrás de uma interface pequena. Use ao decidir onde colocar uma nova peça de comportamento.
+description: Vocabulary and discipline for designing deep modules — a lot of functionality behind a small interface. Use when deciding where to put a new piece of behavior.
 ---
-# Módulos profundos
+# Deep modules
 
-Um módulo profundo esconde bastante comportamento atrás de uma interface pequena. Um
-módulo raso expõe quase tanta complexidade na interface quanto tem por dentro — e
-nesse caso a interface não paga o custo cognitivo de existir.
+A deep module hides a lot of behavior behind a small interface. A shallow module
+exposes almost as much complexity in the interface as it holds inside — and in that
+case the interface does not pay the cognitive cost of existing.
 
-## Perguntas para fazer antes de adicionar uma função pública ou um parâmetro
+## Questions to ask before adding a public function or a parameter
 
-- Esta interface está crescendo para acomodar um caso específico, ou generalizando
-  de verdade? Parâmetro que só um chamador usa é sinal de generalidade especulativa.
-- Quem usa este módulo precisa saber como ele funciona por dentro para usá-lo direito?
-  Se sim, a interface está rasa demais — vazou implementação.
-- Esta mudança cabe dentro do módulo existente, ou está empurrando uma responsabilidade
-  nova para dentro de um módulo que já tem a sua?
+- Is this interface growing to accommodate a specific case, or truly generalizing? A
+  parameter that only one caller uses is a sign of speculative generality.
+- Does whoever uses this module need to know how it works inside to use it right? If
+  so, the interface is too shallow — implementation has leaked.
+- Does this change fit inside the existing module, or is it pushing a new
+  responsibility into a module that already has its own?
 
-## Onde colocar uma costura nova
+## Where to put a new seam
 
-Coloque a costura testável (ver skill `tdd`) na fronteira que já é a interface natural
-do módulo — não crie uma fronteira nova só para tornar algo testável. Se a única forma
-de testar exige abrir o módulo, isso é sinal de que a interface pública está incompleta,
-não que o teste precisa ser mais invasivo.
+Put the testable seam (see the `tdd` skill) at the boundary that is already the
+module's natural interface — do not create a new boundary just to make something
+testable. If the only way to test requires opening the module, that is a sign the
+public interface is incomplete, not that the test needs to be more invasive.
 
-## Sinal de alerta
+## Warning sign
 
-Se explicar uma função exige explicar três outras por baixo, a interface não está
-escondendo nada — está apenas nomeando a complexidade em vez de reduzi-la.
+If explaining one function requires explaining three others underneath it, the
+interface is not hiding anything — it is just naming the complexity instead of
+reducing it.

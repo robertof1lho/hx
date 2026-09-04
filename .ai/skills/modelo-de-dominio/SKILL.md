@@ -1,39 +1,39 @@
 ---
 name: modelo-de-dominio
-description: Construir e manter um vocabulário compartilhado do domínio em .ai/CONTEXT.md. Use quando um termo do domínio for ambíguo ou quando uma decisão de nomenclatura for tomada.
+description: Build and maintain a shared domain vocabulary in .ai/CONTEXT.md. Use when a domain term is ambiguous or when a naming decision is made.
 ---
-# Modelo de domínio compartilhado
+# Shared domain model
 
-No início de um projeto, quem pede a tarefa e o agente falam línguas diferentes: um
-usa o jargão do negócio, o outro decodifica variável por variável a cada sessão. Um
-vocabulário compartilhado resolve isso de uma vez.
+At the start of a project, the person requesting the task and the agent speak
+different languages: one uses the business jargon, the other decodes it variable by
+variable every session. A shared vocabulary solves this once and for all.
 
-`.ai/CONTEXT.md` é esse vocabulário. Curto, específico deste projeto, sem explicar
-conceitos genéricos de programação.
+`.ai/CONTEXT.md` is that vocabulary. Short, specific to this project, without
+explaining generic programming concepts.
 
-## Quando atualizar
+## When to update
 
-- Um termo do domínio apareceu e não está no arquivo.
-- Uma decisão de nomenclatura foi tomada em conversa mas não ficou registrada.
-- Um termo mudou de significado (ex.: "ativo" passou a significar outra coisa).
+- A domain term came up and is not in the file.
+- A naming decision was made in conversation but was not recorded.
+- A term changed meaning (e.g. "active" now means something else).
 
-## Como escrever uma entrada
+## How to write an entry
 
-Formato: termo → definição de uma frase → onde ele aparece no código.
+Format: term → one-sentence definition → where it appears in the code.
 
 ```markdown
-## Cascata de materialização
-Quando uma lição dentro de uma seção de um curso ganha um lugar físico no sistema de
-arquivos. Ver `materializer.py`. Contraste com "lição virtual" (ainda sem lugar).
+## Materialization cascade
+When a lesson inside a section of a course gets a physical place in the file system.
+See `materializer.py`. Contrast with "virtual lesson" (still without a place).
 ```
 
-Prefira o termo do domínio ao invés da descrição mecânica: "cascata de materialização"
-em vez de "quando uma lição dentro de uma seção é dada um lugar no sistema de
-arquivos" toda vez que o assunto aparecer. Isso paga dividendo a cada sessão: nomes de
-variável, função e arquivo ficam consistentes, e o agente gasta menos tokens
-decodificando o próprio domínio.
+Prefer the domain term over the mechanical description: "materialization cascade"
+instead of "when a lesson inside a section is given a place in the file system" every
+time the subject comes up. This pays dividends every session: variable, function and
+file names stay consistent, and the agent spends fewer tokens decoding its own domain.
 
-## Regra de manutenção
+## Maintenance rule
 
-Um vocabulário desatualizado é pior que nenhum — gera confiança falsa. Ao tocar um
-módulo cujo termo mudou de sentido, atualize a entrada como parte da tarefa, não depois.
+An outdated vocabulary is worse than none — it breeds false confidence. When you touch
+a module whose term changed meaning, update the entry as part of the task, not
+afterward.

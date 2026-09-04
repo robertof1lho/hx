@@ -1,50 +1,52 @@
 ---
 name: tdd
-description: Desenvolvimento orientado a testes com o ciclo vermelho-verde-refatorar. Use ao construir uma funcionalidade nova ou corrigir um bug de forma test-first.
+description: Test-driven development with the red-green-refactor cycle. Use when building a new feature or fixing a bug in a test-first way.
 ---
-# TDD: vermelho → verde → refatorar
+# TDD: red → green → refactor
 
-O ciclo é curto de propósito: um teste que falha, o mínimo de código para passar,
-repetir. Este procedimento existe para que os testes sobrevivam a refatorações — se
-eles quebram toda vez que você reorganiza código sem mudar comportamento, o problema
-não é o código, é o teste.
+The cycle is short on purpose: a failing test, the minimum code to pass, repeat. This
+procedure exists so that tests survive refactorings — if they break every time you
+reorganize code without changing behavior, the problem is not the code, it is the
+test.
 
-Antes de explorar o repositório: se existir `.ai/skills/modelo-de-dominio/CONTEXT.md`,
-leia — os nomes de teste e de função devem usar o vocabulário de lá, não sinônimos.
+Before exploring the repository: if `.ai/skills/modelo-de-dominio/CONTEXT.md` exists,
+read it — test and function names must use the vocabulary from there, not synonyms.
 
-## O que é um bom teste
+## What a good test is
 
-Um teste verifica comportamento através de uma interface pública, nunca de detalhe de
-implementação. Se você reescrever a implementação inteira sem mudar o que ela promete,
-o teste não deveria perceber. Um bom nome de teste é uma frase de especificação: "aceita
-checkout com carrinho válido" diz exatamente qual capacidade existe.
+A test verifies behavior through a public interface, never an implementation detail.
+If you rewrite the entire implementation without changing what it promises, the test
+should not notice. A good test name is a specification sentence: "accepts checkout
+with a valid cart" says exactly which capability exists.
 
-## Costura (seam): onde o teste mora
+## Seam: where the test lives
 
-Costura é a fronteira pública que você observa sem abrir a caixa: uma função exportada,
-um endpoint, um comando de CLI. **Teste só em costuras combinadas com antecedência.**
-Antes de escrever qualquer teste, escreva a lista de costuras que serão testadas e
-confirme com quem pediu a tarefa (ou registre a decisão com `note_append` se estiver
-sem humano por perto). Isso evita gastar esforço testando todo detalhe em vez das
-trajetórias críticas.
+A seam is the public boundary you observe without opening the box: an exported
+function, an endpoint, a CLI command. **Only test at seams agreed in advance.** Before
+writing any test, write the list of seams that will be tested and confirm it with
+whoever requested the task (or record the decision with `note_append` if there is no
+human around). This avoids spending effort testing every detail instead of the
+critical paths.
 
-## Anti-padrões — pare se reconhecer um destes
+## Anti-patterns — stop if you recognize one of these
 
-- **Acoplado à implementação** — o teste mocka colaborador interno, chama método
-  privado, ou verifica por canal lateral (consulta o banco em vez de usar a interface
-  pública). Sintoma: quebra ao refatorar mesmo sem mudança de comportamento.
-- **Tautológico** — a asserção recalcula o valor esperado do mesmo jeito que o código
-  produz (`assert soma(a, b) == a + b`). O valor esperado tem que vir de uma fonte
-  independente: um literal conhecido, um exemplo trabalhado à mão, a especificação.
-- **Fatiamento horizontal** — escrever todos os testes primeiro e toda a implementação
-  depois. Isso testa a *forma* imaginada do comportamento, não o comportamento real.
-  Trabalhe em fatias verticais: um teste → uma implementação mínima → repetir. Cada
-  fatia é uma bala traçante que reage ao que o ciclo anterior ensinou.
+- **Coupled to implementation** — the test mocks an internal collaborator, calls a
+  private method, or checks through a side channel (queries the database instead of
+  using the public interface). Symptom: breaks on refactor even with no behavior
+  change.
+- **Tautological** — the assertion recomputes the expected value the same way the code
+  produces it (`assert sum(a, b) == a + b`). The expected value must come from an
+  independent source: a known literal, a worked example done by hand, the
+  specification.
+- **Horizontal slicing** — writing all the tests first and all the implementation
+  after. This tests the imagined *shape* of the behavior, not the real behavior. Work
+  in vertical slices: one test → one minimal implementation → repeat. Each slice is a
+  tracer bullet that reacts to what the previous cycle taught.
 
-## Regras do ciclo
+## Cycle rules
 
-1. **Vermelho antes de verde.** Escreva o teste que falha primeiro. Só então escreva o
-   mínimo de código para fazê-lo passar — nada de antecipar testes futuros.
-2. **Uma fatia por vez.** Uma costura, um teste, uma implementação mínima por ciclo.
-3. **Refatoração não é parte do ciclo vermelho-verde.** Ela acontece depois, na revisão
-   (`revisao-dois-eixos`), não misturada com a implementação.
+1. **Red before green.** Write the failing test first. Only then write the minimum
+   code to make it pass — no anticipating future tests.
+2. **One slice at a time.** One seam, one test, one minimal implementation per cycle.
+3. **Refactoring is not part of the red-green cycle.** It happens afterward, in review
+   (`revisao-dois-eixos`), not mixed with the implementation.

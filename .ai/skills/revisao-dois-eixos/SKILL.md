@@ -1,53 +1,54 @@
 ---
 name: revisao-dois-eixos
-description: Revisão de código em dois eixos independentes — padrões e especificação — para que um não mascare o outro. Use ao revisar um diff antes de aprovar.
+description: Code review on two independent axes — patterns and specification — so that one does not mask the other. Use when reviewing a diff before approving it.
 ---
-# Revisão em dois eixos
+# Two-axis review
 
-Uma mudança pode passar em um eixo e falhar no outro: código que segue todo padrão do
-repositório mas implementa a coisa errada, ou código que faz exatamente o que a tarefa
-pediu mas quebra as convenções do projeto. Relatar os dois eixos separadamente evita
-que um mascare o outro.
+A change can pass on one axis and fail on the other: code that follows every
+repository pattern but implements the wrong thing, or code that does exactly what the
+task asked but breaks the project's conventions. Reporting the two axes separately
+keeps one from masking the other.
 
-Faça as duas passadas em sequência, deliberadamente sem misturar o julgamento de uma
-na outra — não avalie estilo durante a passada de especificação, nem escopo durante
-a passada de padrões.
+Do the two passes in sequence, deliberately without mixing the judgment of one into
+the other — do not assess style during the specification pass, nor scope during the
+patterns pass.
 
-## Passada 1 — Padrões
+## Pass 1 — Patterns
 
-Compare o diff (`git diff`) contra o que o repositório documenta (`AGENTS.md`, guias de
-contribuição) e contra esta lista fixa de sinais de problema — cite arquivo e linha
-para cada achado, e não repita o que uma ferramenta determinística (lint, type-check)
-já teria pego:
+Compare the diff (`git diff`) against what the repository documents (`AGENTS.md`,
+contribution guides) and against this fixed list of trouble signs — cite file and line
+for each finding, and do not repeat what a deterministic tool (lint, type-check) would
+already have caught:
 
-- **Nome enganoso** — função, variável ou tipo cujo nome não revela o que faz ou guarda.
-- **Duplicação** — a mesma lógica aparece em mais de um lugar do diff.
-- **Inveja de recurso** — um método mexe mais nos dados de outro objeto do que nos seus.
-- **Grupo de dados viajando junto** — os mesmos campos aparecem repetidos em várias
-  assinaturas — candidatos a virar um tipo próprio.
-- **Obsessão por primitivo** — uma string ou número representando um conceito de
-  domínio que merece seu próprio tipo.
-- **Generalidade especulativa** — abstração, parâmetro ou gancho adicionado para uma
-  necessidade que a especificação não pede.
-- **Cirurgia com espingarda** — uma mudança lógica força edições espalhadas por muitos
-  arquivos no diff.
+- **Misleading name** — a function, variable or type whose name does not reveal what
+  it does or holds.
+- **Duplication** — the same logic appears in more than one place in the diff.
+- **Feature envy** — a method touches another object's data more than its own.
+- **Data clump traveling together** — the same fields appear repeated across several
+  signatures — candidates to become their own type.
+- **Primitive obsession** — a string or number representing a domain concept that
+  deserves its own type.
+- **Speculative generality** — an abstraction, parameter or hook added for a need the
+  specification does not ask for.
+- **Shotgun surgery** — one logical change forces edits scattered across many files in
+  the diff.
 
-Cada achado é um julgamento rotulado ("possível inveja de recurso"), nunca uma
-violação categórica — e uma convenção documentada do repositório sempre vence a lista
-acima quando conflitam.
+Each finding is a labeled judgment ("possible feature envy"), never a categorical
+violation — and a documented repository convention always wins over the list above
+when they conflict.
 
-## Passada 2 — Especificação
+## Pass 2 — Specification
 
-Compare o diff contra a tarefa original (a spec, o ticket, ou a instrução recebida).
-Relate: requisitos pedidos que ficaram faltando ou parciais; comportamento no diff que
-não foi pedido (escopo além do combinado); requisitos que parecem implementados mas
-cuja implementação está errada. Cite a linha da especificação para cada achado. Se não
-houver especificação disponível, diga isso explicitamente em vez de inventar uma.
+Compare the diff against the original task (the spec, the ticket, or the instruction
+received). Report: requested requirements that ended up missing or partial; behavior
+in the diff that was not asked for (scope beyond what was agreed); requirements that
+appear implemented but whose implementation is wrong. Cite the specification line for
+each finding. If no specification is available, say so explicitly instead of inventing
+one.
 
-## Relato final
+## Final report
 
-Apresente as duas passadas sob cabeçalhos separados. Não misture nem reranqueie os
-achados entre eixos — a separação existe justamente para impedir isso. Termine com
-**APROVADO** ou **REPROVADO** na primeira linha da resposta: reprove apenas por
-problemas concretos e citados, nunca por preferência de estilo. "Bom o suficiente" é
-o critério, não perfeição.
+Present the two passes under separate headings. Do not mix or rerank the findings
+across axes — the separation exists precisely to prevent that. End with **APPROVED**
+or **REJECTED** on the first line of the response: reject only for concrete, cited
+problems, never for style preference. "Good enough" is the criterion, not perfection.

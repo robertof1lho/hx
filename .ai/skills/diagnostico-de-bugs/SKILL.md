@@ -1,75 +1,77 @@
 ---
 name: diagnostico-de-bugs
-description: Loop disciplinado para bugs difíceis e regressões de performance. Use quando a correção normal falhar mais de uma vez ou o bug for intermitente.
+description: Disciplined loop for hard bugs and performance regressions. Use when the normal fix fails more than once or the bug is intermittent.
 ---
-# Diagnóstico de bugs difíceis
+# Diagnosing hard bugs
 
-Disciplina em fases. Só pule uma fase com justificativa explícita registrada via
-`note_append`. Se você se pegar lendo código para formar uma teoria antes de ter um
-comando que reproduz o bug, pare — esse é exatamente o atalho que esta skill existe
-para evitar.
+Discipline in phases. Only skip a phase with an explicit justification recorded via
+`note_append`. If you catch yourself reading code to form a theory before you have a
+command that reproduces the bug, stop — that is exactly the shortcut this skill exists
+to avoid.
 
-## Fase 1 — Construir um loop de feedback
+## Phase 1 — Build a feedback loop
 
-**Esta é a parte que importa.** O resto é mecânico. Com um sinal apertado de
-sucesso/falha que fica vermelho especificamente neste bug, bisseção, hipótese e
-instrumentação resolvem sozinhas. Sem ele, ler código não ajuda.
+**This is the part that matters.** The rest is mechanical. With a tight success/failure
+signal that goes red specifically on this bug, bisection, hypothesis and
+instrumentation resolve themselves. Without it, reading code does not help.
 
-Formas de construir um, mais ou menos nesta ordem de preferência:
-1. Teste que falha na costura mais próxima do bug (unitário, integração, ponta a ponta).
-2. Script de CLI/HTTP contra o comportamento atual, comparando com uma saída conhecida.
-3. Repetir uma entrada capturada (payload, requisição, evento) isolando o trecho de
-   código que falha.
-4. Loop de bisseção: se o bug surgiu entre dois estados conhecidos (commit, versão),
-   automatize "volte ao estado X, verifique, repita" — vira `git bisect run`.
-5. Loop diferencial: rode a mesma entrada na versão antiga e na nova, compare a saída.
+Ways to build one, roughly in this order of preference:
+1. A test that fails at the seam closest to the bug (unit, integration, end-to-end).
+2. A CLI/HTTP script against the current behavior, compared to a known output.
+3. Replaying a captured input (payload, request, event) isolating the failing stretch
+   of code.
+4. Bisection loop: if the bug appeared between two known states (commit, version),
+   automate "go back to state X, check, repeat" — it becomes `git bisect run`.
+5. Differential loop: run the same input on the old and the new version, compare the
+   output.
 
-Aperte o loop depois de tê-lo: mais rápido (evite setup desnecessário), mais
-específico (assert no sintoma exato, não em "não quebrou"), mais determinístico
-(fixe tempo, seed, isolamento de rede/disco). Um loop de 30s instável vale quase
-nada; um de 2s determinístico é uma vantagem real.
+Tighten the loop after you have it: faster (avoid unnecessary setup), more specific
+(assert on the exact symptom, not on "it didn't break"), more deterministic (pin time,
+seed, network/disk isolation). A flaky 30s loop is worth almost nothing; a
+deterministic 2s one is a real advantage.
 
-**Bug intermitente:** o objetivo não é reprodução limpa, é taxa de reprodução mais
-alta. Rode o gatilho repetidas vezes, aumente estresse, estreite janelas de tempo.
-Um bug que falha 1% das vezes não é depurável; um que falha 50% é.
+**Intermittent bug:** the goal is not clean reproduction, it is a higher reproduction
+rate. Run the trigger repeatedly, increase stress, narrow time windows. A bug that
+fails 1% of the time is not debuggable; one that fails 50% is.
 
-**Critério de conclusão da Fase 1:** você tem UM comando (script, teste, chamada) que
-já rodou pelo menos uma vez, cuja saída você registrou, e que é: capaz de ficar
-vermelho especificamente neste bug, determinístico, rápido, executável sem humano.
-Sem isso, não avance para a Fase 2.
+**Phase 1 completion criterion:** you have ONE command (script, test, call) that has
+already run at least once, whose output you recorded, and that is: able to go red
+specifically on this bug, deterministic, fast, runnable without a human. Without that,
+do not move on to Phase 2.
 
-## Fase 2 — Reproduzir e minimizar
+## Phase 2 — Reproduce and minimize
 
-Rode o loop, confirme que o sintoma é o mesmo que foi relatado (não um parecido).
-Depois, reduza a entrada ao menor cenário que ainda fica vermelho — corte uma coisa
-por vez, rerrodando a cada corte. Pare quando cada elemento restante for necessário
-(removê-lo faz o loop ficar verde). Isso reduz o espaço de hipóteses da Fase 3 e vira
-o teste de regressão da Fase 5.
+Run the loop, confirm the symptom is the same one that was reported (not a similar
+one). Then reduce the input to the smallest scenario that still goes red — cut one
+thing at a time, rerunning after each cut. Stop when every remaining element is
+necessary (removing it makes the loop go green). This shrinks the hypothesis space of
+Phase 3 and becomes the regression test of Phase 5.
 
-## Fase 3 — Hipotetizar
+## Phase 3 — Hypothesize
 
-Gere de 3 a 5 hipóteses ranqueadas ANTES de testar qualquer uma — uma hipótese só
-ancora no primeiro palpite plausível. Cada hipótese precisa ser falsificável: "se X
-for a causa, então Y deveria eliminar o bug." Se não dá para formular a previsão, é
-um chute, não uma hipótese.
+Generate 3 to 5 ranked hypotheses BEFORE testing any of them — a single hypothesis
+just anchors on the first plausible guess. Each hypothesis must be falsifiable: "if X
+is the cause, then Y should eliminate the bug." If you cannot formulate the
+prediction, it is a guess, not a hypothesis.
 
-## Fase 4 — Instrumentar
+## Phase 4 — Instrument
 
-Cada sonda mapeia para uma previsão específica da Fase 3. Mude uma variável por vez.
-Prefira debugger/REPL a log; se usar log, marque cada linha com um prefixo único
-(`[DEBUG-xxxx]`) para que a limpeza no final seja um `grep` só. Para regressão de
-performance, meça antes de teorizar: estabeleça uma linha de base e bissecte.
+Each probe maps to a specific prediction from Phase 3. Change one variable at a time.
+Prefer a debugger/REPL over logging; if you use logging, mark each line with a unique
+prefix (`[DEBUG-xxxx]`) so that cleanup at the end is a single `grep`. For a
+performance regression, measure before theorizing: establish a baseline and bisect.
 
-## Fase 5 — Corrigir e testar a regressão
+## Phase 5 — Fix and test the regression
 
-Escreva o teste de regressão ANTES da correção, mas só se existir uma costura correta
-para ele — uma que exercite o padrão real do bug, não uma simplificação que dá falsa
-confiança. Se não existir costura correta, isso É o achado: registre que a arquitetura
-está impedindo travar esse bug e sinalize para revisão arquitetural depois da correção.
+Write the regression test BEFORE the fix, but only if a correct seam exists for it —
+one that exercises the bug's real pattern, not a simplification that gives false
+confidence. If no correct seam exists, that IS the finding: record that the
+architecture is preventing you from pinning this bug and flag it for architectural
+review after the fix.
 
-## Fase 6 — Limpeza
+## Phase 6 — Cleanup
 
-Antes de declarar concluído: o reproduzir original não reproduz mais; o teste de
-regressão passa (ou a ausência de costura foi documentada); toda instrumentação
-`[DEBUG-...]` foi removida; a hipótese correta está registrada no resumo da tarefa
-(via `note_append`) para quem depurar o próximo bug parecido.
+Before declaring it done: the original reproduce no longer reproduces; the regression
+test passes (or the absence of a seam was documented); all `[DEBUG-...]`
+instrumentation was removed; the correct hypothesis is recorded in the task summary
+(via `note_append`) for whoever debugs the next similar bug.

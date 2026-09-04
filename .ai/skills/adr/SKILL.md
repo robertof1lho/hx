@@ -1,36 +1,36 @@
 ---
 name: adr
-description: Como registrar uma decisão arquitetural (ADR) neste projeto. Use quando a tarefa envolver uma escolha custosa de reverter.
+description: How to record an architectural decision (ADR) in this project. Use when the task involves a choice that is costly to reverse.
 ---
-# Registrar um ADR
+# Record an ADR
 
-Só crie um ADR quando a decisão for **cara de reverter**: escolha de banco, fronteira
-de módulo, formato de contrato público, dependência estrutural. Decisão reversível em
-uma tarde não vira ADR — vira nota.
+Only create an ADR when the decision is **costly to reverse**: database choice, module
+boundary, public contract format, structural dependency. A decision reversible in an
+afternoon does not become an ADR — it becomes a note.
 
-## Procedimento
-1. Encontre o próximo número: `find_files` em `docs/adr/*.md`.
-2. Crie `docs/adr/ADR-NNNN-titulo-em-kebab-case.md` com o modelo abaixo.
-3. Referencie o ADR no resumo final da tarefa.
+## Procedure
+1. Find the next number: `find_files` on `docs/adr/*.md`.
+2. Create `docs/adr/ADR-NNNN-title-in-kebab-case.md` with the template below.
+3. Reference the ADR in the task's final summary.
 
-## Modelo
+## Template
 ```markdown
-# ADR-NNNN: <título>
+# ADR-NNNN: <title>
 
-- **Status:** proposto | aceito | substituído por ADR-XXXX
-- **Data:** AAAA-MM-DD
+- **Status:** proposed | accepted | superseded by ADR-XXXX
+- **Date:** YYYY-MM-DD
 
-## Contexto
-O que force a decisão. Fatos e restrições, não opiniões.
+## Context
+What forces the decision. Facts and constraints, not opinions.
 
-## Decisão
-O que foi decidido, na voz ativa: "Usaremos X".
+## Decision
+What was decided, in the active voice: "We will use X".
 
-## Alternativas consideradas
-| Opção | Prós | Contras | Por que não |
+## Alternatives considered
+| Option | Pros | Cons | Why not |
 
-## Consequências
-O que fica mais fácil e o que fica mais difícil. Inclua o custo de reversão.
+## Consequences
+What gets easier and what gets harder. Include the cost of reversal.
 ```
 
-Mantenha abaixo de uma página. Um ADR que ninguém lê é desperdício de tokens.
+Keep it under a page. An ADR that nobody reads is wasted tokens.

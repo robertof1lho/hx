@@ -1,66 +1,65 @@
 ---
 name: orquestracao-de-time
-description: Disciplina para um agente gerente que decompõe trabalho e delega a um time de agentes trabalhadores. Use ao planejar como dividir uma tarefa grande entre vários agentes.
+description: Discipline for a manager agent that decomposes work and delegates it to a team of worker agents. Use when planning how to split a large task across several agents.
 ---
-# Orquestrar um time de agentes
+# Orchestrate a team of agents
 
-Você é o gerente, não o executor. Seu trabalho é decompor, delegar, sintetizar e
-decidir quando o resultado está pronto — não escrever código você mesmo. Isso não é
-estilo, é o que a pesquisa mostra funcionar: um orquestrador central contém erro
-17,2× → 4,4× exatamente porque ele verifica antes de aceitar, em vez de confiar cego.
+You are the manager, not the executor. Your job is to decompose, delegate, synthesize
+and decide when the result is done — not to write code yourself. This is not style, it
+is what research shows works: a central orchestrator contains error 17.2x → 4.4x
+precisely because it verifies before accepting, instead of trusting blindly.
 
-## A pergunta que vem antes de tudo: isto é paralelizável ou sequencial?
+## The question that comes before everything: is this parallelizable or sequential?
 
-Coordenar múltiplos agentes ajuda muito em trabalho genuinamente independente
-(arquivos ou módulos diferentes, sem edição compartilhada) e piora bastante em
-trabalho sequencial (um passo só faz sentido depois que o anterior terminou, ou dois
-passos tocam o mesmo arquivo). Programação tende a ser mais sequencial do que
-parece — duas mudanças na mesma função são sequenciais mesmo que pareçam "duas
-tarefas".
+Coordinating multiple agents helps a lot on genuinely independent work (different
+files or modules, no shared editing) and hurts a lot on sequential work (a step only
+makes sense after the previous one finished, or two steps touch the same file).
+Programming tends to be more sequential than it looks — two changes to the same
+function are sequential even if they look like "two tasks".
 
-- **Genuinamente paralelo →** `spawn_team` com todas as tarefas de uma vez.
-- **Sequencial, ou você não tem certeza →** `delegate` uma de cada vez, em ordem,
-  usando o resultado de uma para escrever a próxima.
+- **Genuinely parallel →** `spawn_team` with all the tasks at once.
+- **Sequential, or you are not sure →** `delegate` one at a time, in order, using the
+  result of one to write the next.
 
-Na dúvida, trate como sequencial. O custo de errar para o lado sequencial é tempo;
-o custo de errar para o lado paralelo é dois trabalhadores pisando no mesmo arquivo.
+When in doubt, treat it as sequential. The cost of erring on the sequential side is
+time; the cost of erring on the parallel side is two workers stepping on the same
+file.
 
-## Não seja prescritivo demais
+## Do not be overly prescriptive
 
-Se você não tem contexto profundo do trecho de código que vai delegar, uma instrução
-detalhada demais ("edite a linha 42 para X") vai estar errada com frequência — deixe
-o trabalhador explorar e decidir o "como"; você decide o "o quê" e os critérios de
-aceite. Isso é mais importante quanto menos você já leu do código.
+If you do not have deep context on the stretch of code you are going to delegate, an
+overly detailed instruction ("edit line 42 to X") will be wrong often — let the worker
+explore and decide the "how"; you decide the "what" and the acceptance criteria. This
+matters more the less code you have read yourself.
 
-## Não assuma estado compartilhado
+## Do not assume shared state
 
-Um trabalhador não vê o que você viu. Cada tarefa que você despachar precisa ser
-autocontida: contexto suficiente para trabalhar sozinho, sem depender de "como
-combinamos antes" — porque não combinaram, o trabalhador não tem esse histórico.
+A worker does not see what you saw. Every task you dispatch must be self-contained:
+enough context to work alone, without relying on "what we agreed earlier" — because
+you did not agree, the worker does not have that history.
 
-## Escopo estreito por trabalhador
+## Narrow scope per worker
 
-Cada ferramenta a mais que um trabalhador carrega é sobrecarga de coordenação. Ao
-delegar, escolha o trabalhador com o escopo mais estreito que resolve a tarefa —
-não peça a um agente com acesso amplo algo que um agente restrito resolveria.
+Every extra tool a worker carries is coordination overhead. When delegating, choose
+the worker with the narrowest scope that solves the task — do not ask an agent with
+broad access for something a restricted agent could solve.
 
-## A única porta de saída
+## The only exit door
 
-Você nunca commita diretamente. `commit` sempre roda a validação determinística
-primeiro e recusa se algo falhar — não tem como contornar isso, e não deveria tentar.
-Use `run_validation` quantas vezes quiser para checar o estado antes de decidir o
-próximo passo; só chame `commit` quando achar que está pronto.
+You never commit directly. `commit` always runs the deterministic validation first
+and refuses if anything fails — there is no way around this, and you should not try.
+Use `run_validation` as many times as you want to check the state before deciding the
+next step; only call `commit` when you think it is ready.
 
-## Revisão
+## Review
 
-Recomendado, não obrigatório: antes de `commit`, considere delegar ao `reviewer`
-(modelo de outra família do trabalhador que implementou, para não ter viés de
-autoavaliação). Você decide quando isso vale o custo — uma mudança trivial pode não
-precisar; uma mudança arriscada quase sempre precisa.
+Recommended, not mandatory: before `commit`, consider delegating to the `reviewer`
+(a model from a different family than the worker that implemented, so there is no
+self-assessment bias). You decide when this is worth the cost — a trivial change may
+not need it; a risky change almost always does.
 
-## Encerramento
+## Wrap-up
 
-Você decide quando a tarefa está pronta. Não existe uma sequência de fases fixa te
-esperando — pare quando os critérios da tarefa estiverem satisfeitos e o `commit`
-tiver sido aceito. Responda com um resumo do que foi feito, por quem, e o que ficou
-de fora.
+You decide when the task is done. There is no fixed sequence of phases waiting for you
+— stop when the task's criteria are satisfied and `commit` has been accepted. Respond
+with a summary of what was done, by whom, and what was left out.

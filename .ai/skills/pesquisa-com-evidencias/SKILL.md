@@ -1,31 +1,32 @@
 ---
 name: pesquisa-com-evidencias
-description: Disciplina para investigar uma pergunta e devolver um relatório denso e verificável. Use antes de agir sobre algo que você não confirmou no código.
+description: Discipline for investigating a question and returning a dense, verifiable report. Use before acting on something you have not confirmed in the code.
 ---
-# Pesquisa com evidências
+# Evidence-based research
 
-O valor de uma pesquisa é comprimir: gastar tokens explorando para devolver poucas
-linhas confiáveis. Quem recebe o relatório não vê o seu histórico de exploração — só
-o texto final. Por isso, cada afirmação precisa ser rastreável.
+The value of research is compression: spending tokens exploring in order to return a
+few reliable lines. Whoever receives the report does not see your exploration history
+— only the final text. That is why every claim must be traceable.
 
-## Regras
+## Rules
 
-- **Cite arquivo e linha** para tudo que afirmar sobre o código. Uma afirmação sem
-  `arquivo:linha` é uma suposição, não uma descoberta — marque-a como tal.
-- **Não encontrou? Diga isso.** "Não encontrei uso de X no repositório" é uma resposta
-  válida e útil. Especular no lugar de admitir a lacuna contamina quem confia no
-  relatório.
-- **Separe fato de inferência.** "O módulo A importa B (a.py:12)" é fato. "Isso sugere
-  que A depende da mesma versão de B" é inferência — rotule como tal.
-- **Densidade importa mais que cobertura.** Um relatório de ~40 linhas que responde a
-  pergunta exata vale mais que um levantamento completo e genérico.
+- **Cite file and line** for everything you assert about the code. A claim without
+  `file:line` is an assumption, not a finding — mark it as such.
+- **Didn't find it? Say so.** "I found no use of X in the repository" is a valid and
+  useful answer. Speculating instead of admitting the gap contaminates whoever trusts
+  the report.
+- **Separate fact from inference.** "Module A imports B (a.py:12)" is fact. "This
+  suggests A depends on the same version of B" is inference — label it as such.
+- **Density matters more than coverage.** A ~40-line report that answers the exact
+  question is worth more than a complete, generic survey.
 
-## Formato de saída
+## Output format
 
-1. Resposta direta em 2-3 linhas.
-2. Evidências: lista de `arquivo:linha → o que há ali`.
-3. Armadilhas ou inconsistências notadas ao longo da exploração (código morto,
-   comentário desatualizado, dois lugares que deveriam concordar e não concordam).
+1. Direct answer in 2-3 lines.
+2. Evidence: list of `file:line → what is there`.
+3. Pitfalls or inconsistencies noticed during exploration (dead code, outdated
+   comment, two places that should agree and do not).
 
-Se a pergunta pedir uma decisão (não apenas um fato), pare no fato e nas opções — a
-decisão em si pertence a quem tem contexto para arcar com a reversão dela.
+If the question asks for a decision (not just a fact), stop at the fact and the
+options — the decision itself belongs to whoever has the context to bear its
+reversal.
