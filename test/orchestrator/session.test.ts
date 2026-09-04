@@ -1,0 +1,173 @@
+import { expect, test } from "bun:test";
+// paridade: reference/tests/test_session.py
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Message } from "../../src/kernel/llm.ts";
+import {
+  AgentSession,
+  Cancel,
+  Channel,
+  type LoopLike,
+  Steering,
+} from "../../src/orchestrator/session.ts";
+import type { AgentProfile } from "../../src/subagents/profiles.ts";
+import { ToolRegistry } from "../../src/tools/registry.ts";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "hx-sess-"));
+const profile = (): AgentProfile => ({
+  name: "manager",
+  description: "d",
+  model: null,
+  tools: [],
+  systemPrompt: "voce e o gerente",
+  maxIterations: 10,
+  runtime: "model",
+  eagerSkills: [],
+});
+
+// Loop fake: roda um "script" de turnos. Cada entrada diz o que aconteceu neste send().
+type Turn = { reason?: string; output?: string; mutated?: boolean; push?: string };
+class FakeLoop implements LoopLike {
+  messages: Message[] = [];
+  mutated = false;
+  constructor(
+    private turns: Turn[],
+    readonly cancel: Cancel,
+    readonly steering: Steering,
+  ) {}
+  async run(
+    _p: AgentProfile,
+    _t: ToolRegistry,
+    _task: string,
+    opts: { continueFrom?: Message[] } = {},
+  ) {
+    this.messages = opts.continueFrom ?? [];
+    const turn = this.turns.shift() ?? { reason: "completed", output: "" };
+    if (turn.push) this.messages.push({ role: "assistant", content: turn.push });
+    this.mutated = turn.mutated ?? false;
+    for (const q of this.steering.drain()) {
+      this.messages.push({ role: "user", content: `[steering] ${q}` });
+    }
+    return {
+      ok: turn.reason === undefined || turn.reason === "completed",
+      output: turn.output ?? "",
+      iterations: 1,
+      reason: turn.reason ?? "completed",
+    };
+  }
+}
+
+function session(turnsPerSend: Turn[][], gatesPass = true, maxCorrections = 3) {
+  const channel = new Channel();
+  const items: unknown[] = [];
+  channel.subscribe((it) => items.push(it));
+  const queue: Turn[] = turnsPerSend.flat();
+  const s = new AgentSession({
+    loopFactory: (cancel, _onChunk, steering) => new FakeLoop(queue, cancel, steering),
+    gates: gatesPass ? [] : [{ name: "t", cmd: "false" }],
+    projectRoot: tmp(),
+    channel,
+    profile: profile(),
+    tools: new ToolRegistry(),
+    systemPrompt: "voce e o gerente",
+    context: "<contexto>",
+    maxCorrections,
+  });
+  return { s, items, channel };
+}
+
+test("D2: messages sobrevivem entre sends; system + contexto semeados uma vez", async () => {
+  const { s } = session([[{ output: "primeiro" }], [{ output: "segundo" }]]);
+  await s.send("oi");
+  expect(s.messages[0]).toEqual({ role: "system", content: "voce e o gerente" });
+  expect(s.messages[1]).toEqual({ role: "user", content: "<contexto>\n\noi" });
+  const lenApos1 = s.messages.length;
+  await s.send("de novo");
+  // 2º send NÃO re-semeia system nem contexto
+  expect(s.messages.filter((m) => m.role === "system").length).toBe(1);
+  expect(s.messages[lenApos1]).toEqual({ role: "user", content: "de novo" });
+});
+
+test("D3: reason interrupted → SendResult interrompido, messages preservadas", async () => {
+  const { s, items } = session([[{ reason: "interrupted" }]]);
+  const res = await s.send("faça");
+  expect(res.outcome).toBe("interrupted");
+  expect(s.messages.some((m) => m.role === "user" && m.content === "<contexto>\n\nfaça")).toBe(
+    true,
+  );
+  expect(items.at(-1)).toEqual({ kind: "send_result", res });
+});
+
+test("reason budget_exceeded → halted_budget", async () => {
+  const { s } = session([[{ reason: "budget_exceeded" }]]);
+  expect((await s.send("x")).outcome).toBe("halted_budget");
+});
+
+test("assentou sem mutar → settled sem rodar gates", async () => {
+  const { s } = session([[{ output: "pronto", mutated: false }]], false);
+  const res = await s.send("x");
+  expect(res.outcome).toBe("settled");
+  expect(res.gateSummary).toBeNull();
+  expect(res.text).toBe("pronto");
+});
+
+test("D5: mutou + gates passam → settled com gateSummary", async () => {
+  const { s } = session([[{ output: "fiz", mutated: true }]], true);
+  const res = await s.send("x");
+  expect(res.outcome).toBe("settled");
+  expect(res.gateSummary).toBe(""); // runGates([]) → summary() vazio
+});
+
+test("D5: mutou + gates falham → corrige até o teto → halted_max_corrections", async () => {
+  const { s } = session(
+    [
+      [
+        { output: "t1", mutated: true },
+        { output: "t2", mutated: true },
+        { output: "t3", mutated: true },
+      ],
+    ],
+    false,
+    2,
+  );
+  const res = await s.send("x");
+  expect(res.outcome).toBe("halted_max_corrections");
+  // 2 realimentações "[validação falhou]" antes de desistir
+  expect(
+    s.messages.filter(
+      (m) => m.role === "user" && String(m.content).startsWith("[validação falhou]"),
+    ).length,
+  ).toBe(2);
+});
+
+test("Channel: subscribe recebe eventos, drain esvazia o buffer, unsubscribe para", async () => {
+  const ch = new Channel();
+  const seen: unknown[] = [];
+  const off = ch.subscribe((it) => seen.push(it));
+  ch.putEvent({ kind: "x" });
+  ch.putChunk("abc");
+  expect(seen.length).toBe(2);
+  const drained = ch.drain();
+  expect(drained.length).toBe(2);
+  expect(ch.drain().length).toBe(0);
+  off();
+  ch.putChunk("depois");
+  expect(seen.length).toBe(2);
+});
+
+test("Cancel e Steering: contratos básicos", () => {
+  const c = new Cancel();
+  expect(c.aborted).toBe(false);
+  c.abort();
+  expect(c.aborted).toBe(true);
+  c.reset();
+  expect(c.aborted).toBe(false);
+  const st = new Steering();
+  st.push("a");
+  st.push("b");
+  expect(st.length).toBe(2);
+  expect(st.drain()).toEqual(["a", "b"]);
+  expect(st.length).toBe(0);
+  expect(st.drain()).toEqual([]);
+});

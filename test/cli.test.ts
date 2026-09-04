@@ -84,3 +84,32 @@ test("hx run --agentic usa o modo orquestrador-é-o-modelo", async () => {
   expect(out).toContain("agentic_run_start"); // entrou no caminho agêntico
   expect(code).toBe(1); // proxy inválido → não completa
 });
+
+test("hx sem subcomando entra na TUI (sem TTY: sai limpo, código 0) ", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "--root", dir], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, HX_PROXY_KEY: "invalida" },
+  });
+  proc.stdin.end(); // EOF imediato → Ink encerra
+  const code = await proc.exited;
+  const out = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
+  // ou entrou na TUI ("modo interativo"), ou degradou pedindo ink — nunca "uso: hx run | check | doctor"
+  expect(out).not.toContain("uso: hx run | check | doctor");
+  expect(code === 0 || out.includes("bun add react ink")).toBe(true);
+});
+
+test("hx --headless '<tarefa>' roda o caminho headless (proxy inválido → halted_llm_error)", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn(
+    [BUN, "run", CLI, "--headless", "minha tarefa headless", "--root", dir, "--no-review"],
+    { stdout: "pipe", stderr: "pipe", env: { ...process.env, HX_PROXY_KEY: "invalida" } },
+  );
+  const code = await proc.exited;
+  const out = `${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`;
+  expect(out).toContain('"task":"minha tarefa headless"');
+  expect(out).toContain('"outcome": "halted_llm_error"');
+  expect(code).toBe(1);
+});

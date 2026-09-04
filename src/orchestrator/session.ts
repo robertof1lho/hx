@@ -1,0 +1,172 @@
+// paridade: reference/harness/orchestrator/session.py
+import type { Message } from "../kernel/llm.ts";
+import type { AgentProfile } from "../subagents/profiles.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+import { type GateSpec, runGates } from "../validation/gates.ts";
+
+export class Cancel {
+  aborted = false;
+  abort(): void {
+    this.aborted = true;
+  }
+  reset(): void {
+    this.aborted = false;
+  }
+}
+
+export class Steering {
+  private q: string[] = [];
+  push(text: string): void {
+    this.q.push(text);
+  }
+  drain(): string[] {
+    return this.q.splice(0);
+  }
+  get length(): number {
+    return this.q.length;
+  }
+}
+
+export interface SendResult {
+  outcome: "settled" | "interrupted" | "halted_budget" | "halted_max_corrections";
+  gateSummary: string | null;
+  text: string;
+}
+
+export type ChannelItem =
+  | { kind: "event"; rec: Record<string, unknown> }
+  | { kind: "chunk"; text: string }
+  | { kind: "send_result"; res: SendResult };
+
+export class Channel {
+  private buffer: ChannelItem[] = [];
+  private subs = new Set<(item: ChannelItem) => void>();
+
+  private emit(item: ChannelItem): void {
+    this.buffer.push(item);
+    for (const fn of this.subs) {
+      try {
+        fn(item);
+      } catch (e) {
+        process.stderr.write(`[tui] assinante do Channel falhou: ${String(e)}\n`);
+      }
+    }
+  }
+
+  putEvent(rec: Record<string, unknown>): void {
+    this.emit({ kind: "event", rec });
+  }
+  putChunk(text: string): void {
+    this.emit({ kind: "chunk", text });
+  }
+  putResult(res: SendResult): void {
+    this.emit({ kind: "send_result", res });
+  }
+
+  subscribe(fn: (item: ChannelItem) => void): () => void {
+    this.subs.add(fn);
+    return () => this.subs.delete(fn);
+  }
+
+  drain(): ChannelItem[] {
+    return this.buffer.splice(0);
+  }
+}
+
+export interface LoopLike {
+  run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts?: { extraContext?: string; continueFrom?: Message[] },
+  ): Promise<{ ok: boolean; output: string; iterations: number; reason: string }>;
+  messages: Message[];
+  mutated: boolean;
+}
+
+export type LoopFactory = (
+  cancel: Cancel,
+  onChunk: (t: string) => void,
+  steering: Steering,
+) => LoopLike;
+
+export interface AgentSessionDeps {
+  loopFactory: LoopFactory;
+  gates: GateSpec[];
+  projectRoot: string;
+  channel: Channel;
+  profile: AgentProfile;
+  tools: ToolRegistry;
+  systemPrompt?: string;
+  context?: string;
+  maxCorrections?: number;
+}
+
+export class AgentSession {
+  messages: Message[] = [];
+  readonly cancel = new Cancel();
+  readonly steering = new Steering();
+  private readonly deps: AgentSessionDeps;
+  private readonly maxCorrections: number;
+  private hadUserTurn = false;
+
+  constructor(deps: AgentSessionDeps) {
+    this.deps = deps;
+    this.maxCorrections = deps.maxCorrections ?? 3;
+  }
+
+  async send(text: string): Promise<SendResult> {
+    this.cancel.reset();
+    const { systemPrompt, context } = this.deps;
+    if (this.messages.length === 0 && systemPrompt) {
+      this.messages.push({ role: "system", content: systemPrompt });
+    }
+    const firstUser = !this.hadUserTurn && context ? `${context}\n\n${text}` : text;
+    this.messages.push({ role: "user", content: firstUser });
+    this.hadUserTurn = true;
+
+    let corrections = 0;
+    let gateSummary: string | null = null;
+
+    for (;;) {
+      const loop = this.deps.loopFactory(
+        this.cancel,
+        (t) => this.deps.channel.putChunk(t),
+        this.steering,
+      );
+      const res = await loop.run(this.deps.profile, this.deps.tools, "", {
+        continueFrom: this.messages,
+      });
+      this.messages = loop.messages;
+
+      if (res.reason === "interrupted") {
+        return this.finish({ outcome: "interrupted", gateSummary, text: "" });
+      }
+      if (res.reason === "budget_exceeded") {
+        return this.finish({ outcome: "halted_budget", gateSummary, text: "" });
+      }
+      if (!loop.mutated) {
+        return this.finish({ outcome: "settled", gateSummary, text: res.output });
+      }
+
+      const report = await runGates(this.deps.gates, this.deps.projectRoot);
+      gateSummary = report.summary();
+      if (report.passed) {
+        return this.finish({ outcome: "settled", gateSummary, text: res.output });
+      }
+      if (corrections >= this.maxCorrections) {
+        return this.finish({ outcome: "halted_max_corrections", gateSummary, text: "" });
+      }
+      corrections += 1;
+      this.messages.push({
+        role: "user",
+        content: `[validação falhou]\n${report.feedback()}`,
+      });
+    }
+  }
+
+  private finish(res: SendResult): SendResult {
+    this.deps.channel.putResult(res);
+    return res;
+  }
+}

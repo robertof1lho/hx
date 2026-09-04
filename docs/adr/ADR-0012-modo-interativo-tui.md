@@ -66,3 +66,7 @@ resto — `render.py` é função pura e coberto; a fiação de teclas usa
 `run_command`) não mata o subprocess — o `cancel` só age na fronteira de iteração,
 então o subprocess termina e aí o loop para. Documentado; SIGINT propagado fica
 como gatilho futuro.
+
+---
+
+> **Atualização (2026-09-04):** portado para TypeScript/React Ink na SPEC-0008 (Fase 4 da reescrita TS). `AgentSession`/`Channel` agora são assíncronos (event loop), não threads — ver ADR-0015.

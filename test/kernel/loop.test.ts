@@ -243,3 +243,134 @@ test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () =>
   expect(String(blocked?.content)).toBe("BLOQUEADO por hook: vetado"); // sem [FILTERED]
   expect(String(ran?.content)).toBe("rodou-ok [FILTERED]"); // filtro aplicado à que executou
 });
+
+test("cancel abortado → reason interrupted, LLM nunca é chamado, evento interrupted", async () => {
+  const runDir = tmp();
+  const llm = new FakeLLM([reply({ content: "nunca chega" })]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(runDir, { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      cancel: { aborted: true },
+    },
+  );
+  const r = await loop.run(profile(), new ToolRegistry(), "faça");
+  expect(r.reason).toBe("interrupted");
+  expect(r.ok).toBe(false);
+  expect(r.output).toBe("interrompido pelo usuário");
+  expect(llm.seen.length).toBe(0);
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"interrupted"');
+});
+
+test("steering: dreno na fronteira vira mensagem [steering] + evento steering_injected", async () => {
+  const runDir = tmp();
+  const steering = {
+    q: ["mude o rumo"],
+    drain(): string[] {
+      return this.q.splice(0);
+    },
+  };
+  const llm = new FakeLLM([reply({ content: "ok" })]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(runDir, { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      steering,
+    },
+  );
+  await loop.run(profile(), new ToolRegistry(), "tarefa");
+  const sent = llm.seen[0]!;
+  expect(sent.some((m) => m.role === "user" && m.content === "[steering] mude o rumo")).toBe(true);
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"steering_injected"');
+  expect(steering.q.length).toBe(0);
+});
+
+test("onChunk é repassado ao complete()", async () => {
+  const seen: unknown[] = [];
+  const llm = {
+    async complete(_m: unknown, _t: unknown, _model: unknown, onChunk?: unknown) {
+      seen.push(onChunk);
+      return reply({ content: "ok" });
+    },
+  };
+  const fn = (_d: string): void => {};
+  const loop = new AgentLoop(
+    llm as never,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    { onChunk: fn },
+  );
+  await loop.run(profile(), new ToolRegistry(), "faça");
+  expect(seen[0]).toBe(fn);
+});
+
+test("usage_estimated: emitido quando o reply veio de stream sem usage", async () => {
+  const runDir = tmp();
+  const llm = new FakeLLM([reply({ content: "ok", raw: { usageEstimated: true } })]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(runDir, { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      onChunk: () => {},
+    },
+  );
+  await loop.run(profile(), new ToolRegistry(), "faça");
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"usage_estimated"');
+});
+
+test("mutated: false até uma tool com mutates:true executar", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "w",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: () => "escrito",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "w", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+  );
+  expect(loop.mutated).toBe(false);
+  await loop.run(profile(), reg, "faça");
+  expect(loop.mutated).toBe(true);
+});
+
+test("mutated: continua false com tool sem mutates; reset a cada run()", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "r",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "lido",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "r", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+    reply({ content: "segundo run" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run(profile(), reg, "faça");
+  expect(loop.mutated).toBe(false);
+  loop.mutated = true; // sujeira de um turno anterior
+  await loop.run(profile(), new ToolRegistry(), "outro");
+  expect(loop.mutated).toBe(false); // run() resetou
+});

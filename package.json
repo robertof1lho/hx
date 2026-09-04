@@ -14,9 +14,13 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@types/bun": "^1.4.0",
+    "@types/react": "^18.3.12",
+    "ink-testing-library": "^4.0.0",
     "typescript": "^5.6.0"
   },
   "optionalDependencies": {
-    "langfuse": "^3.0.0"
+    "ink": "^5.0.1",
+    "langfuse": "^3.0.0",
+    "react": "^18.3.1"
   }
 }

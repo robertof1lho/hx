@@ -3,6 +3,7 @@
 // hx run "<task>" [--root .] [--budget-usd N] [--no-review] · hx check · hx doctor
 import { loadConfig } from "./config.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 
 const [, , cmd, ...rest] = process.argv;
@@ -67,10 +68,10 @@ if (cmd === "check") {
   } catch (e) {
     console.log(`proxy:     inacessível — ${String(e)}`);
   }
-} else if (cmd === "run") {
-  const task = positional();
+} else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
+  const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
   if (!task) {
-    console.error('uso: hx run "<tarefa>"');
+    console.error('uso: hx run "<tarefa>"  (ou: hx --headless "<tarefa>")');
     process.exit(2);
   }
   const cfg = await loadConfig(root);
@@ -82,6 +83,7 @@ if (cmd === "check") {
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   process.exit(summary.outcome === "completed" ? 0 : 1);
 } else {
-  console.error("uso: hx run | check | doctor");
-  process.exit(2);
+  const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
+  const cfg = await loadConfig(root);
+  process.exit(await runTui(cfg, seed));
 }

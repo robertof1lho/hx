@@ -14,6 +14,9 @@ import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
 import type { EventLog } from "./events.ts";
 import type { LLMReply, Message } from "./llm.ts";
 
+export type CancelLike = { readonly aborted: boolean };
+export type SteeringLike = { drain(): string[] };
+
 export interface AgentResult {
   ok: boolean;
   output: string;
@@ -43,14 +46,24 @@ export class AgentLoop {
   readonly budget: Budget;
   readonly depth: number;
   readonly hooks: HookRegistry;
+  readonly cancel?: CancelLike;
+  readonly onChunk: ((delta: string) => void) | null;
+  readonly steering?: SteeringLike;
   messages: Message[] = [];
+  mutated = false;
 
   constructor(
     llm: AgentLike,
     log: EventLog,
     spend: Spend,
     budget: Budget,
-    opts: { depth?: number; hooks?: HookRegistry } = {},
+    opts: {
+      depth?: number;
+      hooks?: HookRegistry;
+      cancel?: CancelLike;
+      onChunk?: ((delta: string) => void) | null;
+      steering?: SteeringLike;
+    } = {},
   ) {
     this.llm = llm;
     this.log = log;
@@ -58,6 +71,9 @@ export class AgentLoop {
     this.budget = budget;
     this.depth = opts.depth ?? 0;
     this.hooks = opts.hooks ?? new HookRegistry();
+    this.cancel = opts.cancel;
+    this.onChunk = opts.onChunk ?? null;
+    this.steering = opts.steering;
   }
 
   async run(
@@ -71,6 +87,7 @@ export class AgentLoop {
       { role: "user", content: (opts.extraContext ? `${opts.extraContext}\n\n` : "") + task },
     ];
     this.messages = messages;
+    this.mutated = false;
     const schemas = tools.schemas();
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
     const warned = new Set<string>();
@@ -82,6 +99,17 @@ export class AgentLoop {
     });
 
     for (let i = 1; i <= profile.maxIterations; i++) {
+      if (this.cancel?.aborted) {
+        this.log.emit("interrupted", { agent: profile.name, iteration: i });
+        const res: AgentResult = {
+          ok: false,
+          output: "interrompido pelo usuário",
+          iterations: i,
+          reason: "interrupted",
+        };
+        this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+        return res;
+      }
       try {
         this.spend.check(this.budget);
       } catch (e) {
@@ -99,6 +127,13 @@ export class AgentLoop {
         throw e;
       }
 
+      if (this.steering) {
+        for (const q of this.steering.drain()) {
+          messages.push({ role: "user", content: `[steering] ${q}` });
+          this.log.emit("steering_injected", { agent: profile.name, text: q.slice(0, 200) });
+        }
+      }
+
       messages = this.hooks.runFilter(BEFORE_LLM_CALL, messages, {
         agent: profile.name,
         depth: this.depth,
@@ -107,11 +142,22 @@ export class AgentLoop {
       // para a que o loop de fato continua a .push()-ar (contrato de resume da TUI).
       this.messages = messages;
 
-      let rep = await this.llm.complete(messages, schemas, profile.model || null);
+      let rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk);
       rep = this.hooks.runFilter(AFTER_LLM_REPLY, rep, {
         agent: profile.name,
         depth: this.depth,
       });
+      if (
+        rep.raw &&
+        typeof rep.raw === "object" &&
+        (rep.raw as { usageEstimated?: boolean }).usageEstimated
+      ) {
+        this.log.emit("usage_estimated", {
+          agent: profile.name,
+          iteration: i,
+          outTokens: rep.usage.outputTokens,
+        });
+      }
       this.spend.addLlm(rep.usage);
       if (rep.provider) this.spend.bumpSubscription(rep.provider);
       for (const w of this.spend.warnings(this.budget)) {
@@ -197,9 +243,11 @@ export class AgentLoop {
           // paridade loop.py:175 — só conta a chamada que de fato executa
           this.spend.bump("toolCalls");
           result = await tools.call(call.name, decision.arguments ?? parsed);
+          if (tools.get(call.name)?.mutates) this.mutated = true;
         } else {
           this.spend.bump("toolCalls");
           result = await tools.call(call.name, call.arguments);
+          if (tools.get(call.name)?.mutates) this.mutated = true;
         }
         result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {
           agent: profile.name,
