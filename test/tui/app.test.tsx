@@ -148,7 +148,7 @@ test("evento do Channel aparece no frame via eventToLine", async () => {
   await tick();
   channel.putEvent({ kind: "tool_call", tool: "read_file", args: "{}" });
   await tick();
-  expect(lastFrame()).toContain("● read_file");
+  expect(lastFrame()).toContain("• Read arquivo");
   unmount();
 });
 

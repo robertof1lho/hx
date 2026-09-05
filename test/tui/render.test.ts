@@ -13,29 +13,40 @@ test("eventos ocultos → null", () => {
     "agentic_run_start",
     "agentic_run_end",
     "context_compacted",
+    "llm_call",
+    "usage_estimated",
   ]) {
     expect(eventToLine({ kind })).toBeNull();
   }
 });
 
-test("tool_call → linha dim com ● e args truncados", () => {
-  const line = eventToLine({ kind: "tool_call", tool: "write_file", args: "x".repeat(120) });
+test("tool_call → atividade compacta no estilo Ran", () => {
+  const line = eventToLine({
+    kind: "tool_call",
+    tool: "run_command",
+    args: JSON.stringify({ command: "bun test" }),
+    result: "exit=0\n183 pass",
+  });
   expect(line).not.toBeNull();
   expect(line?.dim).toBe(true);
-  expect(line?.text.startsWith("● write_file ")).toBe(true);
-  expect(line?.text.length).toBeLessThan(120 + 20);
-  expect(line?.text.endsWith("…")).toBe(true);
+  expect(line?.text).toBe("• Ran bun test\n  └ exit=0\n    183 pass");
 });
 
 test("agent_start depth 0 → null; depth > 0 → linha cyan", () => {
   expect(eventToLine({ kind: "agent_start", agent: "main", depth: 0 })).toBeNull();
   const line = eventToLine({ kind: "agent_start", agent: "researcher", depth: 1 });
-  expect(line).toEqual({ text: "↳ researcher", color: "cyan" });
+  expect(line).toEqual({ text: "  ↳ researcher working…", color: "cyan" });
 });
 
-test("llm_call → linha dim com agente/iteração/modelo", () => {
-  const line = eventToLine({ kind: "llm_call", agent: "manager", iteration: 3, model: "fake/m" });
-  expect(line).toEqual({ text: "· manager · iteração 3 (fake/m)", dim: true });
+test("mensagem do usuário usa somente seta e resposta não ganha rótulo", () => {
+  expect(eventToLine({ kind: "interactive_session_start", task: "corrija o bug" })).toEqual({
+    text: "❯ corrija o bug",
+    color: "cyan",
+    bold: true,
+  });
+  expect(eventToLine({ kind: "interactive_session_response", text: "pronto" })).toEqual({
+    text: "pronto",
+  });
 });
 
 test("steering_injected → linha magenta", () => {

@@ -1,5 +1,6 @@
 // paridade: reference/harness/orchestrator/session.py
 import type { Message } from "../kernel/llm.ts";
+import type { AgentResult } from "../kernel/loop.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type GateSpec, runGates } from "../validation/gates.ts";
@@ -28,9 +29,19 @@ export class Steering {
 }
 
 export interface SendResult {
-  outcome: "settled" | "interrupted" | "halted_budget" | "halted_max_corrections";
+  outcome: "settled" | "interrupted" | "halted_budget" | "halted_max_corrections" | "failed";
   gateSummary: string | null;
   text: string;
+}
+
+export function runtimeFailureMessage(error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  if (/HTTP 429|rate_limit_error|model_cooldown/i.test(detail)) {
+    const model = detail.match(/"model"\s*:\s*"([^"]+)"/)?.[1];
+    const reset = detail.match(/"reset_time"\s*:\s*"([^"]+)"/)?.[1];
+    return `Sem créditos disponíveis${model ? ` para ${model}` : ""}.${reset ? ` Tente novamente em ${reset}.` : " Tente novamente mais tarde."}`;
+  }
+  return `O runtime não conseguiu concluir a solicitação: ${detail.slice(0, 300)}`;
 }
 
 export type ChannelItem =
@@ -107,12 +118,24 @@ export class AgentSession {
   readonly cancel = new Cancel();
   readonly steering = new Steering();
   private readonly deps: AgentSessionDeps;
+  private readonly profile: AgentProfile;
   private readonly maxCorrections: number;
   private hadUserTurn = false;
 
   constructor(deps: AgentSessionDeps) {
     this.deps = deps;
+    // Keep the interactive profile local to this session so `/model` does not
+    // mutate the global profile registry or affect other sessions.
+    this.profile = { ...deps.profile };
     this.maxCorrections = deps.maxCorrections ?? 3;
+  }
+
+  get model(): string | null {
+    return this.profile.model;
+  }
+
+  setModel(model: string | null): void {
+    this.profile.model = model;
   }
 
   async send(text: string): Promise<SendResult> {
@@ -134,9 +157,18 @@ export class AgentSession {
         (t) => this.deps.channel.putChunk(t),
         this.steering,
       );
-      const res = await loop.run(this.deps.profile, this.deps.tools, "", {
-        continueFrom: this.messages,
-      });
+      let res: AgentResult;
+      try {
+        res = await loop.run(this.profile, this.deps.tools, "", {
+          continueFrom: this.messages,
+        });
+      } catch (error) {
+        return this.finish({
+          outcome: "failed",
+          gateSummary,
+          text: runtimeFailureMessage(error),
+        });
+      }
       this.messages = loop.messages;
 
       if (res.reason === "interrupted") {

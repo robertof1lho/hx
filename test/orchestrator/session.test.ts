@@ -104,6 +104,35 @@ test("reason budget_exceeded → halted_budget", async () => {
   expect((await s.send("x")).outcome).toBe("halted_budget");
 });
 
+test("HTTP 429 vira resultado failed amigável e nunca rejeita send", async () => {
+  const channel = new Channel();
+  const items: unknown[] = [];
+  channel.subscribe((item) => items.push(item));
+  const s = new AgentSession({
+    loopFactory: () => ({
+      messages: [],
+      mutated: false,
+      run: async () => {
+        throw new Error(
+          'HTTP 429 do proxy: {"code":"model_cooldown","model":"claude-haiku","reset_time":"24m2s"}',
+        );
+      },
+    }),
+    gates: [],
+    projectRoot: tmp(),
+    channel,
+    profile: profile(),
+    tools: new ToolRegistry(),
+  });
+  const result = await s.send("oi");
+  expect(result).toEqual({
+    outcome: "failed",
+    gateSummary: null,
+    text: "Sem créditos disponíveis para claude-haiku. Tente novamente em 24m2s.",
+  });
+  expect(items.at(-1)).toEqual({ kind: "send_result", res: result });
+});
+
 test("assentou sem mutar → settled sem rodar gates", async () => {
   const { s } = session([[{ output: "pronto", mutated: false }]], false);
   const res = await s.send("x");

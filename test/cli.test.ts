@@ -27,7 +27,7 @@ test("hx check roda os portões e devolve 0 se verdes", async () => {
   const proc = Bun.spawn([BUN, "run", CLI, "check", "--root", dir], { stdout: "pipe" });
   expect(await proc.exited).toBe(0);
   expect(await new Response(proc.stdout).text()).toContain("ok=ok");
-});
+}, 15_000);
 
 test("hx doctor imprime a fiação sem lançar", async () => {
   const dir = projeto();

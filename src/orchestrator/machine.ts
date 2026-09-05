@@ -389,6 +389,29 @@ export class Orchestrator {
     return { session, channel };
   }
 
+  async availableModels(): Promise<string[]> {
+    const configured = Object.values(this.cfg.models).filter(Boolean);
+    try {
+      const response = await fetch(`${this.cfg.llm.baseUrl.replace(/\/+$/, "")}/models`, {
+        headers: { Authorization: `Bearer ${process.env[this.cfg.llm.apiKeyEnv] ?? ""}` },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return [...new Set(configured)];
+      const payload = (await response.json()) as { data?: Array<{ id?: string }> };
+      const fromProxy = (payload.data ?? [])
+        .map((item) => item.id)
+        .filter((id): id is string => Boolean(id));
+      return [...new Set([...configured, ...fromProxy])].sort();
+    } catch {
+      return [...new Set(configured)].sort();
+    }
+  }
+
+  setDefaultModel(model: string): void {
+    this.cfg.models.main = model;
+    this.llm.defaultModel = model;
+  }
+
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {
     const base = this.profiles.reviewer;
     if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
