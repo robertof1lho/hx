@@ -94,12 +94,13 @@ export async function compact(
   const head = messages.slice(0, 2); // system + tarefa original — nunca compactados
   const rest = messages.slice(2);
   const boundaries = turnBoundaries(rest);
-  if (boundaries.length <= cfg.keepLastTurns) {
+  const keep = Math.max(1, cfg.keepLastTurns);
+  if (boundaries.length <= keep) {
     log.emit("compaction_skipped", { reason: "poucos_turnos", turns: boundaries.length });
     return messages;
   }
 
-  const cut = boundaries[boundaries.length - cfg.keepLastTurns]!;
+  const cut = boundaries[boundaries.length - keep]!;
   const middle = rest.slice(0, cut);
   const tail = rest.slice(cut);
   if (middle.length === 0) return messages;
@@ -120,7 +121,7 @@ export async function compact(
   };
   log.emit("compaction", {
     droppedMessages: middle.length,
-    keptTurns: cfg.keepLastTurns,
+    keptTurns: keep,
     summaryTokens: reply.usage.outputTokens,
   });
   return [...head, summaryMsg, ...tail];

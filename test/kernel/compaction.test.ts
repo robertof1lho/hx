@@ -185,3 +185,18 @@ test("E10b — compact emite compaction_skipped quando há poucos turnos", async
   );
   expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"compaction_skipped"');
 });
+
+test("E10c — keepLastTurns <= 0 é clampado para 1: não cresce a lista, não chama o resumidor à toa", async () => {
+  const messages = buildMessages(3); // 3 turnos → após clamp para keep=1, boundaries(3) > 1 → compacta 1 vez
+  const fake = new FakeSummarizer();
+  const out = await compact(
+    messages,
+    fake,
+    new Spend(),
+    cfg({ keepLastTurns: 0 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out.length).toBeLessThan(messages.length); // encolheu, não cresceu
+  expect(fake.calls).toBe(1); // uma chamada de resumo (keep=1 mantém o último turno)
+});
