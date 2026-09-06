@@ -113,9 +113,10 @@ Também mapeou o que ainda falta, curto e longo prazo — virou
 | 0009 | `Operations` plugável (local/ssh/container); sandbox ≠ segurança forte por padrão |
 | 0010 | CLIProxyAPI no lugar do litellm — núcleo vira stdlib pura; emenda ao 0004 |
 | 0011 | Observabilidade via Langfuse self-hosted — plugin do `EventLog`, opcional |
+| 0012 | Modo interativo / TUI (SPEC-0003) |
 | 0013 | Reviewer via CLIProxy (`claude-sonnet-5` como modelo), não `claude -p` — supersede a escolha de runtime do 0004/0010 para esse papel |
-
-> Não existe ADR-0012 (número reservado para a TUI da SPEC-0003, ainda não implementada).
+| 0014 | Funcionalidades e subagentes rodam em worktree git dedicado; `main` só recebe merge |
+| 0015 | Reescrita completa em TypeScript sobre Bun, em 5 fases (SPEC-0005..0009) — concluída 2026-09-05 |
 
 ## Estado atual (verificável, não apenas declarado)
 

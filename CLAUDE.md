@@ -1,0 +1,33 @@
+# hx — instruções para o agente
+
+Contexto completo do projeto: **`HANDOFF.md`** (leia primeiro numa sessão nova) e
+`docs/adr/`. Este arquivo é só o operativo — o que fazer e o que não fazer.
+
+## Worktree dedicado por padrão (ADR-0014)
+
+Funcionalidade nova, port de fase (SPEC-000x) e execução de SDD rodam num
+**worktree git dedicado**, criado do `main` atualizado, numa branch de feature.
+O `main` só recebe merge, nunca commit direto de trabalho em andamento.
+
+- Cria o worktree com `superpowers:using-git-worktrees` antes da primeira tarefa.
+- Subagentes implementadores herdam o worktree do controlador — não criam o seu.
+- Fecha com `superpowers:finishing-a-development-branch` (merge `--no-ff` →
+  `git worktree remove` → `git branch -d`).
+- **Sem worktree:** edição de um único doc/config, hotfix de uma linha, ou quando
+  o operador disser explicitamente "trabalhe no lugar" nesta sessão.
+
+## Convenções de código
+
+- **T1 — zero dependência de runtime no núcleo.** Bun cobre TS, test runner,
+  `Bun.spawn`, `fetch`, import de `.toml`. `ink`+`react` são a exceção (TUI).
+- **T2 — TS estrito, sem `any`.** `noImplicitAny`, `noUncheckedIndexedAccess`.
+- **T3 — comentários `// paridade:`** apontam para o Python congelado no tag
+  `v0-python` (breadcrumbs históricos; `reference/` foi removido).
+- **`bun run check`** antes de qualquer commit — `bun test && tsc --noEmit && biome check src test`.
+- ADRs são a autoridade; specs (`docs/spec/`) argumentam a partir deles.
+
+## Proxy / chaves
+
+- CLIProxy em `http://127.0.0.1:8317/v1`; chave via `$HX_PROXY_KEY` (`.env`, não
+  versionado). O mesmo valor consta em `api-keys:` no `config.yaml` do proxy.
+- Nunca ler nem versionar `.env` ou o `config.yaml` do proxy em prompt/commit.
