@@ -11,10 +11,10 @@
 > SPEC-0005..0009) alcançar paridade com o `reference/` Python. Retomar como
 > Fases 6+.
 >
-> **Estado da reescrita (2026-09-05):** Fases 1–4 (SPEC-0005..0008) implementadas e
-> mergeadas no `main`. **Falta só a Fase 5 (SPEC-0009 — compactação de contexto,
-> ADR-0007)** — spec escrita, não construída. `reference/` só é apagado depois
-> dela. Débitos técnicos abertos: `docs/debts/technical/`.
+> **Estado da reescrita (2026-09-05):** Fases 1–5 (SPEC-0005..0009) implementadas
+> e mergeadas no `main`. `reference/` pode ser removido (o `v0-python` tag
+> preserva o Python). A fila "Fases 6+" (higiene de contexto de custo, MCP/
+> delegação, plugins, memória) está liberada. Débitos técnicos: `docs/debts/`.
 
 ## Fechadas
 

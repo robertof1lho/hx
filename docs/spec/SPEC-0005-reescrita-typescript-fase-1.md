@@ -1,6 +1,6 @@
 # SPEC-0005 — Reescrita em TypeScript, Fase 1: núcleo e orquestrador determinístico
 
-- **Status:** proposta
+- **Status:** implementada
 - **Data:** 2026-09-02
 - **Escopo:** reimplementar em TypeScript (runtime Bun) a fatia da SPEC-0001 — um
   `AgentLoop`, orçamento, `LLMClient`, `EventLog`, ferramentas, portões e a máquina de

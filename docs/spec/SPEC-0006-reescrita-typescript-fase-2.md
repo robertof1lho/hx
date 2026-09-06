@@ -1,6 +1,6 @@
 # SPEC-0006 — Reescrita em TypeScript, Fase 2: observabilidade e avisos de orçamento
 
-- **Status:** proposta
+- **Status:** implementada
 - **Data:** 2026-09-03
 - **Depende de:** SPEC-0005 (Fase 1, mergeada em `main` `de8984f`), ADR-0015 (charter da reescrita).
 - **Porta:** SPEC-0002 (CLIProxy + observabilidade) — a parte que a Fase 1 cortou de propósito.

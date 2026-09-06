@@ -1,6 +1,6 @@
 # SPEC-0007 — Reescrita em TypeScript, Fase 3: hooks, operations remotas e modo agêntico
 
-- **Status:** proposta
+- **Status:** implementada
 - **Data:** 2026-09-03
 - **Depende de:** SPEC-0005 (Fase 1, `main` `de8984f`), SPEC-0006 (Fase 2, `main` `384d290`), ADR-0015 (charter).
 - **Porta:** ADR-0004 (`claude -p` como agente), ADR-0006 (modo agêntico), ADR-0008 (hooks interceptivos), ADR-0009 (abstração de operações). É a Fase 3 inteira do charter, num só corte.
