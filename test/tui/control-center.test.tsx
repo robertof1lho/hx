@@ -1,0 +1,300 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { render } from "ink-testing-library";
+import { loadConfig } from "../../src/config.ts";
+import type { Orchestrator } from "../../src/orchestrator/machine.ts";
+import { Channel, type SendResult } from "../../src/orchestrator/session.ts";
+import { ControlCenter } from "../../src/tui/control-center.tsx";
+import { withoutAnsi } from "../../src/tui/render.ts";
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 35));
+
+function makeRoot(): string {
+  const root = mkdtempSync(join(tmpdir(), "hx-cc-"));
+  mkdirSync(join(root, ".ai", "agents"), { recursive: true });
+  writeFileSync(
+    join(root, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: agente principal\n---\nvoce e o agente principal\n",
+  );
+  writeFileSync(
+    join(root, ".ai", "agents", "manager.md"),
+    "---\nname: manager\ndescription: gerente\n---\nvoce e o gerente\n",
+  );
+  writeFileSync(join(root, "config.toml"), '[models]\nmain = "fake/m"\n');
+  return root;
+}
+
+test("control center navega dashboard, métricas e ajuda sem mascote", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={{} as Orchestrator} onExit={() => {}} />,
+    );
+    await tick();
+    expect(lastFrame()).toContain("meu-harness v");
+    expect(lastFrame()).not.toContain("▐▛███▛█");
+    expect(lastFrame()).not.toContain("▝▝ ▝▝");
+    stdin.write("\u001B[B");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame()).toContain("Metrics Dashboard");
+    stdin.write("\u001B");
+    await tick();
+    stdin.write("?");
+    await tick();
+    expect(lastFrame()).toContain("Atalhos de teclado");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("texto no dashboard cria sessão e mostra o resultado emitido pelo runtime", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    const result: SendResult = { outcome: "settled", gateSummary: null, text: "tarefa concluída" };
+    const session = {
+      send: async () => {
+        channel.putEvent({ kind: "agent_start", agent: "manager", model: "fake" });
+        channel.putEvent({
+          kind: "llm_call",
+          agent: "manager",
+          iteration: 1,
+          model: "fake",
+          inTokens: 10,
+          outTokens: 5,
+          usd: 0,
+        });
+        channel.putResult(result);
+        return result;
+      },
+    };
+    const orch = {
+      runId: "sessao-teste",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: {
+        emit: (kind: string, fields: Record<string, unknown>) =>
+          channel.putEvent({ kind, ...fields }),
+      },
+    } as unknown as Orchestrator;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("criar sessao");
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame()).toContain("sessão: sessao-teste");
+    expect(lastFrame()).toContain("tarefa concluída");
+    expect(lastFrame()).toContain("199.990/200.000 restantes");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("stream usa Working e a resposta final completa pode ser rolada", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    let finish: ((result: SendResult) => void) | undefined;
+    const session = {
+      send: () =>
+        new Promise<SendResult>((resolve) => {
+          finish = (result) => {
+            channel.putResult(result);
+            resolve(result);
+          };
+        }),
+    };
+    const orch = {
+      runId: "sessao-stream",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: {
+        emit: (kind: string, fields: Record<string, unknown>) =>
+          channel.putEvent({ kind, ...fields }),
+      },
+    } as unknown as Orchestrator;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("responda por linhas");
+    stdin.write("\r");
+    await tick();
+    channel.putChunk("fragmento parcial que não deve aparecer");
+    await tick();
+    expect(lastFrame()).toContain("Working…");
+    expect(lastFrame()).not.toContain("fragmento parcial");
+
+    const complete = Array.from({ length: 12 }, (_, index) => `linha completa ${index + 1}`).join(
+      "\n",
+    );
+    finish?.({ outcome: "settled", gateSummary: null, text: complete });
+    await tick();
+    expect(lastFrame()).not.toContain("Working…");
+    expect(lastFrame()).toContain("linha completa 12");
+    expect(lastFrame()).toContain("PgUp/PgDn");
+    for (let index = 0; index < 4; index += 1) {
+      stdin.write("\u001B[5~");
+      await tick();
+    }
+    expect(lastFrame()).toContain("linha completa 1");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("rejeição 429 não derruba a TUI e mostra indisponibilidade de créditos", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    const session = {
+      send: async () => {
+        throw new Error(
+          'HTTP 429: {"code":"model_cooldown","model":"claude-haiku","reset_time":"24m2s"}',
+        );
+      },
+    };
+    const orch = {
+      runId: "sessao-cooldown",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: {
+        emit: (kind: string, fields: Record<string, unknown>) =>
+          channel.putEvent({ kind, ...fields }),
+      },
+    } as unknown as Orchestrator;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("teste de cota");
+    stdin.write("\r");
+    await tick();
+    expect(lastFrame()).toContain("⚠ Sem créditos disponíveis para claude-haiku");
+    expect(lastFrame()).toContain("Tente novamente em 24m2s");
+    expect(lastFrame()).not.toContain("at complete (");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("/model troca o modelo da sessão sem enviar comando ao LLM", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    let sent = 0;
+    let selectedModel = "modelo-inicial";
+    const session = {
+      model: selectedModel,
+      setModel: (model: string) => {
+        selectedModel = model;
+        session.model = model;
+      },
+      send: async () => {
+        sent += 1;
+        return { outcome: "settled", gateSummary: null, text: "ok" } satisfies SendResult;
+      },
+    };
+    const orch = {
+      runId: "sessao-modelo",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: {
+        emit: (kind: string, fields: Record<string, unknown>) =>
+          channel.putEvent({ kind, ...fields }),
+      },
+    } as unknown as Orchestrator;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("abrir sessao");
+    stdin.write("\r");
+    await tick();
+    stdin.write("/model claude-sonnet-4-5");
+    stdin.write("\r");
+    await tick();
+    expect(selectedModel).toBe("claude-sonnet-4-5");
+    expect(sent).toBe(1);
+    expect(lastFrame()).toContain("Modelo alterado para claude-sonnet-4-5");
+    expect(lastFrame()).toContain("model: claude-sonnet-4-5");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("Ctrl+X duas vezes confirma a exclusão da sessão selecionada", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-delete-"));
+  const runDir = join(root, ".ai", "runs", "user-run");
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    join(runDir, "events.jsonl"),
+    `${JSON.stringify({ kind: "run_start", task: "sessão descartável", ts: Date.now() / 1000 })}\n`,
+  );
+  try {
+    const cfg = await loadConfig(root);
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={{} as Orchestrator} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("\u001B[A");
+    await tick();
+    stdin.write("\x18");
+    await tick();
+    expect(lastFrame()).toContain("ctrl+x again");
+    expect(existsSync(runDir)).toBe(true);
+    stdin.write("\x18");
+    await tick();
+    expect(existsSync(runDir)).toBe(false);
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("setas retornam da lista ao compositor fixado no rodapé", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-focus-"));
+  const runDir = join(root, ".ai", "runs", "user-run");
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    join(runDir, "events.jsonl"),
+    `${JSON.stringify({ kind: "run_start", task: "sessão visível", ts: Date.now() / 1000 })}\n`,
+  );
+  try {
+    const cfg = await loadConfig(root);
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={{} as Orchestrator} onExit={() => {}} />,
+    );
+    await tick();
+    expect(lastFrame()).toContain("❯ descreva uma tarefa");
+
+    stdin.write("\u001B[A");
+    await tick();
+    expect(withoutAnsi(lastFrame() ?? "")).toContain("› ◌ pausada user-run");
+
+    stdin.write("\u001B[B");
+    stdin.write("nova tarefa");
+    await tick();
+    expect(lastFrame()).toContain("❯ nova tarefa");
+    expect(lastFrame()?.trimEnd().split("\n").at(-1)).toContain("[dashboard-metrics]");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});

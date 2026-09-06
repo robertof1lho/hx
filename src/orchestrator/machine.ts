@@ -357,14 +357,19 @@ export class Orchestrator {
   // ---------- sessão interativa (SPEC-0008) ----------
   // O loop do 'manager' fica vivo entre os inputs do usuário. Reaproveita
   // registry, withEagerSkills e o mesmo Budget agêntico do runAgentic.
-  openSession(): { session: AgentSession; channel: Channel } {
+  openSession(): { session: AgentSession; channel: Channel; unsubscribe: () => void } {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
     const manager = this.withEagerSkills(this.profiles.manager);
     const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
     const channel = new Channel();
-    this.log.subscribers.push((rec) => channel.putEvent(rec));
+    const forward = (rec: Record<string, unknown>) => channel.putEvent(rec);
+    this.log.subscribers.push(forward);
+    const unsubscribe = () => {
+      const at = this.log.subscribers.indexOf(forward);
+      if (at >= 0) this.log.subscribers.splice(at, 1);
+    };
 
     const session = new AgentSession({
       loopFactory: (cancel: Cancel, onChunk: (t: string) => void, steering: Steering) =>
@@ -386,7 +391,37 @@ export class Orchestrator {
       maxCorrections: this.budget.maxCorrectionLoops,
     });
     this.log.emit("session_open", { runId: this.runId, manager: manager.name });
-    return { session, channel };
+    return { session, channel, unsubscribe };
+  }
+
+  async availableModels(): Promise<string[]> {
+    const configured = Object.values(this.cfg.models).filter(Boolean);
+    try {
+      const response = await fetch(`${this.cfg.llm.baseUrl.replace(/\/+$/, "")}/models`, {
+        headers: { Authorization: `Bearer ${process.env[this.cfg.llm.apiKeyEnv] ?? ""}` },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) return [...new Set(configured)];
+      const payload = (await response.json()) as { data?: Array<{ id?: string }> };
+      const fromProxy = (payload.data ?? [])
+        .map((item) => item.id)
+        .filter((id): id is string => Boolean(id));
+      return [...new Set([...configured, ...fromProxy])].sort();
+    } catch {
+      return [...new Set(configured)].sort();
+    }
+  }
+
+  setDefaultModel(model: string): void {
+    this.cfg.models.main = model;
+    this.llm.defaultModel = model;
+    // `openSession`/`runAgentic` constroem o perfil a partir de `profiles.manager`
+    // e o `AgentLoop` resolve `profile.model || this.llm.defaultModel`. Se o
+    // `manager.md` fixa um `model:`, o default nunca é consultado — então
+    // sobrescrevemos o pin também (clone, sem mutar o registry em lugar).
+    if (this.profiles.manager) {
+      this.profiles.manager = { ...this.profiles.manager, model };
+    }
   }
 
   private async review(task: string): Promise<{ approved: boolean; notes: string }> {

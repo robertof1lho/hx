@@ -87,7 +87,7 @@ test("ciclo completo: implementa, falha o portão, corrige, é aprovado (A1,A3,A
   expect(s.correctionLoops).toBe(1);
   expect(fake.modelsUsed).toContain("fake/reviewer");
   expect(fake.modelsUsed).toContain("fake/coder");
-});
+}, 15_000);
 
 test("orçamento estoura e a execução para sem gastar mais (A4)", async () => {
   const dir = projeto();

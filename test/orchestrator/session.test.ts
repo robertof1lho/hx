@@ -27,7 +27,14 @@ const profile = (): AgentProfile => ({
 });
 
 // Loop fake: roda um "script" de turnos. Cada entrada diz o que aconteceu neste send().
-type Turn = { reason?: string; output?: string; mutated?: boolean; push?: string };
+type Turn = {
+  reason?: string;
+  output?: string;
+  mutated?: boolean;
+  push?: string;
+  throw?: string;
+  compactTo?: number;
+};
 class FakeLoop implements LoopLike {
   messages: Message[] = [];
   mutated = false;
@@ -44,6 +51,12 @@ class FakeLoop implements LoopLike {
   ) {
     this.messages = opts.continueFrom ?? [];
     const turn = this.turns.shift() ?? { reason: "completed", output: "" };
+    if (turn.throw) throw new Error(turn.throw);
+    if (turn.compactTo !== undefined) {
+      // Espelha o que a compactação de contexto faz: troca this.messages por um
+      // array NOVO e mais curto.
+      this.messages = this.messages.slice(0, turn.compactTo);
+    }
     if (turn.push) this.messages.push({ role: "assistant", content: turn.push });
     this.mutated = turn.mutated ?? false;
     for (const q of this.steering.drain()) {
@@ -102,6 +115,128 @@ test("D3: reason interrupted → SendResult interrompido, messages preservadas",
 test("reason budget_exceeded → halted_budget", async () => {
   const { s } = session([[{ reason: "budget_exceeded" }]]);
   expect((await s.send("x")).outcome).toBe("halted_budget");
+});
+
+test("HTTP 429 vira resultado failed amigável e nunca rejeita send", async () => {
+  const channel = new Channel();
+  const items: unknown[] = [];
+  channel.subscribe((item) => items.push(item));
+  const s = new AgentSession({
+    loopFactory: () => ({
+      messages: [],
+      mutated: false,
+      run: async () => {
+        throw new Error(
+          'HTTP 429 do proxy: {"code":"model_cooldown","model":"claude-haiku","reset_time":"24m2s"}',
+        );
+      },
+    }),
+    gates: [],
+    projectRoot: tmp(),
+    channel,
+    profile: profile(),
+    tools: new ToolRegistry(),
+  });
+  const result = await s.send("oi");
+  expect(result).toEqual({
+    outcome: "failed",
+    gateSummary: null,
+    text: "Sem créditos disponíveis para claude-haiku. Tente novamente em 24m2s.",
+  });
+  expect(items.at(-1)).toEqual({ kind: "send_result", res: result });
+});
+
+test("I1: send() faz rollback do turno de usuário quando o loop lança", async () => {
+  const channel = new Channel();
+  let calls = 0;
+  const s = new AgentSession({
+    loopFactory: (cancel, _onChunk, steering) => {
+      const loop: LoopLike = {
+        cancel,
+        steering,
+        messages: [],
+        mutated: false,
+        async run(_p, _t, _task, opts: { continueFrom?: Message[] } = {}) {
+          calls += 1;
+          loop.messages = opts.continueFrom ?? [];
+          if (calls === 1) throw new Error("proxy fora do ar");
+          return { ok: true, output: "feito", iterations: 1, reason: "completed" };
+        },
+      } as LoopLike;
+      return loop;
+    },
+    gates: [],
+    projectRoot: tmp(),
+    channel,
+    profile: profile(),
+    tools: new ToolRegistry(),
+    systemPrompt: "voce e o gerente",
+    context: "<contexto>",
+  });
+
+  const first = await s.send("primeira tentativa");
+  expect(first.outcome).toBe("failed");
+
+  const second = await s.send("tarefa real");
+  expect(second.outcome).toBe("settled");
+
+  const users = s.messages.filter((m) => m.role === "user");
+  expect(users.length).toBe(1);
+  expect(users[0]?.content).toBe("<contexto>\n\ntarefa real");
+});
+
+test("I2: retry de correção que lança → histórico mutado é preservado (sem rollback)", async () => {
+  const { s } = session(
+    [
+      [
+        { output: "t1", mutated: true, push: "trabalho da iteração 1" },
+        { throw: "proxy caiu na retry de correção" },
+      ],
+    ],
+    false,
+  );
+
+  const first = await s.send("primeira");
+  expect(first.outcome).toBe("failed");
+  // advanced === true na retry de correção: o histórico mutado (incluindo o
+  // turno "[validação falhou]" e as mensagens da iteração 1) é MANTIDO.
+  expect(
+    s.messages.some((m) => m.role === "user" && String(m.content).startsWith("[validação falhou]")),
+  ).toBe(true);
+  expect(
+    s.messages.some((m) => m.role === "assistant" && m.content === "trabalho da iteração 1"),
+  ).toBe(true);
+
+  const second = await s.send("outra");
+  expect(second.outcome).toBe("settled");
+
+  // hadUserTurn continuou true: "outra" NÃO re-semeia o bloco <contexto>.
+  const users = s.messages.filter((m) => m.role === "user");
+  expect(users.at(-1)?.content).toBe("outra");
+  expect(s.messages.filter((m) => m.role === "system").length).toBe(1);
+});
+
+test("I3: loop.run que compacta this.messages para um array novo e menor não gera furo no rollback", async () => {
+  const { s } = session(
+    [
+      [
+        { output: "t1", mutated: true, compactTo: 1 },
+        { throw: "proxy caiu depois da compactação" },
+      ],
+    ],
+    false,
+  );
+
+  const res = await s.send("primeira");
+  expect(res.outcome).toBe("failed");
+
+  // Sem furos: nenhum slot undefined/null e todo item tem role string.
+  expect(s.messages.every((m) => m !== undefined && m !== null && typeof m.role === "string")).toBe(
+    true,
+  );
+  // Comprimento é o que a compactação deixou (1) + o feedback "[validação falhou]"
+  // empurrado antes da 2ª iteração — sem padding até restoreLen.
+  expect(s.messages.length).toBe(2);
 });
 
 test("assentou sem mutar → settled sem rodar gates", async () => {

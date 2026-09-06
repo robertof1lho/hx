@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import type { Orchestrator } from "../orchestrator/machine.ts";
 import type { AgentSession, Channel } from "../orchestrator/session.ts";
+import { ControlCenter } from "./control-center.tsx";
 import { type RenderLine, eventToLine, resultSummary } from "./render.ts";
 import type { MountApp } from "./run.ts";
 
@@ -206,11 +207,16 @@ export function App(props: {
 }
 
 export const mountApp: MountApp = async (orch: Orchestrator, seed: string | undefined) => {
-  const { session, channel } = orch.openSession();
-  const { waitUntilExit } = render(
-    <App session={session} channel={channel} seed={seed} onExit={() => session.cancel.abort()} />,
-  );
-  process.stdout.write("hx — modo interativo. Ctrl+C interrompe, Ctrl+D sai.\n");
-  await waitUntilExit();
-  return 0;
+  const fullscreen = process.stdout.isTTY === true;
+  if (fullscreen) process.stdout.write("\u001B[?1049h\u001B[2J\u001B[H");
+  try {
+    const { waitUntilExit } = render(
+      <ControlCenter cfg={orch.cfg} orch={orch} seed={seed} onExit={() => {}} />,
+      { exitOnCtrlC: false },
+    );
+    await waitUntilExit();
+    return 0;
+  } finally {
+    if (fullscreen) process.stdout.write("\u001B[?1049l");
+  }
 };
