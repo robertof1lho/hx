@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
+import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
 import type { GateSpec } from "./validation/gates.ts";
 
@@ -81,6 +82,7 @@ export interface Config {
   hooksEnabled: boolean;
   hooksDir: string;
   budgetAgentic: Budget;
+  compaction: CompactionConfig;
 }
 
 interface RawConfig {
@@ -108,6 +110,12 @@ interface RawConfig {
   };
   hooks?: { enabled?: boolean };
   budget_agentic?: Record<string, unknown>;
+  context?: {
+    enabled?: boolean;
+    threshold_tokens?: number;
+    keep_last_turns?: number;
+    summarizer_model?: string;
+  };
 }
 
 function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
@@ -126,6 +134,22 @@ function budgetFromToml(
     if (key in camel) overrides[key] = camel[key];
   }
   return defaultBudget(overrides as Partial<Budget>);
+}
+
+const COMPACTION_KEYS: (keyof CompactionConfig)[] = [
+  "enabled",
+  "thresholdTokens",
+  "keepLastTurns",
+  "summarizerModel",
+];
+
+function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
+  const camel = snakeToCamel(table);
+  const out: CompactionConfig = { ...DEFAULT_COMPACTION };
+  for (const key of COMPACTION_KEYS) {
+    if (key in camel) (out as unknown as Record<string, unknown>)[key] = camel[key];
+  }
+  return out;
 }
 
 export async function loadConfig(root = "."): Promise<Config> {
@@ -169,5 +193,6 @@ export async function loadConfig(root = "."): Promise<Config> {
     hooksEnabled: raw.hooks?.enabled ?? true,
     hooksDir: join(abs, ".ai/hooks"),
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
+    compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
   };
 }
