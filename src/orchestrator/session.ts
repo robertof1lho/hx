@@ -141,6 +141,7 @@ export class AgentSession {
   async send(text: string): Promise<SendResult> {
     this.cancel.reset();
     const restoreLen = this.messages.length;
+    let advanced = false;
     const { systemPrompt, context } = this.deps;
     if (this.messages.length === 0 && systemPrompt) {
       this.messages.push({ role: "system", content: systemPrompt });
@@ -165,17 +166,22 @@ export class AgentSession {
           continueFrom: this.messages,
         });
       } catch (error) {
-        // Falha antes de qualquer turno concluído: desfaz tudo que ESTE send() acrescentou (turno do usuário + qualquer
-        // mensagem de [validação falhou] empurrada nas correções) — não um pop cego,
-        // que na retry de correção removeria o feedback e deixaria o turno pendurado.
-        this.messages.length = restoreLen;
-        if (wasFirstTurn) this.hadUserTurn = false;
+        if (!advanced) {
+          // Nada rodou com sucesso ainda: this.messages é a lista original + só o
+          // que ESTE send() empurrou (system?, turno do usuário). Trunca de volta.
+          this.messages.length = restoreLen;
+          if (wasFirstTurn) this.hadUserTurn = false;
+        }
+        // Se `advanced`: uma iteração já rodou e mutou/compactou o histórico —
+        // deixar como está (trabalho real aconteceu; a lista pode ser a compactada,
+        // cujo length não se relaciona mais com restoreLen).
         return this.finish({
           outcome: "failed",
           gateSummary,
           text: runtimeFailureMessage(error),
         });
       }
+      advanced = true;
       this.messages = loop.messages;
 
       if (res.reason === "interrupted") {

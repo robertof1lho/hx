@@ -33,6 +33,7 @@ type Turn = {
   mutated?: boolean;
   push?: string;
   throw?: string;
+  compactTo?: number;
 };
 class FakeLoop implements LoopLike {
   messages: Message[] = [];
@@ -51,6 +52,11 @@ class FakeLoop implements LoopLike {
     this.messages = opts.continueFrom ?? [];
     const turn = this.turns.shift() ?? { reason: "completed", output: "" };
     if (turn.throw) throw new Error(turn.throw);
+    if (turn.compactTo !== undefined) {
+      // Espelha o que a compactação de contexto faz: troca this.messages por um
+      // array NOVO e mais curto.
+      this.messages = this.messages.slice(0, turn.compactTo);
+    }
     if (turn.push) this.messages.push({ role: "assistant", content: turn.push });
     this.mutated = turn.mutated ?? false;
     for (const q of this.steering.drain()) {
@@ -179,30 +185,58 @@ test("I1: send() faz rollback do turno de usuário quando o loop lança", async 
   expect(users[0]?.content).toBe("<contexto>\n\ntarefa real");
 });
 
-test("I2: retry de correção que lança → trunca ao length pré-send, sem turno pendurado", async () => {
+test("I2: retry de correção que lança → histórico mutado é preservado (sem rollback)", async () => {
   const { s } = session(
-    [[{ output: "t1", mutated: true }, { throw: "proxy caiu na retry de correção" }]],
+    [
+      [
+        { output: "t1", mutated: true, push: "trabalho da iteração 1" },
+        { throw: "proxy caiu na retry de correção" },
+      ],
+    ],
     false,
   );
 
   const first = await s.send("primeira");
   expect(first.outcome).toBe("failed");
-  // o feedback "[validação falhou]" empurrado na correção foi desfeito
+  // advanced === true na retry de correção: o histórico mutado (incluindo o
+  // turno "[validação falhou]" e as mensagens da iteração 1) é MANTIDO.
   expect(
     s.messages.some((m) => m.role === "user" && String(m.content).startsWith("[validação falhou]")),
-  ).toBe(false);
+  ).toBe(true);
+  expect(
+    s.messages.some((m) => m.role === "assistant" && m.content === "trabalho da iteração 1"),
+  ).toBe(true);
 
   const second = await s.send("outra");
   expect(second.outcome).toBe("settled");
 
+  // hadUserTurn continuou true: "outra" NÃO re-semeia o bloco <contexto>.
   const users = s.messages.filter((m) => m.role === "user");
-  expect(users.length).toBe(1);
-  expect(users[0]?.content).toBe("<contexto>\n\noutra");
+  expect(users.at(-1)?.content).toBe("outra");
   expect(s.messages.filter((m) => m.role === "system").length).toBe(1);
-  // nenhum par [user, user] consecutivo
-  for (let i = 1; i < s.messages.length; i += 1) {
-    expect(s.messages[i - 1]?.role === "user" && s.messages[i]?.role === "user").toBe(false);
-  }
+});
+
+test("I3: loop.run que compacta this.messages para um array novo e menor não gera furo no rollback", async () => {
+  const { s } = session(
+    [
+      [
+        { output: "t1", mutated: true, compactTo: 1 },
+        { throw: "proxy caiu depois da compactação" },
+      ],
+    ],
+    false,
+  );
+
+  const res = await s.send("primeira");
+  expect(res.outcome).toBe("failed");
+
+  // Sem furos: nenhum slot undefined/null e todo item tem role string.
+  expect(s.messages.every((m) => m !== undefined && m !== null && typeof m.role === "string")).toBe(
+    true,
+  );
+  // Comprimento é o que a compactação deixou (1) + o feedback "[validação falhou]"
+  // empurrado antes da 2ª iteração — sem padding até restoreLen.
+  expect(s.messages.length).toBe(2);
 });
 
 test("assentou sem mutar → settled sem rodar gates", async () => {
