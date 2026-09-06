@@ -30,6 +30,8 @@ aceitação já existem. Difícil: semanas sem harness rodável — mitigado por
 mais novo que Node; `.bun-version` fixa a versão.
 
 > **Concluído (2026-09-05):** as 5 fases (SPEC-0005..0009) estão implementadas e
-> mergeadas no `main`. Próximo passo imediato: remover `reference/` (o `v0-python`
-> tag preserva o Python) e retomar a fila "Fases 6+" de
-> `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+> mergeadas no `main`. `reference/` (o Python congelado — `harness/` + `tests/` +
+> `pyproject.toml`) foi **removido** neste mesmo dia; o tag `v0-python` (`86254c6`,
+> local e no remoto) preserva o Python para consulta. Os comentários `// paridade:`
+> em `src/` viram breadcrumbs históricos — apontam para caminhos que só existem no
+> tag. Fila "Fases 6+" liberada em `docs/spec/ROADMAP-lacunas-conhecidas.md`.
