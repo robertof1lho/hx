@@ -374,3 +374,88 @@ test("mutated: continua false com tool sem mutates; reset a cada run()", async (
   await loop.run(profile(), new ToolRegistry(), "outro");
   expect(loop.mutated).toBe(false); // run() resetou
 });
+
+test("E11 — AgentLoop compacta sozinho ao ultrapassar o teto (ponta a ponta)", async () => {
+  const runDir = tmp();
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "grep",
+    description: "busca",
+    parameters: { type: "object", properties: {} },
+    fn: () => "achou algo",
+  });
+
+  class ScriptedLLM {
+    defaultModel = "fake";
+    calls: number[] = [];
+    async complete(messages: Message[]) {
+      this.calls.push(messages.length);
+      const n = this.calls.length;
+      if (n <= 3) {
+        return reply({
+          toolCalls: [{ id: `c${n}`, name: "grep", arguments: "{}" }],
+          usage: { inputTokens: 300_000, outputTokens: 50, costUsd: 0.01 },
+        });
+      }
+      return reply({
+        content: "terminei",
+        usage: { inputTokens: 500, outputTokens: 50, costUsd: 0.001 },
+      });
+    }
+  }
+
+  const llm = new ScriptedLLM();
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(runDir, { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      compaction: {
+        enabled: true,
+        thresholdTokens: 200_000,
+        keepLastTurns: 1,
+        summarizerModel: null,
+      },
+    },
+  );
+  const r = await loop.run(profile(8), reg, "tarefa");
+  expect(r.ok).toBe(true);
+  // uma chamada posterior enviou menos mensagens que o pico das 3 primeiras
+  expect(Math.min(...llm.calls.slice(2))).toBeLessThan(Math.max(...llm.calls.slice(0, 3)));
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"context_compacted"');
+});
+
+test("compaction: teto NÃO cruzado → nenhuma chamada de resumo (default config)", async () => {
+  const spend = new Spend();
+  const llm = new FakeLLM([
+    reply({ content: "pronto", usage: { inputTokens: 100, outputTokens: 10, costUsd: 0 } }),
+  ]);
+  // sem opts.compaction → usa DEFAULT_COMPACTION (threshold 200_000)
+  const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), spend, defaultBudget());
+  await loop.run(profile(), new ToolRegistry(), "faça");
+  expect(spend.llmCalls).toBe(1); // só a chamada do loop, zero de resumo
+});
+
+test("compaction: enabled=false → nunca compacta mesmo muito acima do teto", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "noop",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  const spend = new Spend();
+  const llm = new FakeLLM([
+    reply({
+      toolCalls: [{ id: "1", name: "noop", arguments: "{}" }],
+      usage: { inputTokens: 500_000, outputTokens: 10, costUsd: 0 },
+    }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), spend, defaultBudget(), {
+    compaction: { enabled: false, thresholdTokens: 1, keepLastTurns: 6, summarizerModel: null },
+  });
+  await loop.run(profile(), reg, "faça");
+  expect(spend.llmCalls).toBe(2); // 2 chamadas do loop, zero de resumo
+});
