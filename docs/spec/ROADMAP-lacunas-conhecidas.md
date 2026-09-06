@@ -38,15 +38,33 @@
 |---|---|---|
 | **Suite de regressão do próprio harness** — nada mede se uma mudança no prompt/loop/skill piorou o agente num conjunto fixo de tarefas | Lição 7 do curso Decode ("AI Evals Foundations: Benchmarks, Regression and Online") | Exige um conjunto de tarefas de referência + infraestrutura de execução repetida — desenho próprio, não é encaixe rápido |
 | **Replay de sessões para avaliação** | Lição 8 do curso Decode | Depende da execução durável acima existir primeiro |
-| **Memória servida via MCP** (qualquer agente externo consulta a memória do projeto) | "Your Second Brain Is a Graveyard" (decodingai.com) | Depende do Postgres/pgvector da SPEC-0001 original existir primeiro; MCP explicitamente fora de escopo até então |
+| ~~**Memória servida via MCP**~~ | — | **Endereçada pela SPEC-0010 fase 6d** (`ai-memory`), e **sem** o Postgres/pgvector que este item pressupunha: markdown + SQLite/FTS5, zero-LLM por padrão. Move para "Fechadas" quando 6d for implementada. |
 | **LSP como ferramenta** (entendimento semântico de código, além de grep) | Lições 4/5 do curso Decode | Muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar |
 | **Isolamento mais forte que container** (gVisor/microVM) para o backend `operations` | ADR-0009, artigo "Run Coding Agents Safely" | Só se `container` (docker exec) se mostrar insuficiente contra uso adversarial real |
 
-## Deliberadas na sessão de 2026-09-04/05 — desenho existe, sem gatilho de implementação
+## Fases 6a–6d — especificadas em SPEC-0010
 
-Direção nova: fazer o `hx` e o Claude Code coexistirem (Claude Code é compilado, a
-TUI dele não é plugável — ver design doc §5.2). Nada disso está aprovado para
-construir; os documentos capturam o raciocínio para retomar sem re-derivar.
+A deliberação de 2026-09-04/05 virou **`docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md`**,
+um charter de 4 fases (mesmo papel que a ADR-0015 teve para a reescrita). Cada fase
+ganha plano + SDD próprios; a ordem e as dependências estão na §9 da spec.
+
+| Fase | Entrega | Depende de |
+|---|---|---|
+| **6a** | `src/workflows/` — registry + runner genérico de máquina de estados; `run()` portado como workflow `implement`; workflows do projeto em `.ai/workflows/*.ts` | — (gargalo) |
+| **6b** | `src/mcp/` — servidor JSON-RPC/stdio à mão (sem SDK, T1); uma tool por workflow; teto de gasto **de sessão** (`[mcp]`) | 6a |
+| **6c** | `UsageProvider` real via `ai-usagebar` no container; `operations.backend = "jail"` via `ai-jail` | — (paralelizável) |
+| **6d** | `src/memory/` — `MemoryExporter` (`EventSubscriber`) + tools `memory_search`/`handoff_create`/`handoff_claim` via `ai-memory` | paga mais depois de 6b |
+
+Projetos externos que a pilha usa, todos MIT e opt-in, nenhum vira dependência de
+build: [`ai-usagebar`](https://github.com/akitaonrails/ai-usagebar),
+[`ai-jail`](https://github.com/akitaonrails/ai-jail),
+[`ai-memory`](https://github.com/akitaonrails/ai-memory).
+
+## Deliberadas na sessão de 2026-09-04/05 — contexto de origem da SPEC-0010
+
+Direção: fazer o `hx` e o Claude Code coexistirem (Claude Code é compilado, a
+TUI dele não é plugável — ver design doc §5.2). O doc de design abaixo guarda o
+raciocínio e os benchmarks; a SPEC-0010 é a forma implementável que saiu dele.
 
 | Item | Onde está documentado | Depende de / bloqueio |
 |---|---|---|
