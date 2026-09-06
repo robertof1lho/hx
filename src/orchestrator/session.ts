@@ -144,7 +144,8 @@ export class AgentSession {
     if (this.messages.length === 0 && systemPrompt) {
       this.messages.push({ role: "system", content: systemPrompt });
     }
-    const firstUser = !this.hadUserTurn && context ? `${context}\n\n${text}` : text;
+    const wasFirstTurn = !this.hadUserTurn;
+    const firstUser = wasFirstTurn && context ? `${context}\n\n${text}` : text;
     this.messages.push({ role: "user", content: firstUser });
     this.hadUserTurn = true;
 
@@ -163,6 +164,11 @@ export class AgentSession {
           continueFrom: this.messages,
         });
       } catch (error) {
+        // Falha antes de qualquer turno concluído: desfaz a mensagem de usuário
+        // recém-empurrada para um retry não acumular [system, user, user] e, se
+        // este era o primeiro turno, re-semear o bloco de contexto no próximo send().
+        this.messages.pop();
+        if (wasFirstTurn) this.hadUserTurn = false;
         return this.finish({
           outcome: "failed",
           gateSummary,

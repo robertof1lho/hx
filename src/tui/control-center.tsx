@@ -42,6 +42,8 @@ interface LiveSession {
   lines: RenderLine[];
   stream: string;
   agents: AgentSnapshot[];
+  /** Solta a assinatura do Channel e o forwarder do EventLog desta sessão. */
+  dispose: () => void;
 }
 
 function packageVersion(): string {
@@ -284,8 +286,8 @@ function SlashCommandMenu({ input, model }: { input: string; model: string }): R
       <Text color="cyan" bold>
         /model
       </Text>
-      <Text dimColor> command · definir o modelo de IA para esta sessão</Text>
-      <Text dimColor> atualmente {model}</Text>
+      <Text dimColor> command · define o modelo desta sessão</Text>
+      <Text dimColor> modelo desta sessão: {model}</Text>
     </Box>
   );
 }
@@ -438,7 +440,7 @@ function MetricsDashboard({
         <Divider width={width} />
         <Text bold>LIMITES E OBSERVABILIDADE</Text>
         <Text dimColor>5h / 7d indisponíveis no provider local (não estimados)</Text>
-        <Text>Langfuse · {overview.requests} generations locais</Text>
+        <Text>eventos locais · {overview.requests} generations em .ai/runs/</Text>
         <Box flexGrow={1} />
         <Divider width={width} />
         <FooterHints text="Esc volta · r atualiza · ? ajuda" />
@@ -497,12 +499,12 @@ function MetricsDashboard({
         </Panel>
       </Box>
       <Box marginTop={1}>
-        <Panel title="LANGFUSE OBSERVABILITY">
+        <Panel title="EVENTOS LOCAIS">
           <Text>
             {overview.requests} generations locais · custo estimado US${" "}
             {overview.costUsd.toFixed(4)}
           </Text>
-          <Text dimColor>Integração remota desacoplada via LangfuseMetricsProvider.</Text>
+          <Text dimColor>Contagem a partir de .ai/runs/ — sem integração Langfuse ainda.</Text>
         </Panel>
       </Box>
       <Box flexGrow={1} />
@@ -536,9 +538,14 @@ export function ControlCenter(props: {
   const [metrics, setMetrics] = useState<MetricsOverview | null>(null);
   const [mode, setMode] = useState<Mode>("auto");
   const [live, setLive] = useState<LiveSession | null>(null);
+  const liveRef = useRef<LiveSession | null>(live);
+  useEffect(() => {
+    liveRef.current = live;
+  }, [live]);
   const [opened, setOpened] = useState<SessionRecord | null>(null);
   const [branch, setBranch] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [timelineOffset, setTimelineOffset] = useState(0);
   const [exitNotice, setExitNotice] = useState<string | null>(null);
   const [commandNotice, setCommandNotice] = useState<string | null>(null);
@@ -546,17 +553,20 @@ export function ControlCenter(props: {
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeded = useRef(false);
   const refresh = useCallback(async () => {
-    const [next, overview] = await Promise.all([
-      services.sessions.list(),
-      services.metrics.getOverview(),
-    ]);
-    setRows((current) => {
-      const withoutLive = live ? next.filter((x) => x.id !== live.record.id) : next;
-      return live ? [live.record, ...withoutLive] : withoutLive;
-    });
-    setMetrics(overview);
-    setReady(true);
-  }, [services, live]);
+    setError(null);
+    try {
+      const [next, overview] = await Promise.all([
+        services.sessions.list(),
+        services.metrics.getOverview(),
+      ]);
+      setRows(next);
+      setMetrics(overview);
+      setReady(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setReady(true);
+    }
+  }, [services]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
@@ -648,10 +658,17 @@ export function ControlCenter(props: {
   const start = useCallback(() => {
     const task = inputRef.current.trim();
     if (!task) return;
-    const { session, channel } = props.orch.openSession();
+    // Solta canal/forwarder da sessão anterior antes de abrir a próxima, senão
+    // o assinante antigo continua chamando setLive com um record obsoleto.
+    liveRef.current?.dispose();
+    const { session, channel, unsubscribe } = props.orch.openSession();
+    // runId é o mesmo para toda sessão do processo — dá um id distinto por
+    // start() para dois LiveSession não colidirem em `.id`/`.name`.
+    const sessionId = `${props.orch.runId}-${Date.now().toString(36)}`;
+    let channelUnsub: () => void = () => {};
     const record: SessionRecord = {
-      id: props.orch.runId,
-      name: props.orch.runId,
+      id: sessionId,
+      name: sessionId,
       description: task,
       status: "working",
       startedAt: new Date(),
@@ -678,8 +695,12 @@ export function ControlCenter(props: {
           currentTask: task,
         },
       ],
+      dispose: () => {
+        channelUnsub();
+        unsubscribe();
+      },
     };
-    channel.subscribe((item) => {
+    channelUnsub = channel.subscribe((item) => {
       if (item.kind === "event") {
         current.record.events.push(item.rec);
         current.record.updatedAt = new Date();
@@ -747,6 +768,16 @@ export function ControlCenter(props: {
       start();
     }
   }, [props.seed, start]);
+  useEffect(
+    () => () => {
+      liveRef.current?.dispose();
+      if (exitTimer.current) clearTimeout(exitTimer.current);
+    },
+    [],
+  );
+  // A sessão viva é mesclada em tempo de render (não dentro de refresh), para
+  // um evento streamado não disparar um novo scan de filesystem.
+  const displayRows = live ? [live.record, ...rows.filter((r) => r.id !== live.record.id)] : rows;
   useInput(
     (ch, key) => {
       // Windows/ConPTY pode não emitir resize ao maximizar. Uma tecla força a
@@ -767,6 +798,10 @@ export function ControlCenter(props: {
           setExitNotice(null);
         }, 2_000);
         if (live?.record.status === "working") live.session.cancel.abort();
+        return;
+      }
+      if (error !== null) {
+        if (ch === "r") void refresh();
         return;
       }
       if (help) {
@@ -802,16 +837,20 @@ export function ControlCenter(props: {
           focusRef.current = next;
           setFocus(next);
         };
+        if (ch === "r" && activeFocus !== "input") {
+          void refresh();
+          return;
+        }
         if (key.upArrow) {
           if (activeFocus === "metrics") moveFocus("input");
-          else if (activeFocus === "input" && rows.length > 0) {
+          else if (activeFocus === "input" && displayRows.length > 0) {
             moveFocus("list");
-            setSelected(rows.length - 1);
+            setSelected(displayRows.length - 1);
           } else if (activeFocus === "list") setSelected((n) => Math.max(0, n - 1));
         } else if (key.downArrow) {
           if (activeFocus === "input") moveFocus("metrics");
           else if (activeFocus === "list") {
-            if (selected >= rows.length - 1) moveFocus("input");
+            if (selected >= displayRows.length - 1) moveFocus("input");
             else setSelected((n) => n + 1);
           }
         } else if (key.tab) {
@@ -821,33 +860,33 @@ export function ControlCenter(props: {
         } else if (key.return) {
           if (activeFocus === "metrics") {
             setScreen("metrics");
-          } else if (activeFocus === "list" && rows[selected]) {
-            setOpened(rows[selected]!);
+          } else if (activeFocus === "list" && displayRows[selected]) {
+            setOpened(displayRows[selected]!);
             setTimelineOffset(0);
             setScreen("session");
           } else {
             const command = modelCommand(inputRef.current.trim());
             if (command.isCommand) {
-              const requested = command.model;
-              if (requested) {
-                props.orch.setDefaultModel(requested);
-                setCommandNotice(`Modelo padrão alterado para ${requested}`);
+              // `/model` é sempre escopo de sessão. No dashboard ainda não há
+              // sessão viva — então não há o que configurar.
+              const target = liveRef.current;
+              if (!target) {
+                setCommandNotice("/model só vale dentro de uma sessão — abra uma primeiro");
+              } else if (command.model) {
+                target.session.setModel(command.model);
+                target.agents[0]!.model = command.model;
+                setCommandNotice(`Modelo desta sessão alterado para ${command.model}`);
               } else {
-                setCommandNotice("Buscando modelos disponíveis…");
-                void props.orch.availableModels?.().then((models) => {
-                  setCommandNotice(
-                    models.length
-                      ? `Modelos disponíveis:\n${models.map((model) => `  · ${model}`).join("\n")}`
-                      : "Nenhum modelo disponível",
-                  );
-                });
+                setCommandNotice(
+                  `Modelo desta sessão: ${target.session.model ?? props.cfg.models.main ?? "padrão"}`,
+                );
               }
               inputRef.current = "";
               setInput("");
             } else start();
           }
-        } else if (key.ctrl && ch === "x" && activeFocus === "list" && rows[selected])
-          setConfirm(rows[selected]!.id);
+        } else if (key.ctrl && ch === "x" && activeFocus === "list" && displayRows[selected])
+          setConfirm(displayRows[selected]!.id);
         else if (activeFocus === "input") {
           if (key.backspace || key.delete) {
             inputRef.current = inputRef.current.slice(0, -1);
@@ -927,13 +966,18 @@ export function ControlCenter(props: {
     },
     { isActive: isRawModeSupported === true },
   );
-  const shown = opened ?? rows[selected] ?? live?.record;
+  const shown = opened ?? displayRows[selected] ?? live?.record;
   return (
     <Box flexDirection="column">
-      {!ready ? null : screen === "sessions" ? (
+      {!ready ? null : error !== null ? (
+        <Box flexDirection="column">
+          <Text color="red">erro ao carregar sessões: {error}</Text>
+          <Text dimColor>r para tentar de novo · Ctrl+C sai</Text>
+        </Box>
+      ) : screen === "sessions" ? (
         <Dashboard
           cfg={props.cfg}
-          rows={rows}
+          rows={displayRows}
           selected={selected}
           input={input}
           focus={focus}

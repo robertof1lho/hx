@@ -27,7 +27,7 @@ function short(v: unknown, n = 80): string {
   return s.length <= n ? s : `${s.slice(0, n - 1)}…`;
 }
 
-function withoutAnsi(value: string): string {
+export function withoutAnsi(value: string): string {
   let result = "";
   for (let index = 0; index < value.length; index += 1) {
     if (value.charCodeAt(index) === 27 && value[index + 1] === "[") {

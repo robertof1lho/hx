@@ -133,6 +133,45 @@ test("HTTP 429 vira resultado failed amigável e nunca rejeita send", async () =
   expect(items.at(-1)).toEqual({ kind: "send_result", res: result });
 });
 
+test("I1: send() faz rollback do turno de usuário quando o loop lança", async () => {
+  const channel = new Channel();
+  let calls = 0;
+  const s = new AgentSession({
+    loopFactory: (cancel, _onChunk, steering) => {
+      const loop: LoopLike = {
+        cancel,
+        steering,
+        messages: [],
+        mutated: false,
+        async run(_p, _t, _task, opts: { continueFrom?: Message[] } = {}) {
+          calls += 1;
+          loop.messages = opts.continueFrom ?? [];
+          if (calls === 1) throw new Error("proxy fora do ar");
+          return { ok: true, output: "feito", iterations: 1, reason: "completed" };
+        },
+      } as LoopLike;
+      return loop;
+    },
+    gates: [],
+    projectRoot: tmp(),
+    channel,
+    profile: profile(),
+    tools: new ToolRegistry(),
+    systemPrompt: "voce e o gerente",
+    context: "<contexto>",
+  });
+
+  const first = await s.send("primeira tentativa");
+  expect(first.outcome).toBe("failed");
+
+  const second = await s.send("tarefa real");
+  expect(second.outcome).toBe("settled");
+
+  const users = s.messages.filter((m) => m.role === "user");
+  expect(users.length).toBe(1);
+  expect(users[0]?.content).toBe("<contexto>\n\ntarefa real");
+});
+
 test("assentou sem mutar → settled sem rodar gates", async () => {
   const { s } = session([[{ output: "pronto", mutated: false }]], false);
   const res = await s.send("x");

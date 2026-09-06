@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Config } from "../config.ts";
 
 export type SessionStatus = "awaiting-input" | "working" | "completed" | "failed" | "paused";
@@ -133,50 +133,57 @@ export class LocalSessionProvider implements SessionProvider {
     return readdirSync(this.runsDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
       .flatMap((entry) => {
-        const runDir = join(this.runsDir, entry.name);
-        const events = records(join(runDir, "events.jsonl"));
-        if (!events.length) return [];
-        const rootEvent = events.find(
-          (event) =>
-            (event.kind === "run_start" ||
-              event.kind === "agentic_run_start" ||
-              event.kind === "interactive_session_start") &&
-            typeof event.task === "string" &&
-            event.task.trim().length > 0,
-        );
-        // Diretórios criados por doctor/TUI vazia e atividades internas não são
-        // sessões do usuário. Apenas um evento raiz com tarefa torna o run visível.
-        if (!rootEvent) return [];
-        const stat = statSync(runDir);
-        const start = Number(events[0]?.ts)
-          ? new Date(Number(events[0]?.ts) * 1000)
-          : stat.birthtime;
-        const task = text(rootEvent.task);
-        const agents = new Set(
-          events
-            .filter((e) => e.kind === "agent_start")
-            .map((e) => text(e.agent))
-            .filter(Boolean),
-        );
-        return [
-          {
-            id: entry.name,
-            name: entry.name,
-            description: task || "execução do harness",
-            status: statusFor(events, existsSync(join(runDir, "report.json"))),
-            startedAt: start,
-            updatedAt: stat.mtime,
-            agentCount: agents.size,
-            events,
-            spend: spendFrom(events),
-            runDir,
-          },
-        ];
+        try {
+          const runDir = join(this.runsDir, entry.name);
+          const events = records(join(runDir, "events.jsonl"));
+          if (!events.length) return [];
+          const rootEvent = events.find(
+            (event) =>
+              (event.kind === "run_start" ||
+                event.kind === "agentic_run_start" ||
+                event.kind === "interactive_session_start") &&
+              typeof event.task === "string" &&
+              event.task.trim().length > 0,
+          );
+          // Diretórios criados por doctor/TUI vazia e atividades internas não são
+          // sessões do usuário. Apenas um evento raiz com tarefa torna o run visível.
+          if (!rootEvent) return [];
+          const stat = statSync(runDir);
+          const start = Number(events[0]?.ts)
+            ? new Date(Number(events[0]?.ts) * 1000)
+            : stat.birthtime;
+          const task = text(rootEvent.task);
+          const agents = new Set(
+            events
+              .filter((e) => e.kind === "agent_start")
+              .map((e) => text(e.agent))
+              .filter(Boolean),
+          );
+          return [
+            {
+              id: entry.name,
+              name: entry.name,
+              description: task || "execução do harness",
+              status: statusFor(events, existsSync(join(runDir, "report.json"))),
+              startedAt: start,
+              updatedAt: stat.mtime,
+              agentCount: agents.size,
+              events,
+              spend: spendFrom(events),
+              runDir,
+            },
+          ];
+        } catch {
+          // Um run dir corrompido/removido entre readdir e statSync não pode
+          // derrubar a lista inteira — ignore só essa entrada.
+          return [];
+        }
       })
       .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   }
 
   async delete(id: string): Promise<void> {
+    if (basename(id) !== id) throw new Error("id de sessão inválido");
     const target = join(this.runsDir, id);
     if (!existsSync(target) || !statSync(target).isDirectory())
       throw new Error("sessão não encontrada");
@@ -266,20 +273,6 @@ export class UnavailableUsageProvider implements UsageProvider {
     return [];
   }
 }
-/** Pontos de extensão para integrações remotas, sem vazar suas APIs na UI. */
-export class ClaudeMetricsProvider implements MetricsProvider {
-  readonly name = "Claude (não configurado)";
-  async getOverview(): Promise<MetricsOverview> {
-    throw new Error("provider Claude não configurado");
-  }
-}
-export class LangfuseMetricsProvider implements MetricsProvider {
-  readonly name = "Langfuse (não configurado)";
-  async getOverview(): Promise<MetricsOverview> {
-    throw new Error("provider Langfuse não configurado");
-  }
-}
-
 export function providersFor(cfg: Config) {
   const sessions = new LocalSessionProvider(cfg.runsDir);
   return {
