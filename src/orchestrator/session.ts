@@ -140,6 +140,7 @@ export class AgentSession {
 
   async send(text: string): Promise<SendResult> {
     this.cancel.reset();
+    const restoreLen = this.messages.length;
     const { systemPrompt, context } = this.deps;
     if (this.messages.length === 0 && systemPrompt) {
       this.messages.push({ role: "system", content: systemPrompt });
@@ -164,10 +165,10 @@ export class AgentSession {
           continueFrom: this.messages,
         });
       } catch (error) {
-        // Falha antes de qualquer turno concluído: desfaz a mensagem de usuário
-        // recém-empurrada para um retry não acumular [system, user, user] e, se
-        // este era o primeiro turno, re-semear o bloco de contexto no próximo send().
-        this.messages.pop();
+        // Falha antes de qualquer turno concluído: desfaz tudo que ESTE send() acrescentou (turno do usuário + qualquer
+        // mensagem de [validação falhou] empurrada nas correções) — não um pop cego,
+        // que na retry de correção removeria o feedback e deixaria o turno pendurado.
+        this.messages.length = restoreLen;
         if (wasFirstTurn) this.hadUserTurn = false;
         return this.finish({
           outcome: "failed",

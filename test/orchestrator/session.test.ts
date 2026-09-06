@@ -27,7 +27,13 @@ const profile = (): AgentProfile => ({
 });
 
 // Loop fake: roda um "script" de turnos. Cada entrada diz o que aconteceu neste send().
-type Turn = { reason?: string; output?: string; mutated?: boolean; push?: string };
+type Turn = {
+  reason?: string;
+  output?: string;
+  mutated?: boolean;
+  push?: string;
+  throw?: string;
+};
 class FakeLoop implements LoopLike {
   messages: Message[] = [];
   mutated = false;
@@ -44,6 +50,7 @@ class FakeLoop implements LoopLike {
   ) {
     this.messages = opts.continueFrom ?? [];
     const turn = this.turns.shift() ?? { reason: "completed", output: "" };
+    if (turn.throw) throw new Error(turn.throw);
     if (turn.push) this.messages.push({ role: "assistant", content: turn.push });
     this.mutated = turn.mutated ?? false;
     for (const q of this.steering.drain()) {
@@ -170,6 +177,32 @@ test("I1: send() faz rollback do turno de usuário quando o loop lança", async 
   const users = s.messages.filter((m) => m.role === "user");
   expect(users.length).toBe(1);
   expect(users[0]?.content).toBe("<contexto>\n\ntarefa real");
+});
+
+test("I2: retry de correção que lança → trunca ao length pré-send, sem turno pendurado", async () => {
+  const { s } = session(
+    [[{ output: "t1", mutated: true }, { throw: "proxy caiu na retry de correção" }]],
+    false,
+  );
+
+  const first = await s.send("primeira");
+  expect(first.outcome).toBe("failed");
+  // o feedback "[validação falhou]" empurrado na correção foi desfeito
+  expect(
+    s.messages.some((m) => m.role === "user" && String(m.content).startsWith("[validação falhou]")),
+  ).toBe(false);
+
+  const second = await s.send("outra");
+  expect(second.outcome).toBe("settled");
+
+  const users = s.messages.filter((m) => m.role === "user");
+  expect(users.length).toBe(1);
+  expect(users[0]?.content).toBe("<contexto>\n\noutra");
+  expect(s.messages.filter((m) => m.role === "system").length).toBe(1);
+  // nenhum par [user, user] consecutivo
+  for (let i = 1; i < s.messages.length; i += 1) {
+    expect(s.messages[i - 1]?.role === "user" && s.messages[i]?.role === "user").toBe(false);
+  }
 });
 
 test("assentou sem mutar → settled sem rodar gates", async () => {
