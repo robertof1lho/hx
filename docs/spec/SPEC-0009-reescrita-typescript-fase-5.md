@@ -1,6 +1,6 @@
 # SPEC-0009 — Reescrita em TypeScript, Fase 5: compactação de contexto
 
-- **Status:** proposta
+- **Status:** implementada
 - **Data:** 2026-09-04
 - **Depende de:** SPEC-0005..0008 (Fases 1-4, `main` `936bfb5`), ADR-0007 (compactação), ADR-0015 (charter).
 - **Porta:** `reference/harness/kernel/compaction.py` + `reference/tests/test_compaction.py`.

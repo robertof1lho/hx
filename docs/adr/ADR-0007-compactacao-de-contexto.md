@@ -84,3 +84,7 @@ implementado agora.
 relevante que não foi capturado pelo prompt de resumo. Mitigação: a skill de TDD e a
 disciplina de `note_append` já orientam o agente a externalizar decisões importantes
 antes que dependam de sobreviver a uma compactação.
+
+> **Atualização (2026-09-05):** portado para TypeScript na SPEC-0009 (Fase 5 da
+> reescrita TS). `src/kernel/compaction.ts` + wiring no `AgentLoop`. Gatilho,
+> corte em fronteira de turno e contabilização no `Spend` idênticos ao Python.

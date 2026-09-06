@@ -110,3 +110,26 @@ test("[hooks].enabled default true; [budget_agentic] usa DEFAULT_BUDGET_AGENTIC 
   expect(d2.budgetAgentic.maxUsd).toBe(9);
   expect(d2.budgetAgentic.maxLlmCalls).toBe(0); // default (desligado) preservado
 });
+
+test("[context] lido do TOML com snake_case", async () => {
+  const dir = withToml(
+    '[models]\nmain = "m"\n[context]\nenabled = false\nthreshold_tokens = 90000\nkeep_last_turns = 3\nsummarizer_model = "gpt-5.5"\n',
+  );
+  const cfg = await loadConfig(dir);
+  expect(cfg.compaction).toEqual({
+    enabled: false,
+    thresholdTokens: 90000,
+    keepLastTurns: 3,
+    summarizerModel: "gpt-5.5",
+  });
+});
+
+test("[context] ausente → defaults (enabled, 200k, 6 turnos)", async () => {
+  const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(cfg.compaction).toEqual({
+    enabled: true,
+    thresholdTokens: 200_000,
+    keepLastTurns: 6,
+    summarizerModel: null,
+  });
+});

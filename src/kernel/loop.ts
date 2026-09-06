@@ -11,6 +11,12 @@ import {
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
+import {
+  type CompactionConfig,
+  DEFAULT_COMPACTION,
+  compact,
+  needsCompaction,
+} from "./compaction.ts";
 import type { EventLog } from "./events.ts";
 import type { LLMReply, Message } from "./llm.ts";
 
@@ -49,6 +55,7 @@ export class AgentLoop {
   readonly cancel?: CancelLike;
   readonly onChunk: ((delta: string) => void) | null;
   readonly steering?: SteeringLike;
+  readonly compaction: CompactionConfig;
   messages: Message[] = [];
   mutated = false;
 
@@ -63,6 +70,7 @@ export class AgentLoop {
       cancel?: CancelLike;
       onChunk?: ((delta: string) => void) | null;
       steering?: SteeringLike;
+      compaction?: CompactionConfig;
     } = {},
   ) {
     this.llm = llm;
@@ -74,6 +82,7 @@ export class AgentLoop {
     this.cancel = opts.cancel;
     this.onChunk = opts.onChunk ?? null;
     this.steering = opts.steering;
+    this.compaction = opts.compaction ?? DEFAULT_COMPACTION;
   }
 
   async run(
@@ -88,6 +97,7 @@ export class AgentLoop {
     ];
     this.messages = messages;
     this.mutated = false;
+    let lastInputTokens = 0;
     const schemas = tools.schemas();
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
     const warned = new Set<string>();
@@ -127,6 +137,26 @@ export class AgentLoop {
         throw e;
       }
 
+      if (needsCompaction(lastInputTokens, this.compaction)) {
+        const before = messages.length;
+        messages = await compact(
+          messages,
+          this.llm,
+          this.spend,
+          this.compaction,
+          this.log,
+          profile.model || this.llm.defaultModel || null,
+        );
+        if (messages.length < before) {
+          this.log.emit("context_compacted", {
+            agent: profile.name,
+            before,
+            after: messages.length,
+          });
+        }
+        lastInputTokens = 0; // evita recompactar em loop se ainda ficou grande
+      }
+
       if (this.steering) {
         for (const q of this.steering.drain()) {
           messages.push({ role: "user", content: `[steering] ${q}` });
@@ -159,6 +189,7 @@ export class AgentLoop {
         });
       }
       this.spend.addLlm(rep.usage);
+      lastInputTokens = rep.usage.inputTokens;
       if (rep.provider) this.spend.bumpSubscription(rep.provider);
       for (const w of this.spend.warnings(this.budget)) {
         if (!warned.has(w)) {

@@ -148,7 +148,11 @@ export class Orchestrator {
     if (profile.runtime === "claude_api") {
       return new ApiClaudeRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
     }
-    return new AgentLoop(this.llm, this.log, this.spend, budget, { depth, hooks: this.hooks });
+    return new AgentLoop(this.llm, this.log, this.spend, budget, {
+      depth,
+      hooks: this.hooks,
+      compaction: this.cfg.compaction,
+    });
   }
 
   rebuildRegistry(): void {
@@ -370,6 +374,7 @@ export class Orchestrator {
           cancel,
           onChunk,
           steering,
+          compaction: this.cfg.compaction,
         }),
       gates: this.cfg.gates,
       projectRoot: this.cfg.projectRoot,

@@ -1,0 +1,202 @@
+import { expect, test } from "bun:test";
+// paridade: reference/tests/test_compaction.py
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Spend } from "../../src/kernel/budget.ts";
+import {
+  type CompactionConfig,
+  compact,
+  needsCompaction,
+  turnBoundaries,
+} from "../../src/kernel/compaction.ts";
+import { EventLog } from "../../src/kernel/events.ts";
+import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "hx-compact-"));
+
+const cfg = (o: Partial<CompactionConfig> = {}): CompactionConfig => ({
+  enabled: true,
+  thresholdTokens: 200_000,
+  keepLastTurns: 6,
+  summarizerModel: null,
+  ...o,
+});
+
+class FakeSummarizer {
+  calls = 0;
+  constructor(private summary = "resumo denso") {}
+  async complete(): Promise<LLMReply> {
+    this.calls += 1;
+    return {
+      content: this.summary,
+      toolCalls: [],
+      raw: null,
+      usage: { inputTokens: 1000, outputTokens: 50, costUsd: 0.0002 },
+      provider: null,
+    };
+  }
+}
+
+function turn(i: number, withTool = true): Message[] {
+  if (!withTool) return [{ role: "assistant", content: `resposta final ${i}`, tool_calls: [] }];
+  return [
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: `c${i}`, type: "function", function: { name: "grep", arguments: "{}" } }],
+    },
+    { role: "tool", tool_call_id: `c${i}`, name: "grep", content: `resultado ${i}` },
+  ];
+}
+
+function buildMessages(nTurns: number): Message[] {
+  const msgs: Message[] = [
+    { role: "system", content: "prompt do sistema" },
+    { role: "user", content: "tarefa original" },
+  ];
+  for (let i = 0; i < nTurns; i++) msgs.push(...turn(i));
+  return msgs;
+}
+
+function validaParesToolCall(messages: Message[]): void {
+  let pendentes = new Set<string>();
+  for (const m of messages) {
+    const tc = m.tool_calls as { id: string }[] | undefined;
+    if (m.role === "assistant" && tc && tc.length > 0) {
+      expect(pendentes.size).toBe(0); // novo turno começou com pendências do anterior
+      pendentes = new Set(tc.map((c) => c.id));
+    } else if (m.role === "tool") {
+      const id = String((m as { tool_call_id?: string }).tool_call_id);
+      expect(pendentes.has(id)).toBe(true); // tool_result órfão
+      pendentes.delete(id);
+    }
+  }
+  expect(pendentes.size).toBe(0); // tool_call sem tool_result — a próxima chamada à API quebraria
+}
+
+test("E1 — abaixo do teto não dispara", () => {
+  expect(needsCompaction(50_000, cfg())).toBe(false);
+});
+
+test("E2 — acima do teto dispara", () => {
+  expect(needsCompaction(250_000, cfg())).toBe(true);
+});
+
+test("E3 — desligado nunca dispara, mesmo com teto ínfimo", () => {
+  expect(needsCompaction(999_999, cfg({ enabled: false, thresholdTokens: 1 }))).toBe(false);
+});
+
+test("E4 — turnBoundaries aponta para cada mensagem assistant", () => {
+  expect(turnBoundaries(buildMessages(3).slice(2)).length).toBe(3);
+});
+
+test("E5 — compact preserva a cabeça (system + tarefa original)", async () => {
+  const messages = buildMessages(10);
+  const out = await compact(
+    messages,
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out[0]).toBe(messages[0]);
+  expect(out[1]).toBe(messages[1]);
+});
+
+test("E6 — compact preserva os últimos keepLastTurns turnos verbatim", async () => {
+  const messages = buildMessages(10);
+  const out = await compact(
+    messages,
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out.slice(-6)).toEqual(messages.slice(-6)); // 3 turnos * 2 mensagens
+});
+
+test("E7 — compact nunca separa tool_call do seu tool_result", async () => {
+  const out = await compact(
+    buildMessages(15),
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 4 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  validaParesToolCall(out);
+});
+
+test("E8 — compact encolhe a lista e injeta o resumo", async () => {
+  const messages = buildMessages(20);
+  const out = await compact(
+    messages,
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 5 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out.length).toBeLessThan(messages.length);
+  expect(out.some((m) => String(m.content ?? "").includes("resumo de"))).toBe(true);
+});
+
+test("E9 — compact contabiliza a chamada de resumo no Spend", async () => {
+  const spend = new Spend();
+  await compact(
+    buildMessages(10),
+    new FakeSummarizer(),
+    spend,
+    cfg({ keepLastTurns: 2 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(spend.llmCalls).toBe(1);
+  expect(spend.inputTokens).toBe(1000);
+});
+
+test("E10 — compact não faz nada (nem chama o resumidor) se já cabe tudo na cauda", async () => {
+  const messages = buildMessages(3);
+  const fake = new FakeSummarizer();
+  const out = await compact(
+    messages,
+    fake,
+    new Spend(),
+    cfg({ keepLastTurns: 10 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out).toBe(messages);
+  expect(fake.calls).toBe(0);
+});
+
+test("E10b — compact emite compaction_skipped quando há poucos turnos", async () => {
+  const runDir = tmp();
+  await compact(
+    buildMessages(3),
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 10 }),
+    new EventLog(runDir, { echo: false }),
+    "x",
+  );
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"compaction_skipped"');
+});
+
+test("E10c — keepLastTurns <= 0 é clampado para 1: não cresce a lista, não chama o resumidor à toa", async () => {
+  const messages = buildMessages(3); // 3 turnos → após clamp para keep=1, boundaries(3) > 1 → compacta 1 vez
+  const fake = new FakeSummarizer();
+  const out = await compact(
+    messages,
+    fake,
+    new Spend(),
+    cfg({ keepLastTurns: 0 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out.length).toBeLessThan(messages.length); // encolheu, não cresceu
+  expect(fake.calls).toBe(1); // uma chamada de resumo (keep=1 mantém o último turno)
+});

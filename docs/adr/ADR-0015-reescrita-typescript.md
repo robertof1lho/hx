@@ -1,6 +1,6 @@
 # ADR-0015: Reescrita em TypeScript (runtime Bun)
 
-- **Status:** aceito
+- **Status:** aceito — concluído em 2026-09-05 (SPEC-0005..0009 implementadas)
 - **Data:** 2026-09-02
 
 ## Contexto
@@ -28,3 +28,8 @@ Fácil: cada ADR 0001–0011/0013 transita sem mudança de intenção; os crité
 aceitação já existem. Difícil: semanas sem harness rodável — mitigado por
 `reference/` + tag e por cada fase entregar critérios verificáveis. Risco: Bun é
 mais novo que Node; `.bun-version` fixa a versão.
+
+> **Concluído (2026-09-05):** as 5 fases (SPEC-0005..0009) estão implementadas e
+> mergeadas no `main`. Próximo passo imediato: remover `reference/` (o `v0-python`
+> tag preserva o Python) e retomar a fila "Fases 6+" de
+> `docs/spec/ROADMAP-lacunas-conhecidas.md`.
