@@ -50,6 +50,36 @@ export interface MetricsOverview {
   models: { model: string; requests: number; inputTokens: number; outputTokens: number }[];
 }
 
+export interface ContextMetricsSnapshot {
+  requests: number;
+  estimatedTokensBefore: number;
+  estimatedTokensAfter: number;
+  estimatedTokensSaved: number;
+  lastEstimatedTokensBefore: number;
+  lastEstimatedTokensAfter: number;
+  lastEstimatedTokensSaved: number;
+  peakEstimatedTokensBefore: number;
+  lastModel: string | null;
+  toolOutputsElided: number;
+  messagesRemoved: number;
+  microcompactions: number;
+  fullcompactions: number;
+  memoryQueries: number;
+  memoryHits: number;
+  memoryTokensInjected: number;
+  exactTokenCounts: number;
+  tokenCountFallbacks: number;
+  cacheHits: number;
+  cacheReadTokens: number;
+  cacheWrites: number;
+  cacheWriteTokens: number;
+  actualInputTokens: number;
+  outputTokens: number;
+  lastActualInputTokens: number;
+  lastOutputTokens: number;
+  cacheStrategies: Record<string, number>;
+}
+
 export interface MetricsProvider {
   readonly name: string;
   getOverview(): Promise<MetricsOverview>;
@@ -268,9 +298,55 @@ export class LocalMetricsProvider implements MetricsProvider {
 export interface UsageProvider {
   getLimits(): Promise<{ window: "5h" | "7d"; usedPercentage: number; resetAt: Date }[]>;
 }
+export class AiUsagebarProvider implements UsageProvider {
+  async getLimits() {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const proc = Bun.spawn(["ai-usagebar", "usage", "--json"], {
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      timer = setTimeout(() => proc.kill(), 8_000);
+      const text = await new Response(proc.stdout).text();
+      const raw: unknown = JSON.parse(text);
+      if (!isObj(raw)) return [];
+      const result: { window: "5h" | "7d"; usedPercentage: number; resetAt: Date }[] = [];
+      const add = (window: "5h" | "7d", value: unknown) => {
+        if (!isObj(value)) return;
+        const pct = Number(value.used_percentage ?? value.percent ?? value.pct);
+        if (!Number.isFinite(pct)) return;
+        const reset = new Date(String(value.reset_at ?? value.resets_at ?? ""));
+        result.push({ window, usedPercentage: Math.max(0, Math.min(100, pct)), resetAt: reset });
+      };
+      add("5h", raw.five_hour ?? raw.session ?? raw.fiveHour);
+      add("7d", raw.seven_day ?? raw.weekly ?? raw.sevenDay);
+      return result;
+    } catch {
+      return [];
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
 export class UnavailableUsageProvider implements UsageProvider {
   async getLimits() {
     return [];
+  }
+}
+export class ShimContextMetricsProvider {
+  constructor(readonly baseUrl = process.env.ANTHROPIC_BASE_URL ?? "http://127.0.0.1:8788") {}
+
+  async getOverview(): Promise<ContextMetricsSnapshot | null> {
+    try {
+      const response = await fetch(`${this.baseUrl.replace(/\/+$/, "")}/v1/context/metrics`, {
+        signal: AbortSignal.timeout(1_500),
+      });
+      if (!response.ok) return null;
+      const value: unknown = await response.json();
+      return isObj(value) ? (value as unknown as ContextMetricsSnapshot) : null;
+    } catch {
+      return null;
+    }
   }
 }
 export function providersFor(cfg: Config) {
@@ -278,6 +354,11 @@ export function providersFor(cfg: Config) {
   return {
     sessions,
     metrics: new LocalMetricsProvider(sessions),
-    usage: new UnavailableUsageProvider(),
+    usage: new AiUsagebarProvider(),
+    context: new ShimContextMetricsProvider(),
   };
+}
+
+function isObj(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

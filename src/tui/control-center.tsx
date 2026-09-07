@@ -13,6 +13,7 @@ import {
 } from "../orchestrator/session.ts";
 import {
   type AgentSnapshot,
+  type ContextMetricsSnapshot,
   type MetricsOverview,
   type SessionRecord,
   type SessionStatus,
@@ -393,10 +394,14 @@ function SessionView({
 }
 function MetricsDashboard({
   overview,
+  limits,
+  context,
   width,
   height,
 }: {
   overview: MetricsOverview | null;
+  limits: { window: "5h" | "7d"; usedPercentage: number; resetAt: Date }[];
+  context: ContextMetricsSnapshot | null;
   width: number;
   height: number;
 }): ReactElement {
@@ -439,8 +444,26 @@ function MetricsDashboard({
         </Text>
         <Divider width={width} />
         <Text bold>LIMITES E OBSERVABILIDADE</Text>
-        <Text dimColor>5h / 7d indisponíveis no provider local (não estimados)</Text>
+        <Text>
+          {limits.length
+            ? limits.map((l) => `${l.window}: ${Math.round(l.usedPercentage)}% usado`).join(" · ")
+            : "5h / 7d indisponíveis"}
+        </Text>
         <Text>eventos locais · {overview.requests} generations em .ai/runs/</Text>
+        <Text>
+          contexto{" "}
+          {context
+            ? `última ${formatNumber(context.lastEstimatedTokensBefore ?? 0)} → ${formatNumber(context.lastEstimatedTokensAfter ?? 0)} · pico ${formatNumber(context.peakEstimatedTokensBefore ?? 0)}`
+            : "sem métricas do shim"}
+        </Text>
+        {context ? (
+          <Text>
+            memória {context.memoryHits}/{context.memoryQueries} · tokenizer real{" "}
+            {context.exactTokenCounts ?? 0} · cache {context.cacheHits ?? 0} hit ·{" "}
+            {formatNumber(context.cacheReadTokens ?? 0)} lidos /{" "}
+            {formatNumber(context.cacheWriteTokens ?? 0)} escritos
+          </Text>
+        ) : null}
         <Box flexGrow={1} />
         <Divider width={width} />
         <FooterHints text="Esc volta · r atualiza · ? ajuda" />
@@ -494,8 +517,51 @@ function MetricsDashboard({
       </Box>
       <Box marginTop={1}>
         <Panel title="SESSION LIMITS">
-          <Text dimColor>5h e 7d não são expostos pelo runtime/proxy local.</Text>
-          <Text dimColor>O adapter UsageProvider está pronto para uma fonte autorizada.</Text>
+          {limits.length ? (
+            limits.map((l) => (
+              <Text key={l.window}>
+                {l.window}: {Math.round(l.usedPercentage)}% usado · reset{" "}
+                {l.resetAt.toLocaleTimeString()}
+              </Text>
+            ))
+          ) : (
+            <Text dimColor>ai-usagebar indisponível ou sem dados</Text>
+          )}
+        </Panel>
+      </Box>
+      <Box marginTop={1}>
+        <Panel title="CONTEXT ENGINE">
+          {context ? (
+            <>
+              <Text>
+                última {formatNumber(context.lastEstimatedTokensBefore ?? 0)} →{" "}
+                {formatNumber(context.lastEstimatedTokensAfter ?? 0)} · poupados{" "}
+                {formatNumber(context.lastEstimatedTokensSaved ?? 0)} · pico{" "}
+                {formatNumber(context.peakEstimatedTokensBefore ?? 0)}
+              </Text>
+              <Text>
+                acumulado antes {formatNumber(context.estimatedTokensBefore)} · depois{" "}
+                {formatNumber(context.estimatedTokensAfter)} · poupados{" "}
+                {formatNumber(context.estimatedTokensSaved)}
+              </Text>
+              <Text>
+                micro {context.microcompactions} · full {context.fullcompactions} · tools elididas{" "}
+                {context.toolOutputsElided}
+              </Text>
+              <Text>
+                memória {context.memoryHits}/{context.memoryQueries} hits · injetados{" "}
+                {formatNumber(context.memoryTokensInjected)} tokens
+              </Text>
+              <Text>
+                tokenizer real {context.exactTokenCounts ?? 0} · fallback{" "}
+                {context.tokenCountFallbacks ?? 0} · cache hits {context.cacheHits ?? 0} · lidos{" "}
+                {formatNumber(context.cacheReadTokens ?? 0)} · escritos{" "}
+                {formatNumber(context.cacheWriteTokens ?? 0)} tokens
+              </Text>
+            </>
+          ) : (
+            <Text dimColor>métricas de contexto do shim indisponíveis</Text>
+          )}
         </Panel>
       </Box>
       <Box marginTop={1}>
@@ -536,6 +602,10 @@ export function ControlCenter(props: {
   const [help, setHelp] = useState(false);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<MetricsOverview | null>(null);
+  const [limits, setLimits] = useState<
+    { window: "5h" | "7d"; usedPercentage: number; resetAt: Date }[]
+  >([]);
+  const [contextMetrics, setContextMetrics] = useState<ContextMetricsSnapshot | null>(null);
   const [mode, setMode] = useState<Mode>("auto");
   const [live, setLive] = useState<LiveSession | null>(null);
   const liveRef = useRef<LiveSession | null>(live);
@@ -552,17 +622,29 @@ export function ControlCenter(props: {
   const exitArmed = useRef(false);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeded = useRef(false);
+  const refreshGeneration = useRef(0);
   const refresh = useCallback(async () => {
+    const generation = ++refreshGeneration.current;
     setError(null);
     try {
+      // Sessões e métricas locais formam o primeiro frame. Providers opcionais
+      // (usagebar/shim) são carregados em paralelo e nunca seguram a TUI.
       const [next, overview] = await Promise.all([
         services.sessions.list(),
         services.metrics.getOverview(),
       ]);
+      if (generation !== refreshGeneration.current) return;
       setRows(next);
       setMetrics(overview);
       setReady(true);
+      void services.usage.getLimits().then((nextLimits) => {
+        if (generation === refreshGeneration.current) setLimits(nextLimits);
+      });
+      void services.context.getOverview().then((nextContext) => {
+        if (generation === refreshGeneration.current) setContextMetrics(nextContext);
+      });
     } catch (e) {
+      if (generation !== refreshGeneration.current) return;
       setError(e instanceof Error ? e.message : String(e));
       setReady(true);
     }
@@ -796,7 +878,7 @@ export function ControlCenter(props: {
         exitTimer.current = setTimeout(() => {
           exitArmed.current = false;
           setExitNotice(null);
-        }, 2_000);
+        }, 5_000);
         if (live?.record.status === "working") live.session.cancel.abort();
         return;
       }
@@ -987,7 +1069,13 @@ export function ControlCenter(props: {
           commandNotice={commandNotice}
         />
       ) : screen === "metrics" ? (
-        <MetricsDashboard overview={metrics} width={width} height={height} />
+        <MetricsDashboard
+          overview={metrics}
+          limits={limits}
+          context={contextMetrics}
+          width={width}
+          height={height}
+        />
       ) : shown ? (
         <SessionView
           row={shown}

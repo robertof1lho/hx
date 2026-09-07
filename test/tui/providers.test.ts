@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalMetricsProvider, LocalSessionProvider } from "../../src/tui/providers.ts";
+import {
+  LocalMetricsProvider,
+  LocalSessionProvider,
+  ShimContextMetricsProvider,
+} from "../../src/tui/providers.ts";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "hx-tui-"));
@@ -75,5 +79,42 @@ test("LocalSessionProvider remove apenas a sessão explicitamente selecionada", 
     expect(existsSync(run)).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("ShimContextMetricsProvider lê economia, memória, tokenizer e cache", async () => {
+  const snapshot = {
+    requests: 2,
+    estimatedTokensBefore: 10_000,
+    estimatedTokensAfter: 4_000,
+    estimatedTokensSaved: 6_000,
+    lastEstimatedTokensBefore: 7_000,
+    lastEstimatedTokensAfter: 3_500,
+    lastEstimatedTokensSaved: 3_500,
+    peakEstimatedTokensBefore: 8_000,
+    lastModel: "gpt-5.5",
+    toolOutputsElided: 3,
+    messagesRemoved: 8,
+    microcompactions: 1,
+    fullcompactions: 1,
+    memoryQueries: 2,
+    memoryHits: 1,
+    memoryTokensInjected: 120,
+    exactTokenCounts: 1,
+    tokenCountFallbacks: 1,
+    cacheHits: 1,
+    cacheReadTokens: 2_000,
+    cacheWrites: 1,
+    cacheWriteTokens: 500,
+    cacheStrategies: { "openai-prompt-cache-key": 2 },
+  };
+  const server = Bun.serve({ port: 0, fetch: () => Response.json(snapshot) });
+  try {
+    const result = await new ShimContextMetricsProvider(
+      `http://127.0.0.1:${server.port}`,
+    ).getOverview();
+    expect(result).toEqual(snapshot);
+  } finally {
+    server.stop(true);
   }
 });

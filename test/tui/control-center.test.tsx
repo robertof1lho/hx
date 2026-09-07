@@ -53,6 +53,92 @@ test("control center navega dashboard, métricas e ajuda sem mascote", async () 
   }
 });
 
+test("dashboard mostra métricas de compactação, memória, tokenizer e cache do shim", async () => {
+  const root = makeRoot();
+  const previous = process.env.ANTHROPIC_BASE_URL;
+  const server = Bun.serve({
+    port: 0,
+    fetch: () =>
+      Response.json({
+        requests: 2,
+        estimatedTokensBefore: 10_000,
+        estimatedTokensAfter: 4_000,
+        estimatedTokensSaved: 6_000,
+        lastEstimatedTokensBefore: 7_000,
+        lastEstimatedTokensAfter: 3_500,
+        lastEstimatedTokensSaved: 3_500,
+        peakEstimatedTokensBefore: 8_000,
+        lastModel: "gpt-5.5",
+        toolOutputsElided: 3,
+        messagesRemoved: 8,
+        microcompactions: 1,
+        fullcompactions: 1,
+        memoryQueries: 2,
+        memoryHits: 1,
+        memoryTokensInjected: 120,
+        exactTokenCounts: 1,
+        tokenCountFallbacks: 1,
+        cacheHits: 1,
+        cacheReadTokens: 2_000,
+        cacheWrites: 1,
+        cacheWriteTokens: 500,
+        cacheStrategies: {},
+      }),
+  });
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.port}`;
+  try {
+    const cfg = await loadConfig(root);
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={{} as Orchestrator} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("\u001B[B");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    const frame = lastFrame() ?? "";
+    expect(frame).toContain("última 7.000 → 3.500 · pico 8.000");
+    expect(frame).toContain("memória 1/2");
+    expect(frame).toContain("tokenizer real 1");
+    expect(frame).toContain("cache 1 hit");
+    expect(frame).toContain("2.000 lidos / 500 escritos");
+    unmount();
+  } finally {
+    server.stop(true);
+    if (previous === undefined) process.env.ANTHROPIC_BASE_URL = undefined;
+    else process.env.ANTHROPIC_BASE_URL = previous;
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("Ctrl+C exige duas teclas e encerra na segunda dentro da janela", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    let exits = 0;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter
+        cfg={cfg}
+        orch={{} as Orchestrator}
+        onExit={() => {
+          exits += 1;
+        }}
+      />,
+    );
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    expect(lastFrame()).toContain("Ctrl+C novamente para sair");
+    expect(exits).toBe(0);
+    stdin.write("\x03");
+    await tick();
+    expect(exits).toBe(1);
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test("texto no dashboard cria sessão e mostra o resultado emitido pelo runtime", async () => {
   const root = makeRoot();
   try {
