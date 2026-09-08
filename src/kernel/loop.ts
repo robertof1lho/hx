@@ -45,6 +45,48 @@ function trim(value: unknown, limit = 300): string {
   return s.length <= limit ? s : `${s.slice(0, limit)}…`;
 }
 
+/**
+ * Remove tool_calls órfãs de mensagens assistant quando não há role:"tool"
+ * correspondente. Previne erro 400 "unexpected tool_use_id" da API.
+ *
+ * Exemplo: se um loop falhou durante a coleta de tool results, pode deixar:
+ *   [assistant(tool_calls=[{id:"A"}]), assistant(...)]  // "A" sem tool_result
+ * Esta função remove a tool_call órfã.
+ */
+function sanitizeToolCalls(messages: Message[]): Message[] {
+  const result: Message[] = [];
+  const toolResultIds = new Set<string>();
+
+  // Primeira passada: coletar IDs de tool_result presentes
+  for (const msg of messages) {
+    if (msg.role === "tool" && typeof msg.tool_call_id === "string") {
+      toolResultIds.add(msg.tool_call_id);
+    }
+  }
+
+  // Segunda passada: remover tool_calls órfãs
+  for (const msg of messages) {
+    if (msg.role === "assistant" && Array.isArray(msg.tool_calls)) {
+      const filtered = (msg.tool_calls as Array<{ id: string }>).filter((tc) =>
+        toolResultIds.has(tc.id),
+      );
+      if (filtered.length === 0) {
+        // Se a mensagem perdeu TODAS as tool_calls, removê-la inteira
+        // (era uma resposta parcial que não completou)
+        continue;
+      }
+      result.push({
+        ...msg,
+        tool_calls: filtered,
+      });
+    } else {
+      result.push(msg);
+    }
+  }
+
+  return result;
+}
+
 export class AgentLoop {
   readonly llm: AgentLike;
   readonly log: EventLog;
@@ -136,6 +178,11 @@ export class AgentLoop {
         }
         throw e;
       }
+
+      // Sanitizar: remover tool_calls órfãs (sem tool_result correspondente)
+      // Se um loop.run() falhou no meio da coleta de resultados, pode deixar
+      // assistant com tool_calls mas sem os role:"tool" correspondentes.
+      messages = sanitizeToolCalls(messages);
 
       if (needsCompaction(lastInputTokens, this.compaction)) {
         const before = messages.length;

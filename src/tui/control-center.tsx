@@ -464,6 +464,12 @@ function MetricsDashboard({
             {formatNumber(context.cacheWriteTokens ?? 0)} escritos
           </Text>
         ) : null}
+        {context ? (
+          <Text>
+            real entrada {formatNumber(context.lastActualInputTokens ?? 0)} · saída{" "}
+            {formatNumber(context.lastOutputTokens ?? 0)}
+          </Text>
+        ) : null}
         <Box flexGrow={1} />
         <Divider width={width} />
         <FooterHints text="Esc volta · r atualiza · ? ajuda" />
@@ -557,6 +563,10 @@ function MetricsDashboard({
                 {context.tokenCountFallbacks ?? 0} · cache hits {context.cacheHits ?? 0} · lidos{" "}
                 {formatNumber(context.cacheReadTokens ?? 0)} · escritos{" "}
                 {formatNumber(context.cacheWriteTokens ?? 0)} tokens
+              </Text>
+              <Text>
+                tokens reais entrada {formatNumber(context.actualInputTokens ?? 0)} · saída{" "}
+                {formatNumber(context.outputTokens ?? 0)}
               </Text>
             </>
           ) : (

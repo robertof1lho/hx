@@ -10,3 +10,4 @@ node_modules/
 
 # SDD / review scratch (workspaces, briefs, fix reports)
 .superpowers/
+.claude/

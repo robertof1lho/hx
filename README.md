@@ -5,6 +5,8 @@ skills como arquivos, orquestração determinística e validação que não depe
 dizer que o próprio trabalho está certo.
 
 > Especificação completa: [`docs/spec/SPEC-0001-fiacao-inicial.md`](docs/spec/SPEC-0001-fiacao-inicial.md)
+> Índice da pilha local: [`../README.md`](../README.md). Para retomar este componente,
+> comece por [`HANDOFF.md`](HANDOFF.md).
 
 ## Reescrita em TypeScript (em andamento)
 

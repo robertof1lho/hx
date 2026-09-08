@@ -73,10 +73,10 @@ export interface ContextMetricsSnapshot {
   cacheReadTokens: number;
   cacheWrites: number;
   cacheWriteTokens: number;
-  actualInputTokens: number;
-  outputTokens: number;
-  lastActualInputTokens: number;
-  lastOutputTokens: number;
+  actualInputTokens?: number;
+  outputTokens?: number;
+  lastActualInputTokens?: number;
+  lastOutputTokens?: number;
   cacheStrategies: Record<string, number>;
 }
 
