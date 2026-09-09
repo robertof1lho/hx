@@ -52,13 +52,13 @@ ganha plano + SDD próprios; a ordem e as dependências estão na §9 da spec.
 |---|---|---|
 | **6a** | `src/workflows/` — registry + runner genérico de máquina de estados; `run()` portado como workflow `implement`; workflows do projeto em `.ai/workflows/*.ts` | — (gargalo) |
 | **6b** | `src/mcp/` — servidor JSON-RPC/stdio à mão (sem SDK, T1); uma tool por workflow; teto de gasto **de sessão** (`[mcp]`) | 6a |
-| **6c** | `UsageProvider` real via `ai-usagebar` no container; `operations.backend = "jail"` via `ai-jail` | — (paralelizável) |
+| **6c** | `operations.backend = "jail"` via `ai-jail` | — (paralelizável) |
 | **6d** | `src/memory/` — `MemoryExporter` (`EventSubscriber`) + tools `memory_search`/`handoff_create`/`handoff_claim` via `ai-memory` | paga mais depois de 6b |
 
 Projetos externos que a pilha usa, todos MIT e opt-in, nenhum vira dependência de
-build: [`ai-usagebar`](https://github.com/akitaonrails/ai-usagebar),
-[`ai-jail`](https://github.com/akitaonrails/ai-jail),
-[`ai-memory`](https://github.com/akitaonrails/ai-memory).
+build: [`ai-jail`](https://github.com/akitaonrails/ai-jail) e
+[`ai-memory`](https://github.com/akitaonrails/ai-memory). O monitoramento de
+assinaturas é responsabilidade do Omarchy e fica fora do escopo da pilha.
 
 ## Deliberadas na sessão de 2026-09-04/05 — contexto de origem da SPEC-0010
 

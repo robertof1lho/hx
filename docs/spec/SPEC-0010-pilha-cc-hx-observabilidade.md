@@ -8,10 +8,11 @@
 - **Papel:** esta spec é um **charter de 4 fases** (6a/6b/6c/6d), como a ADR-0015 foi
   para a reescrita. Cada fase vira seu próprio plano de implementação e sua própria
   execução SDD. Não é para ser implementada num único passo.
-- **Projetos externos que a pilha usa:** [`ai-usagebar`](https://github.com/akitaonrails/ai-usagebar)
-  (cota de assinatura), [`ai-jail`](https://github.com/akitaonrails/ai-jail) (sandbox),
-  [`ai-memory`](https://github.com/akitaonrails/ai-memory) (memória + handoff). Todos
-  MIT, todos binários Rust externos — nenhum vira dependência de build do `hx`.
+- **Projetos externos que a pilha usa:** [`ai-jail`](https://github.com/akitaonrails/ai-jail)
+  (sandbox) e [`ai-memory`](https://github.com/akitaonrails/ai-memory) (memória +
+  handoff). Ambos MIT e binários Rust externos — nenhum vira dependência de build do
+  `hx`. O monitoramento de assinaturas é responsabilidade do Omarchy e fica fora
+  desta pilha.
 
 ---
 
@@ -28,8 +29,8 @@ cada um é melhor**:
 
 O Claude Code conduz; quando o trabalho tem forma conhecida e merece rodar sem
 supervisão com orçamento e portões, ele **delega ao `hx`** e recebe de volta um
-veredito + artefatos. `ai-usagebar` cobre a camada que nenhum dos dois tem: quanto
-da **cota de assinatura** já foi queimada. `ai-jail` fecha o perímetro.
+veredito + artefatos. O monitoramento da **cota de assinatura** é responsabilidade
+do Omarchy, fora desta pilha. `ai-jail` fecha o perímetro.
 
 ### A divisão de trabalho
 
@@ -39,7 +40,7 @@ da **cota de assinatura** já foi queimada. `ai-jail` fecha o perímetro.
 | Edição de arquivo e exploração no fluxo principal | Claude Code (tools nativas) |
 | Execução de fluxo com fases fixas e transições verificáveis | `hx` (workflow registry) |
 | Teto de gasto rígido, portões, hooks, escolha de modelo por fase | `hx` |
-| Cota de assinatura (5h/7d/mês, reset) | `ai-usagebar`, dentro do container |
+| Cota de assinatura (5h/7d/mês, reset) | Omarchy, fora desta pilha |
 | Perímetro de sandbox do processo | `ai-jail`, no lançamento |
 | Memória durável e handoff tipado entre agentes/provedores | `ai-memory` (MCP + HTTP), fora do `hx` |
 | Memória de trabalho de UM run (scratchpad) | `note_append` → `NOTES.md`, já existe |
@@ -94,17 +95,17 @@ da **cota de assinatura** já foi queimada. `ai-jail` fecha o perímetro.
                    ▼                           ▼
   ┌────────────────────────────────┐  ┌──────────────────────────────┐
   │  containers                     │  │  ai-memory  (MCP + HTTP)      │
-  │  ┌──────────┐ ┌──────────────┐ │  │   wiki/*.md  +  SQLite/FTS5   │
-  │  │ CLIProxy │ │ ai-usagebar  │ │  │   observations · handoffs      │
-  │  │  :8317   │ │ --json →     │ │  │   entities · typed edges       │
-  │  └────┬─────┘ │ usage.json   │ │  │   git-backed, zero-LLM default │
-  │       │       └──────┬───────┘ │  └──────────────────────────────┘
-  │       └─ volume de creds ──┘   │
-  └───────────────┬────────────────┘
-                  ▼
-     assinaturas Claude / ChatGPT / Gemini
+  │  ┌───────────┐                  │  │   wiki/*.md  +  SQLite/FTS5   │
+  │  │ CLIProxy  │                  │  │   observations · handoffs      │
+  │  │  :8317    │                  │  │   entities · typed edges       │
+  │  └────┬─────┘                  │  │   git-backed, zero-LLM default │
+  │       │ volume de creds         │  └──────────────────────────────┘
+  └───────┼────────────────────────┘
+          ▼
+  assinaturas Claude / ChatGPT / Gemini
 
-  ControlCenter (outro terminal) ── lê .ai/runs/ + usage.json
+  Omarchy ── monitora cotas de assinatura (fora desta pilha)
+  ControlCenter (outro terminal) ── lê .ai/runs/
 ```
 
 **As duas setas que importam para o handoff:** o Claude Code fala com o `ai-memory`
@@ -120,11 +121,9 @@ string.
 |---|---|---|
 | `src/workflows/` — registry + runner genérico | **sim** | 6a |
 | `src/mcp/` — servidor JSON-RPC/stdio | **sim** | 6b |
-| `HttpUsageProvider` / `FileUsageProvider` na TUI | **sim** | 6c |
 | `operations.backend = "jail"` (opcional) | **sim, pequeno** | 6c |
 | `src/memory/` — `MemoryExporter` + tools de memória | **sim** | 6d |
 | shim Anthropic | não — infra, off-the-shelf | — |
-| `ai-usagebar` no container | não — config de container | — |
 | `ai-jail` no lançamento | não — wrapper de CLI | — |
 | `ai-memory` (servidor, wiki, índice, MCP p/ o CC) | não — binário externo | — |
 
@@ -251,28 +250,6 @@ gravável; `$HOME` privado (o default já é).
 Isso também endereça parcialmente a lacuna de longo prazo do ROADMAP
 (*"isolamento mais forte que container"*) para o caso local — não é microVM, mas é
 muito mais que nada no host.
-
-### D8. `ai-usagebar` — fonte configurável, arquivo por padrão
-
-O `UsageProvider` já existe stubado (`src/tui/providers.ts:268`). Três formas de
-alimentar:
-
-| Forma | Quando |
-|---|---|
-| **arquivo** (padrão) — `ai-usagebar --json` escreve num volume compartilhado, a TUI lê | Mais robusto: sem rede, sem subprocess, sem acoplamento de ciclo de vida. O `ai-usagebar` já tem cache de 60s com lock de arquivo. |
-| **comando** — a TUI roda `docker exec <ctr> ai-usagebar --json` | Quando não há volume compartilhado. Reusa a abstração `operations`. |
-| **http** — daemon expõe um endpoint | Quando o `ai-usagebar` já roda como daemon para a Waybar. |
-
-```toml
-[usage]
-source = "file"                    # "file" | "command" | "http" | "none"
-path   = "/shared/usage.json"
-# cmd  = "docker exec cliproxy ai-usagebar --json"
-# url  = "http://127.0.0.1:9099/usage"
-```
-
-**Regra dura:** falha de leitura **nunca** derruba a TUI — degrada para
-"indisponível", que é exatamente o que o `UnavailableUsageProvider` já faz hoje.
 
 ### D9. O `hx` publica memória como `EventSubscriber` — não constrói store
 
@@ -451,21 +428,7 @@ Resultado de `tools/call`: `{ outcome, phases, spend, runDir, artifacts }` — o
 grandes vão para disco, o caminho volta. Erro de teto de sessão volta como erro de
 tool (o modelo consegue ler e reagir), não como crash.
 
-### 4.4 `UsageProvider` (Fase 6c)
-
-A interface **já existe** e não muda:
-
-```ts
-export interface UsageProvider {
-  getLimits(): Promise<{ window: "5h" | "7d"; usedPercentage: number; resetAt: Date }[]>;
-}
-```
-
-Ganha implementações `FileUsageProvider` / `CommandUsageProvider` / `HttpUsageProvider`,
-escolhidas por `[usage].source` em `providersFor(cfg)`. `"none"` mantém
-`UnavailableUsageProvider`. Qualquer erro → array vazio (degrada, não quebra).
-
-### 4.5 `src/memory/` (Fase 6d)
+### 4.4 `src/memory/` (Fase 6d)
 
 ```ts
 // src/memory/exporter.ts — mesma forma de src/observability/langfuse.ts
@@ -587,15 +550,12 @@ fizer falta:
 | F13 | `progressToken` presente → `notifications/progress` por fase; ausente → nenhuma notificação | dois testes |
 | F14 | T1 mantido — nenhuma dependência nova | `package.json` sem `dependencies` |
 
-### Fase 6c — cota, sandbox e fiação
+### Fase 6c — sandbox e fiação
 
 | # | Critério | Como se verifica |
 |---|---|---|
-| F15 | `[usage].source` seleciona o provider; `"none"` mantém o comportamento atual | testes por fonte |
-| F16 | Fonte indisponível/malformada → `getLimits()` devolve `[]`, TUI não quebra | teste com arquivo ausente e com JSON inválido |
-| F17 | `ControlCenter` mostra barras 5h/7d quando há dado (substitui "indisponível") | teste de frame |
-| F18 | `operations.backend = "jail"` roda comandos via `ai-jail`; argv verificável sem o binário | seam injetável (padrão `sshSync`/`execSync` da Fase 3) |
-| F19 | `doctor` reporta a pilha: workflows registrados, tetos `[mcp]`, fonte de `[usage]`, backend de operations | `test/cli.test.ts` |
+| F15 | `operations.backend = "jail"` roda comandos via `ai-jail`; argv verificável sem o binário | seam injetável (padrão `sshSync`/`execSync` da Fase 3) |
+| F16 | `doctor` reporta a pilha: workflows registrados, tetos `[mcp]` e backend de operations | `test/cli.test.ts` |
 
 ### Fase 6d — memória e handoff (`ai-memory`)
 
@@ -649,7 +609,6 @@ teto **de sessão** (D3), que é a única guarda que faltava para uso autônomo.
 |---|---|
 | shim | Claude Code não fala com modelo nenhum. Delegação MCP continua funcionando. |
 | CLIProxy | shim e `hx` falham; workflows terminam `halted_llm_error` com `report.json` |
-| `ai-usagebar` | painel de cota degrada para "indisponível" (F16). Nada mais afetado. |
 | servidor MCP | as tools somem do Claude Code; ele segue sozinho |
 | `ai-jail` | nada roda — é o wrapper externo. Falha visível no lançamento, não silenciosa. |
 | `ai-memory` | assinante falha e é engolido (F24); tools de memória devolvem erro como qualquer tool. Runs continuam. Perde-se contexto entre agentes, não o trabalho. |
@@ -688,29 +647,24 @@ como decisão de time, não de indivíduo.
    conformidade.
 4. **`ai-jail` é Linux/macOS.** O ambiente de desenvolvimento atual é Windows —
    `operations.backend = "jail"` e o wrap de processo não são exercitáveis aqui.
-   **Mitigação:** seam injetável (F18) verifica a construção do argv sem o binário;
+   **Mitigação:** seam injetável (F15) verifica a construção do argv sem o binário;
    o teste de spawn real fica `skipIf(win32)`, como os de SSH/container da Fase 3.
-5. **`ai-usagebar` lê credenciais que vivem nos containers.** Se o binário rodar no
-   host, reporta só o que existir no host. **Mitigação:** rodar no mesmo container do
-   CLIProxy (ou sidecar com o mesmo volume) — é o desenho de §2 e o motivo de a
-   fonte-padrão ser arquivo num volume compartilhado (D8).
-6. **Um workflow do projeto (`.ai/workflows/*.ts`) roda com privilégio total**, como
+5. **Um workflow do projeto (`.ai/workflows/*.ts`) roda com privilégio total**, como
    os hooks. Mesmo modelo de confiança da ADR-0008, mesma chave de desligar.
-7. **Vazamento por captura de memória** (D11/§7.4). É o risco mais caro da pilha
+6. **Vazamento por captura de memória** (D11/§7.4). É o risco mais caro da pilha
    porque falha silenciosamente e para fora do processo. **Mitigação:** três
    barreiras em camadas, default conservador, e F22 é um teste que injeta um segredo
    no `args` e afirma que ele não sai.
-8. **Acoplamento a três binários externos** (`ai-usagebar`, `ai-jail`, `ai-memory`),
-   todos do mesmo autor, todos jovens. **Mitigação:** cada um entra por trás de uma
-   interface que o `hx` já tem (`UsageProvider`, `operations.backend`,
-   `EventSubscriber`) e cada um é opt-in com degradação definida (§7.3). Nenhum é
-   dependência de build. Trocar qualquer um por outro projeto é implementar uma
-   interface, não refatorar o harness.
-9. **Nome de projeto precisa bater** entre o `[memory].project` do `hx` e o escopo
+7. **Acoplamento a dois binários externos** (`ai-jail`, `ai-memory`), ambos do
+   mesmo autor e jovens. **Mitigação:** cada um entra por trás de uma interface que
+   o `hx` já tem (`operations.backend`, `EventSubscriber`) e cada um é opt-in com
+   degradação definida (§7.3). Nenhum é dependência de build. Trocar qualquer um
+   por outro projeto é implementar uma interface, não refatorar o harness.
+8. **Nome de projeto precisa bater** entre o `[memory].project` do `hx` e o escopo
    que o Claude Code usa no MCP do `ai-memory`. Se divergirem, os dois lados
    escrevem memórias que nunca se encontram — falha silenciosa e confusa.
    **Mitigação:** default derivado de `basename(projectRoot)` nos dois lados (F26) e
-   o `doctor` imprime o `project` efetivo (F19).
+   o `doctor` imprime o `project` efetivo (F16).
 
 ---
 
