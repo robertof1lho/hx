@@ -4,17 +4,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import { EventLog } from "../../src/kernel/events.ts";
-import { Spend } from "../../src/kernel/budget.ts";
+import { BudgetExceeded, Spend } from "../../src/kernel/budget.ts";
+import { LLMError } from "../../src/kernel/llm.ts";
 import { HookRegistry } from "../../src/hooks/registry.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { createRunState, runWorkflow, validateInput } from "../../src/workflows/runner.ts";
 import type { Ctx, Workflow } from "../../src/workflows/types.ts";
 
-function fixture() {
+function fixture(initialPhase = "FIRST") {
   const root = mkdtempSync(join(tmpdir(), "hx-workflow-"));
   mkdirSync(join(root, ".hx", "runs", "r1"), { recursive: true });
   return loadConfig(root).then((cfg) => {
-    const state = createRunState("r1", "FIRST");
+    const state = createRunState("r1", initialPhase);
     const ctx: Ctx = {
       cfg,
       input: { task: "x" },
@@ -75,6 +76,109 @@ test("runner percorre fases, registra checkpoint, artefatos e relatório", async
   expect(ctx.state.phase).toBe("DONE");
   expect(JSON.parse(readFileSync(join(ctx.runDir, "state.json"), "utf8"))).toMatchObject({ phase: "DONE" });
   expect(JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"))).toMatchObject({ workflow: "two-steps" });
+});
+
+test("runner normaliza estouro de orçamento e registra o encerramento", async () => {
+  const { ctx } = await fixture();
+  const workflow: Workflow = {
+    name: "budget-stop",
+    describe: "Interrompe por orçamento",
+    input: schema,
+    initial: "FIRST",
+    phases: {
+      FIRST: {
+        async run() {
+          throw new BudgetExceeded("max_usd", 1, 0.5);
+        },
+        next() {
+          return "DONE";
+        },
+      },
+    },
+  };
+
+  const summary = await runWorkflow(workflow, ctx, { profiles: {} });
+
+  expect(summary.outcome).toBe("halted_budget");
+  expect(JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"))).toMatchObject({
+    workflow: "budget-stop",
+    outcome: "halted_budget",
+  });
+  const events = readFileSync(join(ctx.runDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"budget_stop"');
+  expect(events).toContain('"workflow_end"');
+});
+
+test("runner normaliza erro de LLM e registra o encerramento", async () => {
+  const { ctx } = await fixture();
+  const workflow: Workflow = {
+    name: "llm-stop",
+    describe: "Interrompe por LLM",
+    input: schema,
+    initial: "FIRST",
+    phases: {
+      FIRST: {
+        async run() {
+          throw new LLMError("falha do provedor");
+        },
+        next() {
+          return "DONE";
+        },
+      },
+    },
+  };
+
+  const summary = await runWorkflow(workflow, ctx, { profiles: {} });
+
+  expect(summary.outcome).toBe("halted_llm_error");
+  expect(JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"))).toMatchObject({
+    workflow: "llm-stop",
+    outcome: "halted_llm_error",
+  });
+  const events = readFileSync(join(ctx.runDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"llm_error"');
+  expect(events).toContain('"workflow_end"');
+});
+
+test("runner rejeita schema inválido antes de executar uma fase", async () => {
+  const { ctx: base } = await fixture();
+  const ctx: Ctx = { ...base, input: {} };
+  let ran = false;
+  const workflow: Workflow = {
+    name: "invalid-input",
+    describe: "Rejeita input inválido",
+    input: schema,
+    initial: "FIRST",
+    phases: {
+      FIRST: {
+        async run() {
+          ran = true;
+          return { ok: true };
+        },
+        next() {
+          return "DONE";
+        },
+      },
+    },
+  };
+
+  await expect(runWorkflow(workflow, ctx, { profiles: {} })).rejects.toThrow("input.task é obrigatório");
+  expect(ran).toBe(false);
+});
+
+test("runner rejeita workflow cuja fase inicial não existe", async () => {
+  const { ctx } = await fixture("UNKNOWN");
+  const workflow: Workflow = {
+    name: "missing-phase",
+    describe: "Fase inicial inválida",
+    input: schema,
+    initial: "UNKNOWN",
+    phases: {},
+  };
+
+  await expect(runWorkflow(workflow, ctx, { profiles: {} })).rejects.toThrow(
+    "fase 'UNKNOWN' não encontrada no workflow 'missing-phase'",
+  );
 });
 
 test("validador de input rejeita campo obrigatório ausente e extra", () => {
