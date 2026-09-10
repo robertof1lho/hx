@@ -24,14 +24,8 @@ export const implementWorkflow: Workflow = {
     IMPLEMENT: {
       async run(ctx) {
         const instruction = (ctx.state.data.instruction as string | undefined) ?? task(ctx);
-        const result = await ctx.agent("main", instruction, {
-          extraContext: ctx.state.data.context as string,
-        });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        const result = await ctx.agent("main", instruction, { extraContext: ctx.state.data.context as string });
+        return { ok: result.ok || result.reason !== "budget_exceeded", reason: result.reason, output: result.output };
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
@@ -84,11 +78,7 @@ export const implementWorkflow: Workflow = {
           extraContext: ctx.state.data.context as string,
           model: (ctx.state.data.model as string | null | undefined) ?? null,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return { ok: result.ok || result.reason !== "budget_exceeded", reason: result.reason, output: result.output };
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
