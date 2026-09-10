@@ -17,7 +17,7 @@ function projeto(): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "m"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n',
+    '[models]\nmain = "m"\n[operations]\nbackend = "jail"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n[mcp]\nmax_session_usd = 1.5\nmax_session_tokens = 2000\nmax_workflow_calls = 3\n',
   );
   return d;
 }
@@ -36,6 +36,9 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   const out = await new Response(proc.stdout).text();
   expect(out).toContain("modelos:");
   expect(out).toContain("llm:");
+  expect(out).toContain("workflows:");
+  expect(out).toContain("mcp:");
+  expect(out).toContain("operations: backend=jail");
 });
 
 test("hx doctor mostra observabilidade e cota", async () => {
@@ -140,6 +143,11 @@ test("hx doctor --json contém todos os campos esperados", async () => {
   expect(data).toHaveProperty("skills");
   expect(data).toHaveProperty("tools");
   expect(data).toHaveProperty("gates");
+  expect(data).toHaveProperty("workflows");
+  expect(data).toHaveProperty("mcp");
+  expect(data).toHaveProperty("operations");
+  expect(data.operations.backend).toBe("jail");
+  expect(data.mcp).toEqual({ maxSessionUsd: 1.5, maxSessionTokens: 2000, maxWorkflowCalls: 3 });
   expect(data).toHaveProperty("observabilidade");
   expect(data).toHaveProperty("cota");
   expect(data).toHaveProperty("proxy");

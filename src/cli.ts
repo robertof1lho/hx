@@ -71,6 +71,9 @@ if (cmd === "mcp") {
       skills: Object.keys(orch.skills).sort(),
       tools: orch.registry.names(),
       gates: cfg.gates.map((g) => g.name),
+      workflows: orch.workflows.names(),
+      mcp: cfg.mcp,
+      operations: cfg.operations,
       observabilidade: {
         provider: cfg.observability.provider,
         enabled: cfg.observability.enabled,
@@ -91,6 +94,13 @@ if (cmd === "mcp") {
     console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
     console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
+    console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
+    console.log(
+      `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
+    );
+    console.log(
+      `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
+    );
     console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
     const obs = cfg.observability;
     console.log(

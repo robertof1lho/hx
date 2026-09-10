@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { ContainerOperations } from "../../src/operations/container.ts";
 import { type OperationsConfig, buildOperations } from "../../src/operations/factory.ts";
+import { JailOperations } from "../../src/operations/jail.ts";
 import { LocalOperations } from "../../src/operations/local.ts";
 import { SSHOperations } from "../../src/operations/ssh.ts";
 
@@ -16,6 +17,11 @@ const base: OperationsConfig = {
 
 test("backend local → LocalOperations", () => {
   expect(buildOperations("/tmp/proj", base)).toBeInstanceOf(LocalOperations);
+});
+
+test("backend jail → JailOperations; root padrão é o projeto", () => {
+  expect(buildOperations("/tmp/proj", { ...base, backend: "jail" })).toBeInstanceOf(JailOperations);
+  expect(buildOperations("/tmp/proj", { ...base, backend: "jail" }).root).toBe("/tmp/proj");
 });
 
 test("backend ssh → SSHOperations; exige ssh_host e root", () => {

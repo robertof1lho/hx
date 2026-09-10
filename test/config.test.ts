@@ -103,6 +103,8 @@ test("[operations] default = local; lido do toml com snake_case", async () => {
   expect(d2.operations.backend).toBe("ssh");
   expect(d2.operations.sshHost).toBe("u@h");
   expect(d2.operations.sshOpts).toEqual(["-p", "22"]);
+  const d3 = await loadConfig(withToml('[models]\nmain = "m"\n[operations]\nbackend = "jail"\n'));
+  expect(d3.operations.backend).toBe("jail");
 });
 
 test("[hooks].enabled default true; [budget_agentic] usa DEFAULT_BUDGET_AGENTIC + overrides", async () => {
