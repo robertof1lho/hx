@@ -531,7 +531,9 @@ function MetricsDashboard({
               </Text>
             ))
           ) : (
-            <Text dimColor>ai-usagebar indisponível ou sem dados</Text>
+            <Text dimColor>
+              Monitore assinaturas pelo Omarchy; este painel mostra só dados locais.
+            </Text>
           )}
         </Panel>
       </Box>
