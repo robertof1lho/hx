@@ -2,11 +2,12 @@
 // Constrói o backend certo a partir do config. Um só lugar decide isso — Sandbox e
 // as ferramentas não sabem (nem precisam saber) qual backend estão usando.
 import { ContainerOperations } from "./container.ts";
+import { JailOperations } from "./jail.ts";
 import { LocalOperations, type Operations } from "./local.ts";
 import { SSHOperations } from "./ssh.ts";
 
 export interface OperationsConfig {
-  backend: "local" | "ssh" | "container";
+  backend: "local" | "ssh" | "container" | "jail";
   root: string;
   sshHost: string;
   sshOpts: string[];
@@ -28,6 +29,9 @@ export function buildOperations(projectRoot: string, cfg: OperationsConfig): Ope
     if (!cfg.root)
       throw new Error("[operations] backend='container' exige root (caminho no container)");
     return new ContainerOperations(cfg.root, cfg.containerName, cfg.timeout);
+  }
+  if (cfg.backend === "jail") {
+    return new JailOperations(cfg.root || projectRoot, cfg.timeout);
   }
   throw new Error(`[operations] backend desconhecido: '${cfg.backend}'`);
 }
