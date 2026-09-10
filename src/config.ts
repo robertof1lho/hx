@@ -81,6 +81,8 @@ export interface Config {
   operations: OperationsConfig;
   hooksEnabled: boolean;
   hooksDir: string;
+  workflowsEnabled: boolean;
+  workflowsDir: string;
   budgetAgentic: Budget;
   compaction: CompactionConfig;
 }
@@ -109,6 +111,7 @@ interface RawConfig {
     timeout?: number;
   };
   hooks?: { enabled?: boolean };
+  workflows?: { enabled?: boolean };
   budget_agentic?: Record<string, unknown>;
   context?: {
     enabled?: boolean;
@@ -192,6 +195,8 @@ export async function loadConfig(root = "."): Promise<Config> {
     },
     hooksEnabled: raw.hooks?.enabled ?? true,
     hooksDir: join(abs, ".ai/hooks"),
+    workflowsEnabled: raw.workflows?.enabled ?? true,
+    workflowsDir: join(abs, ".ai/workflows"),
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
   };

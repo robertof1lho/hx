@@ -25,6 +25,10 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { implementWorkflow } from "../workflows/implement.ts";
+import { loadProjectWorkflows, WorkflowRegistry } from "../workflows/registry.ts";
+import { createRunState, runWorkflow } from "../workflows/runner.ts";
+import type { Ctx, RunState as WorkflowRunState, WorkflowSummary } from "../workflows/types.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -70,6 +74,7 @@ export class Orchestrator {
   skills: Record<string, Skill>;
   profiles: Record<string, AgentProfile>;
   registry: ToolRegistry;
+  workflows: WorkflowRegistry;
   private skillsToolsList: Tool[] = [];
 
   constructor(
@@ -103,6 +108,8 @@ export class Orchestrator {
     this.skills = loadSkills(cfg.skillsDirs);
     this.profiles = loadProfiles(cfg.agentsDir);
     this.registry = new ToolRegistry();
+    this.workflows = new WorkflowRegistry();
+    this.workflows.register(implementWorkflow);
     this.rebuildRegistry();
   }
 
@@ -115,7 +122,9 @@ export class Orchestrator {
       subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
     }
     const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
-    return new Orchestrator(cfg, { ...opts, subscribers, hooks });
+    const orchestrator = new Orchestrator(cfg, { ...opts, subscribers, hooks });
+    await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
+    return orchestrator;
   }
 
   // ---------- fiação ----------
@@ -218,8 +227,101 @@ export class Orchestrator {
     return p;
   }
 
-  // ---------- máquina de estados ----------
+  // ---------- workflows declarativos ----------
+  async runWorkflow(name: string, input: Record<string, unknown>): Promise<WorkflowSummary> {
+    const state = createRunState(this.runId, this.workflows.get(name).initial);
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const context = this.contextBlock();
+    state.data.context = context;
+    state.data.reviewEnabled = this.cfg.reviewEnabled;
+    state.data.reviewer = (task: string) => this.review(task);
+    const ctx: Ctx = {
+      cfg: this.cfg,
+      input,
+      log: this.log,
+      spend: this.spend,
+      budget: this.budget,
+      hooks: this.hooks,
+      registry: this.registry,
+      runDir: this.runDir,
+      state,
+      agent: async (profileName, task, opts = {}) => {
+        const base = this.profiles[profileName];
+        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
+        const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
+        const tools =
+          profile.tools.length && profile.runtime === "model"
+            ? this.registry.subset(profile.tools)
+            : this.registry;
+        return runner.run(profile, tools, task, { extraContext: opts.extraContext ?? context });
+      },
+      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
+      sh: async (cmd) => {
+        const result = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+      },
+    };
+    return runWorkflow(this.workflows.get(name), ctx, {
+      profiles: this.profiles,
+      checkpoint: (current) => this.checkpointWorkflow(current),
+    });
+  }
+
   async run(task: string): Promise<RunSummary> {
+    this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    const workflow = this.workflows.get("implement");
+    const state = createRunState(this.runId, workflow.initial);
+    state.data.context = this.contextBlock();
+    state.data.reviewEnabled = this.cfg.reviewEnabled;
+    state.data.reviewer = (originalTask: string) => this.review(originalTask);
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const ctx: Ctx = {
+      cfg: this.cfg,
+      input: { task },
+      log: this.log,
+      spend: this.spend,
+      budget: this.budget,
+      hooks: this.hooks,
+      registry: this.registry,
+      runDir: this.runDir,
+      state,
+      agent: async (profileName, instruction, opts = {}) => {
+        const base = this.profiles[profileName];
+        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
+        const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
+        const tools = profile.tools.length && profile.runtime === "model" ? this.registry.subset(profile.tools) : this.registry;
+        return runner.run(profile, tools, instruction, { extraContext: opts.extraContext ?? (state.data.context as string) });
+      },
+      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
+      sh: async (cmd) => {
+        const result = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+      },
+    };
+    const result = await runWorkflow(workflow, ctx, {
+      profiles: this.profiles,
+      checkpoint: (current) => this.checkpointWorkflow(current),
+    });
+    const report = state.data.validation as ValidationReport | undefined;
+    const summary: RunSummary = {
+      runId: this.runId,
+      outcome: result.outcome,
+      phase: state.phase,
+      correctionLoops: state.correctionLoops,
+      escalations: state.escalations,
+      validation: report ? report.summary() : null,
+      spend: this.spend.toJSON(),
+      runDir: this.runDir,
+    };
+    writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
+    this.log.emit("run_end", { ...summary });
+    return summary;
+  }
+
+  // Implementação anterior mantida isolada durante a migração dos clientes internos.
+  private async runLegacy(task: string): Promise<RunSummary> {
     const st: RunState = {
       runId: this.runId,
       task,
@@ -460,6 +562,14 @@ export class Orchestrator {
     const approved = first.startsWith("APROVADO");
     this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
     return { approved, notes: res.output };
+  }
+
+  private checkpointWorkflow(st: WorkflowRunState): void {
+    writeFileSync(
+      join(this.runDir, "state.json"),
+      JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
+      "utf8",
+    );
   }
 
   private checkpoint(st: RunState): void {
