@@ -43,6 +43,12 @@ const DEFAULT_BUDGET_AGENTIC = {
   maxSubscriptionCalls: 0,
 } as const;
 
+const DEFAULT_MCP = {
+  maxSessionUsd: 0,
+  maxSessionTokens: 0,
+  maxWorkflowCalls: 0,
+} as const;
+
 const BUDGET_KEYS: (keyof Budget)[] = [
   "maxUsd",
   "maxTokens",
@@ -83,6 +89,11 @@ export interface Config {
   hooksDir: string;
   workflowsEnabled: boolean;
   workflowsDir: string;
+  mcp: {
+    maxSessionUsd: number;
+    maxSessionTokens: number;
+    maxWorkflowCalls: number;
+  };
   budgetAgentic: Budget;
   compaction: CompactionConfig;
 }
@@ -112,6 +123,11 @@ interface RawConfig {
   };
   hooks?: { enabled?: boolean };
   workflows?: { enabled?: boolean };
+  mcp?: {
+    max_session_usd?: number;
+    max_session_tokens?: number;
+    max_workflow_calls?: number;
+  };
   budget_agentic?: Record<string, unknown>;
   context?: {
     enabled?: boolean;
@@ -197,6 +213,11 @@ export async function loadConfig(root = "."): Promise<Config> {
     hooksDir: join(abs, ".ai/hooks"),
     workflowsEnabled: raw.workflows?.enabled ?? true,
     workflowsDir: join(abs, ".ai/workflows"),
+    mcp: {
+      maxSessionUsd: raw.mcp?.max_session_usd ?? DEFAULT_MCP.maxSessionUsd,
+      maxSessionTokens: raw.mcp?.max_session_tokens ?? DEFAULT_MCP.maxSessionTokens,
+      maxWorkflowCalls: raw.mcp?.max_workflow_calls ?? DEFAULT_MCP.maxWorkflowCalls,
+    },
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
   };
