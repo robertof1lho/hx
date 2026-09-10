@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
+import type { Workflow } from "../../src/workflows/types.ts";
 
 function projeto(
   o: {
@@ -185,6 +186,45 @@ test("rebuildRegistry registra agenticTools + teamTools; runnerFor(runtime:'mode
   // dispatch fall-through: a runtime:"model" profile still gets an AgentLoop, not a claude runner
   const r = orch.runnerFor({ ...orch.profiles.main, runtime: "model" } as never);
   expect(r).toBeInstanceOf(AgentLoop);
+});
+
+test("ctx.agent lê state.data.context em tempo de chamada (não captura o valor da montagem do Ctx)", async () => {
+  // Regressão: `state.data.context` era lido no fechamento de `agent()` via referência
+  // fixa capturada na construção do Ctx. Uma fase que reescreve `state.data.context`
+  // antes de chamar `ctx.agent(...)` precisa que a MUDANÇA seja repassada como
+  // extraContext — não o valor original da montagem do Ctx.
+  const dir = projeto({ gateCmd: "true" });
+  const seenMessages: Message[][] = [];
+  const fake = new FakeLLM([reply({ content: "ok" })]);
+  const originalComplete = fake.complete.bind(fake);
+  fake.complete = async (m: Message[], t: unknown, model: string | null) => {
+    seenMessages.push(m);
+    return originalComplete(m, t, model);
+  };
+  const orch = await orchWith(dir, fake);
+  const workflow: Workflow = {
+    name: "mutate-context-test",
+    describe: "Regressão: contexto mutado deve chegar ao agent()",
+    input: { type: "object", properties: {}, additionalProperties: true },
+    initial: "MUTATE",
+    phases: {
+      MUTATE: {
+        async run(ctx) {
+          ctx.state.data.context = "<contexto_mutado>marca-de-regressao</contexto_mutado>";
+          await ctx.agent("main", "tarefa");
+          return { ok: true };
+        },
+        next() {
+          return "DONE";
+        },
+      },
+    },
+  };
+  orch.workflows.register(workflow);
+  await orch.runWorkflow("mutate-context-test", {});
+  expect(seenMessages).toHaveLength(1);
+  const userMessage = seenMessages[0]?.find((m) => m.role === "user");
+  expect(String(userMessage?.content)).toContain("marca-de-regressao");
 });
 
 test("escalonamento de modelo: 1x, zera o contador, depois halted_max_corrections", async () => {
