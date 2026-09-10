@@ -254,7 +254,9 @@ export class Orchestrator {
           profile.tools.length && profile.runtime === "model"
             ? this.registry.subset(profile.tools)
             : this.registry;
-        return runner.run(profile, tools, task, { extraContext: opts.extraContext ?? context });
+        return runner.run(profile, tools, task, {
+          extraContext: opts.extraContext ?? (state.data.context as string),
+        });
       },
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
       sh: async (cmd) => {
