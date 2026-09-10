@@ -2,6 +2,7 @@
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx run "<task>" [--root .] [--budget-usd N] [--no-review] · hx check · hx doctor
 import { loadConfig } from "./config.ts";
+import { runMcpServer } from "./mcp/server.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
@@ -31,7 +32,9 @@ function positional(): string | undefined {
 
 const root = flag("--root") ?? ".";
 
-if (cmd === "check") {
+if (cmd === "mcp") {
+  await runMcpServer(await loadConfig(root));
+} else if (cmd === "check") {
   const cfg = await loadConfig(root);
   const rep = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false });
   console.log(rep.summary());

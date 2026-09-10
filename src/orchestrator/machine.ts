@@ -26,7 +26,7 @@ import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
-import { loadProjectWorkflows, WorkflowRegistry } from "../workflows/registry.ts";
+import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
 import type { Ctx, RunState as WorkflowRunState, WorkflowSummary } from "../workflows/types.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
@@ -115,9 +115,9 @@ export class Orchestrator {
 
   static async create(
     cfg: Config,
-    opts: { yolo?: boolean; echo?: boolean } = {},
+    opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
   ): Promise<Orchestrator> {
-    const subscribers: EventSubscriber[] = [];
+    const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
     if (cfg.observability.enabled) {
       subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
     }
@@ -247,7 +247,10 @@ export class Orchestrator {
       state,
       agent: async (profileName, task, opts = {}) => {
         const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        if (!base)
+          throw new Error(
+            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
+          );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
         const tools =
@@ -290,11 +293,19 @@ export class Orchestrator {
       state,
       agent: async (profileName, instruction, opts = {}) => {
         const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        if (!base)
+          throw new Error(
+            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
+          );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
-        const tools = profile.tools.length && profile.runtime === "model" ? this.registry.subset(profile.tools) : this.registry;
-        return runner.run(profile, tools, instruction, { extraContext: opts.extraContext ?? (state.data.context as string) });
+        const tools =
+          profile.tools.length && profile.runtime === "model"
+            ? this.registry.subset(profile.tools)
+            : this.registry;
+        return runner.run(profile, tools, instruction, {
+          extraContext: opts.extraContext ?? (state.data.context as string),
+        });
       },
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
       sh: async (cmd) => {

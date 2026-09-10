@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
-import { EventLog } from "../../src/kernel/events.ts";
-import { Spend } from "../../src/kernel/budget.ts";
 import { HookRegistry } from "../../src/hooks/registry.ts";
+import { Spend } from "../../src/kernel/budget.ts";
+import { EventLog } from "../../src/kernel/events.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { createRunState, runWorkflow, validateInput } from "../../src/workflows/runner.ts";
 import type { Ctx, Workflow } from "../../src/workflows/types.ts";
@@ -73,13 +73,19 @@ test("runner percorre fases, registra checkpoint, artefatos e relatório", async
   expect(summary.phases).toEqual(["FIRST", "SECOND"]);
   expect(summary.artifacts).toEqual({ draft: "draft.md" });
   expect(ctx.state.phase).toBe("DONE");
-  expect(JSON.parse(readFileSync(join(ctx.runDir, "state.json"), "utf8"))).toMatchObject({ phase: "DONE" });
-  expect(JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"))).toMatchObject({ workflow: "two-steps" });
+  expect(JSON.parse(readFileSync(join(ctx.runDir, "state.json"), "utf8"))).toMatchObject({
+    phase: "DONE",
+  });
+  expect(JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"))).toMatchObject({
+    workflow: "two-steps",
+  });
 });
 
 test("validador de input rejeita campo obrigatório ausente e extra", () => {
   expect(() => validateInput({}, schema)).toThrow("input.task é obrigatório");
-  expect(() => validateInput({ task: "x", extra: true }, schema)).toThrow("input.extra não é permitido");
+  expect(() => validateInput({ task: "x", extra: true }, schema)).toThrow(
+    "input.extra não é permitido",
+  );
 });
 
 test("runner falha antes de executar quando falta perfil obrigatório", async () => {
@@ -101,5 +107,7 @@ test("runner falha antes de executar quando falta perfil obrigatório", async ()
       },
     },
   };
-  await expect(runWorkflow(workflow, ctx, { profiles: {} })).rejects.toThrow("perfil 'main' exigido");
+  await expect(runWorkflow(workflow, ctx, { profiles: {} })).rejects.toThrow(
+    "perfil 'main' exigido",
+  );
 });

@@ -51,6 +51,10 @@ export class SSHOperations implements Operations {
         stderr: "pipe",
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
+        // Bun pode resolver o binário contra um PATH cacheado no início do
+        // processo. Passar o ambiente explicitamente respeita mutações em
+        // runtime a process.env.PATH (como o ssh fake dos testes).
+        env: process.env,
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -110,7 +114,12 @@ export class SSHOperations implements Operations {
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
     const [bin, ...args] = this.sshArgv(this.runRemoteCmd(command));
-    const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([bin!, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      // Ver comentário em sshSync(): passa o PATH atualizado ao resolver ssh.
+      env: process.env,
+    });
     let timedOut = false;
     const t = setTimeout(() => {
       timedOut = true;
