@@ -26,7 +26,7 @@ import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
-import { loadProjectWorkflows, WorkflowRegistry } from "../workflows/registry.ts";
+import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
 import type { Ctx, RunState as WorkflowRunState, WorkflowSummary } from "../workflows/types.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
@@ -57,6 +57,14 @@ interface RunState {
   correctionLoops: number;
   escalations: number;
   history: { phase: string; ok: boolean; reason: string }[];
+}
+
+// Resultado interno compartilhado por runWorkflow() e run(): a API pública de
+// workflows expõe apenas WorkflowSummary; o WorkflowRunState fica disponível
+// aqui só para o adaptador legado montar RunSummary sem recriar o Ctx.
+interface PreparedWorkflowRun {
+  summary: WorkflowSummary;
+  state: WorkflowRunState;
 }
 
 const INCONCLUSIVE = new Set(["budget_exceeded", "max_iterations", "interrupted"]);
@@ -228,8 +236,15 @@ export class Orchestrator {
   }
 
   // ---------- workflows declarativos ----------
-  async runWorkflow(name: string, input: Record<string, unknown>): Promise<WorkflowSummary> {
-    const state = createRunState(this.runId, this.workflows.get(name).initial);
+  // Único ponto de construção do Ctx para os caminhos declarativos: runWorkflow()
+  // (API pública genérica) e run() (adaptador legado do workflow 'implement')
+  // delegam ambos a este helper, em vez de duplicar a fiação de agent/gates/sh.
+  private async executeWorkflow(
+    name: string,
+    input: Record<string, unknown>,
+  ): Promise<PreparedWorkflowRun> {
+    const workflow = this.workflows.get(name);
+    const state = createRunState(this.runId, workflow.initial);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const context = this.contextBlock();
     state.data.context = context;
@@ -247,7 +262,10 @@ export class Orchestrator {
       state,
       agent: async (profileName, task, opts = {}) => {
         const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        if (!base)
+          throw new Error(
+            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
+          );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
         const tools =
@@ -262,48 +280,21 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
-    return runWorkflow(this.workflows.get(name), ctx, {
+    const summary = await runWorkflow(workflow, ctx, {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
     });
+    return { summary, state };
+  }
+
+  async runWorkflow(name: string, input: Record<string, unknown>): Promise<WorkflowSummary> {
+    const { summary } = await this.executeWorkflow(name, input);
+    return summary;
   }
 
   async run(task: string): Promise<RunSummary> {
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
-    const workflow = this.workflows.get("implement");
-    const state = createRunState(this.runId, workflow.initial);
-    state.data.context = this.contextBlock();
-    state.data.reviewEnabled = this.cfg.reviewEnabled;
-    state.data.reviewer = (originalTask: string) => this.review(originalTask);
-    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const ctx: Ctx = {
-      cfg: this.cfg,
-      input: { task },
-      log: this.log,
-      spend: this.spend,
-      budget: this.budget,
-      hooks: this.hooks,
-      registry: this.registry,
-      runDir: this.runDir,
-      state,
-      agent: async (profileName, instruction, opts = {}) => {
-        const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
-        const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
-        const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
-        const tools = profile.tools.length && profile.runtime === "model" ? this.registry.subset(profile.tools) : this.registry;
-        return runner.run(profile, tools, instruction, { extraContext: opts.extraContext ?? (state.data.context as string) });
-      },
-      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
-      sh: async (cmd) => {
-        const result = await ops.run(cmd, this.cfg.operations.timeout);
-        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
-      },
-    };
-    const result = await runWorkflow(workflow, ctx, {
-      profiles: this.profiles,
-      checkpoint: (current) => this.checkpointWorkflow(current),
-    });
+    const { summary: result, state } = await this.executeWorkflow("implement", { task });
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
       runId: this.runId,
