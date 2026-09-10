@@ -15,25 +15,20 @@ function validateValue(value: unknown, schema: Record<string, unknown>, path: st
   if (type === "number" && (typeof value !== "number" || Number.isNaN(value)))
     throw inputError(`${path} deve ser number`);
   if (type === "integer" && !Number.isInteger(value)) throw inputError(`${path} deve ser integer`);
-  if (type === "boolean" && typeof value !== "boolean")
-    throw inputError(`${path} deve ser boolean`);
+  if (type === "boolean" && typeof value !== "boolean") throw inputError(`${path} deve ser boolean`);
   if (type === "array") {
     if (!Array.isArray(value)) throw inputError(`${path} deve ser array`);
     if (schema.items && typeof schema.items === "object") {
-      value.forEach((item, i) =>
-        validateValue(item, schema.items as Record<string, unknown>, `${path}[${i}]`),
-      );
+      value.forEach((item, i) => validateValue(item, schema.items as Record<string, unknown>, `${path}[${i}]`));
     }
   }
   if (type === "object") {
-    if (!value || typeof value !== "object" || Array.isArray(value))
-      throw inputError(`${path} deve ser object`);
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw inputError(`${path} deve ser object`);
     const object = value as Record<string, unknown>;
     const properties = (schema.properties ?? {}) as Record<string, Record<string, unknown>>;
     const required = (schema.required ?? []) as unknown[];
     for (const key of required) {
-      if (typeof key === "string" && !(key in object))
-        throw inputError(`${path}.${key} é obrigatório`);
+      if (typeof key === "string" && !(key in object)) throw inputError(`${path}.${key} é obrigatório`);
     }
     for (const [key, child] of Object.entries(properties)) {
       if (key in object) validateValue(object[key], child, `${path}.${key}`);
@@ -46,10 +41,7 @@ function validateValue(value: unknown, schema: Record<string, unknown>, path: st
   }
 }
 
-export function validateInput(
-  input: Record<string, unknown>,
-  schema: Record<string, unknown>,
-): void {
+export function validateInput(input: Record<string, unknown>, schema: Record<string, unknown>): void {
   validateValue(input, schema, "input");
 }
 
@@ -79,8 +71,7 @@ export async function runWorkflow(
 ): Promise<WorkflowSummary> {
   validateInput(ctx.input, workflow.input);
   for (const name of workflow.profiles ?? []) {
-    if (!options.profiles[name])
-      throw new Error(`perfil '${name}' exigido pelo workflow '${workflow.name}' não encontrado`);
+    if (!options.profiles[name]) throw new Error(`perfil '${name}' exigido pelo workflow '${workflow.name}' não encontrado`);
   }
 
   const checkpoint = () => {
@@ -115,8 +106,7 @@ export async function runWorkflow(
     try {
       ctx.spend.check(ctx.budget);
       const phase = workflow.phases[ctx.state.phase];
-      if (!phase)
-        throw new Error(`fase '${ctx.state.phase}' não encontrada no workflow '${workflow.name}'`);
+      if (!phase) throw new Error(`fase '${ctx.state.phase}' não encontrada no workflow '${workflow.name}'`);
       const result = await phase.run(ctx);
       ctx.state.history.push({
         phase: ctx.state.phase,
@@ -125,21 +115,14 @@ export async function runWorkflow(
       });
       Object.assign(ctx.state.artifacts, result.artifacts ?? {});
       const next = phase.next(result, ctx.state);
-      ctx.log.emit("phase_done", {
-        workflow: workflow.name,
-        phase: ctx.state.phase,
-        next,
-        ok: result.ok,
-      });
+      ctx.log.emit("phase_done", { workflow: workflow.name, phase: ctx.state.phase, next, ok: result.ok });
       if (next === "DONE") {
         ctx.state.phase = next;
         return finish("completed");
       }
       if (next === "FAIL") {
         ctx.state.phase = next;
-        return finish(
-          result.reason === "budget_exceeded" ? "halted_budget" : (result.reason ?? "failed"),
-        );
+        return finish(result.reason === "budget_exceeded" ? "halted_budget" : (result.reason ?? "failed"));
       }
       ctx.state.phase = next;
     } catch (error) {

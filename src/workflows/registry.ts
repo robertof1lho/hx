@@ -20,8 +20,7 @@ export class WorkflowRegistry {
   private readonly entries = new Map<string, Workflow>();
 
   register(workflow: Workflow): void {
-    if (!isWorkflow(workflow))
-      throw new Error("workflow inválido: exige name, describe, input, initial e phases");
+    if (!isWorkflow(workflow)) throw new Error("workflow inválido: exige name, describe, input, initial e phases");
     if (this.entries.has(workflow.name)) throw new Error(`workflow duplicado: '${workflow.name}'`);
     this.entries.set(workflow.name, workflow);
   }
@@ -55,14 +54,11 @@ export async function loadProjectWorkflows(
     try {
       imported = await import(pathToFileURL(path).href);
     } catch (error) {
-      throw new Error(
-        `falha ao carregar workflow '${path}': ${error instanceof Error ? error.message : String(error)}`,
-      );
+      throw new Error(`falha ao carregar workflow '${path}': ${error instanceof Error ? error.message : String(error)}`);
     }
     const module = imported as { default?: unknown; workflow?: unknown };
     const workflow = module.default ?? module.workflow;
-    if (!isWorkflow(workflow))
-      throw new Error(`workflow inválido em '${path}': exporte default ou workflow`);
+    if (!isWorkflow(workflow)) throw new Error(`workflow inválido em '${path}': exporte default ou workflow`);
     registry.register(workflow);
   }
 }

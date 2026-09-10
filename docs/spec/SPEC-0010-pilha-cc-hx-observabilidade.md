@@ -528,21 +528,15 @@ fizer falta:
 
 ### Fase 6a — registry de workflows + runner genérico
 
-**Status: implementada.** `src/workflows/{types,registry,runner}.ts` +
-`Orchestrator["executeWorkflow"]` (helper único que monta `Ctx`, usado por `runWorkflow()` e
-`run()`). Ver `docs/superpowers/plans/2026-09-10-fase-6a-runner-declarativo.md` para o histórico
-completo (Task 1 = contratos/runner, Task 2 = eliminação da duplicação de `Ctx` entre
-`runWorkflow()` e `run()`).
-
-| # | Critério | Como se verifica | Status |
-|---|---|---|---|
-| F1 | `implement` como workflow é **equivalente** ao `run()` de hoje — mesmos outcomes, mesmos eventos, mesma contabilidade | os testes de `e2e-fake-llm.test.ts` passam **sem mudança de asserção** | ✅ |
-| F2 | `Orchestrator.run(task)` continua existindo e delega a `runWorkflow(workflows.implement, { task })` | `hx run "x"` inalterado; `test/cli.test.ts` intacto | ✅ (via `executeWorkflow`) |
-| F3 | Um workflow novo em `src/workflows/` aparece sem tocar o runner | teste com workflow de brinquedo (2 fases) | ✅ `test/workflows/runner.test.ts` |
-| F4 | `.ai/workflows/*.ts` do projeto são carregados dinamicamente; `[workflows] enabled=false` desliga | teste com fixture tmp | ✅ `test/workflows/registry.test.ts` |
-| F5 | Fase inexistente / input inválido / perfil ausente → erro claro, não crash | testes de erro | ✅ `test/workflows/runner.test.ts` |
-| F6 | `BudgetExceeded` → `halted_budget`; `LLMError` → `halted_llm_error`; ambos com `report.json` escrito | teste com `FakeLLM` que lança | ✅ `test/workflows/runner.test.ts` |
-| F7 | `next()` nunca chama LLM | inspeção + `spend.llmCalls` inalterado por transição | ✅ inspeção manual, sem `next` assíncrono |
+| # | Critério | Como se verifica |
+|---|---|---|
+| F1 | `implement` como workflow é **equivalente** ao `run()` de hoje — mesmos outcomes, mesmos eventos, mesma contabilidade | os testes de `e2e-fake-llm.test.ts` passam **sem mudança de asserção** |
+| F2 | `Orchestrator.run(task)` continua existindo e delega a `runWorkflow(workflows.implement, { task })` | `hx run "x"` inalterado; `test/cli.test.ts` intacto |
+| F3 | Um workflow novo em `src/workflows/` aparece sem tocar o runner | teste com workflow de brinquedo (2 fases) |
+| F4 | `.ai/workflows/*.ts` do projeto são carregados dinamicamente; `[workflows] enabled=false` desliga | teste com fixture tmp |
+| F5 | Fase inexistente / input inválido / perfil ausente → erro claro, não crash | testes de erro |
+| F6 | `BudgetExceeded` → `halted_budget`; `LLMError` → `halted_llm_error`; ambos com `report.json` escrito | teste com `FakeLLM` que lança |
+| F7 | `next()` nunca chama LLM | inspeção + `spend.llmCalls` inalterado por transição |
 
 ### Fase 6b — servidor MCP
 

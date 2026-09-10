@@ -1,8 +1,8 @@
 import type { Config } from "../config.ts";
 import type { HookRegistry } from "../hooks/registry.ts";
 import type { Budget, Spend } from "../kernel/budget.ts";
-import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
+import type { EventLog } from "../kernel/events.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ValidationReport } from "../validation/gates.ts";
 
