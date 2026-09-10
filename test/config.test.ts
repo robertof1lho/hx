@@ -18,6 +18,8 @@ test("defaults quando o toml é mínimo", async () => {
   expect(cfg.llm.apiKeyEnv).toBe("HX_PROXY_KEY");
   expect(cfg.budget.maxUsd).toBe(0); // tetos rígidos desligados por padrão (só warn_* protege)
   expect(cfg.reviewEnabled).toBe(true);
+  expect(cfg.workflowsEnabled).toBe(true);
+  expect(cfg.workflowsDir).toBe(`${cfg.projectRoot}/.ai/workflows`);
 });
 
 test("lê [llm], [prices], [quota], [budget], [[validation.gates]]", async () => {
@@ -45,6 +47,11 @@ cmd = "bun test"
   expect(cfg.budget.maxUsd).toBe(0.2);
   expect(cfg.budget.maxSubscriptionCalls).toEqual({ codex: 3, claude: 3 });
   expect(cfg.gates).toEqual([{ name: "testes", cmd: "bun test" }]);
+});
+
+test("[workflows] respeita a chave enabled", async () => {
+  const cfg = await loadConfig(withToml('[models]\nmain = "m"\n[workflows]\nenabled = false\n'));
+  expect(cfg.workflowsEnabled).toBe(false);
 });
 
 test("[observability] ausente → default desligado", async () => {

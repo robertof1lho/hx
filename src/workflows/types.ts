@@ -1,0 +1,73 @@
+import type { Config } from "../config.ts";
+import type { HookRegistry } from "../hooks/registry.ts";
+import type { Budget, Spend } from "../kernel/budget.ts";
+import type { AgentResult } from "../kernel/loop.ts";
+import type { EventLog } from "../kernel/events.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+import type { ValidationReport } from "../validation/gates.ts";
+
+export interface PhaseResult {
+  ok: boolean;
+  reason?: string;
+  output?: string;
+  artifacts?: Record<string, string>;
+}
+
+export interface PhaseHistoryEntry {
+  phase: string;
+  ok: boolean;
+  reason: string;
+}
+
+export interface RunState {
+  runId: string;
+  phase: string;
+  history: PhaseHistoryEntry[];
+  correctionLoops: number;
+  escalations: number;
+  artifacts: Record<string, string>;
+  data: Record<string, unknown>;
+}
+
+export interface Ctx {
+  readonly cfg: Config;
+  readonly input: Record<string, unknown>;
+  readonly log: EventLog;
+  readonly spend: Spend;
+  readonly budget: Budget;
+  readonly hooks: HookRegistry;
+  readonly registry: ToolRegistry;
+  readonly runDir: string;
+  agent(
+    profileName: string,
+    task: string,
+    opts?: { extraContext?: string; fraction?: number; budget?: Budget; model?: string | null },
+  ): Promise<AgentResult>;
+  gates(): Promise<ValidationReport>;
+  sh(cmd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  readonly state: RunState;
+}
+
+export interface Phase {
+  run(ctx: Ctx): Promise<PhaseResult>;
+  next(result: PhaseResult, st: RunState): string | "DONE" | "FAIL";
+}
+
+export interface Workflow {
+  name: string;
+  describe: string;
+  input: Record<string, unknown>;
+  profiles?: string[];
+  initial: string;
+  phases: Record<string, Phase>;
+}
+
+export interface WorkflowSummary {
+  runId: string;
+  workflow: string;
+  outcome: string;
+  phases: string[];
+  spend: Record<string, unknown>;
+  runDir: string;
+  artifacts: Record<string, string>;
+}
