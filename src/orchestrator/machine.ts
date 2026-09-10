@@ -247,7 +247,10 @@ export class Orchestrator {
       state,
       agent: async (profileName, task, opts = {}) => {
         const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        if (!base)
+          throw new Error(
+            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
+          );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
         const tools =
@@ -290,11 +293,19 @@ export class Orchestrator {
       state,
       agent: async (profileName, instruction, opts = {}) => {
         const base = this.profiles[profileName];
-        if (!base) throw new Error(`perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`);
+        if (!base)
+          throw new Error(
+            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
+          );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
-        const tools = profile.tools.length && profile.runtime === "model" ? this.registry.subset(profile.tools) : this.registry;
-        return runner.run(profile, tools, instruction, { extraContext: opts.extraContext ?? (state.data.context as string) });
+        const tools =
+          profile.tools.length && profile.runtime === "model"
+            ? this.registry.subset(profile.tools)
+            : this.registry;
+        return runner.run(profile, tools, instruction, {
+          extraContext: opts.extraContext ?? (state.data.context as string),
+        });
       },
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
       sh: async (cmd) => {

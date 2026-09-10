@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProjectWorkflows, WorkflowRegistry } from "../../src/workflows/registry.ts";
+import { WorkflowRegistry, loadProjectWorkflows } from "../../src/workflows/registry.ts";
 import type { Workflow } from "../../src/workflows/types.ts";
 
 const workflow: Workflow = {
@@ -55,5 +55,7 @@ test("carregador importa workflows de projeto somente quando habilitado", async 
 test("carregador rejeita módulo sem workflow válido", async () => {
   const root = mkdtempSync(join(tmpdir(), "hx-workflows-invalid-"));
   writeFileSync(join(root, "broken.ts"), "export const value = 1;");
-  await expect(loadProjectWorkflows(root, true, new WorkflowRegistry())).rejects.toThrow("workflow inválido");
+  await expect(loadProjectWorkflows(root, true, new WorkflowRegistry())).rejects.toThrow(
+    "workflow inválido",
+  );
 });
