@@ -12,6 +12,9 @@ import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
+import { MemoryHttpClient } from "../memory/client.ts";
+import { MemoryExporter } from "../memory/exporter.ts";
+import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
@@ -121,6 +124,10 @@ export class Orchestrator {
     if (cfg.observability.enabled) {
       subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
     }
+    if (cfg.memory.enabled) {
+      const client = new MemoryHttpClient(cfg.memory.url, process.env[cfg.memory.tokenEnv] ?? "");
+      subscribers.push(new MemoryExporter(client, cfg.memory).subscriber);
+    }
     const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
     const orchestrator = new Orchestrator(cfg, { ...opts, subscribers, hooks });
     await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
@@ -172,6 +179,13 @@ export class Orchestrator {
     for (const t of searchTools(sandbox)) reg.add(t);
     for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
     for (const t of noteTools(this.runDir)) reg.add(t);
+    if (this.cfg.memory.enabled) {
+      const client = new MemoryHttpClient(
+        this.cfg.memory.url,
+        process.env[this.cfg.memory.tokenEnv] ?? "",
+      );
+      for (const t of memoryTools(client, this.cfg.memory.project)) reg.add(t);
+    }
     this.skillsToolsList = skillTools(this.skills);
     for (const t of this.skillsToolsList) reg.add(t);
     for (const t of subagentTools({

@@ -1,7 +1,7 @@
 // paridade: reference/harness/config.py (subconjunto da Fase 1)
 // Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
 import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
@@ -28,6 +28,13 @@ const DEFAULT_OBSERVABILITY = {
   hostEnv: "LANGFUSE_HOST",
   publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
   secretKeyEnv: "LANGFUSE_SECRET_KEY",
+} as const;
+
+const DEFAULT_MEMORY = {
+  enabled: false,
+  url: "http://127.0.0.1:7077",
+  tokenEnv: "AI_MEMORY_TOKEN",
+  captureToolIo: false,
 } as const;
 
 // Tetos rígidos desligados por padrão (0 = off). A proteção contra runaway no
@@ -80,6 +87,14 @@ export interface Config {
     publicKeyEnv: string;
     secretKeyEnv: string;
   };
+  memory: {
+    enabled: boolean;
+    url: string;
+    project: string;
+    tokenEnv: string;
+    captureToolIo: boolean;
+    excludeKinds: string[];
+  };
   agentsDir: string;
   skillsDirs: string[];
   runsDir: string;
@@ -112,6 +127,14 @@ interface RawConfig {
     host_env?: string;
     public_key_env?: string;
     secret_key_env?: string;
+  };
+  memory?: {
+    enabled?: boolean;
+    url?: string;
+    project?: string;
+    token_env?: string;
+    capture_tool_io?: boolean;
+    exclude_kinds?: string[];
   };
   operations?: {
     backend?: string;
@@ -196,6 +219,14 @@ export async function loadConfig(root = "."): Promise<Config> {
       hostEnv: raw.observability?.host_env ?? DEFAULT_OBSERVABILITY.hostEnv,
       publicKeyEnv: raw.observability?.public_key_env ?? DEFAULT_OBSERVABILITY.publicKeyEnv,
       secretKeyEnv: raw.observability?.secret_key_env ?? DEFAULT_OBSERVABILITY.secretKeyEnv,
+    },
+    memory: {
+      enabled: raw.memory?.enabled ?? DEFAULT_MEMORY.enabled,
+      url: raw.memory?.url ?? DEFAULT_MEMORY.url,
+      project: raw.memory?.project || basename(abs),
+      tokenEnv: raw.memory?.token_env ?? DEFAULT_MEMORY.tokenEnv,
+      captureToolIo: raw.memory?.capture_tool_io ?? DEFAULT_MEMORY.captureToolIo,
+      excludeKinds: raw.memory?.exclude_kinds ?? [],
     },
     agentsDir: join(abs, ".ai/agents"),
     skillsDirs: [join(abs, ".ai/skills")],

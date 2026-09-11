@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 // paridade: reference/tests/test_config_spec0002.py (subconjunto)
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 
 function withToml(body: string): string {
@@ -52,6 +52,35 @@ cmd = "bun test"
 test("[workflows] respeita a chave enabled", async () => {
   const cfg = await loadConfig(withToml('[models]\nmain = "m"\n[workflows]\nenabled = false\n'));
   expect(cfg.workflowsEnabled).toBe(false);
+});
+
+test("[memory] ausente → default opt-in e projeto derivado do root", async () => {
+  const dir = withToml('[models]\nmain = "m"\n');
+  const cfg = await loadConfig(dir);
+  expect(cfg.memory).toEqual({
+    enabled: false,
+    url: "http://127.0.0.1:7077",
+    project: basename(dir),
+    tokenEnv: "AI_MEMORY_TOKEN",
+    captureToolIo: false,
+    excludeKinds: [],
+  });
+});
+
+test("[memory] lê overrides e nunca recebe token do TOML", async () => {
+  const cfg = await loadConfig(
+    withToml(
+      '[models]\nmain = "m"\n[memory]\nenabled = true\nurl = "http://memory"\nproject = "shared"\ntoken_env = "MEM_TOKEN"\ncapture_tool_io = true\nexclude_kinds = ["tool_call"]\n',
+    ),
+  );
+  expect(cfg.memory).toEqual({
+    enabled: true,
+    url: "http://memory",
+    project: "shared",
+    tokenEnv: "MEM_TOKEN",
+    captureToolIo: true,
+    excludeKinds: ["tool_call"],
+  });
 });
 
 test("[observability] ausente → default desligado", async () => {

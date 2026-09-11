@@ -148,6 +148,20 @@ test("Orchestrator.create com observability desligada roda igual ao construtor (
   expect(s.spend.usd as number).toBeGreaterThanOrEqual(0);
 });
 
+test("Orchestrator.create com memória opt-in registra exporter e tools", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\n`,
+  );
+  const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
+  expect(orch.log.subscribers).toHaveLength(1);
+  for (const name of ["memory_search", "memory_handoff_create", "memory_handoff_claim"]) {
+    expect(orch.registry.names()).toContain(name);
+    expect(orch.registry.get(name)?.mutates).toBe(false);
+  }
+});
+
 test("construtor repassa opts.subscribers ao EventLog (seam de observabilidade)", async () => {
   const dir = projeto({ gateCmd: "true" });
   const seen: string[] = [];
