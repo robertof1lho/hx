@@ -27,7 +27,7 @@ export interface Operations {
 export async function runShell(cmd: string, cwd: string, timeoutS: number): Promise<RunResult> {
   const shell = Bun.which("bash") ?? Bun.which("sh");
   const argv = shell ? [shell, "-c", cmd] : ["cmd", "/c", cmd];
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", env: process.env });
   let timedOut = false;
   const t = setTimeout(() => {
     timedOut = true;

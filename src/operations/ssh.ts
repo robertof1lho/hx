@@ -117,7 +117,6 @@ export class SSHOperations implements Operations {
     const proc = Bun.spawn([bin!, ...args], {
       stdout: "pipe",
       stderr: "pipe",
-      // Ver comentário em sshSync(): passa o PATH atualizado ao resolver ssh.
       env: process.env,
     });
     let timedOut = false;

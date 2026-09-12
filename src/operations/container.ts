@@ -103,7 +103,7 @@ export class ContainerOperations implements Operations {
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
     const [bin, ...args] = this.execArgv(this.runRemoteCmd(command), false);
-    const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([bin!, ...args], { stdout: "pipe", stderr: "pipe", env: process.env });
     let timedOut = false;
     const t = setTimeout(() => {
       timedOut = true;

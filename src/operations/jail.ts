@@ -39,6 +39,7 @@ export class JailOperations implements Operations {
         stderr: "pipe",
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
+        env: process.env,
       });
       if (p.exitedDueToTimeout) {
         return {
