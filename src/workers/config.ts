@@ -1,0 +1,114 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { VANILLA_WORKER_PROFILES } from "./profiles.ts";
+
+interface RawWorkerPolicy {
+  base?: string;
+  enabled?: boolean;
+  read_paths?: string[];
+  write_paths?: string[];
+  tools?: string[];
+  allow_commands?: string[];
+  skills?: string[];
+  network?: string[];
+  mounts?: string[];
+  env_allowlist?: string[];
+  max_iterations?: number;
+  budget?: Record<string, number>;
+}
+
+interface RawWorkersConfig {
+  workers?: Record<string, RawWorkerPolicy>;
+}
+
+export interface WorkerPolicy {
+  name: string;
+  base: string;
+  enabled: boolean;
+  readPaths: string[];
+  writePaths: string[];
+  tools: string[];
+  allowCommands: string[];
+  skills: string[];
+  network: string[];
+  mounts: string[];
+  envAllowlist: string[];
+  maxIterations: number;
+  budget: Record<string, number>;
+}
+
+function assertSubset(name: string, values: string[], allowed: string[]): void {
+  for (const value of values) {
+    if (!allowed.includes(value))
+      throw new Error(`${name} contém capacidade não permitida: ${value}`);
+  }
+}
+
+function assertPaths(name: string, paths: string[], allowed: boolean): void {
+  if (!allowed && paths.length > 0) throw new Error(`${name} não é permitido pelo perfil vanilla`);
+  for (const path of paths) {
+    if (path.startsWith("/")) throw new Error(`${name} contém path absoluto: ${path}`);
+    if (path.split("/").includes(".."))
+      throw new Error(`${name} contém path que escapa do projeto: ${path}`);
+  }
+}
+
+function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
+  const base = raw.base ?? name;
+  const vanilla = VANILLA_WORKER_PROFILES[base];
+  if (!vanilla) throw new Error(`perfil vanilla desconhecido: ${base}`);
+
+  const readPaths = raw.read_paths ?? [];
+  const writePaths = raw.write_paths ?? [];
+  const tools = raw.tools ?? [];
+  const allowCommands = raw.allow_commands ?? [];
+  const skills = raw.skills ?? [];
+  const network = raw.network ?? [];
+  const mounts = raw.mounts ?? [];
+  const envAllowlist = raw.env_allowlist ?? [];
+  const maxIterations = raw.max_iterations ?? vanilla.capabilities.maxIterations;
+
+  assertPaths("read_paths", readPaths, vanilla.capabilities.allowReadPaths);
+  assertPaths("write_paths", writePaths, vanilla.capabilities.allowWritePaths);
+  assertSubset("tools", tools, vanilla.capabilities.tools);
+  assertSubset("allow_commands", allowCommands, vanilla.capabilities.allowCommands);
+  assertSubset("skills", skills, vanilla.capabilities.skills);
+  assertSubset("network", network, vanilla.capabilities.network);
+  assertSubset("mounts", mounts, vanilla.capabilities.mounts);
+  assertSubset("env_allowlist", envAllowlist, vanilla.capabilities.envAllowlist);
+  if (
+    !Number.isInteger(maxIterations) ||
+    maxIterations < 1 ||
+    maxIterations > vanilla.capabilities.maxIterations
+  ) {
+    throw new Error(`max_iterations amplia ou invalida o teto do perfil vanilla: ${maxIterations}`);
+  }
+
+  return {
+    name,
+    base,
+    enabled: raw.enabled ?? true,
+    readPaths,
+    writePaths,
+    tools,
+    allowCommands,
+    skills,
+    network,
+    mounts,
+    envAllowlist,
+    maxIterations,
+    budget: raw.budget ?? {},
+  };
+}
+
+export async function loadWorkerPolicies(root: string): Promise<Record<string, WorkerPolicy>> {
+  const path = join(root, ".ai/workers.toml");
+  if (!existsSync(path)) throw new Error(`política de workers ausente: ${path}`);
+  const raw = (await import(pathToFileURL(path).href, { with: { type: "toml" } }))
+    .default as RawWorkersConfig;
+  const workers = raw.workers ?? {};
+  return Object.fromEntries(
+    Object.entries(workers).map(([name, policy]) => [name, policyFromRaw(name, policy)]),
+  );
+}
