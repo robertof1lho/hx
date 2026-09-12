@@ -31,6 +31,15 @@ test("read_file / write_file / edit_file", async () => {
   expect(await edit.fn({ path: "novo.txt", old: "ZZZ", new: "" })).toMatch(/não encontrado/);
 });
 
+test("sandbox restringe leitura e escrita aos grants", async () => {
+  const tools = fsTools(new Sandbox(proj(), { readPaths: ["src/**"], writePaths: ["src/**"] }));
+  const read = tools.find((t) => t.name === "read_file")!;
+  const write = tools.find((t) => t.name === "write_file")!;
+  expect(() => read.fn({ path: "fora.txt" })).toThrow("caminho não concedido para read");
+  expect(() => write.fn({ path: "fora.txt", content: "x" })).toThrow("caminho não concedido para write");
+  expect(await write.fn({ path: "src/novo.ts", content: "export {};" })).toMatch(/^ok:/);
+});
+
 test("edit_file: substituição é literal, não interpreta $& / $1", async () => {
   const sb = new Sandbox(proj());
   const tools = fsTools(sb);

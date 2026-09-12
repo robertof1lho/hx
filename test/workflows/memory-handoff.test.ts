@@ -63,6 +63,7 @@ async function fixture(client: FakeClient) {
     runDir: join(root, ".hx", "runs", "r1"),
     state,
     agent: async () => ({ ok: true, output: "", iterations: 0, reason: "completed" }),
+    worker: async () => ({ ok: true, output: "", iterations: 0, reason: "completed" }),
     gates: async () => {
       throw new Error("não esperado");
     },

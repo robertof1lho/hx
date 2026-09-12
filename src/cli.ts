@@ -123,6 +123,11 @@ if (cmd === "mcp") {
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
+    console.log("mcp sandbox: use .mcp.json with ai-jail -- hx mcp");
+    console.log(
+      `mcp mounts: projeto gravável (${cfg.projectRoot}); monte ~/.claude somente para runtime claude_agent`,
+    );
+    console.log("mcp network: libere somente loopback para o proxy e o shim, se usados");
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );

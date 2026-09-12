@@ -51,9 +51,9 @@ const DEFAULT_BUDGET_AGENTIC = {
 } as const;
 
 const DEFAULT_MCP = {
-  maxSessionUsd: 0,
+  maxSessionUsd: 5,
   maxSessionTokens: 0,
-  maxWorkflowCalls: 0,
+  maxWorkflowCalls: 40,
 } as const;
 
 const BUDGET_KEYS: (keyof Budget)[] = [

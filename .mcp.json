@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "hx": {
+      "command": "ai-jail",
+      "args": ["--", "hx", "mcp"],
+      "cwd": "."
+    }
+  }
+}
