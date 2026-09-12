@@ -27,19 +27,22 @@ test("exportador publica apenas kinds permitidos (paridade D11)", async () => {
   });
   const allowed = [
     "workflow_start",
-    "workflow_end",
     "phase_done",
-    "run_start",
     "run_end",
-    "agentic_run_start",
     "agentic_run_end",
     "validation",
     "review",
+    "escalate_model",
+    "budget_stop",
+    "tool_call",
+  ];
+  const rejected = [
+    "workflow_end",
+    "run_start",
+    "agentic_run_start",
     "review_inconclusive",
     "review_sem_veredito",
-    "escalate_model",
     "correction_loop",
-    "budget_stop",
     "budget_warning",
     "agent_max_iterations",
     "subscription_quota_stop",
@@ -47,9 +50,6 @@ test("exportador publica apenas kinds permitidos (paridade D11)", async () => {
     "llm_error",
     "commit_attempt",
     "commit_done",
-    "tool_call",
-  ];
-  const rejected = [
     // kinds reais emitidos pelo runtime mas fora da allowlist (telemetria interna/verbosa):
     "agent_start",
     "agent_done",
