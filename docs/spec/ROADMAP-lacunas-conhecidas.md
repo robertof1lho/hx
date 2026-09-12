@@ -25,6 +25,7 @@
 | Ferramentas hardcoded para filesystem local | `Operations` (local/SSH/container) | ADR-0009 |
 | Sem observabilidade externa de custo/uso | Exportador Langfuse opcional, plugin do `EventLog` | ADR-0011 |
 | Sem steering (humano não intervém numa execução rodando) | Ctrl+C limpo + fila de steering na TUI | ADR-0012 |
+| Memória servida via MCP | Fase 6d: exportador opt-in para `ai-memory` e tools de busca/handoff, com allowlist de eventos e I/O de tools desabilitado por padrão | SPEC-0010 §4.4, F20–F27 |
 
 ## Abertas — curto prazo (próximo gatilho razoável)
 
@@ -38,7 +39,6 @@
 |---|---|---|
 | **Suite de regressão do próprio harness** — nada mede se uma mudança no prompt/loop/skill piorou o agente num conjunto fixo de tarefas | Lição 7 do curso Decode ("AI Evals Foundations: Benchmarks, Regression and Online") | Exige um conjunto de tarefas de referência + infraestrutura de execução repetida — desenho próprio, não é encaixe rápido |
 | **Replay de sessões para avaliação** | Lição 8 do curso Decode | Depende da execução durável acima existir primeiro |
-| ~~**Memória servida via MCP**~~ | — | **Endereçada pela SPEC-0010 fase 6d** (`ai-memory`), e **sem** o Postgres/pgvector que este item pressupunha: markdown + SQLite/FTS5, zero-LLM por padrão. Move para "Fechadas" quando 6d for implementada. |
 | **LSP como ferramenta** (entendimento semântico de código, além de grep) | Lições 4/5 do curso Decode | Muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar |
 | **Isolamento mais forte que container** (gVisor/microVM) para o backend `operations` | ADR-0009, artigo "Run Coding Agents Safely" | Só se `container` (docker exec) se mostrar insuficiente contra uso adversarial real |
 

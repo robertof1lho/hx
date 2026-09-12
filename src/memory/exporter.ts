@@ -3,26 +3,13 @@ import type { MemoryClient } from "./client.ts";
 
 const ALLOWED_KINDS = new Set([
   "workflow_start",
-  "workflow_end",
   "phase_done",
-  "run_start",
   "run_end",
-  "agentic_run_start",
   "agentic_run_end",
   "validation",
   "review",
-  "review_inconclusive",
-  "review_sem_veredito",
   "escalate_model",
-  "correction_loop",
   "budget_stop",
-  "budget_warning",
-  "agent_max_iterations",
-  "subscription_quota_stop",
-  "interrupted",
-  "llm_error",
-  "commit_attempt",
-  "commit_done",
   "tool_call",
 ]);
 
