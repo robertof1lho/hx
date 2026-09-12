@@ -42,6 +42,26 @@
 | **LSP como ferramenta** (entendimento semântico de código, além de grep) | Lições 4/5 do curso Decode | Muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar |
 | **Isolamento mais forte que container** (gVisor/microVM) para o backend `operations` | ADR-0009, artigo "Run Coding Agents Safely" | Só se `container` (docker exec) se mostrar insuficiente contra uso adversarial real |
 
+## Fase 7 — workers declarativos e delegação segura
+
+A próxima etapa é a **`docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md`**.
+Ela introduz perfis vanilla de workers, política auditável por projeto em
+`.ai/workers.toml`, grants efêmeros por tarefa e mediação worker → Orchestrator. A
+capacidade efetiva sempre é a interseção `vanilla ∩ projeto ∩ grant`; projeto e grant
+só restringem.
+
+| Fase | Entrega | Depende de |
+|---|---|---|
+| **7a** | modelo/configuração de workers e `hx doctor` | ADR-0016 |
+| **7b** | grants, tools efetivas e `ai-jail` por worker | 7a, SPEC-0010 6c |
+| **7c** | mediação tipada, retries e eventos por worker | 7a |
+| **7d** | delegação MCP operacional sempre encapsulada em `ai-jail` | 7b, 7c, SPEC-0010 6b |
+
+A Fase 7 registra eventos append-only em cada run, mas **não** inclui dashboard,
+streaming ao vivo, replay, fila durável ou retomada após crash. Esses itens dependem
+de armazenamento/consulta de sessões e seguem como evolução posterior da lacuna de
+execução durável.
+
 ## Fases 6a–6d — especificadas em SPEC-0010
 
 A deliberação de 2026-09-04/05 virou **`docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md`**,
