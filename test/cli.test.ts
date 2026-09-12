@@ -151,4 +151,6 @@ test("hx doctor --json contém todos os campos esperados", async () => {
   expect(data).toHaveProperty("observabilidade");
   expect(data).toHaveProperty("cota");
   expect(data).toHaveProperty("proxy");
+  expect(data).toHaveProperty("workers");
+  expect(data.workers).toEqual({ configured: false, profiles: [] });
 });

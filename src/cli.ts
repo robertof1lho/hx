@@ -1,11 +1,14 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx run "<task>" [--root .] [--budget-usd N] [--no-review] · hx check · hx doctor
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { loadConfig } from "./config.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
+import { loadWorkerPolicies } from "./workers/config.ts";
 
 const [, , cmd, ...rest] = process.argv;
 
@@ -43,6 +46,24 @@ if (cmd === "mcp") {
   const cfg = await loadConfig(root);
   const orch = await Orchestrator.create(cfg, { echo: false });
   const useJson = rest.includes("--json");
+  const workersPath = join(cfg.projectRoot, ".ai/workers.toml");
+  const workers = existsSync(workersPath) ? await loadWorkerPolicies(cfg.projectRoot) : {};
+  const workerSummary = {
+    configured: existsSync(workersPath),
+    profiles: Object.values(workers)
+      .filter((worker) => worker.enabled)
+      .map((worker) => ({
+        name: worker.name,
+        base: worker.base,
+        readPaths: worker.readPaths,
+        writePaths: worker.writePaths,
+        tools: worker.tools,
+        allowCommands: worker.allowCommands,
+        skills: worker.skills,
+        network: worker.network,
+        maxIterations: worker.maxIterations,
+      })),
+  };
 
   // Coleta de dados compartilhada
   let proxyReachable = false;
@@ -80,6 +101,7 @@ if (cmd === "mcp") {
         hostEnv: cfg.observability.hostEnv,
       },
       cota: cfg.quota,
+      workers: workerSummary,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -95,6 +117,9 @@ if (cmd === "mcp") {
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
     console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
     console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
+    console.log(
+      `workers:   ${workerSummary.configured ? workerSummary.profiles.map((worker) => worker.name).join(", ") || "(nenhum habilitado)" : "(não configurados)"}`,
+    );
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
