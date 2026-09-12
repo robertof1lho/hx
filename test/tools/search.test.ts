@@ -24,3 +24,12 @@ test.skipIf(!hasShell)("find_files casa glob", async () => {
   const [, find] = searchTools(new Sandbox(proj()));
   expect(await find!.fn({ glob: "**/*.ts" })).toContain("src/app.ts");
 });
+
+test.skipIf(!hasShell)("buscas respeitam os paths de leitura concedidos", async () => {
+  const root = proj();
+  mkdirSync(join(root, "private"));
+  writeFileSync(join(root, "private", "secret.ts"), "export const secret = true;\n");
+  const [grep, find] = searchTools(new Sandbox(root, { readPaths: ["src/**"] }));
+  expect(await grep!.fn({ pattern: "export const" })).not.toContain("private/secret.ts");
+  expect(await find!.fn({ glob: "**/*.ts" })).not.toContain("private/secret.ts");
+});

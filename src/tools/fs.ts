@@ -28,13 +28,34 @@ function isOperations(v: unknown): v is Operations {
 export class Sandbox {
   readonly ops: Operations;
   readonly root: string;
+  private readonly readPaths: string[] | undefined;
+  private readonly writePaths: string[] | undefined;
 
-  constructor(rootOrOps: string | Operations) {
+  constructor(rootOrOps: string | Operations, scope: { readPaths?: string[]; writePaths?: string[] } = {}) {
     this.ops = isOperations(rootOrOps) ? rootOrOps : new LocalOperations(String(rootOrOps));
     this.root = this.ops.root;
+    this.readPaths = scope.readPaths;
+    this.writePaths = scope.writePaths;
   }
 
-  resolve(rel: string): string {
+  private allows(rel: string, paths: string[] | undefined): boolean {
+    if (!paths) return true;
+    const normalized = rel.replace(/\\/g, "/").replace(/^\.\//, "");
+    return paths.some((path) => {
+      const allowed = path.replace(/\\/g, "/").replace(/^\.\//, "");
+      if (normalized === allowed) return true;
+      if (!allowed.endsWith("/**")) return false;
+      const prefix = allowed.slice(0, -2).replace(/\/$/, "");
+      return normalized === prefix || normalized.startsWith(`${prefix}/`);
+    });
+  }
+
+  searchRoots(): string[] {
+    if (!this.readPaths) return ["."];
+    return [...new Set(this.readPaths.map((path) => path.endsWith("/**") ? path.slice(0, -3) || "." : path))];
+  }
+
+  resolve(rel: string, access: "read" | "write" = "read"): string {
     // a contenção é feita com string posix pura; no Windows a raiz vem com "\",
     // e um segmento "..\x" não é o token posix "..", então escaparia a checagem.
     // Normaliza as duas pontas para "/" antes de comparar. DIVERGÊNCIA DELIBERADA
@@ -45,6 +66,10 @@ export class Sandbox {
     const candidate = posix.normalize(posix.join(rootNorm, rel.replace(/\\/g, "/")));
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {
       throw new Error(`caminho fora do sandbox: ${rel}`);
+    }
+    const relative = this.relative(candidate);
+    if (!this.allows(relative, access === "read" ? this.readPaths : this.writePaths)) {
+      throw new Error(`caminho não concedido para ${access}: ${rel}`);
     }
     return candidate;
   }
@@ -74,7 +99,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
   const writeFile = (args: Record<string, unknown>): string => {
     const path = String(args.path ?? "");
     const content = String(args.content ?? "");
-    ops.writeText(sandbox.resolve(path), content);
+    ops.writeText(sandbox.resolve(path, "write"), content);
     const lineCount = content.split("\n").length;
     return `ok: ${path} gravado (${content.length} chars, ${lineCount} linhas)`;
   };
@@ -83,7 +108,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const path = String(args.path ?? "");
     const oldText = String(args.old ?? "");
     const newText = String(args.new ?? "");
-    const p = sandbox.resolve(path);
+    const p = sandbox.resolve(path, "write");
     if (!ops.exists(p)) return `ERRO: arquivo não encontrado: ${path}`;
     const src = ops.readText(p);
     const n = oldText === "" ? 0 : src.split(oldText).length - 1;

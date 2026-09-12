@@ -39,6 +39,9 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("workflows:");
   expect(out).toContain("mcp:");
   expect(out).toContain("operations: backend=jail");
+  expect(out).toContain("mcp sandbox: use .mcp.json with ai-jail -- hx mcp");
+  expect(out).toContain("mcp mounts:");
+  expect(out).toContain("mcp network:");
 });
 
 test("hx doctor mostra observabilidade e cota", async () => {

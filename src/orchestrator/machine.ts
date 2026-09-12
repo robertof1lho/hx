@@ -28,6 +28,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { runWorker } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
@@ -275,6 +276,21 @@ export class Orchestrator {
           extraContext: opts.extraContext ?? (state.data.context as string),
         });
       },
+      worker: (name, task, opts = {}) =>
+        runWorker(
+          name,
+          { task, grant: opts.grant },
+          {
+            root: this.cfg.projectRoot,
+            ops,
+            log: this.log,
+            profiles: this.profiles,
+            skills: this.skills,
+            skillsTools: this.skillsToolsList,
+            runnerFor: (profile) => this.runnerFor(profile),
+            extraContext: state.data.context as string,
+          },
+        ),
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);
@@ -321,6 +337,21 @@ export class Orchestrator {
           extraContext: opts.extraContext ?? (state.data.context as string),
         });
       },
+      worker: (name, task, opts = {}) =>
+        runWorker(
+          name,
+          { task, grant: opts.grant },
+          {
+            root: this.cfg.projectRoot,
+            ops,
+            log: this.log,
+            profiles: this.profiles,
+            skills: this.skills,
+            skillsTools: this.skillsToolsList,
+            runnerFor: (profile) => this.runnerFor(profile),
+            extraContext: state.data.context as string,
+          },
+        ),
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);

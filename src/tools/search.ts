@@ -26,7 +26,8 @@ function fnmatchToRegex(glob: string): RegExp {
 
 async function listAllFiles(sandbox: Sandbox): Promise<string[]> {
   const exclude = EXCLUDE_DIRS.map((d) => `-not -path './${d}/*'`).join(" ");
-  const cmd = `find . -type f ${exclude} 2>/dev/null | sed 's|^\\./||'`;
+  const roots = sandbox.searchRoots().map(shQuote).join(" ");
+  const cmd = `find ${roots} -type f ${exclude} 2>/dev/null | sed 's|^\\./||'`;
   const r = await sandbox.ops.run(cmd, LIST_TIMEOUT);
   return r.stdout.split("\n").filter(Boolean);
 }
@@ -36,9 +37,10 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     const pattern = String(args.pattern ?? "");
     const glob = typeof args.glob === "string" ? args.glob : "*";
     const exclude = EXCLUDE_DIRS.map((d) => `--exclude-dir=${d}`).join(" ");
+    const roots = sandbox.searchRoots().map(shQuote).join(" ");
     const cmd =
       `grep -rnE ${exclude} --include=${shQuote(glob)} ` +
-      `-e ${shQuote(pattern)} . 2>/dev/null | head -n ${MAX_HITS}`;
+      `-e ${shQuote(pattern)} ${roots} 2>/dev/null | head -n ${MAX_HITS}`;
     const r = await sandbox.ops.run(cmd, LIST_TIMEOUT);
     if (r.exitCode !== 0 && r.exitCode !== 1) {
       return `ERRO: ${r.stderr.trim() || "grep falhou"}`;

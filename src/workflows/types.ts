@@ -5,6 +5,7 @@ import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ValidationReport } from "../validation/gates.ts";
+import type { WorkerGrant } from "../workers/capabilities.ts";
 
 export interface PhaseResult {
   ok: boolean;
@@ -43,6 +44,7 @@ export interface Ctx {
     task: string,
     opts?: { extraContext?: string; fraction?: number; budget?: Budget; model?: string | null },
   ): Promise<AgentResult>;
+  worker(name: string, task: string, opts?: { grant?: WorkerGrant }): Promise<AgentResult>;
   gates(): Promise<ValidationReport>;
   sh(cmd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readonly state: RunState;

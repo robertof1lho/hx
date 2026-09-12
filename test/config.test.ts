@@ -20,6 +20,7 @@ test("defaults quando o toml é mínimo", async () => {
   expect(cfg.reviewEnabled).toBe(true);
   expect(cfg.workflowsEnabled).toBe(true);
   expect(cfg.workflowsDir).toBe(`${cfg.projectRoot}/.ai/workflows`);
+  expect(cfg.mcp).toEqual({ maxSessionUsd: 5, maxSessionTokens: 0, maxWorkflowCalls: 40 });
 });
 
 test("lê [llm], [prices], [quota], [budget], [[validation.gates]]", async () => {
