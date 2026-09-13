@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -21,6 +21,15 @@ function projeto(): string {
   );
   return d;
 }
+
+test("exemplo MCP encapsula hx mcp em ai-jail", () => {
+  const example = JSON.parse(readFileSync(join(import.meta.dir, "..", ".mcp.json"), "utf8"));
+  expect(example).toEqual({
+    mcpServers: {
+      hx: { command: "ai-jail", args: ["--", "hx", "mcp"], cwd: "." },
+    },
+  });
+});
 
 test("hx check roda os portões e devolve 0 se verdes", async () => {
   const dir = projeto();
