@@ -20,6 +20,18 @@ export interface PhaseHistoryEntry {
   reason: string;
 }
 
+export interface WorkerStateEntry {
+  workerId: string;
+  name: string;
+  task: string;
+  status: "running" | "completed" | "failed";
+  attempt: number;
+  outcome?: string;
+  cause?: string;
+  startedAt: number;
+  completedAt?: number;
+}
+
 export interface RunState {
   runId: string;
   phase: string;
@@ -28,6 +40,7 @@ export interface RunState {
   escalations: number;
   artifacts: Record<string, string>;
   data: Record<string, unknown>;
+  workers: Record<string, WorkerStateEntry>;
 }
 
 export interface Ctx {

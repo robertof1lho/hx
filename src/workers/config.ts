@@ -15,6 +15,7 @@ interface RawWorkerPolicy {
   mounts?: string[];
   env_allowlist?: string[];
   max_iterations?: number;
+  max_retries?: number;
   budget?: Record<string, number>;
 }
 
@@ -35,6 +36,7 @@ export interface WorkerPolicy {
   mounts: string[];
   envAllowlist: string[];
   maxIterations: number;
+  maxRetries: number;
   budget: Record<string, number>;
 }
 
@@ -68,6 +70,7 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   const mounts = raw.mounts ?? [];
   const envAllowlist = raw.env_allowlist ?? [];
   const maxIterations = raw.max_iterations ?? vanilla.capabilities.maxIterations;
+  const maxRetries = raw.max_retries ?? 0;
 
   assertPaths("read_paths", readPaths, vanilla.capabilities.allowReadPaths);
   assertPaths("write_paths", writePaths, vanilla.capabilities.allowWritePaths);
@@ -84,6 +87,9 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   ) {
     throw new Error(`max_iterations amplia ou invalida o teto do perfil vanilla: ${maxIterations}`);
   }
+  if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 1) {
+    throw new Error(`max_retries deve ser 0 ou 1: ${maxRetries}`);
+  }
 
   return {
     name,
@@ -98,6 +104,7 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     mounts,
     envAllowlist,
     maxIterations,
+    maxRetries,
     budget: raw.budget ?? {},
   };
 }

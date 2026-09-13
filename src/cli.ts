@@ -10,9 +10,14 @@ import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { loadWorkerPolicies } from "./workers/config.ts";
 
-const [, , cmd, ...rest] = process.argv;
+const args = process.argv.slice(2);
+const rootIndex = args.indexOf("--root");
+const root = rootIndex >= 0 ? args[rootIndex + 1] : ".";
+const commandArgs =
+  rootIndex >= 0 ? [...args.slice(0, rootIndex), ...args.slice(rootIndex + 2)] : args;
+const [cmd, ...rest] = commandArgs;
 
-const VALUE_FLAGS = new Set(["--root", "--budget-usd"]);
+const VALUE_FLAGS = new Set(["--budget-usd"]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
@@ -32,8 +37,6 @@ function positional(): string | undefined {
   }
   return undefined;
 }
-
-const root = flag("--root") ?? ".";
 
 if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));

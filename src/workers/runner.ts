@@ -1,7 +1,9 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { Runner } from "../kernel/runners.ts";
+import { JailOperations } from "../operations/jail.ts";
 import type { Operations } from "../operations/local.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
@@ -128,6 +130,22 @@ function responseTool(workerId: string, sandbox: Sandbox, log: EventLog): Tool {
   };
 }
 
+function isTransientError(error: unknown): boolean {
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    return (
+      msg.includes("timeout") ||
+      msg.includes("econnreset") ||
+      msg.includes("etimedout") ||
+      msg.includes("econnrefused") ||
+      msg.includes("temporary failure") ||
+      msg.includes("service unavailable") ||
+      msg.includes("rate limit")
+    );
+  }
+  return false;
+}
+
 export async function runWorker(
   name: string,
   options: WorkerRunOptions,
@@ -141,7 +159,21 @@ export async function runWorker(
   const profileBase = deps.profiles[name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
   if (!profileBase) throw new Error(`perfil de agente ausente para worker '${name}'`);
   const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
-  const sandbox = new Sandbox(deps.ops, {
+  if (deps.ops instanceof JailOperations && capability.network.length > 0) {
+    throw new Error(
+      `rede solicitada para worker '${name}', mas ai-jail só suporta --network irrestrito`,
+    );
+  }
+  const workerOps =
+    deps.ops instanceof JailOperations
+      ? deps.ops.forWorker({
+          readPaths: capability.readPaths,
+          writePaths: capability.writePaths,
+          mounts: capability.mounts,
+          envAllowlist: capability.envAllowlist,
+        })
+      : deps.ops;
+  const sandbox = new Sandbox(workerOps, {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,
   });
@@ -156,6 +188,8 @@ export async function runWorker(
   const registry = tools.subset(names);
   deps.log.emit("worker_spawned", {
     workerId,
+    name,
+    task: options.task,
     profile: capability.profile,
     phase: "worker",
     capabilitySummary: {
@@ -165,36 +199,54 @@ export async function runWorker(
     },
     grantSummary: options.grant ?? {},
   });
-  deps.log.emit("worker_started", {
-    workerId,
-    profile: capability.profile,
-    phase: "worker",
-    runtime: profile.runtime,
-    attempt: 1,
-  });
-  try {
-    const result = await deps
-      .runnerFor(profile)
-      .run(profile, registry, options.task, { extraContext: deps.extraContext });
-    deps.log.emit("worker_completed", {
+  const maxAttempts = Math.min(policy.maxRetries + 1, 2);
+  let lastError: Error | null = null;
+  const startedAt = Date.now();
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    deps.log.emit("worker_started", {
       workerId,
       profile: capability.profile,
       phase: "worker",
-      outcome: result.reason,
-      spend: {},
-      iterations: result.iterations,
+      runtime: profile.runtime,
+      attempt,
     });
-    return result;
-  } catch (error) {
-    const cause = error instanceof Error ? error.message : String(error);
-    deps.log.emit("worker_failed", {
-      workerId,
-      profile: capability.profile,
-      phase: "worker",
-      cause,
-      attempt: 1,
-      retryable: false,
-    });
-    throw error;
+    try {
+      const result = await deps
+        .runnerFor(profile)
+        .run(profile, registry, options.task, { extraContext: deps.extraContext });
+      deps.log.emit("worker_completed", {
+        workerId,
+        profile: capability.profile,
+        phase: "worker",
+        outcome: result.reason,
+        spend: {},
+        iterations: result.iterations,
+        attempt,
+      });
+      return result;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      const cause = lastError.message;
+      const retryable = isTransientError(lastError);
+      deps.log.emit("worker_failed", {
+        workerId,
+        profile: capability.profile,
+        phase: "worker",
+        cause,
+        attempt,
+        retryable,
+      });
+      if (attempt === maxAttempts || !retryable) {
+        break;
+      }
+      deps.log.emit("worker_retry_scheduled", {
+        workerId,
+        profile: capability.profile,
+        phase: "worker",
+        attempt: attempt + 1,
+        reason: cause,
+      });
+    }
   }
+  throw lastError;
 }

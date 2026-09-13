@@ -1,22 +1,51 @@
 // Backend local isolado via `ai-jail`. Diferente do container/SSH, `root` continua
 // sendo caminho no host: cada operação abre um processo separado dentro do jail.
+import { resolve } from "node:path";
 import type { Operations, RunResult } from "./local.ts";
 import { shQuote } from "./ssh.ts";
+
+export interface JailCapabilities {
+  readPaths: string[];
+  writePaths: string[];
+  mounts: string[];
+  envAllowlist: string[];
+}
+
+function mountPath(root: string, path: string): string {
+  const prefix = path.split("*")[0]?.replace(/\/$/, "") || ".";
+  return resolve(root, prefix);
+}
 
 export class JailOperations implements Operations {
   readonly root: string;
   private readonly timeoutS: number;
+  private readonly capabilities?: JailCapabilities;
 
-  constructor(root: string, timeoutS = 30) {
+  constructor(root: string, timeoutS = 30, capabilities?: JailCapabilities) {
     this.root = root;
     this.timeoutS = timeoutS;
+    this.capabilities = capabilities;
+  }
+
+  forWorker(capabilities: JailCapabilities): JailOperations {
+    return new JailOperations(this.root, this.timeoutS, capabilities);
   }
 
   // --- Construção de comando: pura, pública, testável sem ai-jail. ---
 
   // argv do processo local (`ai-jail -- sh -c <cmd>`).
   jailArgv(command: string): string[] {
-    return ["ai-jail", "--", "sh", "-c", command];
+    const args = ["ai-jail"];
+    if (this.capabilities) {
+      args.push("--lockdown", "--no-network", "--no-inherit-env");
+      for (const path of this.capabilities.readPaths)
+        args.push("--map", mountPath(this.root, path));
+      for (const path of this.capabilities.writePaths)
+        args.push("--rw-map", mountPath(this.root, path));
+      for (const mount of this.capabilities.mounts) args.push("--map", mount);
+      for (const name of this.capabilities.envAllowlist) args.push("--env", name);
+    }
+    return [...args, "--", "sh", "-c", command];
   }
 
   // O comando exato que `run()` roda dentro do jail.

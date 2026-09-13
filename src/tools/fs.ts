@@ -31,7 +31,10 @@ export class Sandbox {
   private readonly readPaths: string[] | undefined;
   private readonly writePaths: string[] | undefined;
 
-  constructor(rootOrOps: string | Operations, scope: { readPaths?: string[]; writePaths?: string[] } = {}) {
+  constructor(
+    rootOrOps: string | Operations,
+    scope: { readPaths?: string[]; writePaths?: string[] } = {},
+  ) {
     this.ops = isOperations(rootOrOps) ? rootOrOps : new LocalOperations(String(rootOrOps));
     this.root = this.ops.root;
     this.readPaths = scope.readPaths;
@@ -52,7 +55,11 @@ export class Sandbox {
 
   searchRoots(): string[] {
     if (!this.readPaths) return ["."];
-    return [...new Set(this.readPaths.map((path) => path.endsWith("/**") ? path.slice(0, -3) || "." : path))];
+    return [
+      ...new Set(
+        this.readPaths.map((path) => (path.endsWith("/**") ? path.slice(0, -3) || "." : path)),
+      ),
+    ];
   }
 
   resolve(rel: string, access: "read" | "write" = "read"): string {

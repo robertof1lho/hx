@@ -102,9 +102,8 @@ test("hx sem subcomando entra na TUI (sem TTY: sai limpo, código 0) ", async ()
   proc.stdin.end(); // EOF imediato → Ink encerra
   const code = await proc.exited;
   const out = `${await new Response(proc.stdout).text()}${await new Response(proc.stderr).text()}`;
-  // ou entrou na TUI ("modo interativo"), ou degradou pedindo ink — nunca "uso: hx run | check | doctor"
   expect(out).not.toContain("uso: hx run | check | doctor");
-  expect(code === 0 || out.includes("bun add react ink")).toBe(true);
+  expect(code).toBe(0);
 });
 
 test("hx --headless '<tarefa>' roda o caminho headless (proxy inválido → halted_llm_error)", async () => {

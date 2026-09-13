@@ -297,6 +297,7 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
+    this.registerWorkerStateTracking(state);
     return runWorkflow(this.workflows.get(name), ctx, {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
@@ -358,6 +359,7 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
+    this.registerWorkerStateTracking(state);
     const result = await runWorkflow(workflow, ctx, {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
@@ -628,6 +630,47 @@ export class Orchestrator {
       JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
       "utf8",
     );
+  }
+
+  private registerWorkerStateTracking(st: WorkflowRunState): void {
+    if (!("subscribe" in this.log) || typeof this.log.subscribe !== "function") return;
+    this.log.subscribe((rec: Record<string, unknown>) => {
+      if (rec.kind === "worker_spawned") {
+        const workerId = rec.workerId as string;
+        st.workers[workerId] = {
+          workerId,
+          name: rec.name as string,
+          task: rec.task as string,
+          status: "running",
+          attempt: 0,
+          startedAt: Date.now(),
+        };
+      } else if (rec.kind === "worker_started") {
+        const workerId = rec.workerId as string;
+        const entry = st.workers[workerId];
+        if (entry) {
+          entry.attempt = rec.attempt as number;
+          entry.status = "running";
+        }
+      } else if (rec.kind === "worker_completed") {
+        const workerId = rec.workerId as string;
+        const entry = st.workers[workerId];
+        if (entry) {
+          entry.status = "completed";
+          entry.outcome = rec.outcome as string;
+          entry.completedAt = Date.now();
+        }
+      } else if (rec.kind === "worker_failed") {
+        const workerId = rec.workerId as string;
+        const entry = st.workers[workerId];
+        if (entry) {
+          entry.status = "failed";
+          entry.cause = rec.cause as string;
+          entry.completedAt = Date.now();
+        }
+      }
+      this.checkpointWorkflow(st);
+    });
   }
 
   private checkpoint(st: RunState): void {

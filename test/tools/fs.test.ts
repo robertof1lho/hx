@@ -36,7 +36,9 @@ test("sandbox restringe leitura e escrita aos grants", async () => {
   const read = tools.find((t) => t.name === "read_file")!;
   const write = tools.find((t) => t.name === "write_file")!;
   expect(() => read.fn({ path: "fora.txt" })).toThrow("caminho não concedido para read");
-  expect(() => write.fn({ path: "fora.txt", content: "x" })).toThrow("caminho não concedido para write");
+  expect(() => write.fn({ path: "fora.txt", content: "x" })).toThrow(
+    "caminho não concedido para write",
+  );
   expect(await write.fn({ path: "src/novo.ts", content: "export {};" })).toMatch(/^ok:/);
 });
 
