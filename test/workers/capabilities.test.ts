@@ -15,6 +15,7 @@ const policy: WorkerPolicy = {
   mounts: [],
   envAllowlist: [],
   maxIterations: 12,
+  maxRetries: 0,
   budget: { usd: 5 },
 };
 
@@ -58,5 +59,7 @@ test("resolveWorkerCapabilities rejeita grant que amplia política", () => {
 });
 
 test("resolveWorkerCapabilities falha com interseção vazia de ferramentas", () => {
-  expect(() => resolveWorkerCapabilities(policy, { tools: [] })).toThrow("interseção vazia de tools");
+  expect(() => resolveWorkerCapabilities(policy, { tools: [] })).toThrow(
+    "interseção vazia de tools",
+  );
 });

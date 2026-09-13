@@ -62,6 +62,7 @@ export function createRunState(runId: string, initial: string): RunState {
     escalations: 0,
     artifacts: {},
     data: {},
+    workers: {},
   };
 }
 

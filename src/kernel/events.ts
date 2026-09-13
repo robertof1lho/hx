@@ -10,6 +10,7 @@ export class EventLog {
   readonly path: string;
   echo: boolean;
   subscribers: EventSubscriber[];
+  private sequence = 0;
 
   constructor(runDir: string, opts: { echo?: boolean; subscribers?: EventSubscriber[] } = {}) {
     this.runDir = runDir;
@@ -21,9 +22,11 @@ export class EventLog {
   }
 
   emit(kind: string, fields: Record<string, unknown> = {}): void {
+    this.sequence += 1;
     const rec: Record<string, unknown> = {
       ts: Math.round(Date.now() / 10) / 100,
       runId: this.runId,
+      seq: this.sequence,
       kind,
       ...fields,
     };

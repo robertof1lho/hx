@@ -55,7 +55,10 @@ function intersectList(policy: string[], vanilla: string[]): string[] {
   return policy.filter((value) => vanilla.includes(value));
 }
 
-function restrictBudget(policy: Record<string, number>, grant?: Record<string, number>): Record<string, number> {
+function restrictBudget(
+  policy: Record<string, number>,
+  grant?: Record<string, number>,
+): Record<string, number> {
   if (!grant) return policy;
   const result: Record<string, number> = {};
   for (const [name, value] of Object.entries(grant)) {
@@ -68,7 +71,10 @@ function restrictBudget(policy: Record<string, number>, grant?: Record<string, n
   return result;
 }
 
-export function resolveWorkerCapabilities(policy: WorkerPolicy, grant: WorkerGrant = {}): EffectiveWorkerCapabilities {
+export function resolveWorkerCapabilities(
+  policy: WorkerPolicy,
+  grant: WorkerGrant = {},
+): EffectiveWorkerCapabilities {
   if (!policy.enabled) throw new Error(`worker desabilitado pela política: ${policy.name}`);
   const vanilla = VANILLA_WORKER_PROFILES[policy.base];
   if (!vanilla) throw new Error(`perfil vanilla desconhecido: ${policy.base}`);
@@ -77,15 +83,31 @@ export function resolveWorkerCapabilities(policy: WorkerPolicy, grant: WorkerGra
     profile: policy.base,
     readPaths: restrictPaths("read_paths", policy.readPaths, grant.readPaths),
     writePaths: restrictPaths("write_paths", policy.writePaths, grant.writePaths),
-    tools: restrictList("tools", intersectList(policy.tools, vanilla.capabilities.tools), grant.tools),
+    tools: restrictList(
+      "tools",
+      intersectList(policy.tools, vanilla.capabilities.tools),
+      grant.tools,
+    ),
     allowCommands: restrictList(
       "allow_commands",
       intersectList(policy.allowCommands, vanilla.capabilities.allowCommands),
       grant.allowCommands,
     ),
-    skills: restrictList("skills", intersectList(policy.skills, vanilla.capabilities.skills), grant.skills),
-    network: restrictList("network", intersectList(policy.network, vanilla.capabilities.network), grant.network),
-    mounts: restrictList("mounts", intersectList(policy.mounts, vanilla.capabilities.mounts), grant.mounts),
+    skills: restrictList(
+      "skills",
+      intersectList(policy.skills, vanilla.capabilities.skills),
+      grant.skills,
+    ),
+    network: restrictList(
+      "network",
+      intersectList(policy.network, vanilla.capabilities.network),
+      grant.network,
+    ),
+    mounts: restrictList(
+      "mounts",
+      intersectList(policy.mounts, vanilla.capabilities.mounts),
+      grant.mounts,
+    ),
     envAllowlist: restrictList(
       "env_allowlist",
       intersectList(policy.envAllowlist, vanilla.capabilities.envAllowlist),
@@ -99,8 +121,11 @@ export function resolveWorkerCapabilities(policy: WorkerPolicy, grant: WorkerGra
     budget: restrictBudget(policy.budget, grant.budget),
   };
   if (effective.maxIterations < 1 || effective.maxIterations > vanilla.capabilities.maxIterations) {
-    throw new Error(`max_iterations do grant invalida o teto do perfil vanilla: ${effective.maxIterations}`);
+    throw new Error(
+      `max_iterations do grant invalida o teto do perfil vanilla: ${effective.maxIterations}`,
+    );
   }
-  if (effective.tools.length === 0) throw new Error(`interseção vazia de tools para worker: ${policy.name}`);
+  if (effective.tools.length === 0)
+    throw new Error(`interseção vazia de tools para worker: ${policy.name}`);
   return effective;
 }

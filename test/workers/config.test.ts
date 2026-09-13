@@ -40,6 +40,7 @@ max_iterations = 12
     mounts: [],
     envAllowlist: [],
     maxIterations: 12,
+    maxRetries: 0,
     budget: {},
   });
 });
