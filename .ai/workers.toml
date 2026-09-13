@@ -1,0 +1,54 @@
+# Catálogo de workers: cada papel é um subconjunto de um perfil vanilla.
+
+[workers.reader]
+base = "reader"
+enabled = true
+read_paths = ["src/**", "test/**", "docs/**", "README.md"]
+tools = ["read_file", "list_dir", "grep", "find_files"]
+max_iterations = 5
+
+[workers.researcher]
+base = "researcher"
+enabled = true
+read_paths = ["src/**", "test/**", "docs/**", "README.md"]
+tools = ["read_file", "list_dir", "grep", "find_files", "skill_open"]
+skills = ["pesquisa-com-evidencias"]
+network = ["loopback:8317"]
+max_iterations = 10
+
+[workers.code-writer]
+base = "code-writer"
+enabled = true
+read_paths = ["src/**", "test/**", "docs/**"]
+write_paths = ["src/**", "test/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "run_command", "skill_open"]
+allow_commands = ["bun test", "bun run tsc --noEmit", "bun run lint"]
+skills = ["tdd"]
+network = ["loopback:8317"]
+max_iterations = 20
+
+[workers.test-runner]
+base = "test-runner"
+enabled = true
+read_paths = ["src/**", "test/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "run_command"]
+allow_commands = ["bun test", "bun run tsc --noEmit", "bun run lint"]
+max_iterations = 10
+
+[workers.reviewer]
+base = "reviewer"
+enabled = true
+read_paths = ["src/**", "test/**", "docs/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "run_command", "skill_open"]
+allow_commands = ["git diff", "bun test"]
+skills = ["revisao-dois-eixos"]
+network = ["loopback:8317"]
+max_iterations = 10
+
+[workers.configurator]
+base = "code-writer"
+enabled = true
+read_paths = [".ai/**"]
+write_paths = [".ai/**"]
+tools = ["read_file", "write_file", "edit_file"]
+max_iterations = 5
