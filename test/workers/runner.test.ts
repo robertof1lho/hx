@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
+import { JailOperations } from "../../src/operations/jail.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import type { ToolRegistry } from "../../src/tools/registry.ts";
 import { runWorker } from "../../src/workers/runner.ts";
@@ -87,4 +88,34 @@ test("runWorker media resposta permitida e nega escalonamento", async () => {
   expect(events).toContain('"kind":"orchestrator_message_responded"');
   expect(events).toContain('"kind":"worker_capability_denied"');
   expect(events).toContain('"kind":"worker_completed"');
+});
+
+test("runWorker falha fechado quando a política pede rede não representável pelo ai-jail", async () => {
+  const { root, log } = setup();
+  writeFileSync(
+    join(root, ".ai", "workers.toml"),
+    `
+[workers.researcher]
+base = "researcher"
+read_paths = ["src/**"]
+tools = ["read_file"]
+network = ["loopback:8317"]
+`,
+  );
+  await expect(
+    runWorker(
+      "researcher",
+      { task: "x" },
+      {
+        root,
+        ops: new JailOperations(root),
+        log,
+        profiles: { main: profile },
+        skills: {},
+        skillsTools: [],
+        extraContext: "",
+        runnerFor: () => ({ run: async () => profile as never }),
+      },
+    ),
+  ).rejects.toThrow(/só suporta --network irrestrito/);
 });

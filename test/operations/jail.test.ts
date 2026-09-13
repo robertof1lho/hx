@@ -26,6 +26,39 @@ test("JailOperations encapsula cwd e escrita em comandos verificáveis", () => {
   expect(ops.writeJailedCmd("/app/a/b.txt")).toBe("mkdir -p '/app/a' && cat > '/app/a/b.txt'");
 });
 
+test("JailOperations limita o jail aos mounts e ambiente efetivos do worker", () => {
+  const ops = new JailOperations("/app").forWorker({
+    readPaths: ["src/**", "docs/**"],
+    writePaths: ["src/**", "test/unit/**"],
+    mounts: ["/opt/toolchain"],
+    envAllowlist: ["CI", "API_BASE"],
+  });
+  expect(ops.jailArgv("bun test")).toEqual([
+    "ai-jail",
+    "--lockdown",
+    "--no-network",
+    "--no-inherit-env",
+    "--map",
+    "/app/src",
+    "--map",
+    "/app/docs",
+    "--rw-map",
+    "/app/src",
+    "--rw-map",
+    "/app/test/unit",
+    "--map",
+    "/opt/toolchain",
+    "--env",
+    "CI",
+    "--env",
+    "API_BASE",
+    "--",
+    "sh",
+    "-c",
+    "bun test",
+  ]);
+});
+
 test("JailOperations propaga falha nas operações que exigem sucesso", () => {
   const ops = new FailingJail("/app");
   expect(() => ops.readText("/app/x")).toThrow(/jail falhou/);

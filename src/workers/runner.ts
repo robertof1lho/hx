@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { Runner } from "../kernel/runners.ts";
+import { JailOperations } from "../operations/jail.ts";
 import type { Operations } from "../operations/local.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
@@ -141,7 +142,21 @@ export async function runWorker(
   const profileBase = deps.profiles[name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
   if (!profileBase) throw new Error(`perfil de agente ausente para worker '${name}'`);
   const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
-  const sandbox = new Sandbox(deps.ops, {
+  if (deps.ops instanceof JailOperations && capability.network.length > 0) {
+    throw new Error(
+      `rede solicitada para worker '${name}', mas ai-jail só suporta --network irrestrito`,
+    );
+  }
+  const workerOps =
+    deps.ops instanceof JailOperations
+      ? deps.ops.forWorker({
+          readPaths: capability.readPaths,
+          writePaths: capability.writePaths,
+          mounts: capability.mounts,
+          envAllowlist: capability.envAllowlist,
+        })
+      : deps.ops;
+  const sandbox = new Sandbox(workerOps, {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,
   });
