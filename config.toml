@@ -101,7 +101,7 @@ max_workflow_calls = 40
 # Exportador de observabilidade (ADR-0011). Desligado por padrão — o núcleo roda
 # offline. Ligar exige: pip install -e ".[observability]" e as env vars LANGFUSE_*.
 [observability]
-enabled        = false
+enabled        = true
 provider       = "langfuse"
 host_env       = "LANGFUSE_HOST"
 public_key_env = "LANGFUSE_PUBLIC_KEY"

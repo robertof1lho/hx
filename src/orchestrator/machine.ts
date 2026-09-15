@@ -80,6 +80,7 @@ export class Orchestrator {
   registry: ToolRegistry;
   workflows: WorkflowRegistry;
   private skillsToolsList: Tool[] = [];
+  exporter?: { waitForPending(): Promise<void> };
 
   constructor(
     cfg: Config,
@@ -122,8 +123,10 @@ export class Orchestrator {
     opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
   ): Promise<Orchestrator> {
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
+    let langfuseExporter: { subscriber: EventSubscriber; waitForPending(): Promise<void> } | undefined;
     if (cfg.observability.enabled) {
-      subscribers.push((await LangfuseExporter.fromConfig(cfg)).subscriber);
+      langfuseExporter = await LangfuseExporter.fromConfig(cfg);
+      subscribers.push(langfuseExporter.subscriber);
     }
     if (cfg.memory.enabled) {
       const client = new MemoryHttpClient(cfg.memory.url, process.env[cfg.memory.tokenEnv] ?? "");
@@ -131,6 +134,9 @@ export class Orchestrator {
     }
     const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
     const orchestrator = new Orchestrator(cfg, { ...opts, subscribers, hooks });
+    if (langfuseExporter) {
+      orchestrator.exporter = langfuseExporter;
+    }
     await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
     return orchestrator;
   }
