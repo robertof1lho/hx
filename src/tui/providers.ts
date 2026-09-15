@@ -305,6 +305,7 @@ export class AiUsagebarProvider implements UsageProvider {
       const proc = Bun.spawn(["ai-usagebar", "usage", "--json"], {
         stdout: "pipe",
         stderr: "ignore",
+        env: process.env,
       });
       timer = setTimeout(() => proc.kill(), 8_000);
       const text = await new Response(proc.stdout).text();
