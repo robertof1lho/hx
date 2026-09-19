@@ -16,6 +16,8 @@ export interface LangfuseTrace {
   generation(a: {
     name: string;
     model: string;
+    input?: unknown;
+    output?: unknown;
     usage: { input: number; output: number };
     metadata?: unknown;
   }): void;
@@ -25,7 +27,7 @@ export interface LangfuseTrace {
 export interface LangfuseClient {
   trace(a: { name: string; input?: unknown; metadata?: unknown }): LangfuseTrace;
   flush(): void | Promise<void>;
-  flushAsync?(): Promise<void>;  // SDK v3 has this async variant
+  flushAsync?(): Promise<void>; // SDK v3 has this async variant
 }
 
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
@@ -34,6 +36,7 @@ export class LangfuseExporter {
   private readonly client: LangfuseClient;
   private readonly runName: string;
   private readonly traces = new Map<string, LangfuseTrace>();
+  private readonly recordedErrors = new Set<string>();
   private pendingFlushes: Promise<void>[] = [];
 
   constructor(client: LangfuseClient, runName = "hx") {
@@ -47,7 +50,9 @@ export class LangfuseExporter {
       console.error("[LangfuseExporter] waitForPending: nenhum flush pendente");
       return;
     }
-    console.error(`[LangfuseExporter] waitForPending: aguardando ${this.pendingFlushes.length} flushes...`);
+    console.error(
+      `[LangfuseExporter] waitForPending: aguardando ${this.pendingFlushes.length} flushes...`,
+    );
     const results = await Promise.allSettled(this.pendingFlushes);
     console.error(
       `[LangfuseExporter] waitForPending: ${results.filter((r) => r.status === "fulfilled").length}/${results.length} flushes completados`,
@@ -69,12 +74,28 @@ export class LangfuseExporter {
         console.error(`[LangfuseExporter] llm_call for unknown runId=${runId}, skipping`);
         return;
       }
-      console.error(`[LangfuseExporter] llm_call for runId=${runId}, agent=${rec.agent}, iteration=${rec.iteration}`);
+      console.error(
+        `[LangfuseExporter] llm_call for runId=${runId}, agent=${rec.agent}, iteration=${rec.iteration}`,
+      );
       trace.generation({
         name: `${String(rec.agent)}#${String(rec.iteration)}`,
         model: String(rec.model ?? ""),
+        input: rec.input,
+        output: rec.output,
         usage: { input: num(rec.inTokens), output: num(rec.outTokens) },
         metadata: { usdEstimado: num(rec.usd) },
+      });
+    } else if (kind === "llm_error") {
+      const trace = this.traces.get(runId);
+      if (!trace || this.recordedErrors.has(runId)) return;
+      this.recordedErrors.add(runId);
+      trace.generation({
+        name: `${String(rec.agent ?? "llm")}#${String(rec.iteration ?? "error")}`,
+        model: String(rec.model ?? ""),
+        input: rec.input,
+        output: { error: rec.message },
+        usage: { input: 0, output: 0 },
+        metadata: { error: true, usdEstimado: 0 },
       });
     } else if (kind === "run_end" || kind === "agentic_run_end") {
       const trace = this.traces.get(runId);
@@ -84,16 +105,21 @@ export class LangfuseExporter {
         console.error(`[LangfuseExporter] trace updated with outcome=${rec.outcome}`);
       }
       this.traces.delete(runId);
+      this.recordedErrors.delete(runId);
       // Flush events — use flushAsync() if available (SDK v3+), otherwise flush()
       console.error("[LangfuseExporter] calling flush...");
-      const flushFn = (this.client as any).flushAsync ?? this.client.flush;
+      const clientWithFlushAsync = this.client as LangfuseClient & { flushAsync?(): Promise<void> };
+      const flushFn = clientWithFlushAsync.flushAsync ?? this.client.flush;
       console.error(`[LangfuseExporter] flush function available: ${flushFn.name}`);
       const flushPromise = Promise.resolve(flushFn.call(this.client))
         .then((result) => {
           console.error("[LangfuseExporter] flush succeeded, result:", result);
         })
         .catch((err) => {
-          console.error("[LangfuseExporter] flush error:", err instanceof Error ? err.message : String(err));
+          console.error(
+            "[LangfuseExporter] flush error:",
+            err instanceof Error ? err.message : String(err),
+          );
         });
       this.pendingFlushes.push(flushPromise);
     }
