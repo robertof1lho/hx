@@ -162,8 +162,9 @@ if (cmd === "mcp") {
   const summary = rest.includes("--agentic") ? await orch.runAgentic(task) : await orch.run(task);
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   // Wait for observability exporters to flush before exiting
-  if ((orch as any).exporter?.waitForPending) {
-    await (orch as any).exporter.waitForPending();
+  const orchWithExporter = orch as { exporter?: { waitForPending(): Promise<void> } };
+  if (orchWithExporter.exporter?.waitForPending) {
+    await orchWithExporter.exporter.waitForPending();
   }
   process.exit(summary.outcome === "completed" ? 0 : 1);
 } else {
