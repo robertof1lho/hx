@@ -123,7 +123,9 @@ export class Orchestrator {
     opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
   ): Promise<Orchestrator> {
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
-    let langfuseExporter: { subscriber: EventSubscriber; waitForPending(): Promise<void> } | undefined;
+    let langfuseExporter:
+      | { subscriber: EventSubscriber; waitForPending(): Promise<void> }
+      | undefined;
     if (cfg.observability.enabled) {
       langfuseExporter = await LangfuseExporter.fromConfig(cfg);
       subscribers.push(langfuseExporter.subscriber);
