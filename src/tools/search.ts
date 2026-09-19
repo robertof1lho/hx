@@ -5,8 +5,15 @@ import type { Sandbox } from "./fs.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_HITS = 60;
+// Uma única linha de log/JSON pode ter dezenas de KB (ex.: .ai/runs/*/events.jsonl
+// grava o `input` completo de cada llm_call). MAX_LINE_CHARS corta cada hit
+// individualmente; MAX_RESULT_CHARS capa o total, mesmo com poucas linhas.
+// Ver incidente: grep sem exclude de .ai/runs devolveu 1.67MB e estourou o
+// próximo llm_call (halted_llm_error, run 20260916T000755-e0ecc2).
+const MAX_LINE_CHARS = 500;
+const MAX_RESULT_CHARS = 20_000;
 const LIST_TIMEOUT = 30;
-const EXCLUDE_DIRS = [".git", "__pycache__", ".venv", "node_modules"];
+const EXCLUDE_DIRS = [".git", "__pycache__", ".venv", "node_modules", ".ai"];
 
 function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
@@ -46,7 +53,18 @@ export function searchTools(sandbox: Sandbox): Tool[] {
       return `ERRO: ${r.stderr.trim() || "grep falhou"}`;
     }
     const out = r.stdout.trim();
-    return (out ? out.replace("./", "") : "") || "(nenhuma ocorrência)";
+    if (!out) return "(nenhuma ocorrência)";
+    // Corta cada linha individualmente (uma linha de log/JSON pode ter
+    // dezenas de KB) e depois capa o total, mesmo que reste poucas linhas.
+    const lines = out
+      .replace("./", "")
+      .split("\n")
+      .map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l));
+    let result = lines.join("\n");
+    if (result.length > MAX_RESULT_CHARS) {
+      result = `${result.slice(0, MAX_RESULT_CHARS)}\n…(resultado truncado, ${result.length} chars no total)`;
+    }
+    return result;
   };
 
   const findFiles = async (args: Record<string, unknown>): Promise<string> => {
