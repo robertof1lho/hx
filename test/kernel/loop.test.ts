@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { AgentLoop } from "../../src/kernel/loop.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 
@@ -49,6 +49,33 @@ test("encerra quando o modelo devolve texto sem tool call", async () => {
   expect(r.ok).toBe(true);
   expect(r.output).toBe("pronto");
   expect(r.reason).toBe("completed");
+});
+
+test("LLMError emite contexto da chamada antes de propagar", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const llm = {
+    async complete() {
+      throw new LLMError("rate limit");
+    },
+  };
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+
+  await expect(loop.run(profile(), new ToolRegistry(), "faça")).rejects.toThrow("rate limit");
+  expect(seen.find((event) => event.kind === "llm_error")).toMatchObject({
+    agent: "t",
+    iteration: 1,
+    model: null,
+    message: "rate limit",
+    input: [
+      { role: "system", content: "s" },
+      { role: "user", content: "faça" },
+    ],
+  });
 });
 
 test("erro de ferramenta vira texto, nao derruba o loop", async () => {
@@ -435,6 +462,60 @@ test("compaction: teto NÃO cruzado → nenhuma chamada de resumo (default confi
   const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), spend, defaultBudget());
   await loop.run(profile(), new ToolRegistry(), "faça");
   expect(spend.llmCalls).toBe(1); // só a chamada do loop, zero de resumo
+});
+
+// Regressão: run 20260916T000755-e0ecc2 — needsCompaction() só é checado
+// ANTES da PRÓXIMA chamada (reativo). Um único tool-result gigante entrava
+// inteiro no histórico e só estourava a chamada seguinte, tarde demais.
+// Este guard corta o resultado de uma ferramenta ANTES de messages.push(),
+// mesmo sem compactação ter sido acionada.
+test("tool-result individualmente gigante é truncado antes de entrar no histórico", async () => {
+  const reg = new ToolRegistry();
+  const enorme = "z".repeat(500_000); // bem acima do MAX_TOOL_RESULT_CHARS
+  reg.add({
+    name: "grep",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => enorme,
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "grep", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run(profile(), reg, "faça");
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  const content = String(toolMsg?.content);
+  expect(content.length).toBeLessThan(enorme.length);
+  expect(content).toContain("truncado");
+});
+
+test("tool-result dentro do limite passa intacto (sem truncar)", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "grep",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "achou algo pequeno",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "grep", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run(profile(), reg, "faça");
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toBe("achou algo pequeno");
 });
 
 test("compaction: enabled=false → nunca compacta mesmo muito acima do teto", async () => {
