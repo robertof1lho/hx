@@ -39,7 +39,7 @@ function fakeClient() {
 }
 
 test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
-  const { client, calls } = fakeClient();
+  const { client, calls, traceArgs } = fakeClient();
   const sub = new LangfuseExporter(client).subscriber;
   sub({ kind: "run_start", runId: "r1", task: "faça X" });
   sub({
@@ -54,6 +54,7 @@ test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
   });
   sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: { usd: 0.001 } });
   expect(calls).toEqual(["trace:faça X", "gen:main#2:m", "update:completed", "flush"]);
+  expect(traceArgs[0]?.id).toBe("r1");
 });
 
 test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update", () => {

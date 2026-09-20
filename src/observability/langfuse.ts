@@ -25,7 +25,7 @@ export interface LangfuseTrace {
 }
 
 export interface LangfuseClient {
-  trace(a: { name: string; input?: unknown; metadata?: unknown }): LangfuseTrace;
+  trace(a: { id?: string; name: string; input?: unknown; metadata?: unknown }): LangfuseTrace;
   flush(): void | Promise<void>;
   flushAsync?(): Promise<void>; // SDK v3 has this async variant
 }
@@ -65,7 +65,7 @@ export class LangfuseExporter {
     const runId = String(rec.runId ?? "");
     if (kind === "run_start" || kind === "agentic_run_start") {
       console.error(`[LangfuseExporter] run_start for runId=${runId}, task=${rec.task}`);
-      const trace = this.client.trace({ name: this.runName, input: rec.task, metadata: { runId } });
+      const trace = this.client.trace({ id: runId, name: this.runName, input: rec.task, metadata: { runId } });
       this.traces.set(runId, trace);
       console.error(`[LangfuseExporter] trace created for runId=${runId}`);
     } else if (kind === "llm_call") {
