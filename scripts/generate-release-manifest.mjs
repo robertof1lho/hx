@@ -7,7 +7,13 @@
  */
 
 import { execSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import crypto from "node:crypto";
 
@@ -57,7 +63,7 @@ for (const binary of binaries) {
     continue;
   }
 
-  const stats = require("node:fs").statSync(binPath);
+  const stats = statSync(binPath);
   const content = readFileSync(binPath);
   const sha256 = crypto.createHash("sha256").update(content).digest("hex");
 
@@ -83,7 +89,7 @@ const checksumContent = Object.entries(checksums)
   .join("\n");
 
 if (!existsSync(manifestDir)) {
-  require("node:fs").mkdirSync(manifestDir, { recursive: true });
+  mkdirSync(manifestDir, { recursive: true });
 }
 
 // Escreve arquivos
@@ -121,4 +127,4 @@ console.log("\n✅ Manifesto criado com sucesso!");
 console.log("\nPróximos passos:");
 console.log(`1. git tag v${version}`);
 console.log(`2. git push origin v${version}`);
-console.log(`3. Publish release no GitHub com estes arquivos");
+console.log("3. Publish release no GitHub com estes arquivos");

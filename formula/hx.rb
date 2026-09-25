@@ -3,6 +3,11 @@ class Hx < Formula
   homepage "https://github.com/anthropics/hx"
   license "Proprietary"
 
+  # Precisa vir ANTES dos blocos url: o corpo da classe é avaliado de cima
+  # para baixo, então um `version` declarado depois deixa o #{version}
+  # interpolado das URLs vazio (.../download/v/hx-darwin-arm64).
+  version "0.1.0"
+
   if OS.mac?
     if Hardware::CPU.arm?
       url "https://github.com/anthropics/hx/releases/download/v#{version}/hx-darwin-arm64"
@@ -22,8 +27,6 @@ class Hx < Formula
   else
     odie "Unsupported platform: #{OS.kernel_name}"
   end
-
-  version "0.1.0"
 
   def install
     # Copia o executável para bin

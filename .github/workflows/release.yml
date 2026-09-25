@@ -13,8 +13,6 @@ on:
 jobs:
   build:
     uses: ./.github/workflows/build-portable.yml
-    with:
-      publish: true
 
   create-release:
     needs: build
@@ -48,6 +46,16 @@ jobs:
 
           # Gera manifesto
           node scripts/generate-release-manifest.mjs "${{ steps.version.outputs.version }}"
+
+      # publish-homebrew roda noutro runner e baixa este artefato para ler
+      # .homebrew-checksums-<versão>. Sem este upload o job falha no download.
+      - name: Upload release manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: dist/release
+          include-hidden-files: true
+          retention-days: 30
 
       - name: Create release notes
         id: release-notes
@@ -172,7 +180,9 @@ jobs:
           source dist/release/.homebrew-checksums-${{ steps.version.outputs.version }}
 
           # Cria formula Homebrew atualizada
-          sed -i.bak "s/version = .*/version = \"${{ steps.version.outputs.version }}\"/" formula/hx.rb
+          # A formula declara `version "x.y.z"` (chamada de método), não
+          # `version = ...`; casar com " = " nunca aplicava o bump.
+          sed -i.bak "s/^  version .*/  version \"${{ steps.version.outputs.version }}\"/" formula/hx.rb
           sed -i.bak "s/sha256 ENV\[\"HX_SHA256_DARWIN_ARM64\"\].*/sha256 \"${SHA256_DARWIN_ARM64}\"/" formula/hx.rb
           sed -i.bak "s/sha256 ENV\[\"HX_SHA256_DARWIN_X64\"\].*/sha256 \"${SHA256_DARWIN_X64}\"/" formula/hx.rb
           sed -i.bak "s/sha256 ENV\[\"HX_SHA256_LINUX_ARM64\"\].*/sha256 \"${SHA256_LINUX_ARM64}\"/" formula/hx.rb
