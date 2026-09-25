@@ -144,6 +144,23 @@ robustez, não de economia. `note_append` continua sendo a forma mais barata de 
 perder uma decisão: o que está no scratchpad sobrevive à compactação sem custar
 tokens de resumo.
 
+### Limite com o `anthropic-shim`
+
+O `hx` é o **orquestrador**: mantém o estado de uma execução, coordena agentes,
+skills, tools, hooks, orçamento e gates; por isso é dono da compactação semântica
+acima. Ela resume por LLM o histórico de trabalho de um `AgentLoop` para que o
+agente continue a tarefa sem perder decisões.
+
+O [`anthropic-shim`](../anthropic-shim/README.md) é o **proxy de protocolo**:
+traduz Anthropic Messages API para OpenAI Chat Completions, roteia o request ao
+upstream e protege o payload que sai nessa fronteira. A **microcompactação** é
+responsabilidade dele, não do `hx`: ao cruzar seu limiar, o shim elide `tool_result`
+antigos de cada request, preserva a cauda recente e mantém pares de tool válidos.
+Se necessário, ele também faz uma compactação determinística e aplica um teto final
+ao payload. Assim, o `hx` administra a continuidade semântica de seus agentes, e o
+shim limita tecnicamente qualquer cliente que o atravesse — inclusive, mas não só,
+o `hx`.
+
 ## Hooks interceptivos
 
 `.ai/hooks/*.py` — módulos com `register(hooks, cfg)` que podem transformar mensagens,
