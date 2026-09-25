@@ -19,6 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,6 +35,15 @@ jobs:
           fi
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "tag=v$VERSION" >> $GITHUB_OUTPUT
+
+          # Um sufixo semver (-rc1, -alpha.2, -beta) marca prerelease: a
+          # release do GitHub sai sinalizada e os jobs de publicação em
+          # registries públicos são pulados.
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> $GITHUB_OUTPUT
+          else
+            echo "prerelease=false" >> $GITHUB_OUTPUT
+          fi
 
       - name: Download artifacts
         uses: actions/download-artifact@v4
@@ -67,17 +79,17 @@ jobs:
 
           ### macOS (Homebrew)
           \`\`\`bash
-          brew tap anthropics/hx
+          brew tap robertof1lho/hx
           brew install hx
           \`\`\`
 
           ### Linux/NPM
           \`\`\`bash
-          npm install -g hx
+          npm install -g @robertof1lho/hx
           \`\`\`
 
           ### Download direto
-          Veja [INSTALL.md](https://github.com/anthropics/hx/blob/main/INSTALL.md) para instruções completas.
+          Veja [INSTALL.md](https://github.com/robertof1lho/hx/blob/main/INSTALL.md) para instruções completas.
 
           ## Binários disponíveis
 
@@ -90,7 +102,7 @@ jobs:
 
           \`\`\`bash
           # Download checksum
-          curl -O https://github.com/anthropics/hx/releases/download/v${{ steps.version.outputs.version }}/CHECKSUMS-${{ steps.version.outputs.version }}.txt
+          curl -O https://github.com/robertof1lho/hx/releases/download/v${{ steps.version.outputs.version }}/CHECKSUMS-${{ steps.version.outputs.version }}.txt
 
           # Verify
           shasum -a 256 -c CHECKSUMS-${{ steps.version.outputs.version }}.txt
@@ -109,7 +121,7 @@ jobs:
           name: hx ${{ steps.version.outputs.version }}
           body_path: release-notes.md
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.version.outputs.prerelease }}
           files: |
             dist/build/hx-*
             dist/release/CHECKSUMS-*.txt
@@ -117,6 +129,10 @@ jobs:
 
   publish-npm:
     needs: create-release
+    # Publicação no npm é irreversível (unpublish bloqueado após 72h), então
+    # prerelease não publica: a tag de teste exercita build e release sem
+    # queimar uma versão no registry.
+    if: needs.create-release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -152,11 +168,21 @@ jobs:
 
   publish-homebrew:
     needs: create-release
+    # Este job faz commit+push na formula; em prerelease isso apontaria a
+    # formula estável para binários de teste.
+    if: needs.create-release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
+    # O push do commit da formula precisa de escrita no repo; sem isto o job
+    # falhava no `git push` depois da release já ter sido criada.
+    permissions:
+      contents: write
     steps:
+      # Faz checkout de main, não da tag: num checkout de tag o HEAD fica
+      # detached e o `git push` do final falha ("not currently on a branch").
+      # O bump da formula pertence a main de qualquer forma.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: main
 
       - name: Get version
         id: version
@@ -188,9 +214,19 @@ jobs:
           sed -i.bak "s/sha256 ENV\[\"HX_SHA256_LINUX_ARM64\"\].*/sha256 \"${SHA256_LINUX_ARM64}\"/" formula/hx.rb
           sed -i.bak "s/sha256 ENV\[\"HX_SHA256_LINUX_X64\"\].*/sha256 \"${SHA256_LINUX_X64}\"/" formula/hx.rb
 
+          # sed -i.bak deixa formula/hx.rb.bak no worktree; removê-lo evita
+          # que o arquivo vaze para o commit ou suje o status.
+          rm -f formula/hx.rb.bak
+
           # Faz commit
-          git config user.email "bot@anthropic.com"
-          git config user.name "hx Release Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
           git add formula/hx.rb
-          git commit -m "chore: update Homebrew formula to v${{ steps.version.outputs.version }}"
-          git push
+          # Num re-run a formula já está na versão certa e `git commit` sairia
+          # com código 1 ("nothing to commit"), derrubando o job sem motivo.
+          if git diff --cached --quiet; then
+            echo "Formula já está em v${{ steps.version.outputs.version }}; nada a commitar."
+          else
+            git commit -m "chore: update Homebrew formula to v${{ steps.version.outputs.version }}"
+            git push
+          fi

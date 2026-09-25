@@ -5,17 +5,25 @@
  */
 
 import { execSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+
+// Repositório que hospeda os binários das releases. Mantido numa constante
+// porque a mesma URL aparece no download e nas mensagens de erro.
+const REPO = "robertof1lho/hx";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = dirname(__dirname);
 
 const platform = process.platform;
 const arch = process.arch;
-const version = JSON.parse(require("node:fs").readFileSync(join(rootDir, "package.json"), "utf-8"))
-  .version;
+// Este arquivo é ESM (package.json tem "type": "module"), então require()
+// não existe aqui — usar require() fazia o postinstall falhar na máquina
+// de quem instala o pacote.
+const version = JSON.parse(
+  readFileSync(join(rootDir, "package.json"), "utf-8"),
+).version;
 
 // Mapa de plataformas para nomes de binários
 const binaryMap = {
@@ -40,7 +48,7 @@ try {
   console.log(`📥 Baixando hx ${version} para ${platform} ${arch}...`);
 
   // URL do release
-  const releaseUrl = `https://github.com/anthropics/hx/releases/download/v${version}/${binary}`;
+  const releaseUrl = `https://github.com/${REPO}/releases/download/v${version}/${binary}`;
   const binDir = join(rootDir, "bin");
 
   // Cria diretório bin se não existir
@@ -67,7 +75,7 @@ try {
 } catch (e) {
   console.error(`✗ Erro ao instalar: ${e.message}`);
   console.error("\n💡 Alternativas:");
-  console.error("  - Instale com Homebrew: brew install anthropics/hx/hx");
-  console.error("  - Ou baixe manualmente de: https://github.com/anthropics/hx/releases");
+  console.error(`  - Instale com Homebrew: brew install ${REPO}/hx`);
+  console.error(`  - Ou baixe manualmente de: https://github.com/${REPO}/releases`);
   process.exit(1);
 }

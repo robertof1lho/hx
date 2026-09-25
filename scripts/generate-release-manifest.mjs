@@ -24,6 +24,10 @@ if (!version || !version.match(/^\d+\.\d+\.\d+/)) {
   process.exit(1);
 }
 
+// Repositório dono das releases; GITHUB_REPOSITORY é definido pelo Actions,
+// então um fork gera URLs apontando para si mesmo sem precisar editar o script.
+const REPO = process.env.GITHUB_REPOSITORY || "robertof1lho/hx";
+
 const buildDir = "./dist/build";
 const manifestDir = "./dist/release";
 
@@ -75,7 +79,7 @@ for (const binary of binaries) {
     sha256,
     platform: binary.includes("darwin") ? "macos" : "linux",
     arch: binary.includes("arm64") ? "arm64" : "x64",
-    url: `https://github.com/anthropics/hx/releases/download/v${version}/${binary}`,
+    url: `https://github.com/${REPO}/releases/download/v${version}/${binary}`,
   });
 
   console.log(`✓ ${binary}`);

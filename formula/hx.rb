@@ -1,6 +1,6 @@
 class Hx < Formula
   desc "Harness executor: execute multi-step workflows with built-in orchestration and validation"
-  homepage "https://github.com/anthropics/hx"
+  homepage "https://github.com/robertof1lho/hx"
   license "Proprietary"
 
   # Precisa vir ANTES dos blocos url: o corpo da classe é avaliado de cima
@@ -10,18 +10,18 @@ class Hx < Formula
 
   if OS.mac?
     if Hardware::CPU.arm?
-      url "https://github.com/anthropics/hx/releases/download/v#{version}/hx-darwin-arm64"
+      url "https://github.com/robertof1lho/hx/releases/download/v#{version}/hx-darwin-arm64"
       sha256 ENV["HX_SHA256_DARWIN_ARM64"] || ""
     else
-      url "https://github.com/anthropics/hx/releases/download/v#{version}/hx-darwin-x64"
+      url "https://github.com/robertof1lho/hx/releases/download/v#{version}/hx-darwin-x64"
       sha256 ENV["HX_SHA256_DARWIN_X64"] || ""
     end
   elsif OS.linux?
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/anthropics/hx/releases/download/v#{version}/hx-linux-arm64"
+      url "https://github.com/robertof1lho/hx/releases/download/v#{version}/hx-linux-arm64"
       sha256 ENV["HX_SHA256_LINUX_ARM64"] || ""
     else
-      url "https://github.com/anthropics/hx/releases/download/v#{version}/hx-linux-x64"
+      url "https://github.com/robertof1lho/hx/releases/download/v#{version}/hx-linux-x64"
       sha256 ENV["HX_SHA256_LINUX_X64"] || ""
     end
   else

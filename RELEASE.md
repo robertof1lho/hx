@@ -51,7 +51,7 @@ git push origin v0.2.0
 
 ### 4. Monitorar CI/CD
 
-Vá para: https://github.com/anthropics/hx/actions
+Vá para: https://github.com/robertof1lho/hx/actions
 
 Observe os workflows:
 - ✅ `build-portable.yml` - Compila binários para todas plataformas
@@ -61,7 +61,7 @@ Aguarde conclusão (5-10 minutos)
 
 ### 5. Verificar GitHub Release
 
-- [ ] Release criado em https://github.com/anthropics/hx/releases
+- [ ] Release criado em https://github.com/robertof1lho/hx/releases
 - [ ] Binários anexados com checksums
 - [ ] Release notes geradas
 
@@ -84,15 +84,15 @@ brew upgrade hx
 
 ```bash
 # Test via NPM
-npm install -g hx@latest
+npm install -g @robertof1lho/hx@latest
 hx version
 
 # Test via Homebrew
-brew install anthropics/hx/hx@0.2.0
+brew install robertof1lho/hx/hx@0.2.0
 hx version
 
 # Test via Download direto
-curl -fL https://github.com/anthropics/hx/releases/download/v0.2.0/hx-darwin-arm64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/v0.2.0/hx-darwin-arm64 \
   -o /tmp/hx
 chmod +x /tmp/hx
 /tmp/hx version
@@ -154,7 +154,7 @@ git push origin vX.Y.Z
 ## Troubleshooting
 
 ### Build falhou
-Verifique logs em https://github.com/anthropics/hx/actions
+Verifique logs em https://github.com/robertof1lho/hx/actions
 - Erro de compilação? Verifique `bun run check` localmente
 - Erro de sign? Verifique sistema de arquivos
 

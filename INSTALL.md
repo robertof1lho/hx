@@ -8,7 +8,7 @@ A forma mais fácil em macOS ou Linux:
 
 ```bash
 # Adiciona tap do Anthropic
-brew tap anthropics/hx
+brew tap robertof1lho/hx
 
 # Instala hx
 brew install hx
@@ -28,13 +28,13 @@ Se você trabalha com Node.js:
 
 ```bash
 # NPM
-npm install -g hx
+npm install -g @robertof1lho/hx
 
 # Yarn
 yarn global add hx
 
 # pnpm
-pnpm add -g hx
+pnpm add -g @robertof1lho/hx
 
 # Verifica instalação
 hx version
@@ -42,7 +42,7 @@ hx version
 
 **Atualizar:**
 ```bash
-npm install -g hx@latest
+npm install -g @robertof1lho/hx@latest
 ```
 
 ## 3. Download direto
@@ -51,28 +51,28 @@ Se preferir o binário standalone:
 
 ### macOS (Apple Silicon)
 ```bash
-curl -fL https://github.com/anthropics/hx/releases/download/vX.Y.Z/hx-darwin-arm64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-arm64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 ```
 
 ### macOS (Intel)
 ```bash
-curl -fL https://github.com/anthropics/hx/releases/download/vX.Y.Z/hx-darwin-x64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-x64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 ```
 
 ### Linux (x86-64)
 ```bash
-curl -fL https://github.com/anthropics/hx/releases/download/vX.Y.Z/hx-linux-x64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-linux-x64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 ```
 
 ### Linux (ARM64)
 ```bash
-curl -fL https://github.com/anthropics/hx/releases/download/vX.Y.Z/hx-linux-arm64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-linux-arm64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 ```
@@ -80,7 +80,7 @@ chmod +x /usr/local/bin/hx
 **Verificar checksum:**
 ```bash
 # Baixa checksum
-curl -fL https://github.com/anthropics/hx/releases/download/vX.Y.Z/hx-darwin-arm64.sha256 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-arm64.sha256 \
   -o hx-darwin-arm64.sha256
 
 # Verifica
@@ -95,7 +95,7 @@ Se você usa containers:
 FROM node:22-alpine
 
 # Instala hx via NPM
-RUN npm install -g hx
+RUN npm install -g @robertof1lho/hx
 
 # Verifica
 RUN hx version
@@ -127,7 +127,7 @@ hx upgrade # Se necessário ativar nova versão
 
 ### Via NPM
 ```bash
-npm install -g hx@latest
+npm install -g @robertof1lho/hx@latest
 hx upgrade # Se necessário ativar nova versão
 ```
 
@@ -142,12 +142,12 @@ hx upgrade X.Y.Z
 ### Homebrew
 ```bash
 brew uninstall hx
-brew untap anthropics/hx
+brew untap robertof1lho/hx
 ```
 
 ### NPM
 ```bash
-npm uninstall -g hx
+npm uninstall -g @robertof1lho/hx
 ```
 
 ### Binário direto
@@ -182,7 +182,7 @@ Se vir este erro, sua plataforma não é suportada. Suportamos:
 
 Para outras plataformas, você pode usar a versão local do repositório:
 ```bash
-git clone https://github.com/anthropics/hx.git
+git clone https://github.com/robertof1lho/hx.git
 cd hx
 bun install
 bun run cli version
@@ -195,14 +195,17 @@ rm hx-* # Remove arquivo corrompido
 curl -fL https://... # Tenta novo download
 ```
 
-## Versões nightly
+## Versões de teste (prerelease)
 
-Para testar features em desenvolvimento:
+Tags de prerelease (`v0.1.0-rc1`, `-alpha`, `-beta`) publicam **apenas** uma
+GitHub Release marcada como prerelease — elas não vão para o npm nem atualizam
+a formula do Homebrew. Para testar uma, baixe o binário direto:
 
 ```bash
-npm install -g hx@next
-# ou
-brew install --HEAD hx
+# Substitua pela tag desejada e pela sua plataforma
+curl -fL -o hx https://github.com/robertof1lho/hx/releases/download/v0.1.0-rc1/hx-linux-x64
+chmod +x hx
+./hx version
 ```
 
 ## Verificar versão instalada
@@ -214,6 +217,6 @@ hx doctor  # Diagnóstico completo
 
 ## Suporte
 
-- 📚 Documentação: https://github.com/anthropics/hx/wiki
-- 🐛 Issues: https://github.com/anthropics/hx/issues
-- 💬 Discussões: https://github.com/anthropics/hx/discussions
+- 📚 Documentação: https://github.com/robertof1lho/hx/wiki
+- 🐛 Issues: https://github.com/robertof1lho/hx/issues
+- 💬 Discussões: https://github.com/robertof1lho/hx/discussions

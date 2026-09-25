@@ -82,7 +82,7 @@ Ao invocar `hx` num projeto:
 Será publicado:
 - **GitHub Releases:** binários pré-compilados para Linux, macOS, Windows
 - **Homebrew:** `brew install hx` (macOS/Linux)
-- **NPM:** `npm install -g hx` (fallback, via `bun --no-install`)
+- **NPM:** `npm install -g @robertof1lho/hx` (fallback, via `bun --no-install`)
 - **Docker:** `docker run --rm -it hx:latest` para ambientes containerizados
 
 Versionamento semântico:

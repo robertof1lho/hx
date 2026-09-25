@@ -5,7 +5,7 @@ Este é um wrapper NPM para o executável portável `hx` (Harness executor).
 ## Instalação
 
 ```bash
-npm install -g hx
+npm install -g @robertof1lho/hx
 # ou
 yarn global add hx
 ```
@@ -42,26 +42,26 @@ hx run "workflow.yml"
 
 Se preferir não usar NPM, use:
 
-- **Homebrew**: `brew install anthropics/hx/hx`
+- **Homebrew**: `brew install robertof1lho/hx/hx`
 - **Direto**: Ver [INSTALL.md](../INSTALL.md)
 
 ## Verificar versão
 
 ```bash
-npm list -g hx
+npm list -g @robertof1lho/hx
 hx version
 ```
 
 ## Atualizar
 
 ```bash
-npm install -g hx@latest
+npm install -g @robertof1lho/hx@latest
 ```
 
 ## Desinstalar
 
 ```bash
-npm uninstall -g hx
+npm uninstall -g @robertof1lho/hx
 ```
 
 ## Troubleshooting
@@ -71,7 +71,7 @@ Se está instalado mas não encontra:
 ```bash
 npm list -g --depth=0 | grep hx
 # Se não aparece, tente novamente:
-npm install -g hx
+npm install -g @robertof1lho/hx
 ```
 
 ### Erro ao baixar binário
@@ -88,7 +88,7 @@ npm view hx version
 node -e "console.log(process.platform, process.arch)"
 
 # Baixa manualmente
-# https://github.com/anthropics/hx/releases
+# https://github.com/robertof1lho/hx/releases
 ```
 
 ### "Unsupported platform"
@@ -103,7 +103,7 @@ Modificar wrapper localmente:
 
 ```bash
 # Clone repositório
-git clone https://github.com/anthropics/hx.git
+git clone https://github.com/robertof1lho/hx.git
 cd hx/npm-wrapper
 
 # Testa localmente
@@ -115,6 +115,6 @@ npm publish
 
 ## Links
 
-- Repositório: https://github.com/anthropics/hx
-- Releases: https://github.com/anthropics/hx/releases
-- Issues: https://github.com/anthropics/hx/issues
+- Repositório: https://github.com/robertof1lho/hx
+- Releases: https://github.com/robertof1lho/hx/releases
+- Issues: https://github.com/robertof1lho/hx/issues
