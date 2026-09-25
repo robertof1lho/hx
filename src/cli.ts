@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx run "<task>" [--root .] [--budget-usd N] [--no-review] · hx check · hx doctor
+// hx init <dir> · hx run "<task>" [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { initProject } from "./cli-commands/init.ts";
+import { showVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
@@ -12,7 +14,7 @@ import { loadWorkerPolicies } from "./workers/config.ts";
 
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf("--root");
-const root = rootIndex >= 0 ? args[rootIndex + 1] : ".";
+const root = rootIndex >= 0 ? (args[rootIndex + 1] ?? ".") : ".";
 const commandArgs =
   rootIndex >= 0 ? [...args.slice(0, rootIndex), ...args.slice(rootIndex + 2)] : args;
 const [cmd, ...rest] = commandArgs;
@@ -38,7 +40,50 @@ function positional(): string | undefined {
   return undefined;
 }
 
-if (cmd === "mcp") {
+if (cmd === "init") {
+  // hx init <dir> [--version v1.2.3] [--dry-run] [--force]
+  const dir = positional() || ".";
+  const versionFlag = flag("--version");
+  const opts = {
+    version: versionFlag ?? undefined,
+    dry: rest.includes("--dry-run"),
+    force: rest.includes("--force"),
+  };
+  try {
+    await initProject(dir, opts);
+    process.exit(0);
+  } catch (e) {
+    console.error(`Erro: ${e}`);
+    process.exit(1);
+  }
+} else if (cmd === "version") {
+  // hx version
+  try {
+    showVersion(root);
+  } catch (e) {
+    console.error(`Erro: ${e}`);
+    process.exit(1);
+  }
+} else if (cmd === "upgrade") {
+  // hx upgrade v1.2.3 [--dry-run] [--no-test] [--force]
+  const version = positional();
+  if (!version) {
+    console.error("uso: hx upgrade v1.2.3");
+    process.exit(2);
+  }
+  const opts = {
+    dry: rest.includes("--dry-run"),
+    noTest: rest.includes("--no-test"),
+    force: rest.includes("--force"),
+  };
+  try {
+    await upgradeHarness(root, version, opts);
+    process.exit(0);
+  } catch (e) {
+    console.error(`Erro: ${e}`);
+    process.exit(1);
+  }
+} else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
   const cfg = await loadConfig(root);
