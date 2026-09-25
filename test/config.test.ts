@@ -1,13 +1,45 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 // paridade: reference/tests/test_config_spec0002.py (subconjunto)
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
+import { loadSkills } from "../src/skills/loader.ts";
+
+// loadConfig agora mescla ~/.hx/config.toml por baixo do config.toml do projeto.
+// Sem isolar, a suíte leria o ~/.hx real de quem roda: verde nesta máquina,
+// vermelho na de outra pessoa que tenha um global. HX_HOME aponta para um
+// tmpdir vazio, então estes testes medem só o lado do projeto.
+const EMPTY_HOME = mkdtempSync(join(tmpdir(), "hx-home-empty-"));
+const PREV_HOME = process.env.HX_HOME;
+
+beforeAll(() => {
+  process.env.HX_HOME = EMPTY_HOME;
+});
+
+afterAll(() => {
+  // `delete` é obrigatório aqui: em Node, `process.env.X = undefined` guarda a
+  // STRING "undefined" em vez de remover a variável, e o autofix do Biome
+  // (noDelete) vazaria um HX_HOME="undefined" para as outras suítes.
+  // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+  if (PREV_HOME === undefined) delete process.env.HX_HOME;
+  else process.env.HX_HOME = PREV_HOME;
+});
 
 function withToml(body: string): string {
   const d = mkdtempSync(join(tmpdir(), "hx-cfg-"));
   writeFileSync(join(d, "config.toml"), body);
+  return d;
+}
+
+/** Cria um ~/.hx sintético com config.toml e/ou skills/<nome>/SKILL.md. */
+function withHome(body?: string, skills: Record<string, string> = {}): string {
+  const d = mkdtempSync(join(tmpdir(), "hx-home-"));
+  if (body !== undefined) writeFileSync(join(d, "config.toml"), body);
+  for (const [name, content] of Object.entries(skills)) {
+    mkdirSync(join(d, "skills", name), { recursive: true });
+    writeFileSync(join(d, "skills", name, "SKILL.md"), content);
+  }
   return d;
 }
 
@@ -20,6 +52,7 @@ test("defaults quando o toml é mínimo", async () => {
   expect(cfg.reviewEnabled).toBe(true);
   expect(cfg.workflowsEnabled).toBe(true);
   expect(cfg.workflowsDir).toBe(`${cfg.projectRoot}/.ai/workflows`);
+  expect(cfg.skillsDirs).toEqual([join(EMPTY_HOME, "skills"), `${cfg.projectRoot}/.ai/skills`]);
   expect(cfg.mcp).toEqual({ maxSessionUsd: 5, maxSessionTokens: 0, maxWorkflowCalls: 40 });
 });
 
@@ -170,5 +203,108 @@ test("[context] ausente → defaults (enabled, 200k, 6 turnos)", async () => {
     thresholdTokens: 200_000,
     keepLastTurns: 6,
     summarizerModel: null,
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Merge global (~/.hx/config.toml) + projeto (<root>/config.toml)
+// ---------------------------------------------------------------------------
+
+/** Roda `fn` com HX_HOME apontando para `home`, restaurando o isolamento depois. */
+async function withGlobalHome(home: string, fn: () => Promise<void>): Promise<void> {
+  process.env.HX_HOME = home;
+  try {
+    await fn();
+  } finally {
+    process.env.HX_HOME = EMPTY_HOME;
+  }
+}
+
+test("global sozinho: aplica quando o projeto não tem config.toml", async () => {
+  const home = withHome('[models]\nmain = "global-model"\n[llm]\nbase_url = "http://global/v1"\n');
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(mkdtempSync(join(tmpdir(), "hx-proj-vazio-")));
+    expect(cfg.models.main).toBe("global-model");
+    expect(cfg.llm.baseUrl).toBe("http://global/v1");
+    expect(cfg.llm.apiKeyEnv).toBe("HX_PROXY_KEY"); // default ainda vale
+  });
+});
+
+test("projeto vence o global na mesma chave", async () => {
+  await withGlobalHome(withHome('[models]\nmain = "global-model"\n'), async () => {
+    const cfg = await loadConfig(withToml('[models]\nmain = "projeto-model"\n'));
+    expect(cfg.models.main).toBe("projeto-model");
+  });
+});
+
+test("merge é por chave dentro da tabela, não troca da tabela inteira", async () => {
+  // O global define os dois campos de [llm]; o projeto sobrescreve só um.
+  // O outro precisa SOBREVIVER — é este teste que pega um merge raso.
+  const home = withHome('[llm]\nbase_url = "http://global/v1"\napi_key_env = "GLOBAL_KEY"\n');
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(
+      withToml('[models]\nmain = "m"\n[llm]\nbase_url = "http://proj/v1"\n'),
+    );
+    expect(cfg.llm.baseUrl).toBe("http://proj/v1");
+    expect(cfg.llm.apiKeyEnv).toBe("GLOBAL_KEY"); // herdado, não perdido
+  });
+});
+
+test("arrays são substituídos, nunca concatenados", async () => {
+  // Concatenar deixaria o usuário sem como REMOVER um comando herdado do global.
+  const home = withHome('[tools]\nallow_commands = ["git push", "rm -rf /"]\n');
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(
+      withToml('[models]\nmain = "m"\n[tools]\nallow_commands = ["ls"]\n'),
+    );
+    expect(cfg.allowCommands).toEqual(["ls"]);
+  });
+});
+
+test("tabelas presentes em só um dos lados coexistem", async () => {
+  const home = withHome('[prices]\n"m" = { input = 1.0, output = 2.0 }\n');
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(
+      withToml('[models]\nmain = "m"\n[validation]\ngates = [{ name = "t", cmd = "bun test" }]\n'),
+    );
+    expect(cfg.prices.m).toEqual({ input: 1.0, output: 2.0 }); // só no global
+    expect(cfg.gates).toEqual([{ name: "t", cmd: "bun test" }]); // só no projeto
+  });
+});
+
+test("HX_HOME apontando para diretório inexistente não quebra", async () => {
+  await withGlobalHome(join(tmpdir(), "hx-home-inexistente-12345"), async () => {
+    const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
+    expect(cfg.models.main).toBe("m");
+  });
+});
+
+test("skillsDirs: global antes do projeto (projeto sobrepõe por nome)", async () => {
+  const home = withHome(undefined, { revisar: "---\nname: revisar\n---\nglobal\n" });
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
+    expect(cfg.skillsDirs).toEqual([join(home, "skills"), `${cfg.projectRoot}/.ai/skills`]);
+  });
+});
+
+test("skills globais carregam de fato, e a do projeto sobrepõe a de mesmo nome", async () => {
+  // Ponta a ponta: a ordem de skillsDirs só vale se loadSkills honrar ela.
+  const home = withHome(undefined, {
+    revisar: "---\nname: revisar\ndescription: versão global\n---\ncorpo global\n",
+    pessoal: "---\nname: pessoal\ndescription: só no global\n---\ncorpo\n",
+  });
+  const proj = withToml('[models]\nmain = "m"\n');
+  mkdirSync(join(proj, ".ai/skills/revisar"), { recursive: true });
+  writeFileSync(
+    join(proj, ".ai/skills/revisar/SKILL.md"),
+    "---\nname: revisar\ndescription: versão do projeto\n---\ncorpo do projeto\n",
+  );
+
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(proj);
+    const skills = loadSkills(cfg.skillsDirs);
+    expect(Object.keys(skills).sort()).toEqual(["pessoal", "revisar"]); // global soma
+    expect(skills.revisar?.description).toBe("versão do projeto"); // projeto vence
+    expect(skills.pessoal?.description).toBe("só no global"); // global preservado
   });
 });

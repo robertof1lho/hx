@@ -1,10 +1,29 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
+
+// loadConfig() mescla ~/.hx/config.toml por baixo do config.toml do projeto, e
+// skillsDirs inclui ~/.hx/skills — que entra no catálogo do bloco de contexto.
+// Sem isolar, estes testes leriam o ~/.hx real de quem roda. HX_HOME aponta
+// para um tmpdir vazio, então o que chega ao prompt vem só do projeto.
+const EMPTY_HOME = mkdtempSync(join(tmpdir(), "hx-home-empty-"));
+const PREV_HOME = process.env.HX_HOME;
+
+beforeAll(() => {
+  process.env.HX_HOME = EMPTY_HOME;
+});
+
+afterAll(() => {
+  // `delete` é obrigatório: em Node, `process.env.X = undefined` guarda a
+  // STRING "undefined" em vez de remover a variável, vazando para outras suítes.
+  // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+  if (PREV_HOME === undefined) delete process.env.HX_HOME;
+  else process.env.HX_HOME = PREV_HOME;
+});
 
 /** Projeto mínimo que passa o portão de primeira: queremos inspecionar o prompt,
  *  não exercitar o ciclo de correção. */
