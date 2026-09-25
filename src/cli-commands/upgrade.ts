@@ -148,16 +148,23 @@ async function downloadAndExtractHarness(hxPath: string, version: string): Promi
 }
 
 /**
- * Mostra versão atual do harness
+ * Mostra a versão do harness fixada pelo projeto (`.hx.lock`), se houver.
+ *
+ * Não é fatal quando falta: o executável é portátil e `hx version` precisa
+ * funcionar fora de um projeto inicializado. Quem reporta a versão do
+ * BINÁRIO é `showVersion()` em src/version.ts — esta função cobre o outro
+ * eixo, o harness versionado por repo.
+ *
+ * @returns true se havia um `.hx.lock` para mostrar.
  */
-export function showVersion(projectRoot: string): void {
+export function showHarnessVersion(projectRoot: string): boolean {
   const lockFile = join(projectRoot, ".hx.lock");
 
-  if (!existsSync(lockFile)) {
-    console.error("Erro: .hx/ não está inicializado");
-    process.exit(1);
-  }
+  if (!existsSync(lockFile)) return false;
 
   const version = readFileSync(lockFile, "utf-8").trim();
-  console.log(`hx ${version}`);
+  if (!version) return false;
+
+  console.log(`harness:   ${version}`);
+  return true;
 }

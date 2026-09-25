@@ -4,12 +4,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
-import { showVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
+import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
+import { showVersion } from "./version.ts";
 import { loadWorkerPolicies } from "./workers/config.ts";
 
 const args = process.argv.slice(2);
@@ -56,10 +57,14 @@ if (cmd === "init") {
     console.error(`Erro: ${e}`);
     process.exit(1);
   }
-} else if (cmd === "version") {
-  // hx version
+} else if (cmd === "version" || cmd === "--version" || cmd === "-v") {
+  // hx version — versão do BINÁRIO sempre; a do harness do projeto se houver.
+  // Os dois eixos são independentes: um executável portátil pode rodar fora de
+  // qualquer projeto inicializado, então a ausência de .hx.lock não é erro.
   try {
-    showVersion(root);
+    showVersion();
+    showHarnessVersion(root);
+    process.exit(0);
   } catch (e) {
     console.error(`Erro: ${e}`);
     process.exit(1);

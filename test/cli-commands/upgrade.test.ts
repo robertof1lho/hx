@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
-import { showVersion, upgradeHarness } from "../../src/cli-commands/upgrade.ts";
+import { showHarnessVersion, upgradeHarness } from "../../src/cli-commands/upgrade.ts";
 
 describe("hx upgrade", () => {
   let testDir: string;
@@ -85,7 +85,7 @@ describe("hx version", () => {
     }
   });
 
-  it("exibe versão do harness", () => {
+  it("exibe versão do harness fixada pelo projeto", () => {
     // Capture stdout
     let output = "";
     const originalLog = console.log;
@@ -93,9 +93,31 @@ describe("hx version", () => {
       output = msg;
     };
 
-    showVersion(testDir);
+    const shown = showHarnessVersion(testDir);
 
     console.log = originalLog;
-    expect(output).toBe("hx v1.2.3");
+    expect(shown).toBe(true);
+    expect(output).toBe("harness:   v1.2.3");
+  });
+
+  it("não é fatal fora de um projeto inicializado", () => {
+    // O executável é portátil: `hx version` roda onde não há .hx.lock, e
+    // precisa reportar a versão do binário sem abortar por causa disso.
+    const bare = join(tmpdir(), `hx-test-bare-${Date.now()}`);
+    mkdirSync(bare, { recursive: true });
+
+    let called = false;
+    const originalLog = console.log;
+    console.log = () => {
+      called = true;
+    };
+
+    const shown = showHarnessVersion(bare);
+
+    console.log = originalLog;
+    rmSync(bare, { recursive: true });
+
+    expect(shown).toBe(false);
+    expect(called).toBe(false);
   });
 });
