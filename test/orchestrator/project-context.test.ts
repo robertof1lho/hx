@@ -1,0 +1,103 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../../src/config.ts";
+import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { Orchestrator } from "../../src/orchestrator/machine.ts";
+
+/** Projeto mínimo que passa o portão de primeira: queremos inspecionar o prompt,
+ *  não exercitar o ciclo de correção. */
+function projeto(docs: { agents?: string; context?: string } = {}): string {
+  const d = mkdtempSync(join(tmpdir(), "hx-ctx-"));
+  mkdirSync(join(d, ".ai", "agents"), { recursive: true });
+  writeFileSync(
+    join(d, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\ntools: write_file\n---\nprompt de main\n",
+  );
+  if (docs.agents !== undefined) writeFileSync(join(d, ".ai", "AGENTS.md"), docs.agents);
+  if (docs.context !== undefined) writeFileSync(join(d, ".ai", "CONTEXT.md"), docs.context);
+  writeFileSync(
+    join(d, "config.toml"),
+    '[models]\nmain = "fake/coder"\n' +
+      "[validation]\nreview_enabled = false\n" +
+      '[[validation.gates]]\nname = "trivial"\ncmd = "true"\n',
+  );
+  return d;
+}
+
+/** Guarda as mensagens de cada chamada: é o que prova que o doc chegou ao modelo,
+ *  em vez de só testar que contextBlock() montou uma string. */
+class SpyLLM {
+  seen: Message[][] = [];
+  defaultModel = "fake/coder";
+  async complete(m: Message[], _t: unknown, _model: string | null): Promise<LLMReply> {
+    this.seen.push(m);
+    return {
+      content: "pronto",
+      toolCalls: [],
+      raw: null,
+      usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.0001 },
+      provider: null,
+    };
+  }
+  /** Todo o texto que o modelo viu, achatado. */
+  get text(): string {
+    return this.seen
+      .flat()
+      .map((x) => JSON.stringify(x))
+      .join("\n");
+  }
+}
+
+async function runWith(dir: string): Promise<SpyLLM> {
+  const cfg = await loadConfig(dir);
+  const orch = new Orchestrator(cfg, { echo: false });
+  const spy = new SpyLLM();
+  orch.llm = spy as never;
+  orch.rebuildRegistry();
+  await orch.run("tarefa qualquer");
+  return spy;
+}
+
+test("CONTEXT.md do projeto chega ao prompt do modelo", async () => {
+  const spy = await runWith(projeto({ context: "# Vocabulário\nPerfil: arquivo .md" }));
+  expect(spy.text).toContain("contexto_do_projeto");
+  expect(spy.text).toContain("Perfil: arquivo .md");
+}, 15_000);
+
+test("AGENTS.md e CONTEXT.md coexistem, cada um na sua tag", async () => {
+  const spy = await runWith(
+    projeto({ agents: "sempre rode os testes", context: "Runtime: model ou claude_agent" }),
+  );
+  expect(spy.text).toContain("instrucoes_do_projeto");
+  expect(spy.text).toContain("sempre rode os testes");
+  expect(spy.text).toContain("contexto_do_projeto");
+  expect(spy.text).toContain("Runtime: model ou claude_agent");
+});
+
+test("sem CONTEXT.md não emite a tag (caso normal, não quebra)", async () => {
+  const spy = await runWith(projeto({ agents: "só instruções" }));
+  expect(spy.text).toContain("instrucoes_do_projeto");
+  expect(spy.text).not.toContain("contexto_do_projeto");
+});
+
+test("CONTEXT.md vazio ou só espaços não vira tag oca", async () => {
+  const spy = await runWith(projeto({ context: "   \n\n  " }));
+  expect(spy.text).not.toContain("contexto_do_projeto");
+});
+
+test("projeto sem nenhum doc roda sem erro", async () => {
+  const spy = await runWith(projeto());
+  expect(spy.text).not.toContain("instrucoes_do_projeto");
+  expect(spy.text).not.toContain("contexto_do_projeto");
+  // o resto do bloco continua presente
+  expect(spy.text).toContain("portoes_de_validacao");
+});
+
+test("um diretório chamado CONTEXT.md é ignorado em vez de estourar", async () => {
+  const d = projeto();
+  mkdirSync(join(d, ".ai", "CONTEXT.md"), { recursive: true });
+  const spy = await runWith(d);
+  expect(spy.text).not.toContain("contexto_do_projeto");
+});

@@ -99,6 +99,9 @@ export interface Config {
   skillsDirs: string[];
   runsDir: string;
   projectInstructions: string;
+  /** Vocabulário/domínio do projeto (`.ai/CONTEXT.md`), mantido pela skill
+   *  `modelo-de-dominio`. Opcional: ausente é o caso normal. */
+  projectContext: string;
   operations: OperationsConfig;
   hooksEnabled: boolean;
   hooksDir: string;
@@ -232,6 +235,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     skillsDirs: [join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
+    projectContext: join(abs, ".ai/CONTEXT.md"),
     operations: {
       backend: (raw.operations?.backend ?? "local") as OperationsConfig["backend"],
       root: raw.operations?.root ?? "",
