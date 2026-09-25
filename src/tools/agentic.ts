@@ -37,6 +37,7 @@ export function agenticTools(cfg: Config, log: EventLog): Tool[] {
       stderr: "pipe",
       timeout: 60_000,
       killSignal: "SIGKILL",
+      env: process.env,
     });
     // Bun.spawnSync é síncrono e travaria o event loop — paridade com o
     // timeout=60 do subprocess.run do Python.
@@ -56,6 +57,7 @@ export function agenticTools(cfg: Config, log: EventLog): Tool[] {
       stderr: "pipe",
       timeout: 60_000,
       killSignal: "SIGKILL",
+      env: process.env,
     });
     if (r.exitedDueToTimeout) {
       return "ERRO no git commit (exit=-1):\ntimeout de 60s excedido";

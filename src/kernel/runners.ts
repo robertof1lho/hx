@@ -82,7 +82,7 @@ export class ClaudeAgentRunner implements Runner {
   // Seam: encapsula `Bun.spawn` + timeout + coleta de stdout/stderr. Sobrescrevível em
   // teste para devolver output canned. A implementação real fica exatamente como era.
   protected async runProcess(argv: string[], cwd?: string): Promise<ProcessResult> {
-    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", env: process.env });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;

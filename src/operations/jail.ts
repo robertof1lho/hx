@@ -131,6 +131,7 @@ export class JailOperations implements Operations {
     const proc = Bun.spawn(this.jailArgv(this.runJailedCmd(command)), {
       stdout: "pipe",
       stderr: "pipe",
+      env: process.env,
     });
     let timedOut = false;
     const t = setTimeout(() => {

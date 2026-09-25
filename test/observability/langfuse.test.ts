@@ -69,6 +69,8 @@ test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update"
     inTokens: 100,
     outTokens: 20,
     usd: 0.001,
+    input: [{ role: "user", content: "faça X" }],
+    output: "feito",
   });
   sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: { usd: 0.001 } });
 
@@ -79,6 +81,8 @@ test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update"
   expect(genArgs).toHaveLength(1);
   expect(genArgs[0]?.name).toBe("main#2");
   expect(genArgs[0]?.model).toBe("m");
+  expect(genArgs[0]?.input).toEqual([{ role: "user", content: "faça X" }]);
+  expect(genArgs[0]?.output).toBe("feito");
   expect(genArgs[0]?.usage).toEqual({ input: 100, output: 20 });
   expect(genArgs[0]?.metadata).toEqual({ usdEstimado: 0.001 });
 
@@ -156,4 +160,33 @@ test("evento não mapeado é ignorado", () => {
   const sub = new LangfuseExporter(client).subscriber;
   sub({ kind: "tool_call", tool: "grep" });
   expect(calls).toEqual([]);
+});
+
+test("llm_error cria generation com contexto e ignora emissão duplicada", () => {
+  const { client, genArgs } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  const error = {
+    kind: "llm_error",
+    runId: "r1",
+    agent: "main",
+    iteration: 3,
+    model: "m",
+    input: [{ role: "user", content: "faça X" }],
+    message: "rate limit",
+  };
+
+  sub({ kind: "run_start", runId: "r1", task: "faça X" });
+  sub(error);
+  sub({ kind: "llm_error", runId: "r1", message: "rate limit" });
+
+  expect(genArgs).toEqual([
+    {
+      name: "main#3",
+      model: "m",
+      input: [{ role: "user", content: "faça X" }],
+      output: { error: "rate limit" },
+      usage: { input: 0, output: 0 },
+      metadata: { error: true, usdEstimado: 0 },
+    },
+  ]);
 });

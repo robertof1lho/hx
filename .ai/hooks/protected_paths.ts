@@ -1,4 +1,4 @@
-import { ToolCallDecision } from "../../src/hooks/types.ts";
+import type { ToolCallDecision } from "../../src/hooks/registry.ts";
 import { Minimatch } from "minimatch";
 
 // Configuração de caminhos protegidos
@@ -23,10 +23,10 @@ export function register(hooks: any, cfg: any) {
     for (const pattern of PROTECTED_GLOBS) {
       const mm = new Minimatch(pattern);
       if (mm.match(path) || mm.match(path.replace(/^\.\//, ""))) {
-        return new ToolCallDecision(
-          false,
-          `'${path}' casa com o padrão protegido '${pattern}' (.ai/hooks/protected_paths.ts). Se a mudança for legítima, peça para um humano editar diretamente.`
-        );
+        return {
+          allow: false,
+          reason: `'${path}' casa com o padrão protegido '${pattern}' (.ai/hooks/protected_paths.ts). Se a mudança for legítima, peça para um humano editar diretamente.`,
+        } satisfies ToolCallDecision;
       }
     }
     return null;

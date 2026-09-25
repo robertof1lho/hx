@@ -18,7 +18,7 @@ import {
   needsCompaction,
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
-import type { LLMReply, Message } from "./llm.ts";
+import { LLMError, type LLMReply, type Message } from "./llm.ts";
 
 export type CancelLike = { readonly aborted: boolean };
 export type SteeringLike = { drain(): string[] };
@@ -43,6 +43,22 @@ export interface AgentLike {
 function trim(value: unknown, limit = 300): string {
   const s = typeof value === "string" ? value : JSON.stringify(value);
   return s.length <= limit ? s : `${s.slice(0, limit)}…`;
+}
+
+// Guard defensivo: needsCompaction() só é checado ANTES da PRÓXIMA chamada,
+// comparando o inTokens da chamada anterior — reativo. Se uma ferramenta
+// devolver um resultado sozinho já gigante (ex.: grep sem exclude adequado
+// varrendo um log denso), ele entraria inteiro no histórico e só estouraria
+// a chamada seguinte, tarde demais. Este teto corta o CONTEÚDO real enviado
+// ao LLM (não só o que aparece no log de eventos, que já usa trim()).
+// ~4 chars/token é a estimativa grosseira que o resto do kernel já usa
+// (ver compaction.ts); 50k tokens de teto ~= 200k chars.
+const MAX_TOOL_RESULT_CHARS = 200_000;
+
+function capToolResult(result: string): string {
+  if (result.length <= MAX_TOOL_RESULT_CHARS) return result;
+  const kept = result.slice(0, MAX_TOOL_RESULT_CHARS);
+  return `${kept}\n…(resultado truncado: ${result.length} chars originais, cortado em ${MAX_TOOL_RESULT_CHARS} para não estourar o contexto)`;
 }
 
 /**
@@ -219,7 +235,21 @@ export class AgentLoop {
       // para a que o loop de fato continua a .push()-ar (contrato de resume da TUI).
       this.messages = messages;
 
-      let rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk);
+      let rep: LLMReply;
+      try {
+        rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk);
+      } catch (error) {
+        if (error instanceof LLMError) {
+          this.log.emit("llm_error", {
+            agent: profile.name,
+            iteration: i,
+            model,
+            input: messages,
+            message: error.message,
+          });
+        }
+        throw error;
+      }
       rep = this.hooks.runFilter(AFTER_LLM_REPLY, rep, {
         agent: profile.name,
         depth: this.depth,
@@ -257,6 +287,8 @@ export class AgentLoop {
         outTokens: rep.usage.outputTokens,
         usd: Math.round(rep.usage.costUsd * 1e6) / 1e6,
         toolCalls: rep.toolCalls.map((c) => c.name),
+        input: messages,
+        output: rep.content,
       });
 
       if (rep.toolCalls.length === 0) {
@@ -331,6 +363,7 @@ export class AgentLoop {
           agent: profile.name,
           tool: call.name,
         });
+        result = capToolResult(result);
         this.log.emit("tool_call", {
           agent: profile.name,
           tool: call.name,
