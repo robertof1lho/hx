@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
+import { LLMClient, langfuseTraceId } from "../../src/kernel/llm.ts";
+import { LangfuseExporter, type LangfuseObservation } from "../../src/observability/langfuse.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { AgentSession, Channel } from "../../src/orchestrator/session.ts";
 
@@ -80,4 +82,47 @@ test("openSession sem manager.md → erro claro", async () => {
   writeFileSync(join(d, "config.toml"), '[models]\nmain = "m"\n');
   const orch = await Orchestrator.create(await loadConfig(d), { echo: false });
   expect(() => orch.openSession()).toThrow(/perfil 'manager' não encontrado/);
+});
+
+test("H2: na 2ª sessão o header de trace é langfuseTraceId(runId#2), igual ao traceId do exportador", async () => {
+  const sent: (string | null)[] = [];
+  const srv = Bun.serve({
+    port: 0,
+    fetch: (req) => {
+      sent.push(req.headers.get("x-langfuse-trace-id"));
+      return Response.json({ choices: [{ message: { content: "pronto" } }], usage: {} });
+    },
+  });
+  const orch = await Orchestrator.create(await loadConfig(projetoManager()), { echo: false });
+  orch.llm = new LLMClient({
+    baseUrl: `http://localhost:${srv.port}`,
+    apiKey: "k",
+    defaultModel: "fake/m",
+  });
+  const exported: Record<string, string | undefined> = {};
+  const noop: LangfuseObservation = {
+    startObservation: () => noop,
+    update: () => {},
+    setTraceIO: () => {},
+    otelSpan: { setAttribute: () => {} },
+    end: () => {},
+  };
+  const exporter = new LangfuseExporter({
+    startObservation: (_name, attrs, o) => {
+      const sid = String((attrs?.metadata as { sessionId?: string } | undefined)?.sessionId);
+      exported[sid] = o?.parentSpanContext?.traceId;
+      return noop;
+    },
+    forceFlush: () => {},
+  });
+  orch.log.subscribers.push(exporter.subscriber);
+  orch.openSession().unsubscribe();
+  const second = orch.openSession();
+  await second.session.send("oi");
+  second.unsubscribe();
+  srv.stop();
+  const sid2 = `${orch.runId}#2`;
+  expect(sent.length).toBeGreaterThan(0);
+  expect(sent[0]).toBe(langfuseTraceId(sid2));
+  expect(exported[sid2]).toBe(langfuseTraceId(sid2));
 });

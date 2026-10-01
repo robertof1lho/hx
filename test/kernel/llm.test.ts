@@ -94,6 +94,42 @@ test("complete: transmite contexto de trace ao proxy", async () => {
   expect(headers?.get("x-hx-iteration")).toBe("4");
 });
 
+test("H1: em run, X-Langfuse-Trace-Id é langfuseTraceId(runId) e não há X-Hx-Session-Id", async () => {
+  let headers: Headers | undefined;
+  const s = fakeServer((_body, req) => {
+    headers = req.headers;
+    return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
+  });
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  await c.complete([{ role: "user", content: "oi" }], null, null, null, {
+    runId: "run-9",
+    agent: "worker",
+    iteration: 1,
+  });
+  s.stop();
+  expect(headers?.get("x-langfuse-trace-id")).toBe(langfuseTraceId("run-9"));
+  expect(headers?.get("x-hx-session-id")).toBeNull();
+});
+
+test("H3: em sessão, trace = langfuseTraceId(sessionId) e X-Hx-Session-Id presente", async () => {
+  let headers: Headers | undefined;
+  const s = fakeServer((_body, req) => {
+    headers = req.headers;
+    return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
+  });
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  await c.complete([{ role: "user", content: "oi" }], null, null, null, {
+    runId: "run-9",
+    sessionId: "run-9#2",
+    agent: "manager",
+    iteration: 0,
+  });
+  s.stop();
+  expect(headers?.get("x-langfuse-trace-id")).toBe(langfuseTraceId("run-9#2"));
+  expect(headers?.get("x-hx-run-id")).toBe("run-9");
+  expect(headers?.get("x-hx-session-id")).toBe("run-9#2");
+});
+
 test("complete: resposta de texto sem tool_calls", async () => {
   const s = fakeServer(() =>
     Response.json({

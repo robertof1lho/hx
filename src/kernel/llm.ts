@@ -54,6 +54,8 @@ export interface LLMReply {
 
 export interface TraceContext {
   runId: string;
+  /** Sessão interativa (`openSession`): a trace passa a ser a da sessão. */
+  sessionId?: string;
   agent: string;
   iteration: number;
 }
@@ -149,8 +151,11 @@ export class LLMClient {
           Authorization: `Bearer ${this.apiKey}`,
           ...(trace
             ? {
-                "X-Langfuse-Trace-Id": langfuseTraceId(trace.runId),
+                // Trace onde o hx registra a chamada: a da sessão interativa,
+                // se houver; senão a do run (ADR-0011, emenda 2026-10-01).
+                "X-Langfuse-Trace-Id": langfuseTraceId(trace.sessionId ?? trace.runId),
                 "X-Hx-Run-Id": trace.runId,
+                ...(trace.sessionId ? { "X-Hx-Session-Id": trace.sessionId } : {}),
                 "X-Hx-Agent": trace.agent,
                 "X-Hx-Iteration": String(trace.iteration),
               }
