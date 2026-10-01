@@ -2,7 +2,7 @@
 // sendo caminho no host: cada operação abre um processo separado dentro do jail.
 import { resolve } from "node:path";
 import type { Operations, RunResult } from "./local.ts";
-import { shQuote } from "./ssh.ts";
+import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
 export interface JailCapabilities {
   readPaths: string[];
@@ -134,16 +134,7 @@ export class JailOperations implements Operations {
   }
 
   listEntries(path: string): [string, boolean][] {
-    const r = this.jailSync(`find ${shQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %f\\n'`);
-    const out: [string, boolean][] = [];
-    for (const line of r.stdout.split("\n")) {
-      const sp = line.indexOf(" ");
-      if (sp < 0) continue;
-      const kind = line.slice(0, sp);
-      const name = line.slice(sp + 1);
-      if (name) out.push([name, kind === "d"]);
-    }
-    return out;
+    return parseEntries(this.jailSync(listEntriesCmd(path)).stdout);
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {

@@ -3,7 +3,7 @@
 // nova. `root` é um caminho DENTRO do container. Peça de baixo nível para o gatilho
 // de sandbox previsto na SPEC-0001 §7; só precisa existir, não precisa ser o padrão.
 import type { Operations, RunResult } from "./local.ts";
-import { shQuote } from "./ssh.ts";
+import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
 export class ContainerOperations implements Operations {
   readonly root: string;
@@ -90,16 +90,7 @@ export class ContainerOperations implements Operations {
   }
 
   listEntries(path: string): [string, boolean][] {
-    const r = this.execSync(`find ${shQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %f\\n'`);
-    const out: [string, boolean][] = [];
-    for (const line of r.stdout.split("\n")) {
-      const sp = line.indexOf(" ");
-      if (sp < 0) continue;
-      const kind = line.slice(0, sp);
-      const name = line.slice(sp + 1);
-      if (name) out.push([name, kind === "d"]);
-    }
-    return out;
+    return parseEntries(this.execSync(listEntriesCmd(path)).stdout);
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
