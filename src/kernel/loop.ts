@@ -292,6 +292,11 @@ export class AgentLoop {
         outTokens: rep.usage.outputTokens,
         usd: Math.round(rep.usage.costUsd * 1e6) / 1e6,
         toolCalls: rep.toolCalls.map((c) => c.name),
+        toolCallDetails: rep.toolCalls.map((c) => ({
+          id: c.id,
+          name: c.name,
+          arguments: c.arguments,
+        })),
         input: messages,
         output: rep.content,
       });

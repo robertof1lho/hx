@@ -99,7 +99,8 @@ test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update"
   expect(genArgs).toHaveLength(1);
   expect(genArgs[0]?.model).toBe("m");
   expect(genArgs[0]?.input).toEqual([{ role: "user", content: "faça X" }]);
-  expect(genArgs[0]?.output).toBe("feito");
+  // Saída no formato de chat: o dashboard mostra a resposta como mensagem.
+  expect(genArgs[0]?.output).toEqual([{ role: "assistant", content: "feito" }]);
   expect(genArgs[0]?.usageDetails).toEqual({ input: 100, output: 20 });
   expect(genArgs[0]?.metadata).toEqual({ usdEstimado: 0.001 });
 
@@ -226,6 +227,32 @@ test("llm_error cria generation com contexto e ignora emissão duplicada", () =>
       output: { error: "rate limit" },
       usageDetails: { input: 0, output: 0 },
       metadata: { error: true, usdEstimado: 0 },
+      level: "ERROR",
+      statusMessage: "rate limit",
+    },
+  ]);
+});
+
+test("llm_call com tool calls vira mensagem assistant com tool_calls", () => {
+  const { client, genArgs } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "run_start", runId: "r1", task: "X" });
+  sub({
+    kind: "llm_call",
+    runId: "r1",
+    agent: "main",
+    iteration: 1,
+    model: "m",
+    output: null,
+    toolCallDetails: [{ id: "c1", name: "grep", arguments: '{"q":"x"}' }],
+  });
+  expect(genArgs[0]?.output).toEqual([
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        { id: "c1", type: "function", function: { name: "grep", arguments: '{"q":"x"}' } },
+      ],
     },
   ]);
 });

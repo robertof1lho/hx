@@ -104,6 +104,31 @@ test("erro de ferramenta vira texto, nao derruba o loop", async () => {
   expect(String(toolMsg?.content)).toMatch(/^ERRO ao executar 'boom'/);
 });
 
+test("llm_call carrega as tool calls completas (id, nome, argumentos)", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "noop",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "c1", name: "noop", arguments: '{"a":1}' }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run(profile(), reg, "faça");
+  expect(seen.find((e) => e.kind === "llm_call")?.toolCallDetails).toEqual([
+    { id: "c1", name: "noop", arguments: '{"a":1}' },
+  ]);
+});
+
 test("continueFrom: continua de um historico dado, ignora task", async () => {
   const llm = new FakeLLM([reply({ content: "ok" })]);
   const loop = new AgentLoop(
