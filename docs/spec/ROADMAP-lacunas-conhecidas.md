@@ -50,12 +50,16 @@ ancorada em **`docs/adr/ADR-0017-contrato-de-design-web-declarativo.md`**. Ela a
 injetado apenas em tarefas/reviews marcados como UI. A Fase 8a não gera CSS, não impõe
 framework e não substitui capabilities.
 
-| Incremento | Entrega | Depende de |
-|---|---|---|
-| **8a.1** | parser, diagnóstico e `hx doctor` | ADR-0017 |
-| **8a.2** | catálogo, `--ui` e contexto limitado | 8a.1 |
-| **8a.3** | checklist de review e `report.json` | 8a.2 |
-| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 |
+**8a.1–8a.3 implementadas em 2026-10-01** (`src/design/contract.ts`; critérios F38–F44
+cobertos em `test/design/`, `test/orchestrator/design.test.ts` e `test/cli.test.ts`).
+8a.4 (demo, F45–F46) pendente.
+
+| Incremento | Entrega | Depende de | Estado |
+|---|---|---|---|
+| **8a.1** | parser, diagnóstico e `hx doctor` | ADR-0017 | ✅ 2026-10-01 |
+| **8a.2** | catálogo, `--ui` e contexto limitado | 8a.1 | ✅ 2026-10-01 |
+| **8a.3** | checklist de review e `report.json` | 8a.2 | ✅ 2026-10-01 |
+| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 | pendente |
 
 ## Fase 7 — workers declarativos e delegação segura
 
