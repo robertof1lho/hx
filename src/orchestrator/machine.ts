@@ -76,6 +76,8 @@ export class Orchestrator {
   readonly yolo: boolean;
   readonly hooks: HookRegistry;
   llm: AgentLike;
+  /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
+  private sessionCount = 0;
   skills: Record<string, Skill>;
   profiles: Record<string, AgentProfile>;
   registry: ToolRegistry;
@@ -550,7 +552,17 @@ export class Orchestrator {
     const channel = new Channel();
     const forward = (rec: Record<string, unknown>) => channel.putEvent(rec);
     this.log.subscribers.push(forward);
+    // Id distinto por sessão viva (observabilidade, débito #5): a 1ª do processo
+    // usa o runId puro — mesmo traceId que o shim recebe —, as seguintes `#n`.
+    this.sessionCount += 1;
+    const sessionId = this.sessionCount === 1 ? this.runId : `${this.runId}#${this.sessionCount}`;
+    let turns = 0;
+    let closed = false;
     const unsubscribe = () => {
+      if (!closed) {
+        closed = true;
+        this.log.emit("session_close", { sessionId, turns });
+      }
       const at = this.log.subscribers.indexOf(forward);
       if (at >= 0) this.log.subscribers.splice(at, 1);
     };
@@ -574,7 +586,29 @@ export class Orchestrator {
       context: this.contextBlock(),
       maxCorrections: this.budget.maxCorrectionLoops,
     });
-    this.log.emit("session_open", { runId: this.runId, manager: manager.name });
+    // Envolve send() aqui (e não em session.ts) para marcar o turno no EventLog.
+    const send = session.send.bind(session);
+    session.send = async (text: string) => {
+      turns += 1;
+      const turn = turns;
+      this.log.emit("session_turn_start", { sessionId, turn, input: text });
+      let res: Awaited<ReturnType<AgentSession["send"]>>;
+      try {
+        res = await send(text);
+      } catch (e) {
+        this.log.emit("session_turn_end", { sessionId, turn, outcome: "failed", output: "" });
+        throw e;
+      }
+      this.log.emit("session_turn_end", {
+        sessionId,
+        turn,
+        outcome: res.outcome,
+        output: res.text,
+        gateSummary: res.gateSummary,
+      });
+      return res;
+    };
+    this.log.emit("session_open", { runId: this.runId, sessionId, manager: manager.name });
     return { session, channel, unsubscribe };
   }
 

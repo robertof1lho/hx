@@ -40,6 +40,40 @@ test("openSession: eventos do EventLog chegam no Channel", async () => {
   expect(seen).toContain("teste_evento");
 });
 
+test("S4: send() emite turnos; unsubscribe emite session_close uma vez; sessões com ids distintos", async () => {
+  const orch = await Orchestrator.create(await loadConfig(projetoManager()), { echo: false });
+  orch.llm = {
+    defaultModel: "fake/m",
+    complete: async () => ({
+      content: "pronto",
+      toolCalls: [],
+      raw: null,
+      usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+      provider: null,
+    }),
+  };
+  const seen: Record<string, unknown>[] = [];
+  orch.log.subscribers.push((rec) => seen.push(rec));
+  const first = orch.openSession();
+  const res = await first.session.send("oi");
+  expect(res.outcome).toBe("settled");
+  first.unsubscribe();
+  first.unsubscribe();
+  const second = orch.openSession();
+  second.unsubscribe();
+
+  const ids = seen.filter((r) => r.kind === "session_open").map((r) => r.sessionId);
+  expect(ids).toEqual([orch.runId, `${orch.runId}#2`]);
+  const s1 = seen
+    .filter((r) => r.sessionId === orch.runId)
+    .map((r) => r.kind)
+    .filter((k) => String(k).startsWith("session_"));
+  expect(s1).toEqual(["session_open", "session_turn_start", "session_turn_end", "session_close"]);
+  expect(seen.find((r) => r.kind === "session_turn_start")?.input).toBe("oi");
+  expect(seen.find((r) => r.kind === "session_turn_end")?.output).toBe("pronto");
+  expect(seen.filter((r) => r.kind === "session_close").length).toBe(2);
+});
+
 test("openSession sem manager.md → erro claro", async () => {
   const d = mkdtempSync(join(tmpdir(), "hx-os2-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });

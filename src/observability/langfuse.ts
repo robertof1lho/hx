@@ -2,8 +2,12 @@
 // Exportador Langfuse: assinante do EventLog que espelha run/llm_call/run_end.
 // Casa tanto o caminho determinístico (run_start/run_end) quanto o agêntico
 // (agentic_run_start/agentic_run_end, ADR-0006) — mesmos campos (task/outcome/
-// spend), nomes de evento diferentes. A sessão interativa (openSession) ainda não
-// tem um evento de fechamento equivalente; fica de fora por ora.
+// spend), nomes de evento diferentes. A sessão interativa (openSession) vira uma
+// trace pai (session_open → session_close) com um span por turno
+// (session_turn_start/session_turn_end); llm_call/llm_error caem sob o turno aberto.
+// A 1ª sessão do processo tem sessionId = runId (traceId igual ao do shim); as
+// seguintes, `${runId}#n` — traces distintas, mas o shim (que só vê runId) segue
+// correlacionando com a 1ª.
 // Os SDKs só são importados em fromConfig() — com [observability] desligado
 // (padrão), este módulo nunca toca os pacotes Langfuse/OTEL e o núcleo continua
 // sem dependência de runtime.
@@ -95,6 +99,18 @@ export class LangfuseExporter {
   private readonly runName: string;
   private readonly traces = new Map<string, LangfuseObservation>();
   private readonly recordedErrors = new Set<string>();
+  /** Sessões interativas vivas, por sessionId (session_open → session_close). */
+  private readonly sessions = new Map<
+    string,
+    {
+      trace: LangfuseObservation;
+      turn?: LangfuseObservation | undefined;
+      hadTurn?: boolean;
+      lastOutput?: unknown;
+    }
+  >();
+  /** runId → sessionId da sessão viva (llm_call só carrega runId). */
+  private readonly activeSession = new Map<string, string>();
   private pendingFlushes: Promise<void>[] = [];
 
   constructor(client: LangfuseClient, runName = "hx") {
@@ -122,8 +138,28 @@ export class LangfuseExporter {
       trace.otelSpan?.setAttribute("langfuse.trace.name", this.runName);
       trace.setTraceIO?.({ input: rec.task });
       this.traces.set(runId, trace);
+    } else if (kind === "session_open") {
+      this.openSession(runId, String(rec.sessionId ?? runId), rec.manager);
+    } else if (kind === "session_turn_start") {
+      const s = this.sessions.get(String(rec.sessionId ?? ""));
+      if (!s) return;
+      s.turn?.end();
+      if (!s.hadTurn) s.trace.setTraceIO?.({ input: rec.input });
+      s.hadTurn = true;
+      s.turn = s.trace.startObservation(`session_turn#${String(rec.turn ?? "")}`, {
+        input: rec.input,
+      });
+    } else if (kind === "session_turn_end") {
+      const s = this.sessions.get(String(rec.sessionId ?? ""));
+      if (!s?.turn) return;
+      s.turn.update({ output: { outcome: rec.outcome, text: rec.output } });
+      s.turn.end();
+      s.turn = undefined;
+      s.lastOutput = rec.output;
+    } else if (kind === "session_close") {
+      this.closeSession(runId, String(rec.sessionId ?? ""), rec.turns);
     } else if (kind === "llm_call") {
-      const trace = this.traces.get(runId);
+      const trace = this.parentFor(runId);
       if (!trace) return;
       const generation = trace.startObservation(
         `${String(rec.agent)}#${String(rec.iteration)}`,
@@ -138,9 +174,10 @@ export class LangfuseExporter {
       );
       generation.end();
     } else if (kind === "llm_error") {
-      const trace = this.traces.get(runId);
-      if (!trace || this.recordedErrors.has(runId)) return;
-      this.recordedErrors.add(runId);
+      const trace = this.parentFor(runId);
+      const errKey = this.traces.has(runId) ? runId : (this.activeSession.get(runId) ?? runId);
+      if (!trace || this.recordedErrors.has(errKey)) return;
+      this.recordedErrors.add(errKey);
       const generation = trace.startObservation(
         `${String(rec.agent ?? "llm")}#${String(rec.iteration ?? "error")}`,
         {
@@ -164,15 +201,58 @@ export class LangfuseExporter {
       }
       this.traces.delete(runId);
       this.recordedErrors.delete(runId);
-      const flushPromise = Promise.resolve(this.client.forceFlush()).catch((err) => {
-        console.error(
-          "[observability] Langfuse forceFlush falhou:",
-          err instanceof Error ? err.message : String(err),
-        );
-      });
-      this.pendingFlushes.push(flushPromise);
+      this.flush();
     }
   };
+
+  /** Pai das generations: trace do run, senão o turno aberto (ou a trace) da sessão viva. */
+  private parentFor(runId: string): LangfuseObservation | undefined {
+    const run = this.traces.get(runId);
+    if (run) return run;
+    const sid = this.activeSession.get(runId);
+    const s = sid === undefined ? undefined : this.sessions.get(sid);
+    return s ? (s.turn ?? s.trace) : undefined;
+  }
+
+  private openSession(runId: string, sessionId: string, manager: unknown): void {
+    const name = `${this.runName}-session`;
+    const trace = this.client.startObservation(
+      name,
+      { metadata: { runId, sessionId, manager } },
+      rootOptions(sessionId),
+    );
+    trace.otelSpan?.setAttribute("langfuse.trace.name", name);
+    trace.otelSpan?.setAttribute("langfuse.session.id", sessionId);
+    this.sessions.set(sessionId, { trace });
+    this.activeSession.set(runId, sessionId);
+  }
+
+  private closeSession(runId: string, sessionId: string, turns: unknown): void {
+    const s = this.sessions.get(sessionId);
+    if (!s) return;
+    if (s.turn) {
+      s.turn.update({ output: { outcome: "closed" } });
+      s.turn.end();
+    }
+    s.trace.update({ output: { turns } });
+    // Output do trace = última resposta da conversa (ou o resumo, se não houve turno).
+    s.trace.setTraceIO?.({ output: s.lastOutput ?? { turns } });
+    s.trace.end();
+    this.sessions.delete(sessionId);
+    this.recordedErrors.delete(sessionId);
+    if (this.activeSession.get(runId) === sessionId) this.activeSession.delete(runId);
+    this.flush();
+  }
+
+  private flush(): void {
+    const flushPromise = Promise.resolve(this.client.forceFlush()).catch((err) => {
+      console.error(
+        "[observability] Langfuse forceFlush falhou:",
+        err instanceof Error ? err.message : String(err),
+      );
+    });
+    this.pendingFlushes.push(flushPromise);
+  }
 
   static async fromConfig(cfg: Config): Promise<LangfuseExporter> {
     const obs = cfg.observability;
