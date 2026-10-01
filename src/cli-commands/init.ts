@@ -1,9 +1,9 @@
 // hx init <dir> — cria novo projeto com harness versionado
 // Baixa .hx/ de GitHub Releases, cria .hx.lock, .hx/config.toml, .hx/workers.toml
 
-import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { loadWorkerPolicies } from "../workers/config.ts";
 
 export interface InitOptions {
   version?: string | null; // v1.2.3, padrão: latest
@@ -55,9 +55,16 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   writeFileSync(join(projectRoot, ".hx.lock"), `${version}\n`);
   console.log(`   ✓ .hx.lock: ${version}`);
 
-  // 5. Cria .hx/config.toml (templates)
-  createConfigToml(projectRoot, version);
-  createWorkersToml(projectRoot);
+  // 5. Cria .hx/config.toml e .hx/workers.toml (templates). Com --force só o
+  // harness é atualizado: a política que o projeto já editou é preservada.
+  const configPath = join(projectRoot, ".hx", "config.toml");
+  const workersPath = join(projectRoot, ".hx", "workers.toml");
+  if (!existsSync(configPath)) writeFileSync(configPath, configTemplate(projectRoot, version));
+  if (!existsSync(workersPath)) writeFileSync(workersPath, WORKERS_TEMPLATE);
+
+  // Valida contra os perfis vanilla (ADR-0016): uma política que amplia
+  // capacidade falha aqui, no init, e não no primeiro `hx run`.
+  await loadWorkerPolicies(projectRoot);
 
   // 6. Atualiza .gitignore
   updateGitignore(projectRoot);
@@ -68,9 +75,9 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log("   .hx/config.toml      configuração do projeto");
   console.log("   .hx/workers.toml     políticas de workers");
   console.log("\n   Próximos passos:");
-  console.log("   1. bun run src/cli.ts doctor          # verifica setup");
-  console.log(`   2. git add . && git commit -m "init"  # primeiro commit`);
-  console.log(`   3. echo ".hx/" >> .gitignore          # se repo git`);
+  console.log("   1. hx doctor                                  # verifica setup");
+  console.log("   2. git add .hx/config.toml .hx/workers.toml .gitignore .hx.lock");
+  console.log(`      git commit -m "hx init"                    # versiona a política`);
 }
 
 /**
@@ -107,102 +114,84 @@ async function downloadHarness(projectRoot: string, version: string): Promise<vo
 }
 
 /**
- * Cria template .hx/config.toml
+ * Template de .hx/config.toml — mesmas chaves (snake_case) que `loadConfig` lê.
+ * Fica entre `~/.hx/config.toml` e um `config.toml` na raiz (ADR-0018, Fase 8c).
  */
-function createConfigToml(projectRoot: string, version: string): void {
-  const template = `# hx — configuração do projeto
+function configTemplate(projectRoot: string, version: string): string {
+  return `# hx — configuração do projeto
 # Gerado por: hx init ${version}
-# Sobrescreve valores padrão do harness
+# Precedência: ~/.hx/config.toml < .hx/config.toml < config.toml (raiz)
 
 [project]
-name = "${projectRoot.split("/").pop()}"
-description = "Projeto com harness HX"
+name = "${basename(projectRoot)}"
 
 [llm]
-# Sobrescrever model, baseUrl, apiKeyEnv se necessário
-# model = "gpt-5"
-# baseUrl = "http://127.0.0.1:8317/v1"
-# apiKeyEnv = "HX_PROXY_KEY"
+# base_url = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"
+
+# [models]
+# main = "gpt-5.5"
+# reviewer = "claude-sonnet-5"
 
 [budget]
-# Limites de custo
-maxUsd = 100.0
-maxTokens = 1000000
+max_usd = 1.0
 
 [observability]
-# Langfuse ou outro provider
-provider = "langfuse"
-enabled = true
-# hostEnv = "LANGFUSE_HOST"  # se não for padrão
+# Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.
+enabled = false
 
-[gates]
-# Validações pré/pós execução
-# Exemplos: copyright, docstrings, test-coverage
-
-# [mcp]
-# maxSessionUsd = 50.0
-# maxWorkflowCalls = 10
+# [validation]
+# gates = []
 `;
-
-  writeFileSync(join(projectRoot, ".hx", "config.toml"), template);
 }
 
 /**
- * Cria template .hx/workers.toml
+ * Template de .hx/workers.toml — cada worker só restringe o seu perfil vanilla
+ * (ADR-0016: capacidade = vanilla ∩ projeto ∩ grant). `initProject` valida.
  */
-function createWorkersToml(projectRoot: string): void {
-  const template = `# hx — políticas de workers
-# Define capacidades de cada perfil (ADR-0016)
+const WORKERS_TEMPLATE = `# hx — política de workers do projeto (ADR-0016)
+# Perfis vanilla: reader, researcher, code-writer, test-runner, reviewer.
+# Um worker só pode restringir o perfil base, nunca ampliar.
 
-[workers.orchestrator]
+[workers.code-writer]
+base = "code-writer"
 enabled = true
-base = "orchestrator"
-readPaths = ["."]
-writePaths = [".ai", "docs", "src"]
-tools = ["bash", "read", "write", "edit"]
-skills = ["*"]  # todas as skills
-maxIterations = 50
-
-[workers.implementer]
-enabled = true
-base = "implementer"
-readPaths = ["."]
-writePaths = ["src", "test", ".ai"]
-tools = ["bash", "read", "write", "edit"]
+read_paths = ["src/**", "test/**"]
+write_paths = ["src/**", "test/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "run_command"]
+allow_commands = ["bun test"]
 skills = ["tdd", "implementacao"]
-maxIterations = 30
+
+[workers.test-runner]
+base = "test-runner"
+enabled = true
+read_paths = ["."]
+tools = ["read_file", "list_dir", "grep", "find_files", "run_command"]
 
 [workers.reviewer]
-enabled = true
 base = "reviewer"
-readPaths = ["."]
-writePaths = [".ai/reviews"]
-tools = ["bash", "read"]
-skills = ["code-review", "revisao-dois-eixos"]
-maxIterations = 20
-
-# Customize para o seu projeto:
-# - remova workers não necessários (enabled = false)
-# - restrinja paths/tools/skills conforme necessário
-# - adicione workers customizados com [workers.seu-perfil]
+enabled = true
+read_paths = ["."]
+tools = ["read_file", "list_dir", "grep", "find_files", "skill_open"]
+skills = ["revisao-dois-eixos"]
 `;
 
-  writeFileSync(join(projectRoot, ".hx", "workers.toml"), template);
-}
-
 /**
- * Atualiza .gitignore do projeto
+ * Atualiza .gitignore do projeto. Ignora só o que é baixado ou gerado — o
+ * harness em .hx/ e os runs — e deixa .hx/config.toml, .hx/workers.toml e
+ * .ai/ versionados: a política de workers precisa ser auditável no repo.
  */
 function updateGitignore(projectRoot: string): void {
   const gitignorePath = join(projectRoot, ".gitignore");
-  const entries = [".hx/", ".env", "node_modules/", ".ai/"];
+  const entries = [".hx/bin/", ".hx/lib/", ".hx/VERSION", ".ai/runs/", ".env", "node_modules/"];
 
   let content = "";
   if (existsSync(gitignorePath)) {
-    content = require("node:fs").readFileSync(gitignorePath, "utf-8");
+    content = readFileSync(gitignorePath, "utf-8");
   }
 
-  const toAdd = entries.filter((entry) => !content.includes(entry));
+  const present = new Set(content.split("\n").map((line) => line.trim()));
+  const toAdd = entries.filter((entry) => !present.has(entry));
   if (toAdd.length > 0) {
     if (content && !content.endsWith("\n")) content += "\n";
     content += `${toAdd.join("\n")}\n`;

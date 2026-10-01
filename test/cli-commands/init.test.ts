@@ -1,9 +1,11 @@
 // Testes para hx init — criação de projeto novo com harness versionado
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
+import { loadConfig } from "../../src/config.ts";
+import { loadWorkerPolicies } from "../../src/workers/config.ts";
 
 describe("hx init", () => {
   let testDir: string;
@@ -49,8 +51,8 @@ describe("hx init", () => {
     await initProject(testDir, { version: "v1.0.0", dry: false });
 
     const workersContent = readFileSync(join(testDir, ".hx", "workers.toml"), "utf-8");
-    expect(workersContent).toContain("[workers.orchestrator]");
-    expect(workersContent).toContain("[workers.implementer]");
+    expect(workersContent).toContain("[workers.code-writer]");
+    expect(workersContent).toContain("[workers.test-runner]");
     expect(workersContent).toContain("[workers.reviewer]");
   });
 
@@ -61,6 +63,46 @@ describe("hx init", () => {
     expect(gitignoreContent).toContain(".hx/");
     expect(gitignoreContent).toContain(".env");
     expect(gitignoreContent).toContain("node_modules/");
+  });
+
+  it("versiona a política do projeto: ignora só o harness baixado e os runs", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+
+    const lines = readFileSync(join(testDir, ".gitignore"), "utf-8").split("\n");
+    expect(lines).toContain(".hx/lib/");
+    expect(lines).toContain(".ai/runs/");
+    expect(lines).not.toContain(".hx/");
+    expect(lines).not.toContain(".ai/");
+  });
+
+  it("gera config e workers que o loader do hx aceita", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+
+    const workers = await loadWorkerPolicies(testDir);
+    expect(Object.keys(workers).sort()).toEqual(["code-writer", "reviewer", "test-runner"]);
+
+    // HX_HOME vazio: o ~/.hx real da máquina não pode mudar o resultado.
+    const prevHome = process.env.HX_HOME;
+    process.env.HX_HOME = mkdtempSync(join(tmpdir(), "hx-home-init-"));
+    try {
+      const cfg = await loadConfig(testDir);
+      expect(cfg.observability.enabled).toBe(false); // opt-in, não liga Langfuse no init
+      expect(cfg.llm.apiKeyEnv).toBe("HX_PROXY_KEY");
+    } finally {
+      // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+      if (prevHome === undefined) delete process.env.HX_HOME;
+      else process.env.HX_HOME = prevHome;
+    }
+  });
+
+  it("--force atualiza o harness sem apagar config/workers editados", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+    writeFileSync(join(testDir, ".hx", "workers.toml"), '[workers.reader]\nbase = "reader"\n');
+
+    await initProject(testDir, { version: "v1.1.0", dry: false, force: true });
+
+    expect(readFileSync(join(testDir, ".hx", "workers.toml"), "utf-8")).toContain("reader");
+    expect(readFileSync(join(testDir, ".hx", "VERSION"), "utf-8").trim()).toBe("v1.1.0");
   });
 
   it("rejeita se .hx/ já existe (sem --force)", async () => {

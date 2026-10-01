@@ -11,7 +11,7 @@ import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { showVersion } from "./version.ts";
-import { loadWorkerPolicies } from "./workers/config.ts";
+import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
 
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf("--root");
@@ -99,10 +99,10 @@ if (cmd === "init") {
   const cfg = await loadConfig(root);
   const orch = await Orchestrator.create(cfg, { echo: false });
   const useJson = rest.includes("--json");
-  const workersPath = join(cfg.projectRoot, ".ai/workers.toml");
-  const workers = existsSync(workersPath) ? await loadWorkerPolicies(cfg.projectRoot) : {};
+  const workersPath = workersPolicyPath(cfg.projectRoot);
+  const workers = workersPath ? await loadWorkerPolicies(cfg.projectRoot) : {};
   const workerSummary = {
-    configured: existsSync(workersPath),
+    configured: workersPath !== null,
     profiles: Object.values(workers)
       .filter((worker) => worker.enabled)
       .map((worker) => ({

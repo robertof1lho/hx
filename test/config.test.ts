@@ -52,7 +52,11 @@ test("defaults quando o toml é mínimo", async () => {
   expect(cfg.reviewEnabled).toBe(true);
   expect(cfg.workflowsEnabled).toBe(true);
   expect(cfg.workflowsDir).toBe(`${cfg.projectRoot}/.ai/workflows`);
-  expect(cfg.skillsDirs).toEqual([join(EMPTY_HOME, "skills"), `${cfg.projectRoot}/.ai/skills`]);
+  expect(cfg.skillsDirs).toEqual([
+    `${cfg.projectRoot}/.hx/lib/skills`,
+    join(EMPTY_HOME, "skills"),
+    `${cfg.projectRoot}/.ai/skills`,
+  ]);
   expect(cfg.mcp).toEqual({ maxSessionUsd: 5, maxSessionTokens: 0, maxWorkflowCalls: 40 });
 });
 
@@ -283,7 +287,42 @@ test("skillsDirs: global antes do projeto (projeto sobrepõe por nome)", async (
   const home = withHome(undefined, { revisar: "---\nname: revisar\n---\nglobal\n" });
   await withGlobalHome(home, async () => {
     const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
-    expect(cfg.skillsDirs).toEqual([join(home, "skills"), `${cfg.projectRoot}/.ai/skills`]);
+    expect(cfg.skillsDirs).toEqual([
+      `${cfg.projectRoot}/.hx/lib/skills`,
+      join(home, "skills"),
+      `${cfg.projectRoot}/.ai/skills`,
+    ]);
+  });
+});
+
+// Fase 8c (ADR-0018): `hx init` grava a config do projeto em `.hx/config.toml`.
+test(".hx/config.toml fica entre o global e o config.toml da raiz", async () => {
+  const home = withHome('[models]\nmain = "global"\nreviewer = "g-rev"\ncoder = "g-coder"\n');
+  const root = withToml('[models]\nmain = "raiz"\n');
+  mkdirSync(join(root, ".hx"));
+  writeFileSync(join(root, ".hx/config.toml"), '[models]\nmain = "hx"\nreviewer = "hx-rev"\n');
+  await withGlobalHome(home, async () => {
+    const cfg = await loadConfig(root);
+    expect(cfg.models).toEqual({ main: "raiz", reviewer: "hx-rev", coder: "g-coder" });
+  });
+});
+
+test("skills versionadas em .hx/lib/skills são as mais fracas", async () => {
+  const home = withHome(undefined, {
+    revisar: "---\nname: revisar\ndescription: global\n---\ng\n",
+  });
+  const proj = withToml("");
+  for (const name of ["revisar", "vanilla"]) {
+    mkdirSync(join(proj, ".hx/lib/skills", name), { recursive: true });
+    writeFileSync(
+      join(proj, ".hx/lib/skills", name, "SKILL.md"),
+      `---\nname: ${name}\ndescription: versionada\n---\nv\n`,
+    );
+  }
+  await withGlobalHome(home, async () => {
+    const skills = loadSkills((await loadConfig(proj)).skillsDirs);
+    expect(skills.vanilla?.description).toBe("versionada");
+    expect(skills.revisar?.description).toBe("global");
   });
 });
 

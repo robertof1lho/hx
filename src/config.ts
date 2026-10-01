@@ -261,9 +261,13 @@ export async function loadConfig(root = "."): Promise<Config> {
   const globalSkills = join(home, "skills");
 
   // O projeto vence o global. Ausência de qualquer um dos arquivos é normal.
+  // `.hx/config.toml` é onde `hx init` grava a config do projeto (ADR-0018,
+  // Fase 8c); o `config.toml` da raiz continua vencendo por compatibilidade com
+  // repositórios anteriores ao executável portável (inclusive este).
   const rawGlobal = await readToml(join(home, "config.toml"));
+  const rawHx = await readToml(join(abs, ".hx/config.toml"));
   const rawProject = await readToml(join(abs, "config.toml"));
-  const raw = mergeRaw(rawGlobal, rawProject) as RawConfig;
+  const raw = mergeRaw(mergeRaw(rawGlobal, rawHx), rawProject) as RawConfig;
 
   return {
     projectRoot: abs,
@@ -295,8 +299,9 @@ export async function loadConfig(root = "."): Promise<Config> {
     },
     agentsDir: join(abs, ".ai/agents"),
     // Ordem importa: loadSkills() itera os roots e o ÚLTIMO a definir um nome
-    // vence, então uma skill do projeto sobrepõe a global de mesmo nome.
-    skillsDirs: [globalSkills, join(abs, ".ai/skills")],
+    // vence, então uma skill do projeto sobrepõe a global de mesmo nome. As
+    // versionadas que `hx init` baixa em `.hx/lib/skills` são o piso (vanilla).
+    skillsDirs: [join(abs, ".hx/lib/skills"), globalSkills, join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
     projectContext: join(abs, ".ai/CONTEXT.md"),

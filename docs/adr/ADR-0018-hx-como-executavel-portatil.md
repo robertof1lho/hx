@@ -134,6 +134,16 @@ Versionamento semântico:
 - Merge de skills: vanilla (global) + local (projeto)
 - Validação de `workers.toml` contra vanilla profiles
 
+> **Implementada (2026-10-01).** Config: `~/.hx/config.toml` < `.hx/config.toml` <
+> `config.toml` da raiz (compatibilidade). Skills: `.hx/lib/skills` (versionadas)
+> < `~/.hx/skills` < `.ai/skills`. Workers: `.hx/workers.toml`, com fallback para
+> `.ai/workers.toml`; `hx init` valida o que gera e `--force` preserva a política
+> editada. O `.gitignore` ignora só o harness baixado (`.hx/bin/`, `.hx/lib/`,
+> `.hx/VERSION`) e `.ai/runs/` — a política fica versionada e auditável.
+> Fora do escopo: merge de perfis `~/.hx/lib/agents` + `.agents/` (item 3 de
+> "Integração com projeto") e o download real do harness (`downloadHarness` ainda
+> é stub).
+
 **Fase 8d (distribuição, semana 3):**
 - Homebrew tap com fórmula
 - NPM registry com wrapper script

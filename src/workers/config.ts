@@ -109,9 +109,22 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   };
 }
 
+/**
+ * Onde está a política de workers do projeto: `.hx/workers.toml` (gerado por
+ * `hx init`, ADR-0018 Fase 8c) ou, em repositórios anteriores, `.ai/workers.toml`.
+ * `null` quando nenhum existe.
+ */
+export function workersPolicyPath(root: string): string | null {
+  for (const rel of [".hx/workers.toml", ".ai/workers.toml"]) {
+    const path = join(root, rel);
+    if (existsSync(path)) return path;
+  }
+  return null;
+}
+
 export async function loadWorkerPolicies(root: string): Promise<Record<string, WorkerPolicy>> {
-  const path = join(root, ".ai/workers.toml");
-  if (!existsSync(path)) throw new Error(`política de workers ausente: ${path}`);
+  const path = workersPolicyPath(root);
+  if (!path) throw new Error(`política de workers ausente: ${join(root, ".ai/workers.toml")}`);
   const raw = (await import(pathToFileURL(path).href, { with: { type: "toml" } }))
     .default as RawWorkersConfig;
   const workers = raw.workers ?? {};
