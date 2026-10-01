@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
+import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { AgentLoop } from "../../src/kernel/loop.ts";
@@ -477,6 +478,7 @@ test("E11 — AgentLoop compacta sozinho ao ultrapassar o teto (ponta a ponta)",
     defaultBudget(),
     {
       compaction: {
+        ...DEFAULT_COMPACTION,
         enabled: true,
         thresholdTokens: 200_000,
         keepLastTurns: 1,
@@ -573,8 +575,104 @@ test("compaction: enabled=false → nunca compacta mesmo muito acima do teto", a
     reply({ content: "fim" }),
   ]);
   const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), spend, defaultBudget(), {
-    compaction: { enabled: false, thresholdTokens: 1, keepLastTurns: 6, summarizerModel: null },
+    compaction: {
+      ...DEFAULT_COMPACTION,
+      enabled: false,
+      thresholdTokens: 1,
+      microThresholdTokens: 1,
+    },
   });
   await loop.run(profile(), reg, "faça");
   expect(spend.llmCalls).toBe(2); // 2 chamadas do loop, zero de resumo
+});
+
+// SPEC-0004 §4 "Ordem no AgentLoop.run": entre o teto micro e o cheio, elide
+// saídas de ferramenta antigas sem chamar LLM.
+test("microcompactação no loop: entre os tetos elide sem resumo e emite evento", async () => {
+  const runDir = tmp();
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "grep",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "saida grande",
+  });
+  const usage = { inputTokens: 160_000, outputTokens: 10, costUsd: 0 };
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "grep", arguments: "{}" }], usage }),
+    reply({ toolCalls: [{ id: "2", name: "grep", arguments: "{}" }], usage }),
+    reply({ content: "fim" }),
+  ]);
+  const spend = new Spend();
+  const loop = new AgentLoop(llm, new EventLog(runDir, { echo: false }), spend, defaultBudget(), {
+    compaction: { ...DEFAULT_COMPACTION, keepLastTurns: 1 },
+  });
+  const r = await loop.run(profile(), reg, "faça");
+  expect(r.ok).toBe(true);
+  expect(spend.llmCalls).toBe(3); // nenhuma chamada de resumo
+  const last = llm.seen[2]!;
+  expect(last.find((m) => m.tool_call_id === "1")?.content).toBe(
+    DEFAULT_COMPACTION.microPlaceholder,
+  );
+  expect(last.find((m) => m.tool_call_id === "2")?.content).toBe("saida grande"); // cauda
+  expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"context_microcompacted"');
+});
+
+function semToolCallsOrfaos(messages: Message[]): boolean {
+  const results = new Set(messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id));
+  return messages.every(
+    (m) =>
+      m.role !== "assistant" ||
+      !Array.isArray(m.tool_calls) ||
+      (m.tool_calls as { id: string }[]).every((c) => results.has(c.id)),
+  );
+}
+
+// Débito #10: hook lançando NO MEIO do loop de tools deixava um assistant com
+// tool_calls sem os role:"tool" correspondentes em loop.messages — e é essa
+// lista que a sessão reaproveita como continueFrom.
+test("#10 — turno parcial: hook lança no meio das tools, histórico fica sem órfãos e retoma", async () => {
+  const { HookRegistry, AFTER_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const hooks = new HookRegistry();
+  let n = 0;
+  hooks.on(AFTER_TOOL_CALL, (r: unknown) => {
+    n += 1;
+    if (n === 2) throw new Error("hook quebrou");
+    return r;
+  });
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "noop",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  const llm = new FakeLLM([
+    reply({
+      toolCalls: [
+        { id: "a", name: "noop", arguments: "{}" },
+        { id: "b", name: "noop", arguments: "{}" },
+        { id: "c", name: "noop", arguments: "{}" },
+      ],
+    }),
+    reply({ content: "retomado" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      hooks,
+    },
+  );
+  await expect(loop.run(profile(), reg, "faça")).rejects.toThrow("hook quebrou");
+  const hist = loop.messages;
+  expect(semToolCallsOrfaos(hist)).toBe(true);
+  expect(hist.find((m) => m.tool_call_id === "a")?.content).toBe("ok"); // executada fica
+
+  // Retomada (o que AgentSession.send faz): a próxima chamada vê histórico válido.
+  const r = await loop.run(profile(), reg, "", { continueFrom: hist });
+  expect(r.output).toBe("retomado");
+  expect(semToolCallsOrfaos(llm.seen[1]!)).toBe(true);
 });

@@ -6,8 +6,12 @@ import { join } from "node:path";
 import { Spend } from "../../src/kernel/budget.ts";
 import {
   type CompactionConfig,
+  DEFAULT_COMPACTION,
+  SUMMARIZER_SYSTEM,
   compact,
+  microcompact,
   needsCompaction,
+  needsMicrocompaction,
   turnBoundaries,
 } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
@@ -20,6 +24,8 @@ const cfg = (o: Partial<CompactionConfig> = {}): CompactionConfig => ({
   thresholdTokens: 200_000,
   keepLastTurns: 6,
   summarizerModel: null,
+  microThresholdTokens: 150_000,
+  microPlaceholder: DEFAULT_COMPACTION.microPlaceholder,
   ...o,
 });
 
@@ -199,4 +205,66 @@ test("E10c — keepLastTurns <= 0 é clampado para 1: não cresce a lista, não 
   );
   expect(out.length).toBeLessThan(messages.length); // encolheu, não cresceu
   expect(fake.calls).toBe(1); // uma chamada de resumo (keep=1 mantém o último turno)
+});
+
+// --- SPEC-0004 §5.1/§5.2: microcompactação (D1–D5) e resumo em 6 seções (D6) ---
+
+test("D1 — microcompactação não chama LLM (spend.llmCalls inalterado)", () => {
+  const spend = new Spend();
+  const before = spend.llmCalls;
+  const out = microcompact(buildMessages(10), cfg({ keepLastTurns: 3 }));
+  expect(out).not.toEqual(buildMessages(10));
+  expect(spend.llmCalls).toBe(before);
+});
+
+test("D2 — microcompactação nunca separa tool_call do seu tool_result", () => {
+  const out = microcompact(buildMessages(10), cfg({ keepLastTurns: 3 }));
+  validaParesToolCall(out);
+  expect(out.length).toBe(buildMessages(10).length);
+});
+
+test("D3 — cabeça e cauda (keepLastTurns) intactas por identidade", () => {
+  const msgs = buildMessages(10);
+  const out = microcompact(msgs, cfg({ keepLastTurns: 3 }));
+  expect(out[0]).toBe(msgs[0]!);
+  expect(out[1]).toBe(msgs[1]!);
+  const tailStart = msgs.length - 6; // 3 turnos × (assistant + tool)
+  for (let i = tailStart; i < msgs.length; i++) expect(out[i]).toBe(msgs[i]!);
+  expect(out[tailStart - 1]!.content).toBe(DEFAULT_COMPACTION.microPlaceholder);
+  expect(msgs[tailStart - 1]!.content).toBe("resultado 6"); // entrada não mutada
+});
+
+test("D4 — microcompactação é idempotente; placeholder não é re-elidido", () => {
+  const c = cfg({ keepLastTurns: 3 });
+  const once = microcompact(buildMessages(10), c);
+  const twice = microcompact(once, c);
+  expect(twice).toBe(once); // nada novo a elidir → devolve a mesma lista
+});
+
+test("D5 — tool_calls do assistente sobrevivem à elisão", () => {
+  const msgs = buildMessages(10);
+  const out = microcompact(msgs, cfg({ keepLastTurns: 3 }));
+  msgs.forEach((m, i) => {
+    if (m.role === "assistant") expect(out[i]!.tool_calls).toEqual(m.tool_calls);
+  });
+});
+
+test("needsMicrocompaction respeita enabled, teto e 0 = desligado", () => {
+  expect(needsMicrocompaction(160_000, cfg())).toBe(true);
+  expect(needsMicrocompaction(100_000, cfg())).toBe(false);
+  expect(needsMicrocompaction(160_000, cfg({ enabled: false }))).toBe(false);
+  expect(needsMicrocompaction(999_999, cfg({ microThresholdTokens: 0 }))).toBe(false);
+});
+
+test("D6 — prompt do resumidor pede as 6 seções", () => {
+  for (const rotulo of [
+    "Objetivo",
+    "Restrições e preferências",
+    "Progresso",
+    "Decisões-chave",
+    "Próximos passos",
+    "Contexto crítico",
+  ]) {
+    expect(SUMMARIZER_SYSTEM).toContain(rotulo);
+  }
 });

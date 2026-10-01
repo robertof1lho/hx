@@ -15,7 +15,9 @@ import {
   type CompactionConfig,
   DEFAULT_COMPACTION,
   compact,
+  microcompact,
   needsCompaction,
+  needsMicrocompaction,
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
 import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
@@ -219,6 +221,19 @@ export class AgentLoop {
           });
         }
         lastInputTokens = 0; // evita recompactar em loop se ainda ficou grande
+      } else if (needsMicrocompaction(lastInputTokens, this.compaction)) {
+        // SPEC-0004 §4: cheia primeiro; a micro (sem LLM) só no ramo else.
+        const micro = microcompact(messages, this.compaction);
+        if (micro !== messages) {
+          const elided = micro.filter((m, k) => m !== messages[k]).length;
+          this.log.emit("context_microcompacted", {
+            agent: profile.name,
+            elided,
+            before: messages.length,
+            after: micro.length,
+          });
+          messages = micro;
+        }
       }
 
       if (this.steering) {
@@ -324,64 +339,15 @@ export class AgentLoop {
           function: { name: c.name, arguments: c.arguments },
         })),
       });
-      for (const call of rep.toolCalls) {
-        let result: string;
-        if (this.hooks.hasGates()) {
-          let parsed: Record<string, unknown> = {};
-          try {
-            parsed = JSON.parse(call.arguments) as Record<string, unknown>;
-          } catch {
-            parsed = {};
-          }
-          const decision = this.hooks.checkToolCall(call.name, parsed, {
-            agent: profile.name,
-            depth: this.depth,
-          });
-          if (!decision.allow) {
-            this.log.emit("tool_call_blocked", {
-              agent: profile.name,
-              tool: call.name,
-              reason: decision.reason,
-            });
-            // paridade loop.py::_execute_tool_call — o aviso de bloqueio é
-            // early-return: NÃO passa pelo filtro AFTER_TOOL_CALL (que poderia
-            // apagar/anotar o motivo que o modelo precisa ver).
-            result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
-            this.log.emit("tool_call", {
-              agent: profile.name,
-              tool: call.name,
-              args: trim(call.arguments),
-              result: trim(result),
-            });
-            messages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              name: call.name,
-              content: result,
-            });
-            continue;
-          }
-          // paridade loop.py:175 — só conta a chamada que de fato executa
-          this.spend.bump("toolCalls");
-          result = await tools.call(call.name, decision.arguments ?? parsed);
-          if (tools.get(call.name)?.mutates) this.mutated = true;
-        } else {
-          this.spend.bump("toolCalls");
-          result = await tools.call(call.name, call.arguments);
-          if (tools.get(call.name)?.mutates) this.mutated = true;
-        }
-        result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {
-          agent: profile.name,
-          tool: call.name,
-        });
-        result = capToolResult(result);
-        this.log.emit("tool_call", {
-          agent: profile.name,
-          tool: call.name,
-          args: trim(call.arguments),
-          result: trim(result),
-        });
-        messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: result });
+      try {
+        await this.runToolCalls(rep, tools, messages, profile.name);
+      } catch (error) {
+        // Débito #10: o assistant com tool_calls já está no histórico; se algo
+        // (hook, ferramenta) lançar antes de todos os role:"tool", fecha o turno
+        // com resultados sintéticos — senão loop.messages (que a sessão reusa como
+        // continueFrom) leva tool_calls órfãos e a próxima chamada dá 400.
+        closePartialTurn(messages, rep, error);
+        throw error;
       }
     }
     this.log.emit("agent_max_iterations", { agent: profile.name });
@@ -393,5 +359,88 @@ export class AgentLoop {
     };
     this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
     return res;
+  }
+
+  private async runToolCalls(
+    rep: LLMReply,
+    tools: ToolRegistry,
+    messages: Message[],
+    agent: string,
+  ): Promise<void> {
+    for (const call of rep.toolCalls) {
+      let result: string;
+      if (this.hooks.hasGates()) {
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(call.arguments) as Record<string, unknown>;
+        } catch {
+          parsed = {};
+        }
+        const decision = this.hooks.checkToolCall(call.name, parsed, {
+          agent,
+          depth: this.depth,
+        });
+        if (!decision.allow) {
+          this.log.emit("tool_call_blocked", {
+            agent,
+            tool: call.name,
+            reason: decision.reason,
+          });
+          // paridade loop.py::_execute_tool_call — o aviso de bloqueio é
+          // early-return: NÃO passa pelo filtro AFTER_TOOL_CALL (que poderia
+          // apagar/anotar o motivo que o modelo precisa ver).
+          result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
+          this.log.emit("tool_call", {
+            agent,
+            tool: call.name,
+            args: trim(call.arguments),
+            result: trim(result),
+          });
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: call.name,
+            content: result,
+          });
+          continue;
+        }
+        // paridade loop.py:175 — só conta a chamada que de fato executa
+        this.spend.bump("toolCalls");
+        result = await tools.call(call.name, decision.arguments ?? parsed);
+        if (tools.get(call.name)?.mutates) this.mutated = true;
+      } else {
+        this.spend.bump("toolCalls");
+        result = await tools.call(call.name, call.arguments);
+        if (tools.get(call.name)?.mutates) this.mutated = true;
+      }
+      result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {
+        agent,
+        tool: call.name,
+      });
+      result = capToolResult(result);
+      this.log.emit("tool_call", {
+        agent,
+        tool: call.name,
+        args: trim(call.arguments),
+        result: trim(result),
+      });
+      messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: result });
+    }
+  }
+}
+
+function closePartialTurn(messages: Message[], rep: LLMReply, error: unknown): void {
+  const answered = new Set(
+    messages.filter((m) => m.role === "tool").map((m) => String(m.tool_call_id)),
+  );
+  const why = error instanceof Error ? error.message : String(error);
+  for (const call of rep.toolCalls) {
+    if (answered.has(call.id)) continue;
+    messages.push({
+      role: "tool",
+      tool_call_id: call.id,
+      name: call.name,
+      content: `ERRO: turno interrompido antes deste resultado (${why})`,
+    });
   }
 }

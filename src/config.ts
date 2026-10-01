@@ -263,6 +263,8 @@ const COMPACTION_KEYS: (keyof CompactionConfig)[] = [
   "thresholdTokens",
   "keepLastTurns",
   "summarizerModel",
+  "microThresholdTokens",
+  "microPlaceholder",
 ];
 
 function compactionFromToml(table: Record<string, unknown>): CompactionConfig {

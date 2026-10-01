@@ -221,7 +221,7 @@ test("[context] lido do TOML com snake_case", async () => {
     '[models]\nmain = "m"\n[context]\nenabled = false\nthreshold_tokens = 90000\nkeep_last_turns = 3\nsummarizer_model = "gpt-5.5"\n',
   );
   const cfg = await loadConfig(dir);
-  expect(cfg.compaction).toEqual({
+  expect(cfg.compaction).toMatchObject({
     enabled: false,
     thresholdTokens: 90000,
     keepLastTurns: 3,
@@ -231,7 +231,7 @@ test("[context] lido do TOML com snake_case", async () => {
 
 test("[context] ausente → defaults (enabled, 200k, 6 turnos)", async () => {
   const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
-  expect(cfg.compaction).toEqual({
+  expect(cfg.compaction).toMatchObject({
     enabled: true,
     thresholdTokens: 200_000,
     keepLastTurns: 6,
@@ -386,4 +386,21 @@ test("skills globais carregam de fato, e a do projeto sobrepõe a de mesmo nome"
     expect(skills.revisar?.description).toBe("versão do projeto"); // projeto vence
     expect(skills.pessoal?.description).toBe("só no global"); // global preservado
   });
+});
+
+// SPEC-0004 §5.1 — chaves da microcompactação em [context].
+test("[context] microcompactação: snake_case do TOML e defaults conservadores", async () => {
+  const lido = await loadConfig(
+    withToml(
+      '[models]\nmain = "m"\n[context]\nmicro_threshold_tokens = 120000\nmicro_placeholder = "[x]"\n',
+    ),
+  );
+  expect(lido.compaction.microThresholdTokens).toBe(120_000);
+  expect(lido.compaction.microPlaceholder).toBe("[x]");
+
+  const padrao = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(padrao.compaction.microThresholdTokens).toBe(150_000); // abaixo do teto cheio (200k)
+  expect(padrao.compaction.microPlaceholder).toBe(
+    "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
+  );
 });

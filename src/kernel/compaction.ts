@@ -17,6 +17,9 @@ export interface CompactionConfig {
   thresholdTokens: number;
   keepLastTurns: number;
   summarizerModel: string | null; // null = usa o modelo do próprio agente
+  // SPEC-0004 §4: teto da microcompactação (elisão sem LLM). 0 = desligada.
+  microThresholdTokens: number;
+  microPlaceholder: string;
 }
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
@@ -24,6 +27,8 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   thresholdTokens: 200_000,
   keepLastTurns: 6,
   summarizerModel: null,
+  microThresholdTokens: 150_000,
+  microPlaceholder: "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
 };
 
 // Estrutural de propósito: o `AgentLoop.llm` (tipado AgentLike) satisfaz isto sem
@@ -69,15 +74,47 @@ function render(messages: Message[]): string {
   return lines.join("\n");
 }
 
-const SUMMARIZER_SYSTEM =
+export function needsMicrocompaction(lastInputTokens: number, cfg: CompactionConfig): boolean {
+  return cfg.enabled && cfg.microThresholdTokens > 0 && lastInputTokens >= cfg.microThresholdTokens;
+}
+
+// SPEC-0004 §4/§5.1: elide o conteúdo dos role:"tool" do MEIO (entre a cabeça
+// system+tarefa e a cauda de keepLastTurns turnos) por um placeholder — sem LLM.
+// Não toca assistant (os tool_calls sobrevivem, o agente pode reexecutar) nem
+// user; a contagem e a ordem das mensagens não mudam, então o pareamento
+// tool_call/tool_result fica intacto por construção. Não muta a entrada; se nada
+// foi elidido devolve a própria lista (o chamador usa isso para não emitir evento).
+export function microcompact(messages: Message[], cfg: CompactionConfig): Message[] {
+  if (messages.length <= 2) return messages;
+  const rest = messages.slice(2);
+  const boundaries = turnBoundaries(rest);
+  const keep = Math.max(1, cfg.keepLastTurns);
+  if (boundaries.length <= keep) return messages;
+  const tailStart = 2 + boundaries[boundaries.length - keep]!;
+  let elided = 0;
+  const out = messages.map((m, i) => {
+    if (i < 2 || i >= tailStart || m.role !== "tool" || m.content === cfg.microPlaceholder) {
+      return m;
+    }
+    elided += 1;
+    return { ...m, content: cfg.microPlaceholder };
+  });
+  return elided > 0 ? out : messages;
+}
+
+// SPEC-0004 §5.2: as 6 seções, nesta ordem — o resumo vira mensagem sintética
+// que a próxima compactação re-resume, então a estrutura fixa ajuda a re-resumir.
+export const SUMMARIZER_SYSTEM =
   "Você resume o histórico de uma execução de agente de engenharia de software " +
   "para SUBSTITUIR o histórico bruto — não é um resumo para humano ler por " +
   "prazer, é a memória de trabalho que o próprio agente vai usar para continuar " +
-  "a tarefa. Preserve: decisões tomadas e por quê, erros encontrados e como " +
-  "foram resolvidos (ou não), arquivos/módulos já tocados, e qualquer fato " +
-  "necessário para não repetir trabalho. Descarte: saídas de ferramenta que já " +
-  "cumpriram seu papel, exploração que não levou a nada. Seja denso. Responda só " +
-  "com o resumo, sem preâmbulo.";
+  "a tarefa. Organize o resumo nestas 6 seções, nesta ordem, cada uma com o " +
+  "rótulo como título: 1) Objetivo; 2) Restrições e preferências; 3) Progresso; " +
+  "4) Decisões-chave (e por quê); 5) Próximos passos; 6) Contexto crítico " +
+  "(arquivos/módulos tocados, erros encontrados e como foram resolvidos ou não, " +
+  "fatos necessários para não repetir trabalho). Descarte: saídas de ferramenta " +
+  "que já cumpriram seu papel, exploração que não levou a nada. Seja denso. " +
+  "Responda só com o resumo, sem preâmbulo.";
 
 // Substitui o meio do histórico por um resumo, preservando cabeça (system +
 // tarefa original) e cauda (os keepLastTurns turnos mais recentes) intactos. Se
