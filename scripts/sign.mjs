@@ -7,7 +7,8 @@
  */
 
 import { execSync } from "node:child_process";
-import { writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { writeFileSync, readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -36,7 +37,9 @@ async function sign() {
 
     // Calcula checksum SHA256
     console.log(`   ${binary}`);
-    const checksum = execSync(`sha256sum ${filePath}`, { encoding: "utf-8" }).trim();
+    // node:crypto em vez de `sha256sum`, que não existe no macOS (jobs darwin).
+    const digest = createHash("sha256").update(readFileSync(filePath)).digest("hex");
+    const checksum = `${digest}  ${basename(filePath)}`;
     checksums.push(checksum);
 
     // GPG signature (opcional)
@@ -66,7 +69,7 @@ async function sign() {
     binaries: binaries.map((b) => ({
       name: b,
       checksum: readFileSync(join(distDir, b + ".sha256"), "utf-8").split(" ")[0],
-      size: require("node:fs").statSync(join(distDir, b)).size,
+      size: statSync(join(distDir, b)).size,
     })),
   };
 

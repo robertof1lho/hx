@@ -7,6 +7,7 @@
  */
 
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { writeFileSync, readFileSync, mkdirSync, chmodSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,19 +60,38 @@ export const BUILD_INFO = {
 
   // Executa bun build
   console.log("\n📦 Compilando com bun build...");
-  try {
-    const buildCmd = `bun build --target=bun --outdir=${distDir} --root=src --entry-naming=[dir]/[name].js ${join(projectRoot, "src/cli.ts")}`;
-    execSync(buildCmd, { stdio: "inherit", cwd: projectRoot });
-    console.log("✓ Build concluído");
-  } catch (e) {
+  // react-devtools-core: o ink só o importa com DEV=true, e o pacote não é
+  // dependência do hx. Sem resolver, o bundler falha; marcado externo, o import
+  // sobe para o topo do bundle e o binário quebra ao iniciar. Por isso um stub.
+  const devtoolsStub = {
+    name: "react-devtools-core-stub",
+    setup(b) {
+      b.onResolve({ filter: /^react-devtools-core$/ }, () => ({
+        path: join(projectRoot, "src/tui/devtools-stub.ts"),
+      }));
+    },
+  };
+  const result = await Bun.build({
+    entrypoints: [join(projectRoot, "src/cli.ts")],
+    target: "bun",
+    outdir: distDir,
+    root: join(projectRoot, "src"),
+    naming: "[dir]/[name].js",
+    plugins: [devtoolsStub],
+  });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
     console.error("✗ Build falhou");
     process.exit(1);
   }
+  console.log("✓ Build concluído");
 
   // Adiciona shebang para tornar executável direto em Unix
-  const outputFile = join(distDir, "src", "cli.js");
+  // Com --root=src o entry sai em dist/cli.js (não dist/src/cli.js).
+  const outputFile = join(distDir, "cli.js");
   const content = readFileSync(outputFile, "utf-8");
-  const withShebang = `#!/usr/bin/env bun\n${content}`;
+  // src/cli.ts já traz o shebang e o bun build o preserva — duplicar quebra o binário.
+  const withShebang = content.startsWith("#!") ? content : `#!/usr/bin/env bun\n${content}`;
   writeFileSync(outputFile, withShebang);
   chmodSync(outputFile, 0o755);
 
@@ -86,7 +106,9 @@ export const BUILD_INFO = {
 
   // Gera checksums para verificação
   const checksumFile = join(projectRoot, "dist", `${finalName}.sha256`);
-  const checksum = execSync(`sha256sum ${finalPath}`, { encoding: "utf-8" });
+  // node:crypto em vez de `sha256sum`, que não existe no macOS (jobs darwin).
+  const digest = createHash("sha256").update(readFileSync(finalPath)).digest("hex");
+  const checksum = `${digest}  ${finalName}\n`; // só o nome: `sha256sum -c` em quem baixa
   writeFileSync(checksumFile, checksum);
   console.log(`   Checksum: ${checksumFile}`);
 }
