@@ -1,4 +1,7 @@
 # Catálogo de workers: cada papel é um subconjunto de um perfil vanilla.
+# Sem `network`: o loop do modelo roda no processo do hx (fora do jail) e as
+# ferramentas do worker rodam em ai-jail --no-network; declarar rede aqui faz o
+# spawn falhar fechado, pois o ai-jail não representa só loopback (SPEC-0011 F31).
 
 [workers.reader]
 base = "reader"
@@ -13,7 +16,6 @@ enabled = true
 read_paths = ["src/**", "test/**", "docs/**", "README.md"]
 tools = ["read_file", "list_dir", "grep", "find_files", "skill_open"]
 skills = ["pesquisa-com-evidencias"]
-network = ["loopback:8317"]
 max_iterations = 10
 
 [workers.code-writer]
@@ -24,7 +26,6 @@ write_paths = ["src/**", "test/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "run_command", "skill_open"]
 allow_commands = ["bun test", "bun run tsc --noEmit", "bun run lint"]
 skills = ["tdd"]
-network = ["loopback:8317"]
 max_iterations = 20
 
 [workers.test-runner]
@@ -42,7 +43,6 @@ read_paths = ["src/**", "test/**", "docs/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "run_command", "skill_open"]
 allow_commands = ["git diff", "bun test"]
 skills = ["revisao-dois-eixos"]
-network = ["loopback:8317"]
 max_iterations = 10
 
 [workers.configurator]

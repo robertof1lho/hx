@@ -1,5 +1,5 @@
 import type { WorkerPolicy } from "./config.ts";
-import { VANILLA_WORKER_PROFILES } from "./profiles.ts";
+import { type DelegableField, VANILLA_WORKER_PROFILES } from "./profiles.ts";
 
 export interface WorkerGrant {
   readPaths?: string[];
@@ -78,6 +78,11 @@ export function resolveWorkerCapabilities(
   if (!policy.enabled) throw new Error(`worker desabilitado pela política: ${policy.name}`);
   const vanilla = VANILLA_WORKER_PROFILES[policy.base];
   if (!vanilla) throw new Error(`perfil vanilla desconhecido: ${policy.base}`);
+  for (const field of Object.keys(grant) as DelegableField[]) {
+    if (grant[field] !== undefined && !vanilla.capabilities.delegable.includes(field)) {
+      throw new Error(`campo ${field} não é delegável no perfil vanilla ${policy.base}`);
+    }
+  }
 
   const effective = {
     profile: policy.base,

@@ -1,6 +1,6 @@
 # SPEC-0011 — Fase 7: workers declarativos e delegação segura
 
-- **Status:** proposta
+- **Status:** implementada (2026-10-01) — critérios F28–F37 cobertos em `test/workers/acceptance.test.ts` e testes vizinhos
 - **Data:** 2026-09-12
 - **Depende de:** SPEC-0010 Fases 6a–6d; ADR-0007, ADR-0009, ADR-0011, ADR-0016
 - **Implementação prevista:** TypeScript estrito, zero dependência de runtime no núcleo
