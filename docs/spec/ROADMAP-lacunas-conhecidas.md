@@ -59,7 +59,7 @@ cobertos em `test/design/`, `test/orchestrator/design.test.ts` e `test/cli.test.
 | **8a.1** | parser, diagnóstico e `hx doctor` | ADR-0017 | ✅ 2026-10-01 |
 | **8a.2** | catálogo, `--ui` e contexto limitado | 8a.1 | ✅ 2026-10-01 |
 | **8a.3** | checklist de review e `report.json` | 8a.2 | ✅ 2026-10-01 |
-| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 | contrato da demo (`os-study-planner`) alinhado à §4 em 2026-10-01 (`hx doctor` → ok); falta `hx run --ui` real na demo (F45/F46) |
+| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 | primeiro `hx run --ui` real em 2026-10-01: sala 01 Visão geral alinhada ao contrato (portões ok, contrato aplicado; reviewer de UI inconclusivo por `max_iterations`). Demais salas ainda não revisadas |
 
 ## Fase 7 — workers declarativos e delegação segura
 
