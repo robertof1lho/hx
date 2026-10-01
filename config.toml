@@ -19,9 +19,10 @@ reviewer = ""
 
 # Fallback em 429 (cooldown/rate limit do provedor): o LLMClient tenta, em
 # ordem, as alternativas do modelo que falhou. O llm_call registra o modelo que
-# respondeu de fato. Desligado até confirmar que o CLIProxy serve os destinos.
-# [fallback_models]
-# claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite", "claude-gateway-gemini-3-flash"]
+# respondeu de fato. Destino confirmado no CLIProxy em 2026-10-01
+# (claude-gateway-gemini-3-flash, da versão original, não é mais servido).
+[fallback_models]
+claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 
 # Roteamento opt-in: com [model_pools].executor, o executor sai do pool pelo
 # catálogo (tier/coding/context_window) em vez de models.main.
