@@ -145,6 +145,17 @@ Versionamento semântico:
 > Fora do escopo: o download real do harness (`downloadHarness` e
 > `getLatestVersion` ainda são stubs).
 
+> **Pacote do harness (2026-10-01).** Cada release publica
+> `hx-harness-v<versão>.tar.gz`, gerado uma vez por `scripts/package-harness.mjs`
+> no job `create-release` (independe de plataforma) e listado no
+> `CHECKSUMS-<versão>.txt` e no campo `harness` do `manifest-<versão>.json`. A raiz
+> do tarball é a raiz de `.hx/`: `VERSION`, `lib/skills/` (← `.ai/skills`) e
+> `lib/agents/` (← `.ai/agents`) — as camadas mais baixas de skills e perfis.
+> Ficam de fora `config.toml`/`workers.toml` (política do projeto, que o
+> `installHarness` preserva de qualquer forma), `bin/` (o binário é por plataforma
+> e chega por brew/npm/download) e `lib/core`/hooks, que nenhum código lê de
+> `.hx/`. O empacotamento é determinístico (ordem, mtime, dono e gzip fixos).
+
 **Fase 8d (distribuição, semana 3):**
 - Homebrew tap com fórmula
 - NPM registry com wrapper script
