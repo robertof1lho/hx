@@ -654,6 +654,9 @@ export function ControlCenter(props: {
     leaving.current = true;
     if (inFlight.current) setExitNotice("Encerrando — aguardando o turno em andamento…");
     await settleInFlight(inFlight.current, liveRef.current?.session.cancel ?? null, exitTimeoutMs);
+    // Solta a sessão viva (o unsubscribe do openSession fecha/flush a trace)
+    // antes de desmontar; dispose é idempotente, o cleanup do unmount não repete.
+    liveRef.current?.dispose();
     onExit();
     exit();
   }, [exit, exitTimeoutMs, onExit]);
@@ -789,6 +792,7 @@ export function ControlCenter(props: {
     // start() para dois LiveSession não colidirem em `.id`/`.name`.
     const sessionId = `${props.orch.runId}-${Date.now().toString(36)}`;
     let channelUnsub: () => void = () => {};
+    let disposed = false;
     const record: SessionRecord = {
       id: sessionId,
       name: sessionId,
@@ -819,6 +823,8 @@ export function ControlCenter(props: {
         },
       ],
       dispose: () => {
+        if (disposed) return;
+        disposed = true;
         channelUnsub();
         unsubscribe();
       },

@@ -455,6 +455,60 @@ test("U1 (#7): sair com turno em voo aborta e só completa depois que o send() a
   }
 });
 
+test("U1b: saída chama o unsubscribe da sessão viva uma vez, depois do turno assentar", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const fake = pendingOrch("sessao-close");
+    let unsubs = 0;
+    const orch = {
+      ...(fake.orch as unknown as Record<string, unknown>),
+      openSession: () => {
+        const opened = (
+          fake.orch as unknown as { openSession: () => Record<string, unknown> }
+        ).openSession();
+        return {
+          ...opened,
+          unsubscribe: () => {
+            unsubs += 1;
+          },
+        };
+      },
+    } as unknown as Orchestrator;
+    let exits = 0;
+    let unsubsAtExit = -1;
+    const { stdin, unmount } = render(
+      <ControlCenter
+        cfg={cfg}
+        orch={orch}
+        exitTimeoutMs={5_000}
+        onExit={() => {
+          exits += 1;
+          unsubsAtExit = unsubs;
+        }}
+      />,
+    );
+    await tick();
+    stdin.write("tarefa");
+    stdin.write("\r");
+    await tick();
+    stdin.write("\x03");
+    stdin.write("\x03");
+    await tick();
+    expect(unsubs).toBe(0);
+    fake.finish();
+    await tick();
+    expect(exits).toBe(1);
+    expect(unsubs).toBe(1);
+    expect(unsubsAtExit).toBe(1);
+    unmount();
+    await tick();
+    expect(unsubs).toBe(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test("U1 (#7): saída com turno que nunca assenta respeita o teto de tempo", async () => {
   const root = makeRoot();
   try {
