@@ -59,18 +59,25 @@ framework e não substitui capabilities.
 
 ## Fase 7 — workers declarativos e delegação segura
 
-A próxima etapa é a **`docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md`**.
+**Implementada em 2026-10-01** — **`docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md`**;
+critérios F28–F37 auditados e cobertos por teste (`test/workers/`).
 Ela introduz perfis vanilla de workers, política auditável por projeto em
 `.ai/workers.toml`, grants efêmeros por tarefa e mediação worker → Orchestrator. A
 capacidade efetiva sempre é a interseção `vanilla ∩ projeto ∩ grant`; projeto e grant
 só restringem.
 
-| Fase | Entrega | Depende de |
-|---|---|---|
-| **7a** | modelo/configuração de workers e `hx doctor` | ADR-0016 |
-| **7b** | grants, tools efetivas e `ai-jail` por worker | 7a, SPEC-0010 6c |
-| **7c** | mediação tipada, retries e eventos por worker | 7a |
-| **7d** | delegação MCP operacional sempre encapsulada em `ai-jail` | 7b, 7c, SPEC-0010 6b |
+| Fase | Entrega | Depende de | Estado |
+|---|---|---|---|
+| **7a** | modelo/configuração de workers e `hx doctor` | ADR-0016 | ✅ 2026-10-01 |
+| **7b** | grants, tools efetivas e `ai-jail` por worker | 7a, SPEC-0010 6c | ✅ 2026-10-01 |
+| **7c** | mediação tipada, retries e eventos por worker | 7a | ✅ 2026-10-01 |
+| **7d** | delegação MCP operacional sempre encapsulada em `ai-jail` | 7b, 7c, SPEC-0010 6b | ✅ 2026-10-01 |
+
+Pendências fora dos critérios F28–F37 (§7 da spec): o rastreio de workers no
+`state.json` (`registerWorkerStateTracking`) nunca dispara, porque `EventLog` não tem
+`subscribe`; o `report.json` ainda não tem resumo de workers; `ai-jail` não representa
+rede só-loopback, então workers com `network` falham fechado; workers só rodam com
+`runtime = "model"`.
 
 A Fase 7 registra eventos append-only em cada run, mas **não** inclui dashboard,
 streaming ao vivo, replay, fila durável ou retomada após crash. Esses itens dependem
