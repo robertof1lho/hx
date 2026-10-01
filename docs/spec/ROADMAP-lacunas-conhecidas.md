@@ -39,8 +39,23 @@
 |---|---|---|
 | **Suite de regressão do próprio harness** — nada mede se uma mudança no prompt/loop/skill piorou o agente num conjunto fixo de tarefas | Lição 7 do curso Decode ("AI Evals Foundations: Benchmarks, Regression and Online") | Exige um conjunto de tarefas de referência + infraestrutura de execução repetida — desenho próprio, não é encaixe rápido |
 | **Replay de sessões para avaliação** | Lição 8 do curso Decode | Depende da execução durável acima existir primeiro |
-| **LSP como ferramenta** (entendimento semântico de código, além de grep) | Lições 4/5 do curso Decode | Muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar |
+| **LSP como ferramenta TypeScript somente leitura** — `hover`, definição, referências e símbolos, além de grep | Lições 4/5 do curso Decode | Requer cliente JSON-RPC/stdio, processo estruturado (`argv`, não shell), opt-in por projeto e preservação de sandbox; primeira entrega exclui rename, code actions e `workspace/executeCommand` |
 | **Isolamento mais forte que container** (gVisor/microVM) para o backend `operations` | ADR-0009, artigo "Run Coding Agents Safely" | Só se `container` (docker exec) se mostrar insuficiente contra uso adversarial real |
+
+## Fase 8a — contrato de design web declarativo
+
+A próxima proposta de produto é a **`docs/spec/SPEC-0012-contrato-de-design-web.md`**,
+ancorada em **`docs/adr/ADR-0017-contrato-de-design-web-declarativo.md`**. Ela adiciona
+`.ai/design.md` opcional: um contrato de intenção visual descoberto progressivamente e
+injetado apenas em tarefas/reviews marcados como UI. A Fase 8a não gera CSS, não impõe
+framework e não substitui capabilities.
+
+| Incremento | Entrega | Depende de |
+|---|---|---|
+| **8a.1** | parser, diagnóstico e `hx doctor` | ADR-0017 |
+| **8a.2** | catálogo, `--ui` e contexto limitado | 8a.1 |
+| **8a.3** | checklist de review e `report.json` | 8a.2 |
+| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 |
 
 ## Fase 7 — workers declarativos e delegação segura
 
