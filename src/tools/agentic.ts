@@ -5,17 +5,37 @@
 // DENTRO da ferramenta não é decisão dele.
 import type { Config } from "../config.ts";
 import type { EventLog } from "../kernel/events.ts";
+import { buildOperations } from "../operations/factory.ts";
+import { LocalOperations, type Operations } from "../operations/local.ts";
 import { runGates } from "../validation/gates.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_OUTPUT = 4_000;
+const GIT_TIMEOUT_S = 60;
 
-export function agenticTools(cfg: Config, log: EventLog): Tool[] {
+// Aspas simples POSIX: a mensagem vira um único argumento, sem interpolação.
+function shQuote(s: string): string {
+  return `'${s.replace(/'/g, "'\\''")}'`;
+}
+
+export function agenticTools(
+  cfg: Config,
+  log: EventLog,
+  deps: { ops?: Pick<Operations, "run"> } = {},
+): Tool[] {
+  // SPEC-0004 D11 / ADR-0009: portões e git rodam pelo `Operations` configurado —
+  // com backend ssh/container, valida e commita ONDE o trabalho foi editado.
+  const ops =
+    deps.ops ??
+    (cfg.operations
+      ? buildOperations(cfg.projectRoot, cfg.operations)
+      : new LocalOperations(cfg.projectRoot));
+
   // Só relata. Nunca commita. O gerente pode chamar quantas vezes quiser, a
   // qualquer momento — é assim que ele decide "quando validar", que no modo
   // determinístico era uma transição fixa da máquina de estados.
   const runValidation = async (): Promise<string> => {
-    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false });
+    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false, ops });
     log.emit("validation", { summary: report.summary(), passed: report.passed });
     if (report.passed) return `ok: ${report.summary()}`;
     return `REPROVADO: ${report.summary()}\n\n${report.feedback()}`;
@@ -26,47 +46,22 @@ export function agenticTools(cfg: Config, log: EventLog): Tool[] {
   // commitar sem os portões verdes, mesmo que o modelo tente.
   const commit = async (args: Record<string, unknown>): Promise<string> => {
     const message = String(args.message);
-    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true });
+    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true, ops });
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {
       return `RECUSADO: a validação determinística falhou, commit bloqueado.\n${report.feedback()}\nCorrija e chame commit novamente.`;
     }
-    const add = Bun.spawnSync(["git", "add", "-A"], {
-      cwd: cfg.projectRoot,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-      env: process.env,
-    });
-    // Bun.spawnSync é síncrono e travaria o event loop — paridade com o
-    // timeout=60 do subprocess.run do Python.
-    if (add.exitedDueToTimeout) {
-      return "ERRO ao commitar: timeout de 60s excedido";
-    }
+    const add = await ops.run("git add -A", GIT_TIMEOUT_S);
+    if (add.timedOut) return `ERRO ao commitar: timeout de ${GIT_TIMEOUT_S}s excedido`;
     if (add.exitCode !== 0) {
-      const out = (Buffer.from(add.stdout).toString() + Buffer.from(add.stderr).toString()).slice(
-        0,
-        MAX_OUTPUT,
-      );
-      return `ERRO ao commitar: ${out}`;
+      return `ERRO ao commitar: ${(add.stdout + add.stderr).slice(0, MAX_OUTPUT)}`;
     }
-    const r = Bun.spawnSync(["git", "commit", "-m", message], {
-      cwd: cfg.projectRoot,
-      stdout: "pipe",
-      stderr: "pipe",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-      env: process.env,
-    });
-    if (r.exitedDueToTimeout) {
-      return "ERRO no git commit (exit=-1):\ntimeout de 60s excedido";
+    const r = await ops.run(`git commit -m ${shQuote(message)}`, GIT_TIMEOUT_S);
+    if (r.timedOut) {
+      return `ERRO no git commit (exit=-1):\ntimeout de ${GIT_TIMEOUT_S}s excedido`;
     }
     if (r.exitCode !== 0) {
-      const out = (Buffer.from(r.stdout).toString() + Buffer.from(r.stderr).toString()).slice(
-        0,
-        MAX_OUTPUT,
-      );
+      const out = (r.stdout + r.stderr).slice(0, MAX_OUTPUT);
       return `ERRO no git commit (exit=${r.exitCode}):\n${out}`;
     }
     log.emit("commit_done", { message: message.slice(0, 120) });

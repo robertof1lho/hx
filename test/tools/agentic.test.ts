@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
 import { agenticTools } from "../../src/tools/agentic.ts";
+import { fakeOps } from "../fake-ops.ts";
 
 const hasGit = !!Bun.which("git");
 function gitRepo(): string {
@@ -64,4 +65,25 @@ test.skipIf(!hasGit)("commit: portão verde → git add -A && git commit", async
     Bun.spawnSync(["git", "log", "--oneline"], { cwd: dir }).stdout,
   ).toString();
   expect(log).toContain("feat: novo");
+});
+
+test("D11: commit e portões passam pelo Operations configurado", async () => {
+  const ops = fakeOps();
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
+  const [validate, commit] = agenticTools(
+    cfgFor(dir, [{ name: "t", cmd: "bun test" }]),
+    new EventLog(dir, { echo: false }),
+    { ops },
+  );
+  expect(await validate!.fn({})).toMatch(/^ok/);
+  const out = await commit!.fn({ message: "it's ok" });
+  expect(out).toMatch(/^ok: commit realizado/);
+  expect(ops.cmds).toEqual(["bun test", "bun test", "git add -A", "git commit -m 'it'\\''s ok'"]);
+});
+
+test("D11: falha do git pelo Operations vira texto de erro", async () => {
+  const ops = fakeOps((c) => (c.startsWith("git commit") ? { exitCode: 1, stderr: "nada" } : {}));
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
+  const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
+  expect(await commit!.fn({ message: "m" })).toBe("ERRO no git commit (exit=1):\nnada");
 });

@@ -369,6 +369,9 @@ export class AgentLoop {
   ): Promise<void> {
     for (const call of rep.toolCalls) {
       let result: string;
+      // SPEC-0004 §4: os args finais vão no ctx do AFTER_TOOL_CALL (o enricher
+      // de lint precisa saber QUAL arquivo foi escrito).
+      let finalArgs: unknown = call.arguments;
       if (this.hooks.hasGates()) {
         let parsed: Record<string, unknown> = {};
         try {
@@ -406,6 +409,7 @@ export class AgentLoop {
         }
         // paridade loop.py:175 — só conta a chamada que de fato executa
         this.spend.bump("toolCalls");
+        finalArgs = decision.arguments ?? parsed;
         result = await tools.call(call.name, decision.arguments ?? parsed);
         if (tools.get(call.name)?.mutates) this.mutated = true;
       } else {
@@ -413,9 +417,17 @@ export class AgentLoop {
         result = await tools.call(call.name, call.arguments);
         if (tools.get(call.name)?.mutates) this.mutated = true;
       }
-      result = this.hooks.runFilter(AFTER_TOOL_CALL, result, {
+      if (typeof finalArgs === "string") {
+        try {
+          finalArgs = JSON.parse(finalArgs);
+        } catch {
+          finalArgs = {};
+        }
+      }
+      result = await this.hooks.runFilterAsync(AFTER_TOOL_CALL, result, {
         agent,
         tool: call.name,
+        args: finalArgs,
       });
       result = capToolResult(result);
       this.log.emit("tool_call", {
