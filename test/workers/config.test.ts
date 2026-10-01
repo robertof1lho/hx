@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadWorkerPolicies } from "../../src/workers/config.ts";
+import { loadWorkerPolicies, workersPolicyPath } from "../../src/workers/config.ts";
 
 function projectWithWorkers(body: string): string {
   const root = mkdtempSync(join(tmpdir(), "hx-workers-"));
@@ -85,4 +85,18 @@ read_paths = ["../secret"]
 test("loadWorkerPolicies falha sem .ai/workers.toml", async () => {
   const root = mkdtempSync(join(tmpdir(), "hx-workers-empty-"));
   await expect(loadWorkerPolicies(root)).rejects.toThrow(".ai/workers.toml");
+});
+
+test("loadWorkerPolicies prefere .hx/workers.toml (Fase 8c) e cai para .ai/", async () => {
+  const root = projectWithWorkers('[workers.reader]\nbase = "reader"\n');
+  expect(Object.keys(await loadWorkerPolicies(root))).toEqual(["reader"]);
+
+  mkdirSync(join(root, ".hx"));
+  writeFileSync(join(root, ".hx/workers.toml"), '[workers.reviewer]\nbase = "reviewer"\n');
+  expect(workersPolicyPath(root)).toBe(join(root, ".hx/workers.toml"));
+  expect(Object.keys(await loadWorkerPolicies(root))).toEqual(["reviewer"]);
+});
+
+test("workersPolicyPath é null sem nenhuma política", () => {
+  expect(workersPolicyPath(mkdtempSync(join(tmpdir(), "hx-noworkers-")))).toBeNull();
 });

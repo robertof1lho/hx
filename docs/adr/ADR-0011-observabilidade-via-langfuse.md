@@ -35,6 +35,16 @@ importado apenas dentro de `LangfuseExporter.from_config()`.
 - **Dados ficam na máquina do operador.** Subir o Langfuse (docker compose) é
   operação, não código — fora do escopo desta decisão.
 
+> **Emenda (2026-10-01) — SDK v5 (OpenTelemetry) e correlação com o shim.** O
+> exportador usa `@langfuse/tracing` + `@langfuse/otel` +
+> `@opentelemetry/sdk-trace-node` (opcionais), exigindo servidor Langfuse v3+.
+> O trace raiz nasce com `traceId = langfuseTraceId(runId)` (sha256 do runId,
+> 32 hex, mesmo algoritmo do `createTraceId` do SDK); o `LLMClient` manda esse id
+> em `X-Langfuse-Trace-Id`, junto de `X-Hx-Run-Id`/`X-Hx-Agent`/`X-Hx-Iteration`,
+> para o shim cair no mesmo trace. Como a raiz tem pai sintético, nome e I/O do
+> trace são gravados explicitamente (`langfuse.trace.name`, `setTraceIO`).
+> Validado contra Langfuse 4.36 local.
+
 ## Consequências
 
 **Fácil:** ligar/desligar é uma linha de config; um segundo exportador (Phoenix,

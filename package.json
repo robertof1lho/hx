@@ -9,7 +9,13 @@
   "scripts": {
     "check": "bun test && tsc --noEmit && biome check src test",
     "lint": "biome check src test",
-    "fmt": "biome format --write src test"
+    "fmt": "biome format --write src test",
+    "build": "bun build:bundle && bun build:sign",
+    "build:bundle": "node scripts/build.mjs",
+    "build:dev": "bun build --target=bun --outdir=dist --root=src src/cli.ts",
+    "build:prod": "bun build --minify --target=bun --outdir=dist --root=src src/cli.ts",
+    "build:sign": "node scripts/sign.mjs",
+    "ci:build-matrix": "node scripts/ci-build-matrix.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
@@ -19,8 +25,10 @@
     "typescript": "^5.6.0"
   },
   "optionalDependencies": {
+    "@langfuse/otel": "^5.11.1",
+    "@langfuse/tracing": "^5.11.1",
+    "@opentelemetry/sdk-trace-node": "^2.11.0",
     "ink": "^5.0.1",
-    "langfuse": "^3.0.0",
     "react": "^18.3.1"
   },
   "dependencies": {

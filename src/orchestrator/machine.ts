@@ -111,7 +111,7 @@ export class Orchestrator {
       quotaMap: cfg.quota,
     });
     this.skills = loadSkills(cfg.skillsDirs);
-    this.profiles = loadProfiles(cfg.agentsDir);
+    this.profiles = loadProfiles(cfg.agentsDirs);
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
@@ -227,14 +227,23 @@ export class Orchestrator {
     this.registry = reg;
   }
 
+  /** Lê um doc opcional do projeto e o envolve numa tag. Devolve null quando o
+   *  arquivo não existe (caso normal) ou é um diretório. */
+  private optionalDoc(path: string, tag: string): string | null {
+    if (!existsSync(path) || !statSync(path).isFile()) return null;
+    const body = readFileSync(path, "utf8").trim();
+    if (body === "") return null; // arquivo vazio: tag oca só gasta token
+    return `<${tag}>\n${body}\n</${tag}>`;
+  }
+
   private contextBlock(): string {
     const parts: string[] = [];
-    const inst = this.cfg.projectInstructions;
-    if (existsSync(inst) && statSync(inst).isFile()) {
-      parts.push(
-        `<instrucoes_do_projeto>\n${readFileSync(inst, "utf8")}\n</instrucoes_do_projeto>`,
-      );
-    }
+    // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
+    // primeiro, para que o vocabulário chegue já sob as regras do projeto.
+    const inst = this.optionalDoc(this.cfg.projectInstructions, "instrucoes_do_projeto");
+    if (inst) parts.push(inst);
+    const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
+    if (ctx) parts.push(ctx);
     parts.push(`<skills_disponiveis>\n${catalog(this.skills)}\n</skills_disponiveis>`);
     parts.push(
       `<portoes_de_validacao>\n${this.cfg.gates

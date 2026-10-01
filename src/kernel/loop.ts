@@ -18,7 +18,7 @@ import {
   needsCompaction,
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
-import { LLMError, type LLMReply, type Message } from "./llm.ts";
+import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
 
 export type CancelLike = { readonly aborted: boolean };
 export type SteeringLike = { drain(): string[] };
@@ -37,6 +37,7 @@ export interface AgentLike {
     tools?: unknown,
     model?: string | null,
     onChunk?: ((delta: string) => void) | null,
+    trace?: TraceContext,
   ): Promise<LLMReply>;
 }
 
@@ -237,7 +238,11 @@ export class AgentLoop {
 
       let rep: LLMReply;
       try {
-        rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk);
+        rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk, {
+          runId: this.log.runId,
+          agent: profile.name,
+          iteration: i,
+        });
       } catch (error) {
         if (error instanceof LLMError) {
           this.log.emit("llm_error", {

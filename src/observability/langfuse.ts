@@ -4,38 +4,72 @@
 // (agentic_run_start/agentic_run_end, ADR-0006) — mesmos campos (task/outcome/
 // spend), nomes de evento diferentes. A sessão interativa (openSession) ainda não
 // tem um evento de fechamento equivalente; fica de fora por ora.
-// O SDK só é importado em fromConfig() — com [observability] desligado (padrão),
-// este módulo nunca toca `langfuse` e o núcleo continua sem dependência de runtime.
+// Os SDKs só são importados em fromConfig() — com [observability] desligado
+// (padrão), este módulo nunca toca os pacotes Langfuse/OTEL e o núcleo continua
+// sem dependência de runtime.
 //
-// Nunca testado contra um Langfuse real neste ambiente. Contrato assumido: API v2
-// do SDK — client.trace(...).generation(...), trace.update(...), client.flush().
+// Contrato: API v4/v5 do SDK, baseada em OpenTelemetry — @langfuse/tracing
+// (startObservation) + @langfuse/otel (LangfuseSpanProcessor) registrados num
+// NodeTracerProvider (@opentelemetry/sdk-trace-node). Cada trace/observation
+// precisa de .end() explícito (diferente da API v3, que só tinha .update()).
+//
+// Correlação com o shim: o trace raiz nasce com traceId = langfuseTraceId(runId),
+// o mesmo valor que o LLMClient manda em `X-Langfuse-Trace-Id`.
+import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
+import { langfuseTraceId } from "../kernel/llm.ts";
 
-export interface LangfuseTrace {
-  generation(a: {
-    name: string;
-    model: string;
-    input?: unknown;
-    output?: unknown;
-    usage: { input: number; output: number };
-    metadata?: unknown;
-  }): void;
+export interface LangfuseObservationAttributes {
+  input?: unknown;
+  output?: unknown;
+  metadata?: unknown;
+}
+
+export interface LangfuseGenerationAttributes extends LangfuseObservationAttributes {
+  model?: string;
+  usageDetails?: Record<string, number>;
+}
+
+export interface LangfuseObservation {
+  startObservation(
+    name: string,
+    attributes?: LangfuseGenerationAttributes,
+    options?: { asType?: "generation" },
+  ): LangfuseObservation;
   update(a: { output?: unknown; metadata?: unknown }): void;
+  /** I/O do trace. Necessário porque a raiz tem pai sintético e não o herda. */
+  setTraceIO?(a: { input?: unknown; output?: unknown }): void;
+  otelSpan?: { setAttribute(key: string, value: string): unknown };
+  end(): void;
+}
+
+/** Subconjunto de `StartObservationOpts` do SDK usado para fixar o traceId. */
+export interface LangfuseRootOptions {
+  parentSpanContext?: { traceId: string; spanId: string; traceFlags: number };
 }
 
 export interface LangfuseClient {
-  trace(a: { name: string; input?: unknown; metadata?: unknown }): LangfuseTrace;
-  flush(): void | Promise<void>;
-  flushAsync?(): Promise<void>; // SDK v3 has this async variant
+  startObservation(
+    name: string,
+    attributes?: LangfuseObservationAttributes,
+    options?: LangfuseRootOptions,
+  ): LangfuseObservation;
+  forceFlush(): void | Promise<void>;
 }
 
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 
+/** Contexto-pai sintético que só serve para fixar o traceId do trace raiz. */
+function rootOptions(runId: string): LangfuseRootOptions {
+  const spanId = createHash("sha256").update(`span:${runId}`).digest("hex").slice(0, 16);
+  return { parentSpanContext: { traceId: langfuseTraceId(runId), spanId, traceFlags: 1 } };
+}
+
 export class LangfuseExporter {
   private readonly client: LangfuseClient;
   private readonly runName: string;
-  private readonly traces = new Map<string, LangfuseTrace>();
+  private readonly traces = new Map<string, LangfuseObservation>();
   private readonly recordedErrors = new Set<string>();
   private pendingFlushes: Promise<void>[] = [];
 
@@ -46,121 +80,101 @@ export class LangfuseExporter {
 
   /** Aguarda todas as operações de flush em andamento antes de retornar */
   async waitForPending(): Promise<void> {
-    if (this.pendingFlushes.length === 0) {
-      console.error("[LangfuseExporter] waitForPending: nenhum flush pendente");
-      return;
-    }
-    console.error(
-      `[LangfuseExporter] waitForPending: aguardando ${this.pendingFlushes.length} flushes...`,
-    );
-    const results = await Promise.allSettled(this.pendingFlushes);
-    console.error(
-      `[LangfuseExporter] waitForPending: ${results.filter((r) => r.status === "fulfilled").length}/${results.length} flushes completados`,
-    );
-    this.pendingFlushes = []; // Clear for next run
+    await Promise.allSettled(this.pendingFlushes);
+    this.pendingFlushes = [];
   }
 
   readonly subscriber: EventSubscriber = (rec) => {
     const kind = rec.kind;
     const runId = String(rec.runId ?? "");
     if (kind === "run_start" || kind === "agentic_run_start") {
-      console.error(`[LangfuseExporter] run_start for runId=${runId}, task=${rec.task}`);
-      const trace = this.client.trace({ name: this.runName, input: rec.task, metadata: { runId } });
+      const trace = this.client.startObservation(
+        this.runName,
+        { input: rec.task, metadata: { runId } },
+        rootOptions(runId),
+      );
+      // Com pai sintético o Langfuse não promove nome/I/O da raiz ao trace —
+      // validado contra o Langfuse 4.36 local: chegavam vazios.
+      trace.otelSpan?.setAttribute("langfuse.trace.name", this.runName);
+      trace.setTraceIO?.({ input: rec.task });
       this.traces.set(runId, trace);
-      console.error(`[LangfuseExporter] trace created for runId=${runId}`);
     } else if (kind === "llm_call") {
       const trace = this.traces.get(runId);
-      if (!trace) {
-        console.error(`[LangfuseExporter] llm_call for unknown runId=${runId}, skipping`);
-        return;
-      }
-      console.error(
-        `[LangfuseExporter] llm_call for runId=${runId}, agent=${rec.agent}, iteration=${rec.iteration}`,
+      if (!trace) return;
+      const generation = trace.startObservation(
+        `${String(rec.agent)}#${String(rec.iteration)}`,
+        {
+          model: String(rec.model ?? ""),
+          input: rec.input,
+          output: rec.output,
+          usageDetails: { input: num(rec.inTokens), output: num(rec.outTokens) },
+          metadata: { usdEstimado: num(rec.usd) },
+        },
+        { asType: "generation" },
       );
-      trace.generation({
-        name: `${String(rec.agent)}#${String(rec.iteration)}`,
-        model: String(rec.model ?? ""),
-        input: rec.input,
-        output: rec.output,
-        usage: { input: num(rec.inTokens), output: num(rec.outTokens) },
-        metadata: { usdEstimado: num(rec.usd) },
-      });
+      generation.end();
     } else if (kind === "llm_error") {
       const trace = this.traces.get(runId);
       if (!trace || this.recordedErrors.has(runId)) return;
       this.recordedErrors.add(runId);
-      trace.generation({
-        name: `${String(rec.agent ?? "llm")}#${String(rec.iteration ?? "error")}`,
-        model: String(rec.model ?? ""),
-        input: rec.input,
-        output: { error: rec.message },
-        usage: { input: 0, output: 0 },
-        metadata: { error: true, usdEstimado: 0 },
-      });
+      const generation = trace.startObservation(
+        `${String(rec.agent ?? "llm")}#${String(rec.iteration ?? "error")}`,
+        {
+          model: String(rec.model ?? ""),
+          input: rec.input,
+          output: { error: rec.message },
+          usageDetails: { input: 0, output: 0 },
+          metadata: { error: true, usdEstimado: 0 },
+        },
+        { asType: "generation" },
+      );
+      generation.end();
     } else if (kind === "run_end" || kind === "agentic_run_end") {
       const trace = this.traces.get(runId);
-      console.error(`[LangfuseExporter] run_end event for runId=${runId}, has trace=${!!trace}`);
       if (trace) {
         trace.update({ output: rec.outcome, metadata: rec.spend });
-        console.error(`[LangfuseExporter] trace updated with outcome=${rec.outcome}`);
+        trace.setTraceIO?.({ output: rec.outcome });
+        trace.end();
       }
       this.traces.delete(runId);
       this.recordedErrors.delete(runId);
-      // Flush events — use flushAsync() if available (SDK v3+), otherwise flush()
-      console.error("[LangfuseExporter] calling flush...");
-      const clientWithFlushAsync = this.client as LangfuseClient & { flushAsync?(): Promise<void> };
-      const flushFn = clientWithFlushAsync.flushAsync ?? this.client.flush;
-      console.error(`[LangfuseExporter] flush function available: ${flushFn.name}`);
-      const flushPromise = Promise.resolve(flushFn.call(this.client))
-        .then((result) => {
-          console.error("[LangfuseExporter] flush succeeded, result:", result);
-        })
-        .catch((err) => {
-          console.error(
-            "[LangfuseExporter] flush error:",
-            err instanceof Error ? err.message : String(err),
-          );
-        });
+      const flushPromise = Promise.resolve(this.client.forceFlush()).catch((err) => {
+        console.error(
+          "[observability] Langfuse forceFlush falhou:",
+          err instanceof Error ? err.message : String(err),
+        );
+      });
       this.pendingFlushes.push(flushPromise);
     }
   };
 
   static async fromConfig(cfg: Config): Promise<LangfuseExporter> {
     const obs = cfg.observability;
-    console.error("[LangfuseExporter.fromConfig] initializing with:", {
-      enabled: obs.enabled,
-      provider: obs.provider,
-      hostEnv: obs.hostEnv,
-      hostValue: process.env[obs.hostEnv] ? "SET" : "MISSING",
-      publicKeyEnv: obs.publicKeyEnv,
-      publicKeyValue: process.env[obs.publicKeyEnv] ? "SET" : "MISSING",
-      secretKeyEnv: obs.secretKeyEnv,
-      secretKeyValue: process.env[obs.secretKeyEnv] ? "SET" : "MISSING",
-    });
-    let mod: { Langfuse: new (o: Record<string, unknown>) => LangfuseClient };
+    let otelMod: typeof import("@langfuse/otel");
+    let traceNodeMod: typeof import("@opentelemetry/sdk-trace-node");
+    let tracingMod: typeof import("@langfuse/tracing");
     try {
-      const spec = "langfuse";
-      mod = (await import(spec)) as unknown as typeof mod;
-      console.error("[LangfuseExporter.fromConfig] langfuse module loaded successfully");
-    } catch (err) {
-      const msg = `[observability] pacote 'langfuse' não instalado — rode: bun add --optional langfuse`;
-      console.error("[LangfuseExporter.fromConfig] import error:", msg, err);
-      throw new Error(msg);
+      [otelMod, traceNodeMod, tracingMod] = await Promise.all([
+        import("@langfuse/otel"),
+        import("@opentelemetry/sdk-trace-node"),
+        import("@langfuse/tracing"),
+      ]);
+    } catch {
+      throw new Error(
+        "[observability] pacotes Langfuse OTEL não instalados — rode: bun add --optional @langfuse/otel @langfuse/tracing @opentelemetry/sdk-trace-node",
+      );
     }
-    const baseUrl = process.env[obs.hostEnv] ?? "";
-    const publicKey = process.env[obs.publicKeyEnv] ?? "";
-    const secretKey = process.env[obs.secretKeyEnv] ?? "";
-    console.error("[LangfuseExporter.fromConfig] creating client with:", {
-      baseUrl: baseUrl ? `${baseUrl.substring(0, 20)}...` : "MISSING",
-      publicKey: publicKey ? `${publicKey.substring(0, 10)}...` : "MISSING",
-      secretKey: secretKey ? `${secretKey.substring(0, 10)}...` : "MISSING",
+    const processor = new otelMod.LangfuseSpanProcessor({
+      baseUrl: process.env[obs.hostEnv] ?? "",
+      publicKey: process.env[obs.publicKeyEnv] ?? "",
+      secretKey: process.env[obs.secretKeyEnv] ?? "",
     });
-    const client = new mod.Langfuse({
-      baseUrl,
-      publicKey,
-      secretKey,
-    });
-    console.error("[LangfuseExporter.fromConfig] Langfuse client created");
+    new traceNodeMod.NodeTracerProvider({ spanProcessors: [processor] }).register();
+    const client: LangfuseClient = {
+      startObservation:
+        tracingMod.startObservation as unknown as LangfuseClient["startObservation"],
+      forceFlush: () => processor.forceFlush(),
+    };
     return new LangfuseExporter(client);
   }
 }

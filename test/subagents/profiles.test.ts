@@ -24,3 +24,19 @@ test("loadProfiles le .md com frontmatter", () => {
   expect(p.reviewer!.eagerSkills).toEqual(["revisao"]);
   expect(p.main!.systemPrompt).toBe("você é o main");
 });
+
+test("loadProfiles em camadas: o último root a definir um nome vence (ADR-0018)", () => {
+  const vanilla = mkdtempSync(join(tmpdir(), "hx-ag-vanilla-"));
+  const local = mkdtempSync(join(tmpdir(), "hx-ag-local-"));
+  writeFileSync(join(vanilla, "main.md"), "---\nname: main\ndescription: vanilla\n---\nv\n");
+  writeFileSync(
+    join(vanilla, "reviewer.md"),
+    "---\nname: reviewer\ndescription: vanilla\n---\nv\n",
+  );
+  writeFileSync(join(local, "main.md"), "---\nname: main\ndescription: local\n---\nl\n");
+
+  const p = loadProfiles([vanilla, join(tmpdir(), "hx-ag-inexistente-1"), local]);
+  expect(Object.keys(p).sort()).toEqual(["main", "reviewer"]);
+  expect(p.main!.description).toBe("local");
+  expect(p.reviewer!.description).toBe("vanilla");
+});

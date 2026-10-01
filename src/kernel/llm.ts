@@ -1,7 +1,18 @@
 // paridade: reference/harness/kernel/llm.py
+import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
 import { providerFor } from "./quota.ts";
 export { providerFor };
+
+/**
+ * Id de trace W3C (32 hex) derivado do runId — mesmo algoritmo do
+ * `createTraceId(seed)` do @langfuse/tracing (sha256, primeiros 32 hex), sem
+ * puxar o SDK para o núcleo. O shim recebe este id em `X-Langfuse-Trace-Id` e o
+ * LangfuseExporter abre o trace raiz com ele: as duas pontas caem no mesmo trace.
+ */
+export function langfuseTraceId(runId: string): string {
+  return createHash("sha256").update(runId).digest("hex").slice(0, 32);
+}
 
 export class LLMError extends Error {
   constructor(message: string) {
@@ -33,6 +44,12 @@ export interface LLMReply {
   raw: unknown;
   usage: Usage;
   provider: string | null;
+}
+
+export interface TraceContext {
+  runId: string;
+  agent: string;
+  iteration: number;
 }
 
 export interface LLMClientOpts {
@@ -83,6 +100,7 @@ export class LLMClient {
     tools: ToolSchema[] | null = null,
     model: string | null = null,
     onChunk: ((delta: string) => void) | null = null,
+    trace?: TraceContext,
   ): Promise<LLMReply> {
     const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
@@ -96,7 +114,18 @@ export class LLMClient {
     try {
       resp = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+          ...(trace
+            ? {
+                "X-Langfuse-Trace-Id": langfuseTraceId(trace.runId),
+                "X-Hx-Run-Id": trace.runId,
+                "X-Hx-Agent": trace.agent,
+                "X-Hx-Iteration": String(trace.iteration),
+              }
+            : {}),
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeout),
       });

@@ -42,19 +42,26 @@ function fromFile(path: string): AgentProfile {
   };
 }
 
-export function loadProfiles(root: string): Record<string, AgentProfile> {
-  let isDir = false;
-  try {
-    isDir = statSync(root).isDirectory();
-  } catch {
-    isDir = false;
-  }
-  if (!isDir) return {};
-  const rels = [...new Bun.Glob("*.md").scanSync(root)].sort();
+/**
+ * Carrega perfis de um ou mais roots, em camadas: o ÚLTIMO root a definir um
+ * nome vence (mesma regra de `loadSkills`). ADR-0018: vanilla versionado primeiro,
+ * customização do projeto por último. Root inexistente é ignorado.
+ */
+export function loadProfiles(roots: string | string[]): Record<string, AgentProfile> {
   const out: Record<string, AgentProfile> = {};
-  for (const rel of rels) {
-    const path = join(root, rel);
-    out[stem(path)] = fromFile(path);
+  for (const root of typeof roots === "string" ? [roots] : roots) {
+    let isDir = false;
+    try {
+      isDir = statSync(root).isDirectory();
+    } catch {
+      isDir = false;
+    }
+    if (!isDir) continue;
+    const rels = [...new Bun.Glob("*.md").scanSync(root)].sort();
+    for (const rel of rels) {
+      const path = join(root, rel);
+      out[stem(path)] = fromFile(path);
+    }
   }
   return out;
 }

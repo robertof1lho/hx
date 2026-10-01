@@ -1,0 +1,39 @@
+{
+  "name": "@robertof1lho/hx",
+  "version": "0.1.0",
+  "description": "Harness executor: execute multi-step workflows with built-in orchestration and validation",
+  "author": "Anthropic",
+  "license": "Proprietary",
+  "homepage": "https://github.com/robertof1lho/hx",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/robertof1lho/hx.git"
+  },
+  "bugs": {
+    "url": "https://github.com/robertof1lho/hx/issues"
+  },
+  "bin": {
+    "hx": "./bin/hx.js"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "os": ["darwin", "linux"],
+  "cpu": ["x64", "arm64"],
+  "keywords": [
+    "workflows",
+    "orchestration",
+    "automation",
+    "ci-cd",
+    "agents"
+  ],
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node bin/install.js",
+    "test": "node bin/test.js"
+  }
+}
