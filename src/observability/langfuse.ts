@@ -29,6 +29,8 @@ export interface LangfuseObservationAttributes {
 export interface LangfuseGenerationAttributes extends LangfuseObservationAttributes {
   model?: string;
   usageDetails?: Record<string, number>;
+  level?: "DEFAULT" | "DEBUG" | "WARNING" | "ERROR";
+  statusMessage?: string;
 }
 
 export interface LangfuseObservation {
@@ -59,6 +61,28 @@ export interface LangfuseClient {
 }
 
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
+
+interface ToolCallRecord {
+  id?: unknown;
+  name?: unknown;
+  arguments?: unknown;
+}
+
+/** Resposta do modelo como mensagem de chat (com tool_calls), para o dashboard. */
+function assistantOutput(rec: Record<string, unknown>): unknown[] {
+  const message: Record<string, unknown> = {
+    role: "assistant",
+    content: typeof rec.output === "string" ? rec.output : null,
+  };
+  if (Array.isArray(rec.toolCallDetails) && rec.toolCallDetails.length > 0) {
+    message.tool_calls = rec.toolCallDetails.map((call: ToolCallRecord) => ({
+      id: String(call.id ?? ""),
+      type: "function",
+      function: { name: String(call.name ?? ""), arguments: String(call.arguments ?? "") },
+    }));
+  }
+  return [message];
+}
 
 /** Contexto-pai sintético que só serve para fixar o traceId do trace raiz. */
 function rootOptions(runId: string): LangfuseRootOptions {
@@ -106,7 +130,7 @@ export class LangfuseExporter {
         {
           model: String(rec.model ?? ""),
           input: rec.input,
-          output: rec.output,
+          output: assistantOutput(rec),
           usageDetails: { input: num(rec.inTokens), output: num(rec.outTokens) },
           metadata: { usdEstimado: num(rec.usd) },
         },
@@ -125,6 +149,8 @@ export class LangfuseExporter {
           output: { error: rec.message },
           usageDetails: { input: 0, output: 0 },
           metadata: { error: true, usdEstimado: 0 },
+          level: "ERROR",
+          statusMessage: String(rec.message ?? "erro na chamada ao LLM"),
         },
         { asType: "generation" },
       );
