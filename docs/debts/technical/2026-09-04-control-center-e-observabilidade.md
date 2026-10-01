@@ -10,10 +10,9 @@
 
 | # | Débito | Onde | Sintoma / risco | Sugestão |
 |---|---|---|---|---|
-| 1 | Teste com ANSI não removido antes de comparar substring | `test/tui/control-center.test.tsx:248` | `toContain("› ◌ pausada user-run")` falha porque o frame real tem códigos de cor ANSI entre `›` e `◌ pausada` (`Text bold color="cyan"` seguido de `Text color="gray"`). Falso-negativo — o componente está correto, o teste não está. `bun test` fica com 1 fail de 186. | Ou usar um helper que remove ANSI (`withoutAnsi`, já existe em `src/tui/render.ts`, reaproveitar) antes do `toContain`, ou comparar por regex tolerante a códigos de escape no meio. |
-| 2 | Lista de sessões da `ControlCenter` não atualiza sozinha | `src/tui/control-center.tsx` — `refresh()` só roda uma vez, no mount (`useEffect(() => void refresh(), [refresh])`, sem `setInterval`) | Uma sessão nova (por exemplo, delegada por um Claude Code externo via `hx run --agentic`) só aparece se você reabrir a tela ou usar uma tecla de atualizar — que hoje só existe na tela de métricas (`r`), não na tela de sessões. Documentado como limitação real em `docs/superpowers/specs/2026-09-04-orquestracao-claude-code-hx-design.md` §5.1(b). | Adicionar polling leve (`setInterval` de poucos segundos chamando `refresh()`) na tela de sessões, ou pelo menos o mesmo bind de `r` que a tela de métricas já tem. |
 | 3 | `Orchestrator.openSession()` ignora `manager.runtime` | `src/orchestrator/machine.ts::openSession` | Constrói sempre um `AgentLoop` cru, mesmo que o perfil `manager` tenha `runtime: "claude_agent"` — diferente de `runnerFor()` (usado pelo caminho headless), que despacha corretamente por `runtime`. Resultado: a sessão AO VIVO da TUI nunca pode ser potencializada por `claude -p` de verdade, mesmo configurando o perfil pra isso. Documentado como cenário (c), fora de escopo, em §5.1 do doc de orquestração. | Se o cenário (c) for perseguido: fazer `openSession()` despachar como `runnerFor()` faz, E dar a `ClaudeAgentRunner` o contrato de streaming/`cancel`/`steering` que só o `AgentLoop` tem hoje (item 4). |
 | 4 | `ClaudeAgentRunner` não implementa o contrato de sessão viva | `src/kernel/runners.ts::ClaudeAgentRunner` | Só sabe rodar `claude -p` do início ao fim, bloqueante, uma vez — sem `onChunk` (streaming), sem checar `cancel` no meio, sem drenar `steering`. Pré-requisito do item 3, se algum dia for construído. | Nenhuma ainda — depende de decisão sobre o item 3. |
+| 11 | `ControlCenter` não tem steering | `src/tui/control-center.tsx` | Digitar com a sessão ocupada não enfileira nada (o `AgentSession` aceita `Steering`, mas a TUI não o alimenta). Existia só no `App` da Fase 4, removido no #9 — já não estava montado, então não é regressão de comportamento. | Mesmo desenho do `App` removido: com `busy`, Enter faz `steering.push(texto)` em vez de `send`; teste com `ink-testing-library`. |
 
 ## Revisão whole-branch de 2026-09-05 (branch `wip/control-center` rebaseada em `main`)
 
@@ -46,7 +45,6 @@ merge (debt #1 e #2 fechados ali):
 
 | # | Item | Onde |
 |---|---|---|
-| 9 | `App` (REPL simples da Fase 4) virou código morto de produção — `mountApp` renderiza `ControlCenter`. Mantido como fallback; decisão de manter/apagar pendente. | `src/tui/app.tsx` |
 
 Itens #3–#6 abaixo (ainda abertos) foram confirmados pela revisão como **fora de
 escopo desta branch** — pré-existentes em `main`, ficam pra "Fases 6+".
@@ -55,6 +53,7 @@ escopo desta branch** — pré-existentes em `main`, ficam pra "Fases 6+".
 
 | Débito | Como foi fechado | Onde |
 |---|---|---|
+| **#9** `App` (REPL da Fase 4) virou código morto | Removido; `mountApp` segue montando o `ControlCenter`. Teste do `seed` portado para o `ControlCenter`; steering virou o #11 | 2026-10-01 |
 | **#6** `[budget_agentic]` com todos os tetos rígidos desligados, combinado com delegação externa | `max_usd = 5.0` e `max_wall_seconds = 3600` religados no `config.toml`; guarda em `test/repo-config.test.ts` | 2026-10-01 |
 | **#1** Teste com ANSI não removido antes de comparar substring (`control-center.test.tsx:248`) | `withoutAnsi` exportado de `render.ts`, asserção passa por ele | fix wave da revisão de 2026-09-05 |
 | **#10** Turno parcial: exceção no meio do loop de tools deixava `assistant.tool_calls` órfãos no histórico reaproveitado por `continueFrom` (400 na próxima chamada) | `AgentLoop` envolve a execução das tools em `try/catch`: ao lançar, `closePartialTurn` empurra um `role:"tool"` sintético (`ERRO: turno interrompido…`) para cada `tool_call` sem resultado e relança. Resultados já obtidos ficam; a sanitização por iteração continua como rede. Teste `#10 — turno parcial…` em `test/kernel/loop.test.ts` | `src/kernel/loop.ts`, commit `bd3690a` (2026-10-01) |

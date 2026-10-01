@@ -141,6 +141,38 @@ test("Ctrl+C exige duas teclas e encerra na segunda dentro da janela", async () 
   }
 });
 
+test("seed dispara um send automático no mount (portado do App, débito #9)", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    const sent: string[] = [];
+    const session = {
+      send: async (text: string) => {
+        sent.push(text);
+        const r: SendResult = { outcome: "settled", gateSummary: null, text: "ok" };
+        channel.putResult(r);
+        return r;
+      },
+    };
+    const orch = {
+      runId: "sessao-seed",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: { emit: () => {} },
+    } as unknown as Orchestrator;
+    const { unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} seed="tarefa inicial" onExit={() => {}} />,
+    );
+    await tick();
+    await tick();
+    expect(sent).toEqual(["tarefa inicial"]);
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
 test("texto no dashboard cria sessão e mostra o resultado emitido pelo runtime", async () => {
   const root = makeRoot();
   try {
