@@ -2,11 +2,13 @@
 import { expect, test } from "bun:test";
 import { LLMClient, LLMError, providerFor } from "../../src/kernel/llm.ts";
 
-function fakeServer(handler: (body: unknown) => Response): { url: string; stop: () => void } {
+function fakeServer(
+  handler: (body: unknown, req: Request) => Response,
+): { url: string; stop: () => void } {
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
-      return handler(await req.json());
+      return handler(await req.json(), req);
     },
   });
   return { url: `http://127.0.0.1:${server.port}/v1`, stop: () => server.stop(true) };
@@ -68,6 +70,25 @@ test("complete: tool_calls bem-formado + usage + custo estimado", async () => {
   expect(r.usage.inputTokens).toBe(352);
   expect(r.usage.costUsd).toBeCloseTo(352e-6 * 1 + 19e-6 * 10);
   expect(r.provider).toBe("codex");
+});
+
+test("complete: transmite contexto de trace ao proxy", async () => {
+  let headers: Headers | undefined;
+  const s = fakeServer((_body, req) => {
+    headers = req.headers;
+    return Response.json({ choices: [{ message: { content: "ok" } }], usage: {} });
+  });
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  await c.complete([{ role: "user", content: "oi" }], null, null, null, {
+    runId: "run-123",
+    agent: "reviewer",
+    iteration: 4,
+  });
+  s.stop();
+  expect(headers?.get("x-langfuse-trace-id")).toBe("run-123");
+  expect(headers?.get("x-hx-run-id")).toBe("run-123");
+  expect(headers?.get("x-hx-agent")).toBe("reviewer");
+  expect(headers?.get("x-hx-iteration")).toBe("4");
 });
 
 test("complete: resposta de texto sem tool_calls", async () => {

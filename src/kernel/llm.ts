@@ -35,6 +35,12 @@ export interface LLMReply {
   provider: string | null;
 }
 
+export interface TraceContext {
+  runId: string;
+  agent: string;
+  iteration: number;
+}
+
 export interface LLMClientOpts {
   baseUrl?: string;
   apiKey?: string;
@@ -83,6 +89,7 @@ export class LLMClient {
     tools: ToolSchema[] | null = null,
     model: string | null = null,
     onChunk: ((delta: string) => void) | null = null,
+    trace?: TraceContext,
   ): Promise<LLMReply> {
     const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
@@ -96,7 +103,18 @@ export class LLMClient {
     try {
       resp = await fetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.apiKey}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+          ...(trace
+            ? {
+                "X-Langfuse-Trace-Id": trace.runId,
+                "X-Hx-Run-Id": trace.runId,
+                "X-Hx-Agent": trace.agent,
+                "X-Hx-Iteration": String(trace.iteration),
+              }
+            : {}),
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(this.timeout),
       });
