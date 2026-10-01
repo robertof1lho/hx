@@ -11,3 +11,7 @@ node_modules/
 # SDD / review scratch (workspaces, briefs, fix reports)
 .superpowers/
 .claude/
+
+# Gerados por `bun run build` (scripts/build.mjs)
+dist/
+src/_build-info.ts

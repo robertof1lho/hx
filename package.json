@@ -11,7 +11,7 @@
     "lint": "biome check src test",
     "fmt": "biome format --write src test",
     "build": "bun build:bundle && bun build:sign",
-    "build:bundle": "node scripts/build.mjs",
+    "build:bundle": "bun scripts/build.mjs",
     "build:dev": "bun build --target=bun --outdir=dist --root=src src/cli.ts",
     "build:prod": "bun build --minify --target=bun --outdir=dist --root=src src/cli.ts",
     "build:sign": "node scripts/sign.mjs",
