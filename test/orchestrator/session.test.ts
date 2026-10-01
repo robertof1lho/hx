@@ -13,6 +13,24 @@ import {
 } from "../../src/orchestrator/session.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
+import { fakeOps } from "../fake-ops.ts";
+
+test("D11: portões da sessão rodam pelo Operations configurado", async () => {
+  const ops = fakeOps();
+  const queue: Turn[] = [{ output: "editei", mutated: true }];
+  const s = new AgentSession({
+    loopFactory: (cancel, _onChunk, steering) => new FakeLoop(queue, cancel, steering),
+    gates: [{ name: "testes", cmd: "bun test" }],
+    projectRoot: tmp(),
+    channel: new Channel(),
+    profile: profile(),
+    tools: new ToolRegistry(),
+    ops,
+  });
+  const r = await s.send("faça");
+  expect(ops.cmds).toEqual(["bun test"]);
+  expect(r.outcome).toBe("settled");
+});
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-sess-"));
 const profile = (): AgentProfile => ({

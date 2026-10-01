@@ -48,6 +48,12 @@ export class JailOperations implements Operations {
     return [...args, "--", "sh", "-c", command];
   }
 
+  // cwd do processo `ai-jail`: o jail monta o diretório em que é chamado, então
+  // precisa ser o root — senão, com --root ≠ cwd do hx, o projeto fica fora dele.
+  spawnCwd(): string {
+    return this.root;
+  }
+
   // O comando exato que `run()` roda dentro do jail.
   runJailedCmd(command: string): string {
     return `cd ${shQuote(this.root)} && ${command}`;
@@ -81,6 +87,7 @@ export class JailOperations implements Operations {
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
         env: this.spawnEnv(),
+        cwd: this.spawnCwd(),
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -144,6 +151,7 @@ export class JailOperations implements Operations {
       stdout: "pipe",
       stderr: "pipe",
       env: this.spawnEnv(),
+      cwd: this.spawnCwd(),
     });
     let timedOut = false;
     const t = setTimeout(() => {
