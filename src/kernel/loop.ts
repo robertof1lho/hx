@@ -286,7 +286,8 @@ export class AgentLoop {
       this.log.emit("llm_call", {
         agent: profile.name,
         iteration: i,
-        model,
+        // O que respondeu de fato: com fallback por 429 difere do pedido.
+        model: rep.model ?? model,
         provider: rep.provider,
         inTokens: rep.usage.inputTokens,
         outTokens: rep.usage.outputTokens,

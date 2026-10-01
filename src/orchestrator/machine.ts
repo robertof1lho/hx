@@ -11,6 +11,7 @@ import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
+import { selectExecutorModel } from "../kernel/models.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter } from "../memory/exporter.ts";
@@ -103,10 +104,14 @@ export class Orchestrator {
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
     this.hooks = opts.hooks ?? new HookRegistry();
+    // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
+    const selection = selectExecutorModel(cfg);
+    if (selection) this.log.emit("model_selected", { ...selection });
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
-      defaultModel: cfg.models.main ?? "gpt-5.5",
+      defaultModel: selection?.model ?? cfg.models.main ?? "gpt-5.5",
+      fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
       quotaMap: cfg.quota,
     });

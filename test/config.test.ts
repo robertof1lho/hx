@@ -6,6 +6,35 @@ import { basename, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
+test("fallback_models, model_catalog e model_pools: defaults vazios e leitura snake_case", async () => {
+  const vazio = await loadConfig(withToml(""));
+  expect(vazio.fallbackModels).toEqual({});
+  expect(vazio.modelCatalog).toEqual({});
+  expect(vazio.modelPools).toEqual({});
+
+  const cfg = await loadConfig(
+    withToml(`
+[fallback_models]
+"gpt-5.5" = ["claude-sonnet-5"]
+
+[model_catalog.claude-sonnet-5]
+tier = "strong"
+review = true
+context_window = 200000
+
+[model_pools]
+executor = ["claude-sonnet-5"]
+`),
+  );
+  expect(cfg.fallbackModels).toEqual({ "gpt-5.5": ["claude-sonnet-5"] });
+  expect(cfg.modelCatalog["claude-sonnet-5"]).toEqual({
+    tier: "strong",
+    review: true,
+    contextWindow: 200000,
+  });
+  expect(cfg.modelPools).toEqual({ executor: ["claude-sonnet-5"] });
+});
+
 // loadConfig agora mescla ~/.hx/config.toml por baixo do config.toml do projeto.
 // Sem isolar, a suíte leria o ~/.hx real de quem roda: verde nesta máquina,
 // vermelho na de outra pessoa que tenha um global. HX_HOME aponta para um

@@ -129,6 +129,19 @@ test("llm_call carrega as tool calls completas (id, nome, argumentos)", async ()
   ]);
 });
 
+test("llm_call registra o modelo que respondeu (fallback), não o pedido", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const llm = new FakeLLM([reply({ content: "ok", model: "fallback-x" })]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run({ ...profile(), model: "pedido-y" }, new ToolRegistry(), "faça");
+  expect(seen.find((e) => e.kind === "llm_call")?.model).toBe("fallback-x");
+});
+
 test("continueFrom: continua de um historico dado, ignora task", async () => {
   const llm = new FakeLLM([reply({ content: "ok" })]);
   const loop = new AgentLoop(

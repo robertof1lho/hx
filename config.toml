@@ -17,6 +17,21 @@ strong   = "claude-haiku-4-5-20251001"
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
 
+# Fallback em 429 (cooldown/rate limit do provedor): o LLMClient tenta, em
+# ordem, as alternativas do modelo que falhou. O llm_call registra o modelo que
+# respondeu de fato. Desligado até confirmar que o CLIProxy serve os destinos.
+# [fallback_models]
+# claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite", "claude-gateway-gemini-3-flash"]
+
+# Roteamento opt-in: com [model_pools].executor, o executor sai do pool pelo
+# catálogo (tier/coding/context_window) em vez de models.main.
+# [model_catalog.claude-sonnet-5]
+# tier = "strong"
+# review = true
+# context_window = 200000
+# [model_pools]
+# executor = ["claude-haiku-4-5-20251001", "claude-sonnet-5"]
+
 # Estimativa de custo em runtime. Langfuse tem o número oficial; isto alimenta
 # só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
 # só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
