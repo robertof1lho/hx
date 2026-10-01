@@ -29,6 +29,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { runWorker } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
@@ -264,8 +265,15 @@ export class Orchestrator {
     return p;
   }
 
+  // SPEC-0011 F29: política de workers inválida falha no startup do run, antes de
+  // qualquer modelo/worker. Sem arquivo de política, workers simplesmente não existem.
+  private async validateWorkerPolicy(): Promise<void> {
+    if (workersPolicyPath(this.cfg.projectRoot)) await loadWorkerPolicies(this.cfg.projectRoot);
+  }
+
   // ---------- workflows declarativos ----------
   async runWorkflow(name: string, input: Record<string, unknown>): Promise<WorkflowSummary> {
+    await this.validateWorkerPolicy();
     const state = createRunState(this.runId, this.workflows.get(name).initial);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const context = this.contextBlock();
@@ -327,6 +335,7 @@ export class Orchestrator {
   }
 
   async run(task: string): Promise<RunSummary> {
+    await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
     const workflow = this.workflows.get("implement");
     const state = createRunState(this.runId, workflow.initial);

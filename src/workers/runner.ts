@@ -1,10 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { EventLog } from "../kernel/events.ts";
+import { readFileSync } from "node:fs";
+import type { EventLog, EventSubscriber } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { Runner } from "../kernel/runners.ts";
-import { JailOperations } from "../operations/jail.ts";
-import type { Operations } from "../operations/local.ts";
+import { type JailCapabilities, JailOperations } from "../operations/jail.ts";
+import { LocalOperations, type Operations } from "../operations/local.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -32,6 +31,10 @@ export interface WorkerRunOptions {
   grant?: WorkerGrant;
 }
 
+export interface WorkerSandboxCapabilities extends JailCapabilities {
+  network: string[];
+}
+
 export interface WorkerRunnerDeps {
   root: string;
   ops: Operations;
@@ -41,6 +44,48 @@ export interface WorkerRunnerDeps {
   skillsTools: Tool[];
   runnerFor(profile: AgentProfile): Runner;
   extraContext: string;
+  /** Backoff entre tentativas (ms); limitado a 5s. Default 1000. */
+  retryDelayMs?: number;
+  /** Constrói o backend isolado do worker; default `workerOperations` (ai-jail). */
+  sandboxFor?(ops: Operations, capability: WorkerSandboxCapabilities): Operations;
+}
+
+const MAX_FIELD = 500;
+const MAX_CONTEXT = 40_000;
+
+/**
+ * Backend em que o worker roda (F31): sempre `ai-jail` derivado da capacidade
+ * efetiva. Backend local vira jail no mesmo root; container/SSH não têm jail
+ * aplicável e falham fechado. Rede só é representável como `--no-network`.
+ */
+export function workerOperations(
+  ops: Operations,
+  capability: WorkerSandboxCapabilities,
+): Operations {
+  if (capability.network.length > 0) {
+    throw new Error(
+      `rede solicitada (network=${capability.network.join(",")}), mas ai-jail só suporta --network irrestrito`,
+    );
+  }
+  const jailCaps: JailCapabilities = {
+    readPaths: capability.readPaths,
+    writePaths: capability.writePaths,
+    mounts: capability.mounts,
+    envAllowlist: capability.envAllowlist,
+  };
+  if (ops instanceof JailOperations) return ops.forWorker(jailCaps);
+  if (ops instanceof LocalOperations) return new JailOperations(ops.root).forWorker(jailCaps);
+  throw new Error("backend de operations sem sandbox ai-jail aplicável para workers");
+}
+
+/** Remove valores de ambiente e trunca texto antes de serializar em eventos (F35). */
+export function redactForEvent(text: string, max = MAX_FIELD): string {
+  let out = text;
+  const values = Object.values(process.env)
+    .filter((v): v is string => typeof v === "string" && v.length >= 8)
+    .sort((a, b) => b.length - a.length);
+  for (const value of values) out = out.split(value).join("[redacted]");
+  return out.length > max ? `${out.slice(0, max)}…` : out;
 }
 
 function scopedSkillTool(skills: Record<string, Skill>, allowed: string[]): Tool {
@@ -59,7 +104,7 @@ function scopedSkillTool(skills: Record<string, Skill>, allowed: string[]): Tool
   };
 }
 
-function responseTool(workerId: string, sandbox: Sandbox, log: EventLog): Tool {
+function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: EventLog): Tool {
   return {
     name: "request_orchestrator",
     description: "Envia um pedido tipado e limitado ao Orchestrator.",
@@ -78,7 +123,7 @@ function responseTool(workerId: string, sandbox: Sandbox, log: EventLog): Tool {
     },
     fn(args): string {
       const kind = String(args.kind ?? "");
-      const reason = String(args.reason ?? "").slice(0, 500);
+      const reason = String(args.reason ?? "");
       const requestKind = [
         "context.read_file",
         "context.search",
@@ -88,16 +133,21 @@ function responseTool(workerId: string, sandbox: Sandbox, log: EventLog): Tool {
       ].includes(kind)
         ? kind
         : "invalid";
-      const target = String(args.path ?? args.query ?? args.command ?? args.target ?? "").slice(
-        0,
-        500,
-      );
-      log.emit("worker_message_requested", { workerId, requestKind, target, reason });
+      const target = String(args.path ?? args.query ?? args.command ?? args.target ?? "");
+      log.emit("worker_message_requested", {
+        workerId,
+        profile,
+        phase: "worker",
+        requestKind,
+        target: redactForEvent(target),
+        reason: redactForEvent(reason),
+      });
       let response: OrchestratorResponse;
       if (kind === "context.read_file" && typeof args.path === "string" && reason) {
         try {
+          // Prefere conteúdo limitado a ampliar o sandbox (F33).
           const text = readFileSync(sandbox.resolve(args.path), "utf8");
-          const content = text.slice(0, 40_000);
+          const content = text.slice(0, MAX_CONTEXT);
           response = { status: "provided", content, truncated: content.length < text.length };
         } catch {
           response = {
@@ -113,15 +163,20 @@ function responseTool(workerId: string, sandbox: Sandbox, log: EventLog): Tool {
           reason: "ampliação de capacidade exige reiniciar worker com grant permitido",
         };
       }
+      // O conteúdo fornecido nunca vai para o evento — só o status.
       log.emit("orchestrator_message_responded", {
         workerId,
+        profile,
+        phase: "worker",
         status: response.status,
-        responseKind: kind,
-        reason,
+        responseKind: requestKind,
+        reason: redactForEvent(reason),
       });
       if (response.status === "denied")
         log.emit("worker_capability_denied", {
           workerId,
+          profile,
+          phase: "worker",
           requestKind,
           policyReason: response.reason,
         });
@@ -146,6 +201,20 @@ function isTransientError(error: unknown): boolean {
   return false;
 }
 
+// Traduz os `llm_call` do loop do agente deste worker em `worker_iteration` (F34).
+function iterationRelay(log: EventLog, agent: string, workerId: string): EventSubscriber {
+  return (rec) => {
+    if (rec.kind !== "llm_call" || rec.agent !== agent) return;
+    log.emit("worker_iteration", {
+      workerId,
+      profile: agent,
+      phase: "worker",
+      iteration: rec.iteration,
+      usage: { inTokens: rec.inTokens, outTokens: rec.outTokens, usd: rec.usd },
+    });
+  };
+}
+
 export async function runWorker(
   name: string,
   options: WorkerRunOptions,
@@ -158,21 +227,21 @@ export async function runWorker(
   const workerId = crypto.randomUUID();
   const profileBase = deps.profiles[name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
   if (!profileBase) throw new Error(`perfil de agente ausente para worker '${name}'`);
-  const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
-  if (deps.ops instanceof JailOperations && capability.network.length > 0) {
+  // Só o loop do hx usa o ToolRegistry/jail do worker; claude_agent/claude_api trariam
+  // ferramentas próprias fora do sandbox efetivo (F31) — falha fechado.
+  if (profileBase.runtime !== "model") {
     throw new Error(
-      `rede solicitada para worker '${name}', mas ai-jail só suporta --network irrestrito`,
+      `runtime '${profileBase.runtime}' não suportado para worker '${name}': sem sandbox efetivo`,
     );
   }
-  const workerOps =
-    deps.ops instanceof JailOperations
-      ? deps.ops.forWorker({
-          readPaths: capability.readPaths,
-          writePaths: capability.writePaths,
-          mounts: capability.mounts,
-          envAllowlist: capability.envAllowlist,
-        })
-      : deps.ops;
+  const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
+  const workerOps = (deps.sandboxFor ?? workerOperations)(deps.ops, {
+    readPaths: capability.readPaths,
+    writePaths: capability.writePaths,
+    mounts: capability.mounts,
+    envAllowlist: capability.envAllowlist,
+    network: capability.network,
+  });
   const sandbox = new Sandbox(workerOps, {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,
@@ -182,71 +251,81 @@ export async function runWorker(
     ...searchTools(sandbox),
     ...shellTools(sandbox, capability.allowCommands),
     scopedSkillTool(deps.skills, capability.skills),
-    responseTool(workerId, sandbox, deps.log),
+    responseTool(workerId, capability.profile, sandbox, deps.log),
   ]);
   const names = [...capability.tools, "request_orchestrator"];
   const registry = tools.subset(names);
   deps.log.emit("worker_spawned", {
     workerId,
     name,
-    task: options.task,
+    task: redactForEvent(options.task),
     profile: capability.profile,
     phase: "worker",
+    // Só nomes de variáveis/mounts, nunca valores (F35).
     capabilitySummary: {
       tools: capability.tools,
       readPaths: capability.readPaths,
       writePaths: capability.writePaths,
+      network: capability.network,
+      envAllowlist: capability.envAllowlist,
     },
-    grantSummary: options.grant ?? {},
+    grantSummary: Object.keys(options.grant ?? {}),
   });
   const maxAttempts = Math.min(policy.maxRetries + 1, 2);
+  const delayMs = Math.min(Math.max(deps.retryDelayMs ?? 1000, 0), 5000);
   let lastError: Error | null = null;
-  const startedAt = Date.now();
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    deps.log.emit("worker_started", {
-      workerId,
-      profile: capability.profile,
-      phase: "worker",
-      runtime: profile.runtime,
-      attempt,
-    });
-    try {
-      const result = await deps
-        .runnerFor(profile)
-        .run(profile, registry, options.task, { extraContext: deps.extraContext });
-      deps.log.emit("worker_completed", {
+  const relay = iterationRelay(deps.log, name, workerId);
+  deps.log.subscribers.push(relay);
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      deps.log.emit("worker_started", {
         workerId,
         profile: capability.profile,
         phase: "worker",
-        outcome: result.reason,
-        spend: {},
-        iterations: result.iterations,
+        runtime: profile.runtime,
         attempt,
       });
-      return result;
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error));
-      const cause = lastError.message;
-      const retryable = isTransientError(lastError);
-      deps.log.emit("worker_failed", {
-        workerId,
-        profile: capability.profile,
-        phase: "worker",
-        cause,
-        attempt,
-        retryable,
-      });
-      if (attempt === maxAttempts || !retryable) {
-        break;
+      try {
+        const result = await deps
+          .runnerFor(profile)
+          .run(profile, registry, options.task, { extraContext: deps.extraContext });
+        deps.log.emit("worker_completed", {
+          workerId,
+          profile: capability.profile,
+          phase: "worker",
+          outcome: result.reason,
+          spend: {},
+          iterations: result.iterations,
+          attempt,
+        });
+        return result;
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        const cause = redactForEvent(lastError.message);
+        const retryable = isTransientError(lastError);
+        deps.log.emit("worker_failed", {
+          workerId,
+          profile: capability.profile,
+          phase: "worker",
+          cause,
+          attempt,
+          retryable,
+        });
+        if (attempt === maxAttempts || !retryable) break;
+        deps.log.emit("worker_retry_scheduled", {
+          workerId,
+          profile: capability.profile,
+          phase: "worker",
+          attempt: attempt + 1,
+          cause,
+          delayMs,
+        });
+        if (delayMs > 0) await Bun.sleep(delayMs);
       }
-      deps.log.emit("worker_retry_scheduled", {
-        workerId,
-        profile: capability.profile,
-        phase: "worker",
-        attempt: attempt + 1,
-        reason: cause,
-      });
     }
+  } finally {
+    const i = deps.log.subscribers.indexOf(relay);
+    if (i >= 0) deps.log.subscribers.splice(i, 1);
   }
   throw lastError;
 }

@@ -59,6 +59,7 @@ test("runWorker media resposta permitida e nega escalonamento", async () => {
       profiles: { main: profile },
       skills: {},
       skillsTools: [],
+      sandboxFor: (ops) => ops,
       extraContext: "",
       runnerFor: () => ({
         run: async (_profile: AgentProfile, registry: ToolRegistry) => {

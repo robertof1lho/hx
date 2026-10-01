@@ -1,3 +1,15 @@
+export type DelegableField =
+  | "readPaths"
+  | "writePaths"
+  | "tools"
+  | "allowCommands"
+  | "skills"
+  | "network"
+  | "mounts"
+  | "envAllowlist"
+  | "maxIterations"
+  | "budget";
+
 export interface WorkerCapabilities {
   tools: string[];
   skills: string[];
@@ -8,6 +20,10 @@ export interface WorkerCapabilities {
   mounts: string[];
   envAllowlist: string[];
   maxIterations: number;
+  /** Teto de orçamento por chave (ex.: `usd`); o projeto só pode reduzi-lo. */
+  budget: Record<string, number>;
+  /** Campos que um grant efêmero pode especializar (SPEC-0011 §4.3, F28). */
+  delegable: DelegableField[];
 }
 
 export interface VanillaWorkerProfile {
@@ -17,6 +33,14 @@ export interface VanillaWorkerProfile {
 
 const READ_TOOLS = ["read_file", "list_dir", "grep", "find_files"];
 const CODE_TOOLS = [...READ_TOOLS, "write_file", "edit_file", "run_command", "skill_open"];
+// Rede, mounts e ambiente nunca são delegáveis: só a política do projeto os define.
+const READ_DELEGABLE: DelegableField[] = [
+  "readPaths",
+  "tools",
+  "skills",
+  "maxIterations",
+  "budget",
+];
 
 export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   reader: {
@@ -31,6 +55,8 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       mounts: [],
       envAllowlist: [],
       maxIterations: 10,
+      budget: { usd: 1 },
+      delegable: READ_DELEGABLE,
     },
   },
   researcher: {
@@ -45,6 +71,8 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       mounts: [],
       envAllowlist: [],
       maxIterations: 15,
+      budget: { usd: 2 },
+      delegable: READ_DELEGABLE,
     },
   },
   "code-writer": {
@@ -59,6 +87,8 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       mounts: [],
       envAllowlist: [],
       maxIterations: 30,
+      budget: { usd: 5 },
+      delegable: [...READ_DELEGABLE, "writePaths", "allowCommands"],
     },
   },
   "test-runner": {
@@ -73,6 +103,8 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       mounts: [],
       envAllowlist: [],
       maxIterations: 15,
+      budget: { usd: 2 },
+      delegable: [...READ_DELEGABLE, "allowCommands"],
     },
   },
   reviewer: {
@@ -87,6 +119,8 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       mounts: [],
       envAllowlist: [],
       maxIterations: 12,
+      budget: { usd: 2 },
+      delegable: [...READ_DELEGABLE, "allowCommands"],
     },
   },
 };

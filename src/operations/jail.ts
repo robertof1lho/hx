@@ -53,6 +53,18 @@ export class JailOperations implements Operations {
     return `cd ${shQuote(this.root)} && ${command}`;
   }
 
+  // Ambiente do processo `ai-jail`. Com capacidades de worker, o pai só repassa
+  // PATH/HOME (para localizar e configurar o próprio ai-jail) e a allowlist —
+  // defesa em profundidade além de `--no-inherit-env` (SPEC-0011 F31).
+  spawnEnv(): Record<string, string | undefined> {
+    if (!this.capabilities) return process.env;
+    const env: Record<string, string | undefined> = {};
+    for (const name of ["PATH", "HOME", ...this.capabilities.envAllowlist]) {
+      if (process.env[name] !== undefined) env[name] = process.env[name];
+    }
+    return env;
+  }
+
   // O comando exato que `writeText()` roda dentro do jail.
   writeJailedCmd(path: string): string {
     const parent = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
@@ -68,7 +80,7 @@ export class JailOperations implements Operations {
         stderr: "pipe",
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
-        env: process.env,
+        env: this.spawnEnv(),
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -131,7 +143,7 @@ export class JailOperations implements Operations {
     const proc = Bun.spawn(this.jailArgv(this.runJailedCmd(command)), {
       stdout: "pipe",
       stderr: "pipe",
-      env: process.env,
+      env: this.spawnEnv(),
     });
     let timedOut = false;
     const t = setTimeout(() => {

@@ -90,6 +90,12 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   if (!Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 1) {
     throw new Error(`max_retries deve ser 0 ou 1: ${maxRetries}`);
   }
+  for (const [key, value] of Object.entries(raw.budget ?? {})) {
+    const ceiling = vanilla.capabilities.budget[key];
+    if (ceiling === undefined || typeof value !== "number" || value < 0 || value > ceiling) {
+      throw new Error(`budget.${key} amplia ou invalida o teto do perfil vanilla: ${value}`);
+    }
+  }
 
   return {
     name,
