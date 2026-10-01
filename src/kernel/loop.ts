@@ -117,6 +117,7 @@ export class AgentLoop {
   readonly onChunk: ((delta: string) => void) | null;
   readonly steering?: SteeringLike;
   readonly compaction: CompactionConfig;
+  readonly sessionId?: string;
   messages: Message[] = [];
   mutated = false;
 
@@ -132,6 +133,8 @@ export class AgentLoop {
       onChunk?: ((delta: string) => void) | null;
       steering?: SteeringLike;
       compaction?: CompactionConfig;
+      /** Id da sessão interativa — vai no TraceContext de cada chamada. */
+      sessionId?: string;
     } = {},
   ) {
     this.llm = llm;
@@ -144,6 +147,7 @@ export class AgentLoop {
     this.onChunk = opts.onChunk ?? null;
     this.steering = opts.steering;
     this.compaction = opts.compaction ?? DEFAULT_COMPACTION;
+    this.sessionId = opts.sessionId;
   }
 
   async run(
@@ -255,6 +259,7 @@ export class AgentLoop {
       try {
         rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk, {
           runId: this.log.runId,
+          ...(this.sessionId ? { sessionId: this.sessionId } : {}),
           agent: profile.name,
           iteration: i,
         });

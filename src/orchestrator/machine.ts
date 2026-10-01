@@ -564,7 +564,8 @@ export class Orchestrator {
     const forward = (rec: Record<string, unknown>) => channel.putEvent(rec);
     this.log.subscribers.push(forward);
     // Id distinto por sessão viva (observabilidade, débito #5): a 1ª do processo
-    // usa o runId puro — mesmo traceId que o shim recebe —, as seguintes `#n`.
+    // usa o runId puro, as seguintes `#n`. O AgentLoop repassa o sessionId no
+    // TraceContext, e o shim recebe langfuseTraceId(sessionId) — a mesma trace.
     this.sessionCount += 1;
     const sessionId = this.sessionCount === 1 ? this.runId : `${this.runId}#${this.sessionCount}`;
     let turns = 0;
@@ -587,6 +588,7 @@ export class Orchestrator {
           onChunk,
           steering,
           compaction: this.cfg.compaction,
+          sessionId,
         }),
       gates: this.cfg.gates,
       ops: buildOperations(this.cfg.projectRoot, this.cfg.operations),

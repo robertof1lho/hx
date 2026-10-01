@@ -44,6 +44,14 @@ importado apenas dentro de `LangfuseExporter.from_config()`.
 > para o shim cair no mesmo trace. Como a raiz tem pai sintético, nome e I/O do
 > trace são gravados explicitamente (`langfuse.trace.name`, `setTraceIO`).
 > Validado contra Langfuse 4.36 local.
+>
+> **Correlação por sessão.** O id mandado ao shim é o da trace em que o hx
+> registra a chamada: em runs (`run_start`/`agentic_run_start`),
+> `langfuseTraceId(runId)`; em sessões interativas, `langfuseTraceId(sessionId)`
+> para qualquer sessão (a 1ª usa `sessionId = runId`, as seguintes `runId#n`).
+> O `openSession` passa o `sessionId` ao `AgentLoop`, que o põe no campo opcional
+> `TraceContext.sessionId`. `X-Hx-Run-Id` segue com o runId cru; em sessão vai
+> também `X-Hx-Session-Id`.
 
 ## Consequências
 
