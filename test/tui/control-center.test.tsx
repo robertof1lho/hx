@@ -7,7 +7,7 @@ import { render as inkRender } from "ink";
 import { render } from "ink-testing-library";
 import { loadConfig } from "../../src/config.ts";
 import type { Orchestrator } from "../../src/orchestrator/machine.ts";
-import { Channel, type SendResult } from "../../src/orchestrator/session.ts";
+import { Channel, type SendResult, Steering } from "../../src/orchestrator/session.ts";
 import { ControlCenter } from "../../src/tui/control-center.tsx";
 import { withoutAnsi } from "../../src/tui/render.ts";
 
@@ -423,8 +423,11 @@ function pendingOrch(runId: string) {
   const channel = new Channel();
   let finish: (() => void) | undefined;
   let aborted = false;
+  let sends = 0;
+  const steering = new Steering();
   const session = {
     model: null,
+    steering,
     cancel: {
       abort: () => {
         aborted = true;
@@ -432,6 +435,7 @@ function pendingOrch(runId: string) {
     },
     send: () =>
       new Promise<SendResult>((resolve) => {
+        sends += 1;
         finish = () => {
           const res: SendResult = { outcome: "interrupted", gateSummary: null, text: "" };
           channel.putResult(res);
@@ -448,8 +452,96 @@ function pendingOrch(runId: string) {
         channel.putEvent({ kind, ...fields }),
     },
   } as unknown as Orchestrator;
-  return { orch, finish: () => finish?.(), aborted: () => aborted };
+  return {
+    orch,
+    steering,
+    finish: () => finish?.(),
+    aborted: () => aborted,
+    sends: () => sends,
+  };
 }
+
+async function steeringScenario(
+  run: (
+    fake: ReturnType<typeof pendingOrch>,
+    io: {
+      stdin: { write: (s: string) => void };
+      lastFrame: () => string | undefined;
+    },
+  ) => Promise<void>,
+): Promise<void> {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const fake = pendingOrch("sessao-steering");
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={fake.orch} exitTimeoutMs={200} onExit={() => {}} />,
+    );
+    await tick();
+    await run(fake, { stdin, lastFrame });
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+}
+
+test("S11a (#11): com turno em voo, Enter enfileira steering e não chama um segundo send", async () => {
+  await steeringScenario(async (fake, { stdin }) => {
+    stdin.write("tarefa longa");
+    stdin.write("\r");
+    await tick();
+    expect(fake.sends()).toBe(1);
+    stdin.write("use bun");
+    stdin.write("\r");
+    await tick();
+    expect(fake.sends()).toBe(1);
+    expect(fake.steering.drain()).toEqual(["use bun"]);
+  });
+});
+
+test("S11b (#11): o texto enfileirado como steering aparece no frame", async () => {
+  await steeringScenario(async (_fake, { stdin, lastFrame }) => {
+    stdin.write("tarefa longa");
+    stdin.write("\r");
+    await tick();
+    stdin.write("use bun");
+    stdin.write("\r");
+    await tick();
+    expect(withoutAnsi(lastFrame() ?? "")).toContain("steering enfileirado: use bun");
+  });
+});
+
+test("S11c (#11): sem turno em voo, Enter continua chamando send", async () => {
+  await steeringScenario(async (fake, { stdin }) => {
+    stdin.write("primeiro");
+    stdin.write("\r");
+    await tick();
+    fake.finish();
+    await tick();
+    stdin.write("segundo");
+    stdin.write("\r");
+    await tick();
+    expect(fake.sends()).toBe(2);
+    expect(fake.steering.length).toBe(0);
+  });
+});
+
+test("S11d (#11/D10): cancelamento descarta o steering enfileirado", async () => {
+  await steeringScenario(async (fake, { stdin, lastFrame }) => {
+    stdin.write("tarefa longa");
+    stdin.write("\r");
+    await tick();
+    stdin.write("use bun");
+    stdin.write("\r");
+    await tick();
+    expect(fake.steering.length).toBe(1);
+    stdin.write("\x03");
+    await tick();
+    expect(fake.aborted()).toBe(true);
+    expect(fake.steering.length).toBe(0);
+    expect(withoutAnsi(lastFrame() ?? "")).toContain("steering descartado");
+  });
+});
 
 test("U1 (#7): sair com turno em voo aborta e só completa depois que o send() assenta", async () => {
   const root = makeRoot();

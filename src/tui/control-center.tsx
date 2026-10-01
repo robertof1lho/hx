@@ -925,7 +925,16 @@ export function ControlCenter(props: {
           exitArmed.current = false;
           setExitNotice(null);
         }, 5_000);
-        if (live?.record.status === "working") live.session.cancel.abort();
+        if (live?.record.status === "working") {
+          live.session.cancel.abort();
+          // D10: o abort descarta o steering já enfileirado (o `send` seguinte
+          // também drena; aqui drenamos já para a tela refletir o descarte).
+          const dropped = live.session.steering.drain();
+          if (dropped.length) {
+            live.lines.push({ text: `• steering descartado (${dropped.length})`, dim: true });
+            setLive({ ...live, lines: [...live.lines] });
+          }
+        }
         return;
       }
       if (error !== null) {
@@ -1076,6 +1085,15 @@ export function ControlCenter(props: {
             return;
           }
           if (!live) return;
+          if (live.record.status === "working") {
+            // #11: turno em voo — o texto vira steering, drenado pelo AgentLoop
+            // na próxima iteração, em vez de abrir um segundo `send`.
+            live.session.steering.push(task);
+            live.lines.push({ text: `↳ steering enfileirado: ${task}`, color: "yellow" });
+            setLive({ ...live, lines: [...live.lines] });
+            setTimelineOffset(0);
+            return;
+          }
           live.record.status = "working";
           live.agents[0]!.status = "working";
           live.agents[0]!.currentTask = task;
