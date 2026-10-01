@@ -10,6 +10,26 @@ export function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+// Lista um diretório em sh POSIX puro (ssh/container/jail). Não usa `find
+// -printf`: o busybox (alpine) não tem, e o listEntries voltava vazio — achado
+// validando o backend container contra um container alpine real. Os três globs
+// cobrem entradas normais, ocultas (`.x`) e `..x`, sem incluir `.`/`..`.
+export function listEntriesCmd(path: string): string {
+  return `cd ${shQuote(path)} && for e in * .[!.]* ..?*; do [ -e "$e" ] || [ -L "$e" ] || continue; if [ -d "$e" ]; then printf 'd %s\\n' "$e"; else printf 'f %s\\n' "$e"; fi; done`;
+}
+
+// Saída de listEntriesCmd → [nome, éDiretório].
+export function parseEntries(stdout: string): [string, boolean][] {
+  const out: [string, boolean][] = [];
+  for (const line of stdout.split("\n")) {
+    const sp = line.indexOf(" ");
+    if (sp < 0) continue;
+    const name = line.slice(sp + 1);
+    if (name) out.push([name, line.slice(0, sp) === "d"]);
+  }
+  return out;
+}
+
 export class SSHOperations implements Operations {
   readonly root: string;
   private readonly host: string;
@@ -100,16 +120,7 @@ export class SSHOperations implements Operations {
   }
 
   listEntries(path: string): [string, boolean][] {
-    const r = this.sshSync(`find ${shQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y %f\\n'`);
-    const out: [string, boolean][] = [];
-    for (const line of r.stdout.split("\n")) {
-      const sp = line.indexOf(" ");
-      if (sp < 0) continue;
-      const kind = line.slice(0, sp);
-      const name = line.slice(sp + 1);
-      if (name) out.push([name, kind === "d"]);
-    }
-    return out;
+    return parseEntries(this.sshSync(listEntriesCmd(path)).stdout);
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {

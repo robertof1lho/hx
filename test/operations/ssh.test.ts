@@ -1,11 +1,31 @@
 // paridade: reference/tests/test_operations.py
 import { expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContainerOperations } from "../../src/operations/container.ts";
 import type { RunResult } from "../../src/operations/local.ts";
-import { SSHOperations, shQuote } from "../../src/operations/ssh.ts";
+import { SSHOperations, listEntriesCmd, parseEntries, shQuote } from "../../src/operations/ssh.ts";
+
+// Achado validando o backend container contra alpine real: o `find` do busybox
+// não tem `-printf`, e listEntries voltava vazio. O comando agora é POSIX puro.
+test("listEntriesCmd é POSIX: roda em sh e lista dirs, arquivos, ocultos e espaços", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ls-"));
+  mkdirSync(join(d, "pasta com espaço"));
+  writeFileSync(join(d, "a.txt"), "");
+  writeFileSync(join(d, ".oculto"), "");
+  const p = Bun.spawnSync(["sh", "-c", listEntriesCmd(d)], { stdout: "pipe" });
+  expect(p.exitCode).toBe(0);
+  expect(parseEntries(Buffer.from(p.stdout).toString()).sort()).toEqual([
+    [".oculto", false],
+    ["a.txt", false],
+    ["pasta com espaço", true],
+  ]);
+  const vazio = mkdtempSync(join(tmpdir(), "hx-ls-vazio-"));
+  const v = Bun.spawnSync(["sh", "-c", listEntriesCmd(vazio)], { stdout: "pipe" });
+  expect(v.exitCode).toBe(0);
+  expect(parseEntries(Buffer.from(v.stdout).toString())).toEqual([]);
+});
 
 // --- C4: construção do comando é pura e determinística (sem spawn) ---
 
