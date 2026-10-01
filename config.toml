@@ -114,8 +114,9 @@ max_session_usd = 5.0
 max_session_tokens = 0
 max_workflow_calls = 40
 
-# Exportador de observabilidade (ADR-0011). Desligado por padrão — o núcleo roda
-# offline. Ligar exige: pip install -e ".[observability]" e as env vars LANGFUSE_*.
+# Exportador de observabilidade (ADR-0011). Desligado por padrão no código — o
+# núcleo roda offline. Ligado neste repo: exige os pacotes opcionais
+# (@langfuse/tracing, @langfuse/otel, @opentelemetry/sdk-trace-node) e LANGFUSE_*.
 [observability]
 enabled        = true
 provider       = "langfuse"
@@ -125,12 +126,14 @@ secret_key_env = "LANGFUSE_SECRET_KEY"
 
 # Rede de segurança do modo `hx run --agentic` (ADR-0006). Não é governança de
 # fluxo — o perfil 'manager' decide sozinho.
-# Tetos rígidos DESLIGADOS (0 = off); só os limiares SUAVES avisam e seguem.
+# Débito #6 (fechado 2026-10-01): com delegação externa (Claude Code → `hx run
+# --agentic` via MCP), nada parava a subtarefa — o Claude Code não vê o custo dela.
+# Custo e tempo voltam a ter teto rígido; os demais seguem desligados (0 = off).
 [budget_agentic]
-max_usd               = 0
+max_usd               = 5.0          # mesmo valor do teto de sessão [mcp]
 max_tokens            = 0
 max_llm_calls         = 0
-max_wall_seconds      = 0
+max_wall_seconds      = 3600         # 1h por execução agêntica
 max_tool_calls        = 0
 max_subagent_depth    = 3            # guarda estrutural, segue ligada
 max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }
