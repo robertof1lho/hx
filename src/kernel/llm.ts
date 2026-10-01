@@ -15,7 +15,11 @@ export function langfuseTraceId(runId: string): string {
 }
 
 export class LLMError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Status HTTP do proxy, quando houve resposta (429 = cooldown/rate limit). */
+    readonly status: number | null = null,
+  ) {
     super(message);
     this.name = "LLMError";
   }
@@ -44,6 +48,8 @@ export interface LLMReply {
   raw: unknown;
   usage: Usage;
   provider: string | null;
+  /** Modelo que respondeu de fato — difere do pedido quando houve fallback. */
+  model?: string;
 }
 
 export interface TraceContext {
@@ -58,6 +64,9 @@ export interface LLMClientOpts {
   defaultModel?: string;
   prices?: Record<string, { input: number; output: number }>;
   quotaMap?: Record<string, string>;
+  /** Modelo → alternativas tentadas em ordem quando o proxy devolve 429.
+   *  Uma lista simples vale para o defaultModel. */
+  fallbackModels?: string[] | Record<string, string[]>;
   temperature?: number;
   timeout?: number;
 }
@@ -82,6 +91,7 @@ export class LLMClient {
   readonly defaultModel: string;
   readonly prices: Record<string, { input: number; output: number }>;
   readonly quotaMap: Record<string, string>;
+  readonly fallbackModels: Record<string, string[]>;
   readonly temperature: number;
   readonly timeout: number;
 
@@ -91,6 +101,9 @@ export class LLMClient {
     this.defaultModel = opts.defaultModel ?? "gpt-5.5";
     this.prices = opts.prices ?? {};
     this.quotaMap = opts.quotaMap ?? {};
+    this.fallbackModels = Array.isArray(opts.fallbackModels)
+      ? { [this.defaultModel]: opts.fallbackModels }
+      : (opts.fallbackModels ?? {});
     this.temperature = opts.temperature ?? 0;
     this.timeout = opts.timeout ?? 180_000;
   }
@@ -103,6 +116,23 @@ export class LLMClient {
     trace?: TraceContext,
   ): Promise<LLMReply> {
     const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
+    return this.#attempt(messages, tools, m, onChunk, trace, new Set());
+  }
+
+  /**
+   * Uma tentativa contra o proxy. Em 429 (cooldown do provedor) tenta o próximo
+   * fallback de `m` ainda não tentado nesta chamada — o conjunto `attempted`
+   * impede ciclo (a → b → a). Qualquer outro erro, ou cadeia esgotada, propaga.
+   */
+  async #attempt(
+    messages: Message[],
+    tools: ToolSchema[] | null,
+    m: string,
+    onChunk: ((delta: string) => void) | null,
+    trace: TraceContext | undefined,
+    attempted: Set<string>,
+  ): Promise<LLMReply> {
+    attempted.add(m);
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
     if (tools?.length) body.tools = tools;
     if (onChunk) {
@@ -134,7 +164,11 @@ export class LLMClient {
     }
     if (!resp.ok) {
       const detail = (await resp.text()).slice(0, 500);
-      throw new LLMError(`HTTP ${resp.status} do proxy: ${detail}`);
+      if (resp.status === 429) {
+        const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
+        if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted);
+      }
+      throw new LLMError(`HTTP ${resp.status} do proxy: ${detail}`, resp.status);
     }
     if (onChunk) return this.#readStream(resp, m, onChunk);
     return this.#replyFromPayload((await resp.json()) as RawPayload, m);
@@ -239,6 +273,7 @@ export class LLMClient {
       raw,
       usage: { inputTokens: inTok, outputTokens: outTok, costUsd },
       provider: providerFor(model, this.quotaMap),
+      model,
     };
   }
 }

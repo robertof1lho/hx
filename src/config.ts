@@ -71,9 +71,22 @@ const BUDGET_KEYS: (keyof Budget)[] = [
   "warnTokens",
 ];
 
+export interface ModelCatalogEntry {
+  tier?: "fast" | "balanced" | "strong";
+  coding?: boolean;
+  review?: boolean;
+  contextWindow?: number;
+}
+
 export interface Config {
   projectRoot: string;
   models: Record<string, string>;
+  /** `[fallback_models]`: modelo → alternativas tentadas em 429 (cooldown). */
+  fallbackModels: Record<string, string[]>;
+  /** `[model_catalog.<id>]`: capacidades usadas pelo ModelRouter. */
+  modelCatalog: Record<string, ModelCatalogEntry>;
+  /** `[model_pools]`: papel → candidatos. Sem `executor`, vale `models.main`. */
+  modelPools: Record<string, string[]>;
   budget: Budget;
   llm: { baseUrl: string; apiKeyEnv: string };
   prices: Record<string, { input: number; output: number }>;
@@ -122,6 +135,17 @@ export interface Config {
 
 interface RawConfig {
   models?: Record<string, string>;
+  fallback_models?: Record<string, string[]>;
+  model_catalog?: Record<
+    string,
+    {
+      tier?: "fast" | "balanced" | "strong";
+      coding?: boolean;
+      review?: boolean;
+      context_window?: number;
+    }
+  >;
+  model_pools?: Record<string, string[]>;
   llm?: { base_url?: string; api_key_env?: string };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
@@ -275,6 +299,14 @@ export async function loadConfig(root = "."): Promise<Config> {
   return {
     projectRoot: abs,
     models: raw.models ?? { main: "gpt-5.5" },
+    fallbackModels: raw.fallback_models ?? {},
+    modelCatalog: Object.fromEntries(
+      Object.entries(raw.model_catalog ?? {}).map(([id, { context_window, ...entry }]) => [
+        id,
+        context_window === undefined ? entry : { ...entry, contextWindow: context_window },
+      ]),
+    ),
+    modelPools: raw.model_pools ?? {},
     budget: budgetFromToml(raw.budget ?? {}),
     llm: {
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
