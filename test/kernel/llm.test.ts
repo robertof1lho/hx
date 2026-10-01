@@ -1,10 +1,11 @@
 // paridade: reference/tests/test_llm_http.py, test_quota.py
 import { expect, test } from "bun:test";
-import { LLMClient, LLMError, providerFor } from "../../src/kernel/llm.ts";
+import { LLMClient, LLMError, langfuseTraceId, providerFor } from "../../src/kernel/llm.ts";
 
-function fakeServer(
-  handler: (body: unknown, req: Request) => Response,
-): { url: string; stop: () => void } {
+function fakeServer(handler: (body: unknown, req: Request) => Response): {
+  url: string;
+  stop: () => void;
+} {
   const server = Bun.serve({
     port: 0,
     async fetch(req) {
@@ -85,7 +86,9 @@ test("complete: transmite contexto de trace ao proxy", async () => {
     iteration: 4,
   });
   s.stop();
-  expect(headers?.get("x-langfuse-trace-id")).toBe("run-123");
+  // id W3C de 32 hex — o mesmo que o LangfuseExporter usa na observação raiz.
+  expect(headers?.get("x-langfuse-trace-id")).toBe(langfuseTraceId("run-123"));
+  expect(langfuseTraceId("run-123")).toMatch(/^[0-9a-f]{32}$/);
   expect(headers?.get("x-hx-run-id")).toBe("run-123");
   expect(headers?.get("x-hx-agent")).toBe("reviewer");
   expect(headers?.get("x-hx-iteration")).toBe("4");

@@ -1,45 +1,63 @@
 // paridade: reference/tests/test_observability.py
 import { expect, test } from "bun:test";
+import { langfuseTraceId } from "../../src/kernel/llm.ts";
 import {
   type LangfuseClient,
   LangfuseExporter,
-  type LangfuseTrace,
+  type LangfuseGenerationAttributes,
+  type LangfuseObservation,
+  type LangfuseObservationAttributes,
+  type LangfuseRootOptions,
 } from "../../src/observability/langfuse.ts";
-
-type TraceArgs = Parameters<LangfuseClient["trace"]>[0];
-type GenArgs = Parameters<LangfuseTrace["generation"]>[0];
-type UpdateArgs = Parameters<LangfuseTrace["update"]>[0];
 
 function fakeClient() {
   const calls: string[] = [];
-  const traceArgs: TraceArgs[] = [];
-  const genArgs: GenArgs[] = [];
-  const updateArgs: UpdateArgs[] = [];
-  const trace: LangfuseTrace = {
-    generation: (a) => {
-      genArgs.push(a);
-      calls.push(`gen:${a.name}:${a.model}`);
-    },
-    update: (a) => {
-      updateArgs.push(a);
-      calls.push(`update:${String(a.output)}`);
-    },
-  };
+  const traceArgs: LangfuseObservationAttributes[] = [];
+  const genArgs: LangfuseGenerationAttributes[] = [];
+  const updateArgs: { output?: unknown; metadata?: unknown }[] = [];
+  const traceIO: { input?: unknown; output?: unknown }[] = [];
+  const traceAttrs: string[] = [];
+
+  function makeGeneration(name: string, attrs?: LangfuseGenerationAttributes): LangfuseObservation {
+    genArgs.push(attrs ?? {});
+    calls.push(`gen:${name}:${attrs?.model}`);
+    return {
+      startObservation: () => makeGeneration(name, attrs),
+      update: () => {},
+      end: () => {},
+    };
+  }
+
+  function makeTrace(name: string, attrs?: LangfuseObservationAttributes): LangfuseObservation {
+    return {
+      startObservation: (genName, genAttrs) => makeGeneration(genName, genAttrs),
+      update: (a) => {
+        updateArgs.push(a);
+        calls.push(`update:${String(a.output)}`);
+      },
+      setTraceIO: (io) => traceIO.push(io),
+      otelSpan: { setAttribute: (k, v) => traceAttrs.push(`${k}=${v}`) },
+      end: () => {},
+    };
+  }
+
+  const traceOpts: (LangfuseRootOptions | undefined)[] = [];
   const client: LangfuseClient = {
-    trace: (a) => {
-      traceArgs.push(a);
-      calls.push(`trace:${String(a.input)}`);
-      return trace;
+    startObservation: (name, attrs, opts) => {
+      traceArgs.push(attrs ?? {});
+      traceOpts.push(opts);
+      calls.push(`trace:${String(attrs?.input)}`);
+      return makeTrace(name, attrs);
     },
-    flush: () => {
+    forceFlush: () => {
       calls.push("flush");
     },
   };
-  return { client, calls, traceArgs, genArgs, updateArgs };
+  return { client, calls, traceArgs, traceOpts, genArgs, updateArgs, traceIO, traceAttrs };
 }
 
 test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
-  const { client, calls, traceArgs } = fakeClient();
+  const { client, calls } = fakeClient();
   const sub = new LangfuseExporter(client).subscriber;
   sub({ kind: "run_start", runId: "r1", task: "faça X" });
   sub({
@@ -54,7 +72,6 @@ test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
   });
   sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: { usd: 0.001 } });
   expect(calls).toEqual(["trace:faça X", "gen:main#2:m", "update:completed", "flush"]);
-  expect(traceArgs[0]?.id).toBe("r1");
 });
 
 test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update", () => {
@@ -80,11 +97,10 @@ test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update"
   expect(traceArgs[0]?.metadata).toEqual({ runId: "r1" });
 
   expect(genArgs).toHaveLength(1);
-  expect(genArgs[0]?.name).toBe("main#2");
   expect(genArgs[0]?.model).toBe("m");
   expect(genArgs[0]?.input).toEqual([{ role: "user", content: "faça X" }]);
   expect(genArgs[0]?.output).toBe("feito");
-  expect(genArgs[0]?.usage).toEqual({ input: 100, output: 20 });
+  expect(genArgs[0]?.usageDetails).toEqual({ input: 100, output: 20 });
   expect(genArgs[0]?.metadata).toEqual({ usdEstimado: 0.001 });
 
   expect(updateArgs).toHaveLength(1);
@@ -156,6 +172,29 @@ test("run_start e agentic_run_start abrem traces independentes por runId", () =>
   ]);
 });
 
+test("trace raiz usa o mesmo id que o hx manda ao shim (X-Langfuse-Trace-Id)", async () => {
+  // createTraceId(seed) do SDK é sha256(seed)[0:32] — o id tem de bater para o
+  // Langfuse juntar a generation do shim e a do hx no mesmo trace.
+  const seed = new TextEncoder().encode("r1");
+  const hex = Buffer.from(await crypto.subtle.digest("SHA-256", seed)).toString("hex");
+  const { client, traceOpts } = fakeClient();
+  new LangfuseExporter(client).subscriber({ kind: "run_start", runId: "r1", task: "X" });
+
+  expect(traceOpts[0]?.parentSpanContext?.traceId).toBe(langfuseTraceId("r1"));
+  expect(langfuseTraceId("r1")).toBe(hex.slice(0, 32));
+  expect(traceOpts[0]?.parentSpanContext?.spanId).toMatch(/^[0-9a-f]{16}$/);
+});
+
+test("trace recebe nome, input e output (raiz tem pai sintético, então não herda)", () => {
+  // Validado contra Langfuse 4.36: sem isso o trace chega com name/input/output vazios.
+  const { client, traceIO, traceAttrs } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "run_start", runId: "r1", task: "faça X" });
+  sub({ kind: "run_end", runId: "r1", outcome: "completed", spend: {} });
+  expect(traceAttrs).toEqual(["langfuse.trace.name=hx"]);
+  expect(traceIO).toEqual([{ input: "faça X" }, { output: "completed" }]);
+});
+
 test("evento não mapeado é ignorado", () => {
   const { client, calls } = fakeClient();
   const sub = new LangfuseExporter(client).subscriber;
@@ -182,11 +221,10 @@ test("llm_error cria generation com contexto e ignora emissão duplicada", () =>
 
   expect(genArgs).toEqual([
     {
-      name: "main#3",
       model: "m",
       input: [{ role: "user", content: "faça X" }],
       output: { error: "rate limit" },
-      usage: { input: 0, output: 0 },
+      usageDetails: { input: 0, output: 0 },
       metadata: { error: true, usdEstimado: 0 },
     },
   ]);

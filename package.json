@@ -25,8 +25,10 @@
     "typescript": "^5.6.0"
   },
   "optionalDependencies": {
+    "@langfuse/otel": "^5.11.1",
+    "@langfuse/tracing": "^5.11.1",
+    "@opentelemetry/sdk-trace-node": "^2.11.0",
     "ink": "^5.0.1",
-    "langfuse": "^3.0.0",
     "react": "^18.3.1"
   },
   "dependencies": {
