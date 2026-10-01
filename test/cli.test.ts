@@ -7,7 +7,7 @@ import { join } from "node:path";
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const BUN = process.execPath; // o binário bun em execução — não depende do $PATH
 
-function projeto(): string {
+function projeto(backend = "jail"): string {
   const d = mkdtempSync(join(tmpdir(), "hx-cli-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   writeFileSync(join(d, ".ai", "agents", "main.md"), "---\nname: main\ndescription: d\n---\np\n");
@@ -17,7 +17,7 @@ function projeto(): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "m"\n[operations]\nbackend = "jail"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n[mcp]\nmax_session_usd = 1.5\nmax_session_tokens = 2000\nmax_workflow_calls = 3\n',
+    `[models]\nmain = "m"\n[operations]\nbackend = "${backend}"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n[mcp]\nmax_session_usd = 1.5\nmax_session_tokens = 2000\nmax_workflow_calls = 3\n`,
   );
   return d;
 }
@@ -32,7 +32,8 @@ test("exemplo MCP encapsula hx mcp em ai-jail", () => {
 });
 
 test("hx check roda os portões e devolve 0 se verdes", async () => {
-  const dir = projeto();
+  // backend local: o teste é dos portões; com jail, o check exige ai-jail (D11).
+  const dir = projeto("local");
   const proc = Bun.spawn([BUN, "run", CLI, "check", "--root", dir], { stdout: "pipe" });
   expect(await proc.exited).toBe(0);
   expect(await new Response(proc.stdout).text()).toContain("ok=ok");
