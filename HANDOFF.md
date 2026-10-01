@@ -162,61 +162,64 @@ apontando para o Python do tag `v0-python`.
 | 0014 | Funcionalidades e subagentes rodam em worktree git dedicado; `main` só recebe merge |
 | 0015 | Reescrita completa em TypeScript sobre Bun, em 5 fases (SPEC-0005..0009) — concluída 2026-09-05 |
 | 0016 | Workers com capacidades declarativas: `vanilla ∩ projeto ∩ grant`, projeto e grant só restringem |
-| 0017 | Contrato de design web declarativo (`.ai/design.md`, SPEC-0012) |
-| 0018 | hx como executável portátil com harness versionado por projeto (`.hx/`) — **proposto**; 8b–8d implementadas, 8a (SPEC-0012) só documento |
+| 0017 | Contrato de design web declarativo (`.ai/design.md`, SPEC-0012) — 8a.1–8a.3 implementadas |
+| 0018 | hx como executável portátil com harness versionado por projeto (`.hx/`) — aceito; `v0.1.0-rc1` publicada e instalada |
 
-## Estado atual (verificável, não apenas declarado — 2026-10-01, após a onda paralela 1)
+## Estado atual (verificável, não apenas declarado — 2026-10-01, após as ondas paralelas 1–3)
 
 ```bash
-bun run check                 # bun test && tsc --noEmit && biome check → 398 testes, 0 falhas
-bun run src/cli.ts doctor     # fiação, workers, skills, ping no CLIProxy
+bun run check                 # bun test && tsc --noEmit && biome check → 432 testes, 0 falhas
+bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIProxy
 ```
 
-- **Onda paralela 1 (2026-10-01)** — 6 frentes por subagente, mergeadas no `main`:
-  T1 download real em `init`/`upgrade` (GitHub Releases + SHA-256); T2 SPEC-0011
-  F28–F37 (sandbox por worker, env filtrado, eventos redigidos); T3a microcompactação,
-  resumo em 6 seções, débito #10; T3b manifesto de skill, lint pós-escrita por hook,
-  commit/portões pelo `Operations`; T4 sessão interativa da TUI vira trace Langfuse;
-  T5 TUI aguarda turno em voo, restaura terminal, steering limpo no cancel. Mais:
-  tetos do `[budget_agentic]` religados (débito #6) e `ai-jail` com `cwd = root`
-  (bug pré-existente: com `--root` ≠ cwd, o projeto ficava fora do jail).
-- **Specs:** 0004, 0010 e 0011 implementadas. 0012 (fase 8a) proposta, sem código.
+- **Ondas paralelas (2026-10-01)**, cada frente num subagente em worktree, mergeadas:
+  - *Onda 1:* download real em `init`/`upgrade`; SPEC-0011 F28–F37 (sandbox por worker,
+    env filtrado, eventos redigidos); microcompactação e resumo em 6 seções; manifesto
+    de skill, lint pós-escrita por hook, portões pelo `Operations` (D11 em todos os
+    chamadores); sessão interativa vira trace Langfuse; TUI robusta (Ctrl+C aguarda o
+    turno, terminal restaurado). Débitos #5–#8, #10 fechados.
+  - *Onda 2:* release publica `hx-harness-<tag>.tar.gz`; fase 8a.1–8a.3 (contrato de
+    design: parser, `--ui`, review, `report.json`); workers no `state.json`/`report.json`
+    (`EventLog.subscribe`); correlação do shim por sessão (`X-Hx-Session-Id`). Débitos
+    #9 (App removido) e #11 (steering no ControlCenter) fechados.
+  - *Onda 3 (validação real):* `v0.1.0-rc1` publicada e instalada por `hx init` real;
+    `hx run --agentic` real (manager → implementer → portões → commit); backend
+    `container` validado em Docker alpine e debian.
+- **Bugs que só a infra real mostrou (todos corrigidos com teste):** `ai-jail` sem
+  `cwd = root` deixava o projeto fora do sandbox; `find -printf` não existe no busybox
+  (listEntries vazio em alpine); repo privado → `browser_download_url` 404 (agora baixa
+  pela URL de API do asset). O pipeline de build portátil nunca tinha passado (5
+  bloqueios). O `ai-jail` grava `.ai-jail` no diretório em que roda.
+- **Specs:** 0004, 0010, 0011 implementadas; 0012 com 8a.1–8a.3 (8a.4 bloqueada, ver fila).
+  ADR-0018 aceito.
 - **Modelos:** todos pelo **CLIProxyAPI local** (`127.0.0.1:8317/v1`, dialeto
   OpenAI). No `config.toml` do repo: `main = claude-haiku-4-5-20251001` (default de
   desenvolvimento desde a reescrita), reviewer pelo perfil (`claude-sonnet-5`).
-  Fallback ativo: `claude-haiku-4-5-20251001 → gemini-3.1-flash-lite`. O proxy
-  servia 40 modelos em 2026-10-01; `claude-gateway-gemini-3-flash` não existe mais.
-  Chave em `$HX_PROXY_KEY` (`.env`, não versionado). Binário e `config.yaml` do proxy
-  em `~/.local/bin/cliproxy/` — subir com
+  Fallback ativo: `claude-haiku-4-5-20251001 → gemini-3.1-flash-lite`. Chave em
+  `$HX_PROXY_KEY` (`.env`, não versionado). Binário e `config.yaml` do proxy em
+  `~/.local/bin/cliproxy/` — subir com
   `~/.local/bin/cliproxy/cli-proxy-api -config ~/.local/bin/cliproxy/config.yaml`.
 - **Observabilidade:** Langfuse **4.36** self-hosted em `localhost:3000` (compose
-  `langfuse-local`; as chaves `LANGFUSE_*` estão no `.env` do hx — as antigas
-  `pk-lf-hx-local` da instalação v2 não valem mais). Validado em 2026-10-01: runs e
-  sessões interativas (trace `hx-session` → span por turno → generation). Para rodar
-  sem expor a chave: `bun --env-file=.env run ...`.
+  `langfuse-local`; chaves `LANGFUSE_*` no `.env` do hx). Runs e sessões interativas
+  validados. Para rodar sem expor a chave: `bun --env-file=.env run ...`.
+- **Distribuição:** o repo `robertof1lho/hx` é **privado** — `hx init`/`upgrade` exigem
+  `GITHUB_TOKEN` (ex.: `gh auth token`). `/releases/latest` ignora prereleases, então
+  com só a rc publicada use `--version v0.1.0-rc1`.
 - **Workers exigem `ai-jail`** com backend local (falham fechado sem ele); só
-  `runtime = "model"`. Instalado nesta máquina em `~/.local/bin/ai-jail`.
-- **Fallback validado** contra o CLIProxy real com 429 simulado por um interposer
-  local. Nunca visto um 429 real de provedor.
-- **Release:** `init`/`upgrade` baixam do GitHub Releases de verdade, mas o
-  `release.yml` não publica o pacote do harness (`hx-harness-<tag>.tar.gz`) — hoje
-  o `init` cairia no fallback de instalar só o binário em `.hx/bin/hx`. Nenhuma tag
-  criada; o `release.yml` nunca rodou.
-- **NUNCA testado contra infra real:** `backend=ssh`/`container`; modo `--agentic`.
+  `runtime = "model"`.
+- **Nunca testado contra infra real:** `backend=ssh` (sem host disponível); 429 vindo de
+  provedor real (só simulado por interposer).
 
-## Fila — o que falta, em ordem sugerida
+## Fila — o que falta
 
 | Item | Estado |
 |---|---|
-| `release.yml`/`build-portable.yml` empacotar `hx-harness-<tag>.tar.gz` (lib/core, skills, agents) e listá-lo no `CHECKSUMS` | o `init` já procura esse asset |
-| Primeira tag `v0.1.0-rc1` para exercitar o `release.yml`; depois ADR-0018 → aceito | tag pública — só com ok do operador |
-| `hx run --agentic` e `hx run` com fallback contra modelo real; `ssh`/`container` contra infra real | nunca rodados — têm custo |
-| Fase 8a / SPEC-0012 (8a.1 parser + doctor → 8a.2 `--ui` → 8a.3 review → 8a.4 demo) | proposta, sem código |
-| Workers: `report.json` sem resumo de workers (SPEC-0011 §7); `registerWorkerStateTracking` nunca dispara (`EventLog` sem `subscribe`); rede só-loopback inviável no `ai-jail` | lacunas fora de F28–F37 |
-| Shim: só a 1ª sessão interativa do processo correlaciona (`X-Langfuse-Trace-Id` usa o `runId`) | exige passar `sessionId` pelo `LLMClient` |
-| Débito #9: apagar ou manter o `App` (REPL da Fase 4) | decisão do operador |
-| Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão |
-| Execução durável / retomada após crash; suite de regressão; replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho |
+| 8a.4: alinhar o `.ai/design.md` do `os-study-planner` ao formato da §4 da SPEC-0012 (seções fixas, nesta ordem) e rodar `hx run --ui` nele (F45/F46) | bloqueada no repo da demo — trabalho em andamento lá; não editado daqui |
+| Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew | o rc exercitou tudo menos NPM/Homebrew |
+| `backend=ssh` contra um host real | sem host disponível nesta máquina |
+| Workers: rede só-loopback inviável no `ai-jail`; runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas, registradas na SPEC-0011 |
+| Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão de produto |
+| Execução durável / retomada após crash; suite de regressão; replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho (princípio do projeto) |
 
 ## Por onde começar
 
