@@ -1,6 +1,6 @@
 // paridade: reference/harness/validation/gates.py
 // Portões determinísticos. Custam ~0 e rodam ANTES de qualquer revisão por LLM.
-import { runShell } from "../operations/local.ts";
+import { type Operations, runShell } from "../operations/local.ts";
 
 const MAX_OUTPUT = 6_000;
 
@@ -49,7 +49,9 @@ export class ValidationReport {
 export async function runGates(
   gates: GateSpec[],
   cwd: string,
-  opts: { timeout?: number; stopOnFirstFailure?: boolean } = {},
+  // `ops` (SPEC-0004 §4, ADR-0009): com backend ssh/container os portões rodam
+  // onde o código foi editado. Ausente → `runShell` local em `cwd` (comportamento antigo).
+  opts: { timeout?: number; stopOnFirstFailure?: boolean; ops?: Pick<Operations, "run"> } = {},
 ): Promise<ValidationReport> {
   const timeout = opts.timeout ?? 300;
   const stopOnFirstFailure = opts.stopOnFirstFailure ?? true;
@@ -59,7 +61,9 @@ export async function runGates(
       results.push({ name: gate.name, passed: true, exitCode: 0, output: "", skipped: true });
       continue;
     }
-    const r = await runShell(gate.cmd, cwd, timeout);
+    const r = opts.ops
+      ? await opts.ops.run(gate.cmd, timeout)
+      : await runShell(gate.cmd, cwd, timeout);
     if (r.timedOut) {
       results.push({
         name: gate.name,

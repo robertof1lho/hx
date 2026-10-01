@@ -200,7 +200,7 @@ export class Orchestrator {
       );
       for (const t of memoryTools(client, this.cfg.memory.project)) reg.add(t);
     }
-    this.skillsToolsList = skillTools(this.skills);
+    this.skillsToolsList = skillTools(this.skills, this.cfg.projectRoot);
     for (const t of this.skillsToolsList) reg.add(t);
     for (const t of subagentTools({
       llm: this.llm,
