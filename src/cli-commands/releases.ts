@@ -3,8 +3,8 @@
 // Contrato com .github/workflows/release.yml: cada release publica os binários
 // `hx-<os>-<arch>`, `CHECKSUMS-<versão>.txt` (formato `sha256sum`) e
 // `manifest-<versão>.json`. O harness `.hx/` é procurado como
-// `hx-harness-<tag>.tar.gz`; enquanto o workflow não o publica, o fallback é o
-// binário da plataforma em `.hx/bin/hx`. Em ambos os casos o SHA-256 é
+// `hx-harness-<tag>.tar.gz` (gerado por scripts/package-harness.mjs); numa
+// release sem ele, o fallback é o binário da plataforma em `.hx/bin/hx`. Em ambos os casos o SHA-256 é
 // conferido contra o CHECKSUMS antes de qualquer arquivo tocar `.hx/`.
 
 import {

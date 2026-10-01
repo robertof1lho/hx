@@ -46,18 +46,28 @@ const binaries = [
   "hx-linux-x64",
 ];
 
+// git fora de um repositório (ex.: teste com dist/ falso) não derruba o manifesto.
+function git(args) {
+  try {
+    return execSync(`git ${args}`, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  } catch {
+    return "unknown";
+  }
+}
+
 // Calcula checksums
 const checksums = {};
 const manifest = {
   version,
   timestamp: new Date().toISOString(),
   buildInfo: {
-    commit: execSync("git rev-parse HEAD").toString().trim().slice(0, 12),
-    branch: execSync("git rev-parse --abbrev-ref HEAD").toString().trim(),
+    commit: git("rev-parse HEAD").slice(0, 12),
+    branch: git("rev-parse --abbrev-ref HEAD"),
     buildHost: process.env.GITHUB_RUNNER_OS || process.platform,
     buildNode: process.version,
   },
   binaries: [],
+  harness: null,
 };
 
 for (const binary of binaries) {
@@ -87,10 +97,30 @@ for (const binary of binaries) {
   console.log(`  Size: ${(stats.size / 1024 / 1024).toFixed(2)} MB`);
 }
 
+// Pacote do harness (scripts/package-harness.mjs): independente de plataforma,
+// é o asset que `hx init`/`hx upgrade` procuram e conferem contra o CHECKSUMS.
+const harnessName = `hx-harness-v${version}.tar.gz`;
+const harnessPath = join(buildDir, harnessName);
+if (existsSync(harnessPath)) {
+  const content = readFileSync(harnessPath);
+  const sha256 = crypto.createHash("sha256").update(content).digest("hex");
+  checksums[harnessName] = sha256;
+  manifest.harness = {
+    name: harnessName,
+    size: statSync(harnessPath).size,
+    sha256,
+    url: `https://github.com/${REPO}/releases/download/v${version}/${harnessName}`,
+  };
+  console.log(`✓ ${harnessName}`);
+  console.log(`  SHA256: ${sha256.slice(0, 16)}...`);
+} else {
+  console.warn(`⚠️  Pacote do harness não encontrado: ${harnessName} (init cairá no binário)`);
+}
+
 // Gera arquivo de checksums para verificação
-const checksumContent = Object.entries(checksums)
+const checksumContent = `${Object.entries(checksums)
   .map(([name, hash]) => `${hash}  ${name}`)
-  .join("\n");
+  .join("\n")}\n`;
 
 if (!existsSync(manifestDir)) {
   mkdirSync(manifestDir, { recursive: true });

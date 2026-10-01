@@ -56,6 +56,12 @@ jobs:
           # Move arquivos de build
           find artifacts -name "hx-*" -type f ! -name "*.sha256" -exec cp {} dist/build/ \;
 
+          # Pacote do harness (.hx/lib/{skills,agents}): independente de
+          # plataforma, gerado uma vez aqui e não na matriz de build. O
+          # manifesto abaixo o inclui no CHECKSUMS que o `hx init` confere.
+          node scripts/package-harness.mjs "${{ steps.version.outputs.tag }}" --out dist/build
+          rm -f dist/build/hx-harness-*.sha256
+
           # Gera manifesto
           node scripts/generate-release-manifest.mjs "${{ steps.version.outputs.version }}"
 
@@ -97,6 +103,7 @@ jobs:
           - **macOS Apple Silicon** (ARM64): `hx-darwin-arm64`
           - **Linux** (x86-64): `hx-linux-x64`
           - **Linux** (ARM64): `hx-linux-arm64`
+          - **Harness** (`hx init`/`hx upgrade`): `hx-harness-v${{ steps.version.outputs.version }}.tar.gz`
 
           ## Verificar integridade
 
