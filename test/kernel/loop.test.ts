@@ -578,3 +578,35 @@ test("compaction: enabled=false → nunca compacta mesmo muito acima do teto", a
   await loop.run(profile(), reg, "faça");
   expect(spend.llmCalls).toBe(2); // 2 chamadas do loop, zero de resumo
 });
+
+test("SPEC-0004 §4: AFTER_TOOL_CALL recebe args resolvidos e filtro assíncrono é aguardado", async () => {
+  const { HookRegistry, AFTER_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const hooks = new HookRegistry();
+  hooks.on(AFTER_TOOL_CALL, async (r: unknown, ctx: Record<string, unknown>) => {
+    const args = ctx.args as Record<string, unknown>;
+    return `${String(r)} [${String(ctx.tool)}:${String(args.path)}]`;
+  });
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "write_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "write_file", arguments: '{"path":"a.ts"}' }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+    {
+      hooks,
+    },
+  );
+  await loop.run(profile(), reg, "faça");
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toBe("ok [write_file:a.ts]");
+});

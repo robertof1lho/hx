@@ -50,6 +50,17 @@ export class HookRegistry {
     return cur as T;
   }
 
+  // Variante assíncrona: um filtro pode devolver Promise (ex.: enricher de lint,
+  // que roda um comando pelo Operations). Mesma regra de encadeamento do runFilter.
+  async runFilterAsync<T>(event: string, payload: T, ctx: HookCtx = {}): Promise<T> {
+    let cur: unknown = payload;
+    for (const fn of this.filters.get(event) ?? []) {
+      const out = await fn(cur, ctx);
+      if (out !== undefined && out !== null) cur = out;
+    }
+    return cur as T;
+  }
+
   notify(event: string, payload: unknown, ctx: HookCtx = {}): void {
     for (const fn of this.filters.get(event) ?? []) fn(payload, ctx);
   }
