@@ -10,9 +10,10 @@
 
 ## O que é isto
 
-`hx` é um harness agêntico artesanal para engenharia de software, construído do
-zero em Python ao longo de uma única conversa longa. O princípio que guiou cada
-decisão, nas palavras que abriram o projeto:
+`hx` é um harness agêntico artesanal para engenharia de software. Nasceu em Python
+ao longo de uma única conversa longa e foi **reescrito em TypeScript sobre Bun**
+(ADR-0015, concluído em 2026-09-05; o Python está congelado no tag `v0-python`).
+O princípio que guiou cada decisão, nas palavras que abriram o projeto:
 
 > Poucos componentes, responsabilidades claras, máximo de validação
 > determinística, mínimo de contexto desperdiçado, LLM só quando agrega valor.
@@ -98,6 +99,49 @@ Anthropic: 141.006 execuções isoladas, acesso não autorizado em 3 organizaç�
 Também mapeou o que ainda falta, curto e longo prazo — virou
 `docs/spec/ROADMAP-lacunas-conhecidas.md`, não uma implementação nova.
 
+**8. Reescrita em TypeScript sobre Bun** (ADR-0015, SPEC-0005..0009). Cinco fases:
+núcleo, ferramentas, hooks/operations/agêntico, TUI em React Ink, compactação.
+Concluída em 2026-09-05. Regras que ficaram: zero dependência de runtime no núcleo
+(`ink`/`react` são a exceção da TUI; os SDKs Langfuse são opcionais e só carregam
+com `[observability].enabled`), TS estrito sem `any`, comentários `// paridade:`
+apontando para o Python do tag `v0-python`.
+
+**9. Fases 6–7 — pilha Claude Code ↔ hx e workers declarativos.**
+- **Fase 6 (SPEC-0010):** 6a registry+runner de workflows, 6b `hx mcp` (servidor
+  MCP para o Claude Code delegar ao hx), 6c `ai-jail` + `hx doctor`, 6d memória
+  opt-in via `ai-memory`. Mergeadas (PRs #3–#9).
+- **Fase 7 (SPEC-0011, ADR-0016):** perfis vanilla de workers (`reader`,
+  `researcher`, `code-writer`, `test-runner`, `reviewer`), política por projeto em
+  `workers.toml`, capacidade efetiva = `vanilla ∩ projeto ∩ grant`. 7a mergeada; o
+  PR #10 (`36e6e88`, "enforce worker capabilities and MCP limits") trouxe código de
+  7b–7d. **A SPEC-0011 continua marcada "proposta"** — conferir os critérios de
+  aceite de 7b–7d antes de marcá-la implementada.
+
+**10. Fase 8 — hx como executável portátil** (ADR-0018, ainda "proposto"):
+- **8a:** contrato de design web declarativo (ADR-0017, SPEC-0012) — só documento.
+- **8b:** build portátil (`bun build`, `scripts/build.mjs`, matriz de CI), CLI dual
+  (repo local ou executável), `hx init`/`hx upgrade`/`hx version`.
+- **8c (2026-10-01):** integração de projeto via `.hx/`. Precedências (o último vence):
+  config `~/.hx/config.toml` < `.hx/config.toml` < `config.toml` da raiz; skills
+  `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis `.hx/lib/agents` <
+  `~/.hx/lib/agents` < `.ai/agents` < `.agents/`; workers `.hx/workers.toml` com
+  fallback para `.ai/workers.toml`. `hx init` gera templates válidos, valida a
+  política contra os perfis vanilla, `--force` preserva o que foi editado, e o
+  `.gitignore` só ignora o harness baixado (`.hx/bin/`, `.hx/lib/`, `.hx/VERSION`)
+  e `.ai/runs/` — a política fica versionada.
+- **8d:** distribuição (GitHub Releases, NPM, Homebrew) em `.github/workflows/`.
+
+**11. Observabilidade e resiliência (2026-10-01).**
+- Exportador Langfuse migrado para o **SDK v5 (OpenTelemetry)** — emenda ao
+  ADR-0011. Correlação com o shim: o trace raiz usa `langfuseTraceId(runId)`
+  (sha256 → 32 hex), o mesmo valor que o `LLMClient` manda em `X-Langfuse-Trace-Id`
+  (mais `X-Hx-Run-Id`/`X-Hx-Agent`/`X-Hx-Iteration`). Generations levam a resposta
+  como mensagem de chat com `tool_calls`; erros de LLM saem com `level: ERROR`.
+- **Fallback de modelo em 429:** `[fallback_models]` — o `LLMClient` tenta as
+  alternativas em ordem, sem ciclo; o `llm_call` registra o modelo que respondeu.
+  `ModelRouter` + `[model_catalog]`/`[model_pools]` é opt-in: só age com
+  `[model_pools].executor`; sem ele vale `models.main`.
+
 ## Trilha de decisões (índice dos ADRs)
 
 | ADR | Decisão em uma linha |
@@ -111,75 +155,86 @@ Também mapeou o que ainda falta, curto e longo prazo — virou
 | 0007 | Compactação: gatilho determinístico, resumo por LLM, corte só em fronteira de turno |
 | 0008 | Hooks: filtro + portão; ferramenta vetada nunca executa |
 | 0009 | `Operations` plugável (local/ssh/container); sandbox ≠ segurança forte por padrão |
-| 0010 | CLIProxyAPI no lugar do litellm — núcleo vira stdlib pura; emenda ao 0004 |
-| 0011 | Observabilidade via Langfuse self-hosted — plugin do `EventLog`, opcional |
+| 0010 | CLIProxyAPI no lugar do litellm — núcleo sem dependência; emenda ao 0004 |
+| 0011 | Observabilidade via Langfuse self-hosted — plugin do `EventLog`, opcional (emenda 2026-10-01: SDK v5 + correlação com o shim) |
 | 0012 | Modo interativo / TUI (SPEC-0003) |
-| 0013 | Reviewer via CLIProxy (`claude-sonnet-5` como modelo), não `claude -p` — supersede a escolha de runtime do 0004/0010 para esse papel |
+| 0013 | Reviewer via CLIProxy (`claude-sonnet-5` como modelo), não `claude -p` |
 | 0014 | Funcionalidades e subagentes rodam em worktree git dedicado; `main` só recebe merge |
 | 0015 | Reescrita completa em TypeScript sobre Bun, em 5 fases (SPEC-0005..0009) — concluída 2026-09-05 |
+| 0016 | Workers com capacidades declarativas: `vanilla ∩ projeto ∩ grant`, projeto e grant só restringem |
+| 0017 | Contrato de design web declarativo (`.ai/design.md`, SPEC-0012) |
+| 0018 | hx como executável portátil com harness versionado por projeto (`.hx/`) — **proposto**; 8a–8d implementadas |
 
-## Estado atual (verificável, não apenas declarado)
+## Estado atual (verificável, não apenas declarado — 2026-10-01)
 
 ```bash
-hx doctor   # fiação + ping no CLIProxy;  hx check → 122 testes, ruff limpo, offline
+bun run check                 # bun test && tsc --noEmit && biome check → 327 testes, 0 falhas
+bun run src/cli.ts doctor     # fiação, workers, skills, ping no CLIProxy
 ```
 
-- **Modelos:** vêm todos pelo **CLIProxyAPI local** (`localhost:8317`, dialeto
-  OpenAI). Sem litellm. `main = gpt-5.5` (assinatura ChatGPT), `reviewer =
-  claude-sonnet-5` (assinatura Claude) — cross-family satisfeito por um proxy só.
-  Chave local em `$HX_PROXY_KEY`. Binário e `config.yaml` do proxy em
-  `~/.local/bin/cliproxy/` (fora do repo).
-- **Validado contra modelo real (2026-09-01):** `hx run` determinístico completo —
-  coder implementa, gates verdes, reviewer Claude revisa, custo estimado de
-  `[prices]`, cota contada por provedor (`{codex: N, claude: M}`), avisos suaves
-  (`budget_warning`), circuit breaker. A validação achou 6 bugs de calibração/config
-  (nenhum de arquitetura) — todos corrigidos, ver merge `0c4d619`.
-- **Observabilidade:** `[observability].enabled` + `pip install -e ".[observability]"`
-  + env `LANGFUSE_*` liga o exportador. Langfuse v2 self-hosted testado em
-  `~/.local/hx-langfuse/docker-compose.yml` (`localhost:3000`, keys
-  `pk-lf-hx-local`/`sk-lf-hx-local`). Traces chegam com generations + model + usage.
-- **NUNCA testado contra infra real:** `backend=ssh`/`container`. Validar antes de confiar.
-- **Modo `--agentic` nunca rodado com modelo real** — só o determinístico foi validado.
+- **`main` em `8104062`**, sincronizado com `origin/main`. Única branch: `main`.
+- **Modelos:** todos pelo **CLIProxyAPI local** (`127.0.0.1:8317/v1`, dialeto
+  OpenAI). No `config.toml` do repo: `main = claude-haiku-4-5-20251001` (default de
+  desenvolvimento desde a reescrita), reviewer pelo perfil (`claude-sonnet-5`).
+  Fallback ativo: `claude-haiku-4-5-20251001 → gemini-3.1-flash-lite`. O proxy
+  servia 40 modelos em 2026-10-01; `claude-gateway-gemini-3-flash` não existe mais.
+  Chave em `$HX_PROXY_KEY` (`.env`, não versionado). Binário e `config.yaml` do proxy
+  em `~/.local/bin/cliproxy/` — subir com
+  `~/.local/bin/cliproxy/cli-proxy-api -config ~/.local/bin/cliproxy/config.yaml`.
+- **Observabilidade:** Langfuse **4.36** self-hosted em `localhost:3000` (compose
+  `langfuse-local`; as chaves `LANGFUSE_*` estão no `.env` do hx — as antigas
+  `pk-lf-hx-local` da instalação v2 não valem mais). Validado em 2026-10-01: trace
+  com nome/input/output, span `hx`, generation com tool calls e generation de erro
+  `ERROR`. Para rodar sem expor a chave: `bun --env-file=.env run ...`.
+- **Fallback validado** contra o CLIProxy real com 429 simulado por um interposer
+  local (o fallback respondeu de verdade). Nunca visto um 429 real de provedor.
+- **`hx init` funciona, mas o download é stub:** `downloadHarness`/`getLatestVersion`
+  não buscam GitHub Releases (retornam `v1.0.0` fixo). Nenhuma tag criada — o
+  `release.yml` (8d) nunca rodou de verdade.
+- **NUNCA testado contra infra real:** `backend=ssh`/`container`.
+- **Modo `--agentic` nunca rodado com modelo real.**
 
-## Fila de specs (2026-09-01)
+## Fila — o que falta, em ordem sugerida
 
-| Spec | Tema | Estado |
-|---|---|---|
-| 0001 | Fiação inicial | implementada |
-| 0002 | CLIProxy + Langfuse | implementada e **validada** contra modelo real |
-| 0003 | Modo interativo TUI (REPL estilo Claude Code) | **spec escrita** (`docs/spec/SPEC-0003-*`), falta plano + implementação |
-| 0004 | Config cascade global→projeto + MCP | não escrita — gatilho do MCP já disparou |
-| 0005 | Plugins (bundle skills+agents+hooks+mcp) | não escrita; depende de 0004 |
-| 0006 | Memória de longo prazo (`.ai/memory/`, Akita `ai-memory` via MCP) | não escrita; gatilho "mesmo erro 3×" ainda não disparou |
+| Item | Estado |
+|---|---|
+| Download real do harness em `hx init` + primeira tag de release (`v0.1.0-rc1`) para exercitar o `release.yml` | stub; a tag é pública — só com ok do operador |
+| SPEC-0011 (7b–7d): conferir aceite contra o código do PR #10 e atualizar o status | spec "proposta", código no `main` |
+| ADR-0018: passar de "proposto" para "aceito" quando o release real rodar | proposto |
+| SPEC-0010 e SPEC-0012: status ainda "proposta" apesar de 6a–6d e 8a mergeadas | revisar status |
+| `hx run` completo com fallback ativo e com `--agentic` contra modelo real | nunca rodado |
+| SPEC-0004 (higiene de contexto e feedback barato) | proposta |
+| Execução durável / retomada após crash; suite de regressão do harness | `ROADMAP-lacunas-conhecidas.md` |
 
 ## Por onde começar
 
-1. Leia `.ai/AGENTS.md` (curto, de propósito) e `docs/spec/SPEC-0001-fiacao-inicial.md`.
-2. Leia `docs/spec/ROADMAP-lacunas-conhecidas.md` — é a lista priorizada do que
-   falta, já separada em curto/longo prazo com o gatilho de cada item.
-3. Rode `hx doctor` e `hx check` antes de mexer em qualquer coisa. Suba o CLIProxy
-   primeiro (`~/.local/bin/cliproxy/cli-proxy-api.exe -config .../config.yaml`) e
-   `export HX_PROXY_KEY=...`, senão qualquer `hx run` dá `LLMError`.
-4. Se a tarefa for extensão (novo agente, nova skill, novo portão): não precisa
-   tocar Python — são arquivos em `.ai/`. Ver a tabela "Estender" no `README.md`.
-5. Se a tarefa for tocar o núcleo (`harness/kernel/`, `harness/orchestrator/`):
-   leia o ADR relevante primeiro. Cada um documenta não só a decisão, mas as
-   alternativas descartadas e por quê — evita reabrir um debate já resolvido.
+1. Leia `.ai/AGENTS.md` (curto, de propósito), `CLAUDE.md` (operativo do agente) e
+   `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+2. `bun install` e `bun run check` antes de mexer em qualquer coisa.
+3. Suba o CLIProxy (comando acima) e rode `bun --env-file=.env run src/cli.ts doctor`;
+   sem proxy, qualquer `hx run` dá `LLMError`.
+4. Extensão (novo agente, skill, hook, worker): são arquivos em `.ai/` (ou `.hx/`
+   num projeto inicializado) — não precisa tocar o núcleo.
+5. Núcleo (`src/kernel/`, `src/orchestrator/`): leia o ADR relevante primeiro. Cada
+   um documenta as alternativas descartadas — evita reabrir debate resolvido.
+6. Trabalho novo em worktree dedicado (ADR-0014); `main` só recebe merge `--no-ff`.
 
 ## Cuidados que não são óbvios olhando só o código
 
-- **Hooks executam código arbitrário** (`.ai/hooks/*.py`), com privilégio total do
-  processo. Isso multiplica o risco de apontar o harness para um repositório não
+- **Hooks executam código arbitrário** (`.ai/hooks/*.ts`), com privilégio total do
+  processo. Multiplica o risco de apontar o harness para um repositório não
   confiável. `[hooks].enabled = false` desliga tudo.
-- **`ContainerOperations` (via `docker exec`) não é isolamento forte** — é
-  namespace/cgroup, kernel compartilhado. Protege contra acidente, não contra um
-  agente adversarial determinado a escapar. Documentado com a escada de força
-  completa no ADR-0009.
-- **`[budget_agentic]` é rede de segurança, não governança** — no modo `--agentic`,
-  o `manager` decide sozinho quando validar/revisar/commitar; o orçamento generoso
-  (US$ 5 padrão) só existe para impedir runaway literal, não para ditar o fluxo.
-  Não confundir com `[budget]` do modo determinístico, que é mais apertado de propósito.
-- **`total_cost_usd` de `claude -p` não é fatura na assinatura** — é estimativa do
-  cliente, guardada em `spend.usd_equivalent`, fora do `max_usd`.
+- **`ContainerOperations` (via `docker exec`) não é isolamento forte** — kernel
+  compartilhado. Protege contra acidente, não contra agente adversarial (ADR-0009).
+- **`[budget_agentic]` é rede de segurança, não governança** — no `--agentic` o
+  `manager` decide sozinho quando validar/revisar/commitar; o orçamento só impede
+  runaway. Não confundir com `[budget]` do modo determinístico.
+- **`total_cost_usd` de `claude -p` não é fatura na assinatura** — é estimativa,
+  guardada em `spend.usdEquivalent`, fora do `maxUsd`.
 - **Nunca `--bare` no caminho da assinatura** — ignora o login OAuth e vira
-  cobrança silenciosa por API key. Há teste cobrindo isso (`test_runners.py`).
+  cobrança silenciosa por API key. Coberto em `test/kernel/runners.test.ts`.
+- **O id do Langfuse não é o runId** — é `langfuseTraceId(runId)`. Para achar o
+  trace de um run, derive o id; o runId cru está nos metadados e em `X-Hx-Run-Id`.
+- **`.hx/config.toml` e `.hx/workers.toml` são versionados de propósito** — não
+  adicione `.hx/` inteiro ao `.gitignore`; a política de workers precisa ser
+  auditável no repositório (ADR-0016).
