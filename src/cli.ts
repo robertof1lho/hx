@@ -7,6 +7,7 @@ import { initProject } from "./cli-commands/init.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { runMcpServer } from "./mcp/server.ts";
+import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
@@ -92,7 +93,10 @@ if (cmd === "init") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
   const cfg = await loadConfig(root);
-  const rep = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false });
+  const rep = await runGates(cfg.gates, cfg.projectRoot, {
+    stopOnFirstFailure: false,
+    ops: buildOperations(cfg.projectRoot, cfg.operations),
+  });
   console.log(rep.summary());
   process.exit(rep.passed ? 0 : 1);
 } else if (cmd === "doctor") {

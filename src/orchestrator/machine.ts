@@ -323,7 +323,7 @@ export class Orchestrator {
             extraContext: state.data.context as string,
           },
         ),
-      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
+      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
@@ -386,7 +386,7 @@ export class Orchestrator {
             extraContext: state.data.context as string,
           },
         ),
-      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot),
+      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
@@ -445,7 +445,9 @@ export class Orchestrator {
           }
           st.phase = "VALIDATE";
         } else if (st.phase === "VALIDATE") {
-          report = await runGates(this.cfg.gates, this.cfg.projectRoot);
+          report = await runGates(this.cfg.gates, this.cfg.projectRoot, {
+            ops: buildOperations(this.cfg.projectRoot, this.cfg.operations),
+          });
           this.log.emit("validation", { summary: report.summary(), passed: report.passed });
           if (report.passed) {
             st.phase = this.cfg.reviewEnabled ? "REVIEW" : "DONE";
@@ -587,6 +589,7 @@ export class Orchestrator {
           compaction: this.cfg.compaction,
         }),
       gates: this.cfg.gates,
+      ops: buildOperations(this.cfg.projectRoot, this.cfg.operations),
       projectRoot: this.cfg.projectRoot,
       channel,
       profile: manager,

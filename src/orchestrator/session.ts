@@ -1,6 +1,7 @@
 // paridade: reference/harness/orchestrator/session.py
 import type { Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
+import type { Operations } from "../operations/local.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type GateSpec, runGates } from "../validation/gates.ts";
@@ -105,6 +106,8 @@ export interface AgentSessionDeps {
   loopFactory: LoopFactory;
   gates: GateSpec[];
   projectRoot: string;
+  /** Backend dos portões (SPEC-0004 D11, ADR-0009). Ausente → shell local. */
+  ops?: Pick<Operations, "run">;
   channel: Channel;
   profile: AgentProfile;
   tools: ToolRegistry;
@@ -197,7 +200,7 @@ export class AgentSession {
         return this.finish({ outcome: "settled", gateSummary, text: res.output });
       }
 
-      const report = await runGates(this.deps.gates, this.deps.projectRoot);
+      const report = await runGates(this.deps.gates, this.deps.projectRoot, { ops: this.deps.ops });
       gateSummary = report.summary();
       if (report.passed) {
         return this.finish({ outcome: "settled", gateSummary, text: res.output });
