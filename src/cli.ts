@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
+// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
+import { loadDesignContract } from "./design/contract.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
@@ -122,6 +123,15 @@ if (cmd === "init") {
       })),
   };
 
+  // SPEC-0012 F40: só título/resumo/diagnósticos — nunca o corpo do contrato.
+  const contract = loadDesignContract(cfg.projectRoot);
+  const designSummary = {
+    present: contract !== null,
+    title: contract?.title ?? null,
+    summary: contract?.summary ?? null,
+    diagnostics: contract ? [...contract.diagnostics] : [],
+  };
+
   // Coleta de dados compartilhada
   let proxyReachable = false;
   let proxyError: string | null = null;
@@ -159,6 +169,7 @@ if (cmd === "init") {
       },
       cota: cfg.quota,
       workers: workerSummary,
+      design: designSummary,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -177,6 +188,12 @@ if (cmd === "init") {
     console.log(
       `workers:   ${workerSummary.configured ? workerSummary.profiles.map((worker) => worker.name).join(", ") || "(nenhum habilitado)" : "(não configurados)"}`,
     );
+    console.log(
+      `design:    ${contract ? `${contract.summary || "(sem título)"}${contract.diagnostics.length ? "" : "  (ok)"}` : "(ausente)"}`,
+    );
+    for (const d of designSummary.diagnostics) {
+      console.log(`  ${d.code}${d.line ? `:${d.line}` : ""} — ${d.message}`);
+    }
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
@@ -213,7 +230,10 @@ if (cmd === "init") {
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const orch = await Orchestrator.create(cfg);
-  const summary = rest.includes("--agentic") ? await orch.runAgentic(task) : await orch.run(task);
+  // SPEC-0012: --ui marca a tarefa como de UI (carrega .ai/design.md inteiro).
+  const summary = rest.includes("--agentic")
+    ? await orch.runAgentic(task)
+    : await orch.run(task, { ui: rest.includes("--ui") });
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   // Wait for observability exporters to flush before exiting
   const orchWithExporter = orch as { exporter?: { waitForPending(): Promise<void> } };

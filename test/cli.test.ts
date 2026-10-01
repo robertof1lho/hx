@@ -166,3 +166,35 @@ test("hx doctor --json contém todos os campos esperados", async () => {
   expect(data).toHaveProperty("workers");
   expect(data.workers).toEqual({ configured: false, profiles: [] });
 });
+
+// SPEC-0012 F40: doctor mostra título/resumo/diagnósticos do contrato de design,
+// nunca o corpo das seções.
+test("F40: hx doctor sem .ai/design.md informa ausência", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  expect(await new Response(proc.stdout).text()).toContain("design:    (ausente)");
+});
+
+test("F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o corpo", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, ".ai", "design.md"),
+    "# Sóbrio\n\n## Direção visual\nfocada\n\n## Inventado\nSEGREDO-DO-CORPO\n",
+  );
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  const out = await new Response(proc.stdout).text();
+  expect(out).toContain("design:    Sóbrio — focada");
+  expect(out).toContain("unknown_section");
+  expect(out).not.toContain("SEGREDO-DO-CORPO");
+
+  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await json.exited).toBe(0);
+  const parsed = JSON.parse(await new Response(json.stdout).text());
+  expect(parsed.design.present).toBe(true);
+  expect(parsed.design.title).toBe("Sóbrio");
+  expect(parsed.design.diagnostics.map((d: { code: string }) => d.code)).toContain(
+    "unknown_section",
+  );
+});

@@ -1,6 +1,6 @@
 # SPEC-0012 — Fase 8a: contrato de design web declarativo
 
-- **Status:** proposta
+- **Status:** implementada (8a.1–8a.3; 8a.4 pendente)
 - **Data:** 2026-09-14
 - **Depende de:** ADR-0002, ADR-0014, ADR-0016, ADR-0017
 - **Implementação prevista:** TypeScript estrito, zero dependência de runtime no núcleo
@@ -208,3 +208,28 @@ especificação local de domínio/API antes da implementação.
    mesmos tokens.
 4. Editor visual, integração com ferramentas de design ou biblioteca de componentes,
    apenas com demanda concreta.
+
+## 11. Decisões de implementação (8a.1–8a.3)
+
+Onde o texto acima era ambíguo, a implementação escolheu o menor default reversível:
+
+- **Marcador de UI:** só `hx run --ui` e `ui: true` no objeto `Workflow`. O marcador
+  `ui` dentro da descrição da tarefa não é interpretado (evita falso positivo em texto
+  livre); pode ser somado depois.
+- **Contrato inválido em tarefa de UI:** o run não falha; o corpo não é injetado,
+  `design.applied = false`, os diagnósticos vão para `report.json` e o evento
+  `design_not_applied` é emitido. Runs sem UI veem apenas o catálogo.
+- **Catálogo:** entra em todo bloco de contexto quando o arquivo existe (título, resumo,
+  diagnósticos, sem corpo). Ausente, o prompt é byte a byte o de antes.
+- **Permissão (F42):** worker de UI exige que os `read_paths` efetivos (política ∩
+  grant) cubram `.ai/design.md`; reviewer de UI com `tools` explícitas exige `read_file`.
+  Em ambos, o erro é lançado antes de qualquer chamada ao modelo.
+- **Diff do reviewer:** o reviewer recebe o contrato e o checklist inline e é instruído a
+  ler a mudança com `git diff` (como já fazia); o diff não é pré-computado no prompt.
+- **report.json:** chave própria `design` (só quando há contrato ou a tarefa é de UI),
+  com `review: { checklist: true, approved }` quando o reviewer de UI emitiu veredito.
+  `runWorkflow` não escreve `report.json` hoje; o bloco fica restrito a `hx run`.
+- **Diagnósticos:** códigos estáveis `too_large`, `invalid_utf8`, `missing_title`,
+  `unknown_section`, `duplicate_section`, `out_of_order`, `missing_section`,
+  `empty_section` (e `absent` no report). Resumo = `título — Direção visual`, espaços
+  colapsados, cortado em 800 caracteres.

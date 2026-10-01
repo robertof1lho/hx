@@ -1,0 +1,197 @@
+// SPEC-0012 (8a.2/8a.3): o contrato de design chega ao modelo só em tarefas de UI,
+// o reviewer de UI recebe contrato + checklist e o report.json registra o bloco `design`.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../../src/config.ts";
+import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { Orchestrator } from "../../src/orchestrator/machine.ts";
+import type { Workflow } from "../../src/workflows/types.ts";
+import { validDesign } from "../design/fixture.ts";
+
+const EMPTY_HOME = mkdtempSync(join(tmpdir(), "hx-home-empty-"));
+const PREV_HOME = process.env.HX_HOME;
+beforeAll(() => {
+  process.env.HX_HOME = EMPTY_HOME;
+});
+afterAll(() => {
+  // biome-ignore lint/performance/noDelete: remover a env var, não vazá-la como "undefined"
+  if (PREV_HOME === undefined) delete process.env.HX_HOME;
+  else process.env.HX_HOME = PREV_HOME;
+});
+
+function projeto(o: { design?: string; reviewerTools?: string; workers?: string } = {}): string {
+  const d = mkdtempSync(join(tmpdir(), "hx-design-run-"));
+  mkdirSync(join(d, ".ai", "agents"), { recursive: true });
+  writeFileSync(
+    join(d, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\ntools: write_file\n---\nprompt de main\n",
+  );
+  writeFileSync(
+    join(d, ".ai", "agents", "reviewer.md"),
+    `---\nname: reviewer\ndescription: d\ntools: ${o.reviewerTools ?? "read_file"}\n---\nprompt de reviewer\n`,
+  );
+  if (o.design !== undefined) writeFileSync(join(d, ".ai", "design.md"), o.design);
+  if (o.workers !== undefined) writeFileSync(join(d, ".ai", "workers.toml"), o.workers);
+  writeFileSync(
+    join(d, "config.toml"),
+    '[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n' +
+      "[validation]\nreview_enabled = true\n" +
+      '[[validation.gates]]\nname = "trivial"\ncmd = "true"\n',
+  );
+  return d;
+}
+
+/** Separa o que cada papel viu: coder (fake/coder) e reviewer (fake/reviewer). */
+class SpyLLM {
+  seen: { model: string | null; messages: Message[] }[] = [];
+  defaultModel = "fake/coder";
+  async complete(m: Message[], _t: unknown, model: string | null): Promise<LLMReply> {
+    this.seen.push({ model: model ?? this.defaultModel, messages: m });
+    return {
+      content: model === "fake/reviewer" ? "APROVADO\nok" : "pronto",
+      toolCalls: [],
+      raw: null,
+      usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.0001 },
+      provider: null,
+    };
+  }
+  text(model: string): string {
+    return this.seen
+      .filter((s) => s.model === model)
+      .flatMap((s) => s.messages)
+      .map((x) => JSON.stringify(x))
+      .join("\n");
+  }
+}
+
+async function orchFor(dir: string): Promise<{ orch: Orchestrator; spy: SpyLLM }> {
+  const orch = new Orchestrator(await loadConfig(dir), { echo: false });
+  const spy = new SpyLLM();
+  orch.llm = spy as never;
+  orch.rebuildRegistry();
+  return { orch, spy };
+}
+
+function report(runDir: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(runDir, "report.json"), "utf8"));
+}
+
+test("F38: design.md ausente — prompt idêntico com ou sem --ui e report sem bloco design", async () => {
+  const a = await orchFor(projeto());
+  const s = await a.orch.run("tarefa");
+  const b = await orchFor(projeto());
+  await b.orch.run("tarefa", { ui: true });
+  expect(a.spy.text("fake/coder")).toBe(b.spy.text("fake/coder"));
+  expect(a.spy.text("fake/coder")).not.toContain("design");
+  expect(a.spy.text("fake/reviewer")).not.toContain("design");
+  expect("design" in report(s.runDir)).toBe(false);
+}, 15_000);
+
+test("F38/F41: run comum com contrato vê só o catálogo, nunca o corpo", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  const s = await orch.run("tarefa");
+  const coder = spy.text("fake/coder");
+  expect(coder).toContain("design_disponivel");
+  expect(coder).toContain("Planejador sóbrio");
+  expect(coder).not.toContain("regra de Restrições");
+  expect(spy.text("fake/reviewer")).not.toContain("regra de Restrições");
+  expect(report(s.runDir).design).toEqual({
+    contractPath: ".ai/design.md",
+    title: "Planejador sóbrio",
+    applied: false,
+    diagnostics: [],
+  });
+}, 15_000);
+
+test("F41: hx run --ui carrega o contrato inteiro (≤ 32 KiB) antes de planejar", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  await orch.run("tarefa", { ui: true });
+  const first = spy.seen[0];
+  expect(first?.model).toBe("fake/coder");
+  const firstText = JSON.stringify(first?.messages);
+  expect(firstText).toContain("contrato_de_design");
+  expect(firstText).toContain("regra de Restrições");
+  expect(firstText).not.toContain("design_disponivel");
+}, 15_000);
+
+test("F43/F44: reviewer de UI recebe contrato + checklist; report registra aplicação e veredito", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  const s = await orch.run("tarefa", { ui: true });
+  const rev = spy.text("fake/reviewer");
+  expect(rev).toContain("contrato_de_design");
+  expect(rev).toContain("Esta é uma tarefa de UI");
+  expect(rev).toContain("git diff");
+  expect(report(s.runDir).design).toEqual({
+    contractPath: ".ai/design.md",
+    title: "Planejador sóbrio",
+    applied: true,
+    diagnostics: [],
+    review: { checklist: true, approved: true },
+  });
+}, 15_000);
+
+test("design.md inválido não quebra o run, mesmo com --ui: não aplica e registra diagnósticos", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: "# T\n\n## Inventado\nx\n" }));
+  const s = await orch.run("tarefa", { ui: true });
+  expect(s.outcome).toBe("completed");
+  expect(spy.text("fake/coder")).not.toContain("contrato_de_design");
+  expect(spy.text("fake/reviewer")).not.toContain("Esta é uma tarefa de UI");
+  const design = report(s.runDir).design as { applied: boolean; diagnostics: { code: string }[] };
+  expect(design.applied).toBe(false);
+  expect(design.diagnostics.map((d) => d.code)).toContain("unknown_section");
+}, 15_000);
+
+test("F42: reviewer de UI sem permissão de leitura falha antes do modelo", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign(), reviewerTools: "grep" }));
+  await expect(orch.run("tarefa", { ui: true })).rejects.toThrow(/\.ai\/design\.md/);
+  expect(spy.seen.some((s) => s.model === "fake/reviewer")).toBe(false);
+}, 15_000);
+
+function uiWorkflow(body: Workflow["phases"][string]["run"]): Workflow {
+  return {
+    name: "ui-test",
+    describe: "teste de workflow ui: true",
+    ui: true,
+    input: { type: "object", properties: {}, additionalProperties: true },
+    initial: "ONE",
+    phases: { ONE: { run: body, next: () => "DONE" } },
+  };
+}
+
+test("F41: workflow ui: true carrega o contrato no contexto do agente", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  orch.workflows.register(
+    uiWorkflow(async (ctx) => {
+      await ctx.agent("main", "tarefa");
+      return { ok: true };
+    }),
+  );
+  await orch.runWorkflow("ui-test", {});
+  expect(spy.text("fake/coder")).toContain("regra de Restrições");
+}, 15_000);
+
+test("F42: worker de UI sem read_paths para .ai/design.md falha no spawn, antes do modelo", async () => {
+  const { orch, spy } = await orchFor(
+    projeto({
+      design: validDesign(),
+      workers:
+        '[workers.reader]\nbase = "reader"\nread_paths = ["src/**"]\ntools = ["read_file"]\n',
+    }),
+  );
+  let error = "";
+  orch.workflows.register(
+    uiWorkflow(async (ctx) => {
+      try {
+        await ctx.worker("reader", "x");
+      } catch (e) {
+        error = String(e);
+      }
+      return { ok: true };
+    }),
+  );
+  await orch.runWorkflow("ui-test", {});
+  expect(error).toContain(".ai/design.md");
+  expect(spy.seen).toHaveLength(0);
+}, 15_000);

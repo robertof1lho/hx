@@ -4,6 +4,18 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../config.ts";
+import {
+  DESIGN_PATH,
+  type DesignContract,
+  type DesignReport,
+  designCatalog,
+  designContext,
+  designReport,
+  isApplicable,
+  loadDesignContract,
+  readAllowed,
+  uiReviewChecklist,
+} from "../design/contract.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
 import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
@@ -29,6 +41,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
@@ -46,6 +59,16 @@ export interface RunSummary {
   validation: string | null;
   spend: Record<string, unknown>;
   runDir: string;
+  /** SPEC-0012 F44: só presente quando há `.ai/design.md` ou a tarefa é de UI. */
+  design?: DesignReport;
+}
+
+/** SPEC-0012: estado do contrato de design num run. */
+interface DesignRun {
+  contract: DesignContract | null;
+  ui: boolean;
+  applied: boolean;
+  report: DesignReport | null;
 }
 
 export interface AgenticSummary {
@@ -248,7 +271,36 @@ export class Orchestrator {
     return `<${tag}>\n${body}\n</${tag}>`;
   }
 
-  private contextBlock(): string {
+  // SPEC-0012: carrega `.ai/design.md` (opcional). Só tarefa de UI com contrato sem
+  // diagnósticos aplica o corpo; o resto vê no máximo o catálogo.
+  private designRun(ui: boolean): DesignRun {
+    const contract = loadDesignContract(this.cfg.projectRoot);
+    const applied = ui && isApplicable(contract);
+    if (ui && !applied) {
+      this.log.emit("design_not_applied", {
+        path: DESIGN_PATH,
+        diagnostics: contract ? contract.diagnostics.map((d) => d.code) : ["absent"],
+      });
+    }
+    const report = contract || ui ? designReport(contract, applied) : null;
+    return { contract, ui, applied, report };
+  }
+
+  // F42: worker de UI só recebe o contrato se a política efetiva permite lê-lo.
+  private async assertWorkerReadsDesign(
+    design: DesignRun,
+    name: string,
+    grant?: WorkerGrant,
+  ): Promise<void> {
+    if (!design.applied) return;
+    const policy = (await loadWorkerPolicies(this.cfg.projectRoot))[name];
+    if (!policy) return; // runWorker reporta o worker inexistente
+    if (!readAllowed(resolveWorkerCapabilities(policy, grant).readPaths)) {
+      throw new Error(`worker '${name}' de UI não pode ler ${DESIGN_PATH} (read_paths)`);
+    }
+  }
+
+  private contextBlock(design: DesignRun = this.designRun(false)): string {
     const parts: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
@@ -256,6 +308,9 @@ export class Orchestrator {
     if (inst) parts.push(inst);
     const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
     if (ctx) parts.push(ctx);
+    if (design.contract) {
+      parts.push(design.applied ? designContext(design.contract) : designCatalog(design.contract));
+    }
     parts.push(`<skills_disponiveis>\n${catalog(this.skills)}\n</skills_disponiveis>`);
     parts.push(
       `<portoes_de_validacao>\n${this.cfg.gates
@@ -282,10 +337,11 @@ export class Orchestrator {
     await this.validateWorkerPolicy();
     const state = createRunState(this.runId, this.workflows.get(name).initial);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const context = this.contextBlock();
+    const design = this.designRun(this.workflows.get(name).ui === true);
+    const context = this.contextBlock(design);
     state.data.context = context;
     state.data.reviewEnabled = this.cfg.reviewEnabled;
-    state.data.reviewer = (task: string) => this.review(task);
+    state.data.reviewer = (task: string) => this.review(task, design);
     const ctx: Ctx = {
       cfg: this.cfg,
       input,
@@ -312,8 +368,9 @@ export class Orchestrator {
           extraContext: opts.extraContext ?? (state.data.context as string),
         });
       },
-      worker: (name, task, opts = {}) =>
-        runWorker(
+      worker: async (name, task, opts = {}) => {
+        await this.assertWorkerReadsDesign(design, name, opts.grant);
+        return runWorker(
           name,
           { task, grant: opts.grant },
           {
@@ -327,7 +384,8 @@ export class Orchestrator {
             extraContext: state.data.context as string,
             ...this.workerDeps,
           },
-        ),
+        );
+      },
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);
@@ -346,14 +404,15 @@ export class Orchestrator {
     }
   }
 
-  async run(task: string): Promise<RunSummary> {
+  async run(task: string, opts: { ui?: boolean } = {}): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
     const workflow = this.workflows.get("implement");
     const state = createRunState(this.runId, workflow.initial);
-    state.data.context = this.contextBlock();
+    const design = this.designRun(opts.ui === true);
+    state.data.context = this.contextBlock(design);
     state.data.reviewEnabled = this.cfg.reviewEnabled;
-    state.data.reviewer = (originalTask: string) => this.review(originalTask);
+    state.data.reviewer = (originalTask: string) => this.review(originalTask, design);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const ctx: Ctx = {
       cfg: this.cfg,
@@ -381,8 +440,9 @@ export class Orchestrator {
           extraContext: opts.extraContext ?? (state.data.context as string),
         });
       },
-      worker: (name, task, opts = {}) =>
-        runWorker(
+      worker: async (name, task, opts = {}) => {
+        await this.assertWorkerReadsDesign(design, name, opts.grant);
+        return runWorker(
           name,
           { task, grant: opts.grant },
           {
@@ -396,7 +456,8 @@ export class Orchestrator {
             extraContext: state.data.context as string,
             ...this.workerDeps,
           },
-        ),
+        );
+      },
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
       sh: async (cmd) => {
         const result = await ops.run(cmd, this.cfg.operations.timeout);
@@ -419,6 +480,7 @@ export class Orchestrator {
       spend: this.spend.toJSON(),
       runDir: this.runDir,
     };
+    if (design.report) summary.design = design.report;
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.writeWorkersReport(state);
     this.log.emit("run_end", { ...summary });
@@ -668,7 +730,10 @@ export class Orchestrator {
     }
   }
 
-  private async review(task: string): Promise<{ approved: boolean; notes: string }> {
+  private async review(
+    task: string,
+    design?: DesignRun,
+  ): Promise<{ approved: boolean; notes: string }> {
     const base = this.profiles.reviewer;
     if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
     // `||` e não `??`: config.toml traz `reviewer = ""` de propósito (usar o
@@ -680,10 +745,21 @@ export class Orchestrator {
       profile.tools.length && profile.runtime === "model"
         ? this.registry.subset(profile.tools)
         : this.registry;
+    // SPEC-0012 §6 / F42: reviewer de UI recebe contrato + checklist; sem poder ler
+    // o contrato, falha antes do modelo em vez de omiti-lo em silêncio.
+    const ui = design?.applied && design.contract ? design.contract : null;
+    if (ui && profile.runtime === "model" && profile.tools.length) {
+      if (!profile.tools.includes("read_file")) {
+        throw new Error(
+          `reviewer de UI '${profile.name}' não pode ler ${DESIGN_PATH} (sem read_file)`,
+        );
+      }
+    }
+    const uiBlock = ui ? `\n\n${designContext(ui)}\n\n${uiReviewChecklist()}` : "";
     const res = await child.run(
       profile,
       subset,
-      `Tarefa original:\n${task}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
+      `Tarefa original:\n${task}${uiBlock}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
     const first = trimmed ? (trimmed.split("\n")[0] ?? "").toUpperCase() : "";
@@ -702,6 +778,7 @@ export class Orchestrator {
       return { approved: true, notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)" };
     }
     const approved = first.startsWith("APROVADO");
+    if (ui && design?.report) design.report.review = { checklist: true, approved };
     this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
     return { approved, notes: res.output };
   }
