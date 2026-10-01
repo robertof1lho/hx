@@ -73,6 +73,8 @@ export interface Workflow {
   describe: string;
   input: Record<string, unknown>;
   profiles?: string[];
+  /** SPEC-0012: tarefa de UI — recebe o contrato de design inteiro (`.ai/design.md`). */
+  ui?: boolean;
   initial: string;
   phases: Record<string, Phase>;
 }
