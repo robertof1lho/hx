@@ -190,7 +190,7 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
   (listEntries vazio em alpine); repo privado → `browser_download_url` 404 (agora baixa
   pela URL de API do asset). O pipeline de build portátil nunca tinha passado (5
   bloqueios). O `ai-jail` grava `.ai-jail` no diretório em que roda.
-- **Specs:** 0004, 0010, 0011 implementadas; 0012 com 8a.1–8a.3 (8a.4 bloqueada, ver fila).
+- **Specs:** 0004, 0010, 0011 implementadas; 0012 com 8a.1–8a.3 (8a.4: contrato da demo já válido; falta `hx run --ui` real).
   ADR-0018 aceito.
 - **Modelos:** todos pelo **CLIProxyAPI local** (`127.0.0.1:8317/v1`, dialeto
   OpenAI). No `config.toml` do repo: `main = claude-haiku-4-5-20251001` (default de
@@ -214,7 +214,7 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
 
 | Item | Estado |
 |---|---|
-| 8a.4: alinhar o `.ai/design.md` do `os-study-planner` ao formato da §4 da SPEC-0012 (seções fixas, nesta ordem) e rodar `hx run --ui` nele (F45/F46) | bloqueada no repo da demo — trabalho em andamento lá; não editado daqui |
+| 8a.4: rodar `hx run --ui` real no `os-study-planner` e revisar a aderência visual (F45/F46) | contrato alinhado à §4 em 2026-10-01 (`hx doctor` → ok) |
 | Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew | o rc exercitou tudo menos NPM/Homebrew |
 | `backend=ssh` contra um host real | sem host disponível nesta máquina |
 | Workers: rede só-loopback inviável no `ai-jail`; runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas, registradas na SPEC-0011 |
