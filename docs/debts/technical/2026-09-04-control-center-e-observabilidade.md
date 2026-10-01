@@ -12,7 +12,6 @@
 |---|---|---|---|---|
 | 3 | `Orchestrator.openSession()` ignora `manager.runtime` | `src/orchestrator/machine.ts::openSession` | Constrói sempre um `AgentLoop` cru, mesmo que o perfil `manager` tenha `runtime: "claude_agent"` — diferente de `runnerFor()` (usado pelo caminho headless), que despacha corretamente por `runtime`. Resultado: a sessão AO VIVO da TUI nunca pode ser potencializada por `claude -p` de verdade, mesmo configurando o perfil pra isso. Documentado como cenário (c), fora de escopo, em §5.1 do doc de orquestração. | Se o cenário (c) for perseguido: fazer `openSession()` despachar como `runnerFor()` faz, E dar a `ClaudeAgentRunner` o contrato de streaming/`cancel`/`steering` que só o `AgentLoop` tem hoje (item 4). |
 | 4 | `ClaudeAgentRunner` não implementa o contrato de sessão viva | `src/kernel/runners.ts::ClaudeAgentRunner` | Só sabe rodar `claude -p` do início ao fim, bloqueante, uma vez — sem `onChunk` (streaming), sem checar `cancel` no meio, sem drenar `steering`. Pré-requisito do item 3, se algum dia for construído. | Nenhuma ainda — depende de decisão sobre o item 3. |
-| 11 | `ControlCenter` não tem steering | `src/tui/control-center.tsx` | Digitar com a sessão ocupada não enfileira nada (o `AgentSession` aceita `Steering`, mas a TUI não o alimenta). Existia só no `App` da Fase 4, removido no #9 — já não estava montado, então não é regressão de comportamento. | Mesmo desenho do `App` removido: com `busy`, Enter faz `steering.push(texto)` em vez de `send`; teste com `ink-testing-library`. |
 
 ## Revisão whole-branch de 2026-09-05 (branch `wip/control-center` rebaseada em `main`)
 
@@ -53,6 +52,7 @@ escopo desta branch** — pré-existentes em `main`, ficam pra "Fases 6+".
 
 | Débito | Como foi fechado | Onde |
 |---|---|---|
+| **#11** `ControlCenter` não tinha steering | Com turno em voo, Enter faz `session.steering.push(texto)` (linha `↳ steering enfileirado: …` na timeline) em vez de um segundo `send`; o `AgentLoop` drena na próxima iteração. Ctrl+C com turno em voo aborta e drena a fila na hora (`• steering descartado (n)`), preservando o D10. `openSession` já expunha `session.steering` — sem mudança no orquestrador. Testes S11a–S11d em `test/tui/control-center.test.tsx` | `src/tui/control-center.tsx` (2026-10-01) |
 | **#9** `App` (REPL da Fase 4) virou código morto | Removido; `mountApp` segue montando o `ControlCenter`. Teste do `seed` portado para o `ControlCenter`; steering virou o #11 | 2026-10-01 |
 | **#6** `[budget_agentic]` com todos os tetos rígidos desligados, combinado com delegação externa | `max_usd = 5.0` e `max_wall_seconds = 3600` religados no `config.toml`; guarda em `test/repo-config.test.ts` | 2026-10-01 |
 | **#1** Teste com ANSI não removido antes de comparar substring (`control-center.test.tsx:248`) | `withoutAnsi` exportado de `render.ts`, asserção passa por ele | fix wave da revisão de 2026-09-05 |
