@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { render as inkRender } from "ink";
 import { render } from "ink-testing-library";
 import { loadConfig } from "../../src/config.ts";
 import type { Orchestrator } from "../../src/orchestrator/machine.ts";
@@ -380,6 +382,224 @@ test("setas retornam da lista ao compositor fixado no rodapé", async () => {
     expect(lastFrame()).toContain("❯ nova tarefa");
     expect(lastFrame()?.trimEnd().split("\n").at(-1)).toContain("[dashboard-metrics]");
     unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+function pendingOrch(runId: string) {
+  const channel = new Channel();
+  let finish: (() => void) | undefined;
+  let aborted = false;
+  const session = {
+    model: null,
+    cancel: {
+      abort: () => {
+        aborted = true;
+      },
+    },
+    send: () =>
+      new Promise<SendResult>((resolve) => {
+        finish = () => {
+          const res: SendResult = { outcome: "interrupted", gateSummary: null, text: "" };
+          channel.putResult(res);
+          resolve(res);
+        };
+      }),
+  };
+  const orch = {
+    runId,
+    runDir: process.cwd(),
+    openSession: () => ({ session, channel, unsubscribe: () => {} }),
+    log: {
+      emit: (kind: string, fields: Record<string, unknown>) =>
+        channel.putEvent({ kind, ...fields }),
+    },
+  } as unknown as Orchestrator;
+  return { orch, finish: () => finish?.(), aborted: () => aborted };
+}
+
+test("U1 (#7): sair com turno em voo aborta e só completa depois que o send() assenta", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const fake = pendingOrch("sessao-voo");
+    let exits = 0;
+    const { stdin, unmount } = render(
+      <ControlCenter
+        cfg={cfg}
+        orch={fake.orch}
+        exitTimeoutMs={5_000}
+        onExit={() => {
+          exits += 1;
+        }}
+      />,
+    );
+    await tick();
+    stdin.write("tarefa longa");
+    stdin.write("\r");
+    await tick();
+    stdin.write("\x03");
+    await tick();
+    expect(fake.aborted()).toBe(true);
+    stdin.write("\x03");
+    await tick();
+    await tick();
+    expect(exits).toBe(0);
+    fake.finish();
+    await tick();
+    expect(exits).toBe(1);
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("U1 (#7): saída com turno que nunca assenta respeita o teto de tempo", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const fake = pendingOrch("sessao-presa");
+    let exits = 0;
+    const { stdin, unmount } = render(
+      <ControlCenter
+        cfg={cfg}
+        orch={fake.orch}
+        exitTimeoutMs={60}
+        onExit={() => {
+          exits += 1;
+        }}
+      />,
+    );
+    await tick();
+    stdin.write("tarefa presa");
+    stdin.write("\r");
+    await tick();
+    stdin.write("\x03");
+    stdin.write("\x03");
+    await tick();
+    expect(exits).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(exits).toBe(1);
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("U4 (D12): exceção no send vira linha de erro e a sessão aceita o próximo turno", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const channel = new Channel();
+    let calls = 0;
+    const session = {
+      model: null,
+      cancel: { abort: () => {} },
+      send: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("HTTP 401 do proxy");
+        const res: SendResult = { outcome: "settled", gateSummary: null, text: "de volta" };
+        channel.putResult(res);
+        return res;
+      },
+    };
+    const orch = {
+      runId: "sessao-erro",
+      runDir: process.cwd(),
+      openSession: () => ({ session, channel, unsubscribe: () => {} }),
+      log: {
+        emit: (kind: string, fields: Record<string, unknown>) =>
+          channel.putEvent({ kind, ...fields }),
+      },
+    } as unknown as Orchestrator;
+    const { stdin, lastFrame, unmount } = render(
+      <ControlCenter cfg={cfg} orch={orch} onExit={() => {}} />,
+    );
+    await tick();
+    stdin.write("primeiro");
+    stdin.write("\r");
+    await tick();
+    const frame = withoutAnsi(lastFrame() ?? "");
+    expect(frame).toContain("HTTP 401 do proxy");
+    expect(frame).not.toContain("    at ");
+    stdin.write("segundo");
+    stdin.write("\r");
+    await tick();
+    expect(calls).toBe(2);
+    expect(lastFrame()).toContain("de volta");
+    unmount();
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+class TtyStdout extends EventEmitter {
+  isTTY = true;
+  columns = 100;
+  rows = 30;
+  writes: string[] = [];
+  write = (s: string) => {
+    this.writes.push(s);
+    return true;
+  };
+}
+class TtyStdin extends EventEmitter {
+  isTTY = true;
+  private pending: string | null = null;
+  write(data: string): void {
+    this.pending = data;
+    this.emit("readable");
+    this.emit("data", data);
+  }
+  read = () => {
+    const d = this.pending;
+    this.pending = null;
+    return d;
+  };
+  setEncoding(): void {}
+  setRawMode(): void {}
+  resume(): void {}
+  pause(): void {}
+  ref(): void {}
+  unref(): void {}
+}
+
+test("U2a (#8): modo-mouse é escrito só ao ligar e ao desligar, não a cada mudança de estado", async () => {
+  const root = makeRoot();
+  try {
+    const cfg = await loadConfig(root);
+    const stdout = new TtyStdout();
+    const stdin = new TtyStdin();
+    const inst = inkRender(
+      <ControlCenter cfg={cfg} orch={{} as Orchestrator} onExit={() => {}} />,
+      {
+        stdout: stdout as unknown as NodeJS.WriteStream,
+        stdin: stdin as unknown as NodeJS.ReadStream,
+        stderr: new TtyStdout() as unknown as NodeJS.WriteStream,
+        debug: true,
+        exitOnCtrlC: false,
+        patchConsole: false,
+      },
+    );
+    await tick();
+    const count = (seq: string) => stdout.writes.filter((w) => w.includes(seq)).length;
+    expect(count("\u001b[?1000h")).toBe(1);
+    // mudanças de estado que antes re-disparavam o effect: tela e altura
+    stdin.write("\u001B[B");
+    await tick();
+    stdin.write("\r");
+    await tick();
+    stdout.rows = 40;
+    stdout.emit("resize");
+    await tick();
+    stdin.write("\u001B");
+    await tick();
+    expect(count("\u001b[?1000h")).toBe(1);
+    expect(count("\u001b[?1000l")).toBe(0);
+    inst.unmount();
+    await tick();
+    expect(count("\u001b[?1000l")).toBe(1);
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }

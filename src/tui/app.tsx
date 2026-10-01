@@ -10,6 +10,7 @@ import type { AgentSession, Channel } from "../orchestrator/session.ts";
 import { ControlCenter } from "./control-center.tsx";
 import { type RenderLine, eventToLine, resultSummary } from "./render.ts";
 import type { MountApp } from "./run.ts";
+import { installTerminalRestore } from "./terminal.ts";
 
 export const HISTORY_FILE = join(homedir(), ".hx", "history");
 
@@ -209,6 +210,10 @@ export function App(props: {
 export const mountApp: MountApp = async (orch: Orchestrator, seed: string | undefined) => {
   const fullscreen = process.stdout.isTTY === true;
   if (fullscreen) process.stdout.write("\u001B[?1049h\u001B[2J\u001B[H");
+  // Morte anormal (sinal, exceção não tratada) não deixa o terminal em SGR/alt-screen (#8).
+  const uninstallRestore = fullscreen
+    ? installTerminalRestore((s) => process.stdout.write(s), process)
+    : () => {};
   try {
     const { waitUntilExit } = render(
       <ControlCenter cfg={orch.cfg} orch={orch} seed={seed} onExit={() => {}} />,
@@ -217,6 +222,7 @@ export const mountApp: MountApp = async (orch: Orchestrator, seed: string | unde
     await waitUntilExit();
     return 0;
   } finally {
+    uninstallRestore();
     if (fullscreen) process.stdout.write("\u001B[?1049l");
   }
 };

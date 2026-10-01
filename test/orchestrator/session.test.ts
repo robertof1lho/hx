@@ -306,3 +306,31 @@ test("Cancel e Steering: contratos básicos", () => {
   expect(st.length).toBe(0);
   expect(st.drain()).toEqual([]);
 });
+
+test("U3 (D10): Ctrl+C esvazia a fila de steering — o próximo send() não vê o texto", async () => {
+  const { s } = session([[{ output: "ok" }]]);
+  s.steering.push("enfileirado antes do cancel");
+  s.cancel.abort();
+  await s.send("novo pedido");
+  expect(s.messages.some((m) => String(m.content).includes("enfileirado antes do cancel"))).toBe(
+    false,
+  );
+  expect(s.steering.length).toBe(0);
+});
+
+test("steering sem cancelamento continua chegando ao loop", async () => {
+  const { s } = session([[{ output: "ok" }]]);
+  s.steering.push("correção de rota");
+  await s.send("pedido");
+  expect(s.messages.some((m) => m.content === "[steering] correção de rota")).toBe(true);
+});
+
+test("U4 (D12): exceção no turno vira resultado de erro no Channel e a sessão segue utilizável", async () => {
+  const { s, items } = session([[{ throw: "HTTP 401 do proxy" }], [{ output: "voltei" }]]);
+  const first = await s.send("primeiro");
+  expect(first.outcome).toBe("failed");
+  expect(first.text).toContain("HTTP 401 do proxy");
+  expect(items.at(-1)).toEqual({ kind: "send_result", res: first });
+  const second = await s.send("segundo");
+  expect(second).toEqual({ outcome: "settled", gateSummary: null, text: "voltei" });
+});

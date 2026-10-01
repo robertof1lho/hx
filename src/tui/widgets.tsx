@@ -2,8 +2,11 @@ import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 import type { SessionStatus } from "./providers.ts";
 
-export const truncate = (s: string, n: number) =>
-  s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1))}…`;
+export const truncate = (s: string, n: number) => {
+  if (s.length <= n) return s;
+  // n <= 0 não cabe nem a reticência — devolver "…" estouraria o padEnd.
+  return n <= 0 ? "" : `${s.slice(0, n - 1)}…`;
+};
 export const relativeTime = (date: Date) => {
   const s = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (s < 60) return `${s}s`;

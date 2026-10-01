@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_render.py
 import type { SendResult } from "../../src/orchestrator/session.ts";
-import { eventToLine, resultSummary } from "../../src/tui/render.ts";
+import { eventToLine, resultSummary, withoutAnsi } from "../../src/tui/render.ts";
 
 test("eventos ocultos → null", () => {
   for (const kind of [
@@ -107,4 +107,11 @@ test("resultSummary: com e sem gateSummary", () => {
   const base: SendResult = { outcome: "settled", gateSummary: null, text: "" };
   expect(resultSummary(base)).toBe("settled");
   expect(resultSummary({ ...base, gateSummary: "testes=ok" })).toBe("settled  ·  gates: testes=ok");
+});
+
+test("U2d: withoutAnsi remove OSC terminado por BEL e por ST, além de CSI", () => {
+  const link = "\u001b]8;;https://exemplo.dev\u0007texto\u001b]8;;\u0007";
+  expect(withoutAnsi(link)).toBe("texto");
+  expect(withoutAnsi("\u001b]0;título\u001b\\a\u001b[31mb\u001b[0m")).toBe("ab");
+  expect(withoutAnsi("\u001b]0;sem terminador")).toBe("");
 });
