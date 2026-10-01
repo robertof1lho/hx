@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { loadWorkerPolicies } from "../workers/config.ts";
+import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
 export interface InitOptions {
   version?: string | null; // v1.2.3, padrão: latest
@@ -40,6 +41,7 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     console.log("   Detectando versão mais recente...");
     version = await getLatestVersion();
   }
+  version = normalizeTag(version);
   console.log(`   Usando harness versão ${version}`);
 
   if (opts.dry) {
@@ -49,7 +51,8 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
 
   // 3. Baixa .hx/
   console.log("   Baixando harness...");
-  await downloadHarness(projectRoot, version);
+  await installHarness(join(projectRoot, ".hx"), version);
+  console.log("   ✓ Harness baixado e verificado (SHA-256) em .hx/");
 
   // 4. Cria .hx.lock
   writeFileSync(join(projectRoot, ".hx.lock"), `${version}\n`);
@@ -78,39 +81,6 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log("   1. hx doctor                                  # verifica setup");
   console.log("   2. git add .hx/config.toml .hx/workers.toml .gitignore .hx.lock");
   console.log(`      git commit -m "hx init"                    # versiona a política`);
-}
-
-/**
- * Obtém versão mais recente do GitHub Releases
- */
-async function getLatestVersion(): Promise<string> {
-  try {
-    // Simula chamada a GitHub API (implementação real usa fetch)
-    // Por enquanto retorna versão hardcoded
-    return "v1.0.0";
-  } catch (e) {
-    throw new Error(`Falha ao detectar versão: ${e}`);
-  }
-}
-
-/**
- * Baixa harness de GitHub Releases
- * Em produção: fetcha hx-vX.Y.Z-linux-x64.tar.gz de GitHub Releases
- */
-async function downloadHarness(projectRoot: string, version: string): Promise<void> {
-  const hxPath = join(projectRoot, ".hx");
-  mkdirSync(hxPath, { recursive: true });
-
-  // Simula estrutura básica (implementação real desempacota tar.gz)
-  mkdirSync(join(hxPath, "bin"), { recursive: true });
-  mkdirSync(join(hxPath, "lib", "core"), { recursive: true });
-  mkdirSync(join(hxPath, "lib", "skills"), { recursive: true });
-  mkdirSync(join(hxPath, "lib", "agents"), { recursive: true });
-
-  // Cria VERSION
-  writeFileSync(join(hxPath, "VERSION"), `${version}\n`);
-
-  console.log("   ✓ Harness baixado em .hx/");
 }
 
 /**

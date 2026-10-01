@@ -6,15 +6,19 @@ import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
 import { loadConfig } from "../../src/config.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
+import { useFakeReleases } from "./fake-releases.ts";
 
 describe("hx init", () => {
   let testDir: string;
+  let restore: () => void;
 
   beforeEach(() => {
     testDir = join(tmpdir(), `hx-test-${Date.now()}`);
+    ({ restore } = useFakeReleases());
   });
 
   afterEach(() => {
+    restore();
     if (existsSync(testDir)) {
       rmSync(testDir, { recursive: true });
     }

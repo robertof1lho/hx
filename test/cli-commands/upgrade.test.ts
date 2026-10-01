@@ -5,11 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
 import { showHarnessVersion, upgradeHarness } from "../../src/cli-commands/upgrade.ts";
+import { useFakeReleases } from "./fake-releases.ts";
 
 describe("hx upgrade", () => {
   let testDir: string;
+  let restore: () => void;
 
   beforeEach(async () => {
+    ({ restore } = useFakeReleases());
     testDir = join(tmpdir(), `hx-test-upgrade-${Date.now()}`);
     mkdirSync(testDir, { recursive: true });
     // Inicializa projeto com v1.0.0
@@ -17,6 +20,7 @@ describe("hx upgrade", () => {
   });
 
   afterEach(() => {
+    restore();
     if (existsSync(testDir)) {
       rmSync(testDir, { recursive: true });
     }
@@ -29,6 +33,22 @@ describe("hx upgrade", () => {
 
     // Na prática, dry=true não altera nada
     // Para teste real, passaríamos dry=false
+  });
+
+  it("R5: upgrade troca a versão e preserva config.toml/workers.toml do projeto", async () => {
+    writeFileSync(join(testDir, ".hx", "config.toml"), '[project]\nname = "meu"\n');
+    writeFileSync(join(testDir, ".hx", "workers.toml"), '[workers.reader]\nbase = "reader"\n');
+
+    await upgradeHarness(testDir, "v1.0.1", { noTest: true });
+
+    expect(readFileSync(join(testDir, ".hx.lock"), "utf-8").trim()).toBe("v1.0.1");
+    expect(readFileSync(join(testDir, ".hx", "VERSION"), "utf-8").trim()).toBe("v1.0.1");
+    expect(readFileSync(join(testDir, ".hx", "lib", "core", "harness.txt"), "utf-8")).toBe(
+      "harness v1.0.1\n",
+    );
+    expect(readFileSync(join(testDir, ".hx", "config.toml"), "utf-8")).toContain('name = "meu"');
+    expect(readFileSync(join(testDir, ".hx", "workers.toml"), "utf-8")).toContain("reader");
+    expect(existsSync(join(testDir, ".hx.backup-v1.0.0"))).toBe(false);
   });
 
   it("rejeita versão inválida", async () => {
@@ -72,14 +92,17 @@ describe("hx upgrade", () => {
 
 describe("hx version", () => {
   let testDir: string;
+  let restore: () => void;
 
   beforeEach(async () => {
+    ({ restore } = useFakeReleases());
     testDir = join(tmpdir(), `hx-test-version-${Date.now()}`);
     mkdirSync(testDir, { recursive: true });
     await initProject(testDir, { version: "v1.2.3", dry: false });
   });
 
   afterEach(() => {
+    restore();
     if (existsSync(testDir)) {
       rmSync(testDir, { recursive: true });
     }

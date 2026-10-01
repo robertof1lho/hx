@@ -1,0 +1,131 @@
+// Servidor falso da API do GitHub Releases para os testes de init/upgrade.
+// Nenhum teste acessa a rede real (R6): HX_RELEASES_API aponta para cá.
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+export interface FakeReleases {
+  url: string;
+  /** Força um status de erro na API (404, 403, 429). */
+  failWith: number | null;
+  /** Publica um checksum que não confere com o tarball. */
+  badChecksum: boolean;
+  /** tag_name devolvido por /releases/latest. */
+  latest: string;
+  requests: string[];
+  stop: () => void;
+}
+
+/** tar.gz do harness com bin/, lib/{core,skills,agents} e VERSION — gerado no teste. */
+export async function buildHarnessTarball(version: string): Promise<Uint8Array> {
+  const dir = mkdtempSync(join(tmpdir(), "hx-fixture-"));
+  try {
+    for (const d of ["bin", "lib/core", "lib/skills", "lib/agents"]) {
+      mkdirSync(join(dir, "src", d), { recursive: true });
+    }
+    writeFileSync(join(dir, "src", "VERSION"), `${version}\n`);
+    writeFileSync(join(dir, "src", "lib", "core", "harness.txt"), `harness ${version}\n`);
+    // Um tarball não pode sobrescrever a política do projeto.
+    writeFileSync(join(dir, "src", "config.toml"), "# do tarball\n");
+    writeFileSync(join(dir, "src", "workers.toml"), "# do tarball\n");
+    const out = join(dir, "h.tar.gz");
+    const p = Bun.spawn(["tar", "-czf", out, "-C", join(dir, "src"), "."]);
+    if ((await p.exited) !== 0) throw new Error("tar falhou ao gerar fixture");
+    return new Uint8Array(readFileSync(out));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function sha256(data: Uint8Array): string {
+  return new Bun.CryptoHasher("sha256").update(data).digest("hex");
+}
+
+export function startFakeReleases(): FakeReleases {
+  const cache = new Map<string, Uint8Array>();
+  const tarball = async (tag: string): Promise<Uint8Array> => {
+    let t = cache.get(tag);
+    if (!t) {
+      t = await buildHarnessTarball(tag);
+      cache.set(tag, t);
+    }
+    return t;
+  };
+
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(req) {
+      const { pathname } = new URL(req.url);
+      state.requests.push(pathname);
+      if (pathname.startsWith("/repos/") && state.failWith !== null) {
+        const headers: Record<string, string> =
+          state.failWith === 403 ? { "x-ratelimit-remaining": "0" } : {};
+        return new Response(JSON.stringify({ message: "falha simulada" }), {
+          status: state.failWith,
+          headers,
+        });
+      }
+      if (pathname === "/repos/robertof1lho/hx/releases/latest") {
+        return Response.json({ tag_name: state.latest });
+      }
+      const m = pathname.match(/^\/repos\/robertof1lho\/hx\/releases\/tags\/(.+)$/);
+      if (m?.[1]) {
+        const tag = decodeURIComponent(m[1]);
+        const ver = tag.replace(/^v/, "");
+        const asset = (name: string) => ({
+          name,
+          browser_download_url: `${state.url}/download/${tag}/${name}`,
+        });
+        return Response.json({
+          tag_name: tag,
+          assets: [
+            asset("hx-linux-x64"),
+            asset(`hx-harness-${tag}.tar.gz`),
+            asset(`CHECKSUMS-${ver}.txt`),
+          ],
+        });
+      }
+      const d = pathname.match(/^\/download\/([^/]+)\/(.+)$/);
+      if (d?.[1] && d[2]) {
+        const tag = d[1];
+        const name = d[2];
+        const tb = await tarball(tag);
+        if (name === `hx-harness-${tag}.tar.gz`) return new Response(tb);
+        if (name.startsWith("CHECKSUMS-")) {
+          const hash = state.badChecksum ? "0".repeat(64) : sha256(tb);
+          return new Response(
+            `${hash}  hx-harness-${tag}.tar.gz\n${"a".repeat(64)}  hx-linux-x64\n`,
+          );
+        }
+      }
+      return new Response("not found", { status: 404 });
+    },
+  });
+
+  const state: FakeReleases = {
+    url: `http://127.0.0.1:${server.port}`,
+    failWith: null,
+    badChecksum: false,
+    latest: "v1.0.0",
+    requests: [],
+    stop: () => server.stop(true),
+  };
+  return state;
+}
+
+/** Sobe o servidor falso e aponta HX_RELEASES_API para ele; devolve o restaurador. */
+export function useFakeReleases(): { fake: FakeReleases; restore: () => void } {
+  const fake = startFakeReleases();
+  const prev = process.env.HX_RELEASES_API;
+  process.env.HX_RELEASES_API = fake.url;
+  return {
+    fake,
+    restore: () => {
+      fake.stop();
+      // biome-ignore lint/performance/noDelete: remover a env var, não vazá-la como "undefined"
+      if (prev === undefined) delete process.env.HX_RELEASES_API;
+      else process.env.HX_RELEASES_API = prev;
+    },
+  };
+}

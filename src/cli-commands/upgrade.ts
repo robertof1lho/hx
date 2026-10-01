@@ -2,8 +2,9 @@
 // Validação de compatibilidade, backup, teste, rollback se falhar
 
 import { execSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { installHarness, normalizeTag } from "./releases.ts";
 
 export interface UpgradeOptions {
   dry?: boolean; // --dry-run
@@ -61,13 +62,13 @@ export async function upgradeHarness(
   // 3. Backup
   const backupPath = `${hxPath}.backup-${currentVersion}`;
   console.log(`   Fazendo backup: ${backupPath}`);
-  execSync(`cp -r "${hxPath}" "${backupPath}"`);
+  cpSync(hxPath, backupPath, { recursive: true });
 
   try {
     // 4. Download e descompacta
     console.log(`   Baixando versão ${targetVersion}...`);
-    await downloadAndExtractHarness(hxPath, targetVersion);
-    writeFileSync(join(hxPath, "VERSION"), `${targetVersion}\n`);
+    // installHarness preserva .hx/config.toml e .hx/workers.toml do projeto.
+    await installHarness(hxPath, targetVersion);
 
     // 5. Testa
     if (!opts.noTest) {
@@ -84,8 +85,8 @@ export async function upgradeHarness(
     }
 
     // 6. Atualiza .hx.lock
-    writeFileSync(lockFile, `${targetVersion}\n`);
-    console.log(`   ✓ .hx.lock: ${targetVersion}`);
+    writeFileSync(lockFile, `${normalizeTag(targetVersion)}\n`);
+    console.log(`   ✓ .hx.lock: ${normalizeTag(targetVersion)}`);
 
     // Limpa backup se tudo correu bem
     rmSync(backupPath, { recursive: true });
@@ -128,23 +129,6 @@ function checkCompatibility(currentVersion: string, targetVersion: string, force
   }
 
   return true;
-}
-
-/**
- * Simula download de GitHub Releases
- * Em produção: fetcha hx-vX.Y.Z-PLATFORM.tar.gz, valida checksum, descompacta
- */
-async function downloadAndExtractHarness(hxPath: string, version: string): Promise<void> {
-  // Implementação real:
-  // 1. Detecta platform (linux-x64, macos-arm64, windows-x64)
-  // 2. Fetcha https://github.com/hrnx/hx/releases/download/vX.Y.Z/hx-vX.Y.Z-PLATFORM.tar.gz
-  // 3. Valida SHA256 checksum
-  // 4. Extrai com tar -xzf
-  // 5. Valida estrutura (.hx/bin/hx, .hx/lib/core, etc)
-
-  // Por enquanto, simula com estrutura básica
-  console.log(`   [SIMULADO] Baixaria hx-${version}-linux-x64.tar.gz`);
-  console.log(`   [SIMULADO] Descompactaria em ${hxPath}`);
 }
 
 /**
