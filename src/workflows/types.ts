@@ -23,10 +23,16 @@ export interface PhaseHistoryEntry {
 export interface WorkerStateEntry {
   workerId: string;
   name: string;
+  /** Já redigida pelo runner (F35). */
   task: string;
+  profile?: string;
+  grantSummary?: string[];
   status: "running" | "completed" | "failed";
   attempt: number;
+  retries?: number;
+  iterations?: number;
   outcome?: string;
+  /** Já redigida pelo runner (F35). */
   cause?: string;
   startedAt: number;
   completedAt?: number;

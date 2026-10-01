@@ -21,6 +21,15 @@ export class EventLog {
     mkdirSync(runDir, { recursive: true });
   }
 
+  /** Assina eventos emitidos daqui em diante; devolve o unsubscribe (idempotente). */
+  subscribe(fn: EventSubscriber): () => void {
+    this.subscribers.push(fn);
+    return () => {
+      const at = this.subscribers.indexOf(fn);
+      if (at >= 0) this.subscribers.splice(at, 1);
+    };
+  }
+
   emit(kind: string, fields: Record<string, unknown> = {}): void {
     this.sequence += 1;
     const rec: Record<string, unknown> = {

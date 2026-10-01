@@ -73,11 +73,10 @@ só restringem.
 | **7c** | mediação tipada, retries e eventos por worker | 7a | ✅ 2026-10-01 |
 | **7d** | delegação MCP operacional sempre encapsulada em `ai-jail` | 7b, 7c, SPEC-0010 6b | ✅ 2026-10-01 |
 
-Pendências fora dos critérios F28–F37 (§7 da spec): o rastreio de workers no
-`state.json` (`registerWorkerStateTracking`) nunca dispara, porque `EventLog` não tem
-`subscribe`; o `report.json` ainda não tem resumo de workers; `ai-jail` não representa
-rede só-loopback, então workers com `network` falham fechado; workers só rodam com
-`runtime = "model"`.
+Pendências fora dos critérios F28–F37: `ai-jail` não representa rede só-loopback,
+então workers com `network` falham fechado; workers só rodam com `runtime = "model"`.
+O rastreio de workers no `state.json` e o resumo `workers` do `report.json` (§7)
+foram fechados em 2026-10-01 (`EventLog.subscribe`).
 
 A Fase 7 registra eventos append-only em cada run, mas **não** inclui dashboard,
 streaming ao vivo, replay, fila durável ou retomada após crash. Esses itens dependem

@@ -30,7 +30,7 @@ import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
-import { runWorker } from "../workers/runner.ts";
+import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
@@ -85,6 +85,7 @@ export class Orchestrator {
   workflows: WorkflowRegistry;
   private skillsToolsList: Tool[] = [];
   exporter?: { waitForPending(): Promise<void> };
+  private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
 
   constructor(
     cfg: Config,
@@ -93,9 +94,12 @@ export class Orchestrator {
       echo?: boolean;
       subscribers?: EventSubscriber[];
       hooks?: HookRegistry;
+      /** Costura de teste/integração: sandbox e backoff dos workers (default ai-jail). */
+      workerDeps?: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
     } = {},
   ) {
     this.cfg = cfg;
+    this.workerDeps = opts.workerDeps ?? {};
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
     this.runId = `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
     this.runDir = join(cfg.runsDir, this.runId);
@@ -321,6 +325,7 @@ export class Orchestrator {
             skillsTools: this.skillsToolsList,
             runnerFor: (profile) => this.runnerFor(profile),
             extraContext: state.data.context as string,
+            ...this.workerDeps,
           },
         ),
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
@@ -329,11 +334,16 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
-    this.registerWorkerStateTracking(state);
-    return runWorkflow(this.workflows.get(name), ctx, {
-      profiles: this.profiles,
-      checkpoint: (current) => this.checkpointWorkflow(current),
-    });
+    const untrack = this.registerWorkerStateTracking(state);
+    try {
+      return await runWorkflow(this.workflows.get(name), ctx, {
+        profiles: this.profiles,
+        checkpoint: (current) => this.checkpointWorkflow(current),
+      });
+    } finally {
+      untrack();
+      this.writeWorkersReport(state);
+    }
   }
 
   async run(task: string): Promise<RunSummary> {
@@ -384,6 +394,7 @@ export class Orchestrator {
             skillsTools: this.skillsToolsList,
             runnerFor: (profile) => this.runnerFor(profile),
             extraContext: state.data.context as string,
+            ...this.workerDeps,
           },
         ),
       gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
@@ -392,11 +403,11 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
-    this.registerWorkerStateTracking(state);
+    const untrack = this.registerWorkerStateTracking(state);
     const result = await runWorkflow(workflow, ctx, {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
-    });
+    }).finally(untrack);
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
       runId: this.runId,
@@ -409,6 +420,7 @@ export class Orchestrator {
       runDir: this.runDir,
     };
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
+    this.writeWorkersReport(state);
     this.log.emit("run_end", { ...summary });
     return summary;
   }
@@ -702,45 +714,82 @@ export class Orchestrator {
     );
   }
 
-  private registerWorkerStateTracking(st: WorkflowRunState): void {
-    if (!("subscribe" in this.log) || typeof this.log.subscribe !== "function") return;
-    this.log.subscribe((rec: Record<string, unknown>) => {
-      if (rec.kind === "worker_spawned") {
-        const workerId = rec.workerId as string;
+  // SPEC-0011 §7: state.json registra workers a partir dos eventos `worker_*` (já
+  // redigidos pelo runner — F35). Devolve o unsubscribe para o fim do run.
+  private registerWorkerStateTracking(st: WorkflowRunState): () => void {
+    return this.log.subscribe((rec) => {
+      const kind = String(rec.kind);
+      if (!kind.startsWith("worker_") || typeof rec.workerId !== "string") return;
+      const workerId = rec.workerId;
+      if (kind === "worker_spawned") {
         st.workers[workerId] = {
           workerId,
-          name: rec.name as string,
-          task: rec.task as string,
+          name: String(rec.name),
+          task: String(rec.task ?? ""),
+          profile: String(rec.profile),
+          grantSummary: Array.isArray(rec.grantSummary) ? rec.grantSummary.map(String) : [],
           status: "running",
           attempt: 0,
+          retries: 0,
+          iterations: 0,
           startedAt: Date.now(),
         };
-      } else if (rec.kind === "worker_started") {
-        const workerId = rec.workerId as string;
-        const entry = st.workers[workerId];
-        if (entry) {
-          entry.attempt = rec.attempt as number;
-          entry.status = "running";
-        }
-      } else if (rec.kind === "worker_completed") {
-        const workerId = rec.workerId as string;
-        const entry = st.workers[workerId];
-        if (entry) {
-          entry.status = "completed";
-          entry.outcome = rec.outcome as string;
-          entry.completedAt = Date.now();
-        }
-      } else if (rec.kind === "worker_failed") {
-        const workerId = rec.workerId as string;
-        const entry = st.workers[workerId];
-        if (entry) {
-          entry.status = "failed";
-          entry.cause = rec.cause as string;
-          entry.completedAt = Date.now();
-        }
+        this.checkpointWorkflow(st);
+        return;
       }
+      const entry = st.workers[workerId];
+      if (!entry) return;
+      if (kind === "worker_started") {
+        entry.attempt = Number(rec.attempt) || entry.attempt;
+        entry.status = "running";
+      } else if (kind === "worker_iteration") {
+        entry.iterations = Math.max(entry.iterations ?? 0, Number(rec.iteration) || 0);
+        return; // frequente; o próximo marco grava o state
+      } else if (kind === "worker_retry_scheduled") {
+        entry.retries = (entry.retries ?? 0) + 1;
+      } else if (kind === "worker_completed") {
+        entry.status = "completed";
+        entry.outcome = String(rec.outcome);
+        if (typeof rec.iterations === "number") entry.iterations = rec.iterations;
+        entry.completedAt = Date.now();
+      } else if (kind === "worker_failed") {
+        entry.status = "failed";
+        entry.cause = String(rec.cause ?? "");
+        entry.completedAt = Date.now();
+      } else return;
       this.checkpointWorkflow(st);
     });
+  }
+
+  // SPEC-0011 §7: resumo de workers numa chave própria do report.json (mescla com
+  // o que já foi escrito, para não disputar o formato com outras chaves).
+  private writeWorkersReport(st: WorkflowRunState): void {
+    const path = join(this.runDir, "report.json");
+    if (!existsSync(path)) return;
+    const items = Object.values(st.workers).map((w) => ({
+      workerId: w.workerId,
+      name: w.name,
+      profile: w.profile ?? w.name,
+      grantSummary: w.grantSummary ?? [],
+      status: w.status,
+      outcome: w.outcome ?? null,
+      cause: w.cause ?? null,
+      attempts: w.attempt,
+      retries: w.retries ?? 0,
+      iterations: w.iterations ?? 0,
+      spend: {},
+      events: "events.jsonl",
+    }));
+    const count = (s: string) => items.filter((i) => i.status === s).length;
+    const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    report.workers = {
+      total: items.length,
+      completed: count("completed"),
+      failed: count("failed"),
+      running: count("running"),
+      items,
+    };
+    writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
   }
 
   private checkpoint(st: RunState): void {
