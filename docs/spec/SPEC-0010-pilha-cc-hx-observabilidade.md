@@ -1,6 +1,6 @@
 # SPEC-0010 — Pilha CC + hx: o harness como motor de workflows delegáveis
 
-- **Status:** proposta
+- **Status:** implementada — 6a–6d mergeadas (PRs #3–#9; 6d em `09a277f`); status corrigido em 2026-10-01
 - **Data:** 2026-09-05
 - **Depende de:** SPEC-0005..0009 (reescrita TS completa, `main` `8d6f9b5`), ADR-0006 (modo agêntico), ADR-0008 (hooks), ADR-0009 (operations), ADR-0011 (observabilidade).
 - **Origem:** `docs/superpowers/specs/2026-09-04-orquestracao-claude-code-hx-design.md` (deliberação + benchmarks) e as sessões de 2026-09-04/05.
