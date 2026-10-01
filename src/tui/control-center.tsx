@@ -20,6 +20,7 @@ import {
   providersFor,
 } from "./providers.ts";
 import { type RenderLine, eventToLine } from "./render.ts";
+import { settleInFlight } from "./terminal.ts";
 import {
   Divider,
   FooterHints,
@@ -597,6 +598,8 @@ export function ControlCenter(props: {
   orch: Orchestrator;
   onExit: () => void;
   seed?: string;
+  /** Teto para esperar o turno em voo ao sair (débito #7). */
+  exitTimeoutMs?: number;
 }): ReactElement {
   const { exit } = useApp();
   const { isRawModeSupported, stdin } = useStdin();
@@ -634,6 +637,29 @@ export function ControlCenter(props: {
   const exitArmed = useRef(false);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seeded = useRef(false);
+  // Turno em voo: a saída aborta e espera ele assentar (com teto) antes de
+  // desmontar, para nenhuma tool call aterrissar depois da UI sumir (#7).
+  const inFlight = useRef<Promise<unknown> | null>(null);
+  const leaving = useRef(false);
+  const exitTimeoutMs = props.exitTimeoutMs ?? 5_000;
+  const { onExit } = props;
+  const track = useCallback((p: Promise<unknown>) => {
+    inFlight.current = p;
+    void p.finally(() => {
+      if (inFlight.current === p) inFlight.current = null;
+    });
+  }, []);
+  const leave = useCallback(async () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (inFlight.current) setExitNotice("Encerrando — aguardando o turno em andamento…");
+    await settleInFlight(inFlight.current, liveRef.current?.session.cancel ?? null, exitTimeoutMs);
+    // Solta a sessão viva (o unsubscribe do openSession fecha/flush a trace)
+    // antes de desmontar; dispose é idempotente, o cleanup do unmount não repete.
+    liveRef.current?.dispose();
+    onExit();
+    exit();
+  }, [exit, exitTimeoutMs, onExit]);
   const refreshGeneration = useRef(0);
   const refresh = useCallback(async () => {
     const generation = ++refreshGeneration.current;
@@ -667,8 +693,7 @@ export function ControlCenter(props: {
   useEffect(() => {
     if (isRawModeSupported !== true) {
       const end = () => {
-        props.onExit();
-        exit();
+        void leave();
       };
       process.stdin.on("end", end);
       process.stdin.resume();
@@ -677,7 +702,7 @@ export function ControlCenter(props: {
       };
     }
     return;
-  }, [isRawModeSupported, props, exit]);
+  }, [isRawModeSupported, leave]);
   useEffect(() => {
     const update = () => {
       setWidth(Math.max(40, (stdout.columns || 80) - 1));
@@ -688,11 +713,19 @@ export function ControlCenter(props: {
       stdout.off("resize", update);
     };
   }, [stdout]);
+  const mouseEnabled = isRawModeSupported === true && stdout.isTTY === true;
   useEffect(() => {
-    if (isRawModeSupported !== true || stdout.isTTY !== true) return;
-    // Ink não possui eventos de mouse. Ativamos o modo SGR do terminal e
-    // tratamos cliques esquerdos para os controles principais da TUI.
+    if (!mouseEnabled) return;
+    // Ink não possui eventos de mouse. Ativamos o modo SGR do terminal só ao
+    // ligar/desligar — o handler abaixo muda com o estado, este effect não (#8).
     stdout.write("\u001b[?1000h\u001b[?1006h");
+    return () => {
+      stdout.write("\u001b[?1000l\u001b[?1006l");
+    };
+  }, [mouseEnabled, stdout]);
+  useEffect(() => {
+    if (!mouseEnabled) return;
+    // Tratamos cliques esquerdos para os controles principais da TUI.
     const onData = (chunk: Buffer | string) => {
       const value = String(chunk);
       const match = value.match(
@@ -714,9 +747,8 @@ export function ControlCenter(props: {
     stdin.on("data", onData);
     return () => {
       stdin.off("data", onData);
-      stdout.write("\u001b[?1000l\u001b[?1006l");
     };
-  }, [height, isRawModeSupported, rows.length, screen, stdout, stdin]);
+  }, [height, mouseEnabled, rows.length, screen, stdin]);
   useEffect(() => {
     let active = true;
     void gitBranch(props.cfg.projectRoot).then((value) => {
@@ -760,6 +792,7 @@ export function ControlCenter(props: {
     // start() para dois LiveSession não colidirem em `.id`/`.name`.
     const sessionId = `${props.orch.runId}-${Date.now().toString(36)}`;
     let channelUnsub: () => void = () => {};
+    let disposed = false;
     const record: SessionRecord = {
       id: sessionId,
       name: sessionId,
@@ -790,6 +823,8 @@ export function ControlCenter(props: {
         },
       ],
       dispose: () => {
+        if (disposed) return;
+        disposed = true;
         channelUnsub();
         unsubscribe();
       },
@@ -854,8 +889,8 @@ export function ControlCenter(props: {
     inputRef.current = "";
     setInput("");
     setScreen("session");
-    void session.send(task).catch((error: unknown) => handleRejectedSend(current, error));
-  }, [props.orch, props.cfg.models.main, handleRejectedSend]);
+    track(session.send(task).catch((error: unknown) => handleRejectedSend(current, error)));
+  }, [props.orch, props.cfg.models.main, handleRejectedSend, track]);
   useEffect(() => {
     if (props.seed && !seeded.current) {
       seeded.current = true;
@@ -881,8 +916,7 @@ export function ControlCenter(props: {
       if (key.ctrl && ch === "c") {
         if (exitArmed.current) {
           if (exitTimer.current) clearTimeout(exitTimer.current);
-          props.onExit();
-          exit();
+          void leave();
           return;
         }
         exitArmed.current = true;
@@ -1048,7 +1082,7 @@ export function ControlCenter(props: {
           live.lines.push({ text: `❯ ${task}`, color: "cyan", bold: true });
           setLive({ ...live });
           setTimelineOffset(0);
-          void live.session.send(task).catch((error: unknown) => handleRejectedSend(live, error));
+          track(live.session.send(task).catch((error: unknown) => handleRejectedSend(live, error)));
         } else if (key.backspace || key.delete) {
           inputRef.current = inputRef.current.slice(0, -1);
           setInput(inputRef.current);

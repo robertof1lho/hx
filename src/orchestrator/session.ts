@@ -139,6 +139,9 @@ export class AgentSession {
   }
 
   async send(text: string): Promise<SendResult> {
+    // paridade: SPEC-0004 §5.5.1 (D10) — abort limpa: steering enfileirado antes
+    // de um Ctrl+C não reaparece no turno seguinte.
+    if (this.cancel.aborted) this.steering.drain();
     this.cancel.reset();
     const restoreLen = this.messages.length;
     let advanced = false;

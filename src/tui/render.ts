@@ -37,6 +37,18 @@ export function withoutAnsi(value: string): string {
         if (code >= 64 && code <= 126) break;
         index += 1;
       }
+    } else if (value.charCodeAt(index) === 27 && value[index + 1] === "]") {
+      // OSC (título, hyperlink): termina em BEL ou ST (ESC \); sem terminador
+      // consome até o fim.
+      index += 2;
+      while (index < value.length) {
+        if (value.charCodeAt(index) === 7) break;
+        if (value.charCodeAt(index) === 27 && value[index + 1] === "\\") {
+          index += 1;
+          break;
+        }
+        index += 1;
+      }
     } else {
       result += value[index];
     }
