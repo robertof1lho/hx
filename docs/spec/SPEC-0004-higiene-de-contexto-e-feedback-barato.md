@@ -1,6 +1,6 @@
 # SPEC-0004 — Higiene de contexto e feedback barato
 
-- **Status:** proposta
+- **Status:** implementada em 2026-10-01 (adaptada ao TS): D1–D6 na T3a, D7–D9/D11 na T3b + fechamento, D10/D12 na T5; lint por `biome` no lugar do `ruff`
 - **Data:** 2026-09-02
 - **Origem:** `docs/research/RESEARCH-0003-arquitetura-decode-vs-hx.md` (itens C1, C2, C4,
   C5, C12, C19) + um defeito achado no QA manual da SPEC-0003.
@@ -240,7 +240,7 @@ chave errada, rede) mata a thread e despeja traceback cru na TUI, sem linha de e
 | Spec | Tema | Estado |
 |---|---|---|
 | 0001-0003 | fiação, CLIProxy+Langfuse, TUI | implementadas |
-| **0004** | **esta** | proposta |
+| **0004** | **esta** | implementada |
 | 0005 | Config cascade global→projeto + MCP | não escrita (era 0004) |
 | 0006 | Plugins (bundle skills+agents+hooks+mcp) | não escrita; depende de 0005 |
 | 0007 | Memória de longo prazo | não escrita; gatilho não disparou |

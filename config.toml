@@ -97,8 +97,12 @@ enabled              = true
 threshold_tokens     = 200000
 keep_last_turns      = 6
 # summarizer_model = "gpt-5.5"   # opcional; default = modelo do agente
+# Microcompactação (SPEC-0004 §5.1): entre este teto e o threshold_tokens, elide
+# saídas de ferramenta antigas SEM chamar LLM. 0 desliga.
+# micro_threshold_tokens = 150000
+# micro_placeholder      = "[saída elidida por microcompactação — reexecute a ferramenta se precisar]"
 
-# Hooks interceptivos (ADR-0008). Módulos .py em .ai/hooks/*.py. Executam com
+# Hooks interceptivos (ADR-0008). Módulos .ts em .ai/hooks/*.ts. Executam com
 # privilégio total do processo — só ligue para repositórios em que você confia.
 [hooks]
 enabled = true
