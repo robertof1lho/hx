@@ -307,6 +307,17 @@ test(".hx/config.toml fica entre o global e o config.toml da raiz", async () => 
   });
 });
 
+test("agentsDirs: vanilla versionado < ~/.hx/lib/agents < .ai/agents < .agents", async () => {
+  const cfg = await loadConfig(withToml(""));
+  expect(cfg.agentsDirs).toEqual([
+    `${cfg.projectRoot}/.hx/lib/agents`,
+    join(EMPTY_HOME, "lib/agents"),
+    `${cfg.projectRoot}/.ai/agents`,
+    `${cfg.projectRoot}/.agents`,
+  ]);
+  expect(cfg.agentsDir).toBe(`${cfg.projectRoot}/.ai/agents`); // mensagens de erro
+});
+
 test("skills versionadas em .hx/lib/skills são as mais fracas", async () => {
   const home = withHome(undefined, {
     revisar: "---\nname: revisar\ndescription: global\n---\ng\n",

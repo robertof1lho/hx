@@ -140,9 +140,10 @@ Versionamento semântico:
 > `.ai/workers.toml`; `hx init` valida o que gera e `--force` preserva a política
 > editada. O `.gitignore` ignora só o harness baixado (`.hx/bin/`, `.hx/lib/`,
 > `.hx/VERSION`) e `.ai/runs/` — a política fica versionada e auditável.
-> Fora do escopo: merge de perfis `~/.hx/lib/agents` + `.agents/` (item 3 de
-> "Integração com projeto") e o download real do harness (`downloadHarness` ainda
-> é stub).
+> Perfis de agentes (item 3 de "Integração com projeto"), em camadas onde o
+> último vence: `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/`.
+> Fora do escopo: o download real do harness (`downloadHarness` e
+> `getLatestVersion` ainda são stubs).
 
 **Fase 8d (distribuição, semana 3):**
 - Homebrew tap com fórmula

@@ -96,7 +96,10 @@ export interface Config {
     captureToolIo: boolean;
     excludeKinds: string[];
   };
+  /** Diretório de perfis do projeto — usado nas mensagens de erro. */
   agentsDir: string;
+  /** Roots de perfis em camadas (o último vence), ADR-0018 Fase 8c. */
+  agentsDirs: string[];
   skillsDirs: string[];
   runsDir: string;
   projectInstructions: string;
@@ -298,6 +301,14 @@ export async function loadConfig(root = "."): Promise<Config> {
       excludeKinds: raw.memory?.exclude_kinds ?? [],
     },
     agentsDir: join(abs, ".ai/agents"),
+    // ADR-0018: perfis vanilla versionados (`hx init`) < globais do usuário <
+    // os do projeto em `.ai/agents` < customização local em `.agents/`.
+    agentsDirs: [
+      join(abs, ".hx/lib/agents"),
+      join(home, "lib/agents"),
+      join(abs, ".ai/agents"),
+      join(abs, ".agents"),
+    ],
     // Ordem importa: loadSkills() itera os roots e o ÚLTIMO a definir um nome
     // vence, então uma skill do projeto sobrepõe a global de mesmo nome. As
     // versionadas que `hx init` baixa em `.hx/lib/skills` são o piso (vanilla).

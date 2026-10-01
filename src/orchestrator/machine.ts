@@ -111,7 +111,7 @@ export class Orchestrator {
       quotaMap: cfg.quota,
     });
     this.skills = loadSkills(cfg.skillsDirs);
-    this.profiles = loadProfiles(cfg.agentsDir);
+    this.profiles = loadProfiles(cfg.agentsDirs);
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
