@@ -1,6 +1,6 @@
 # ADR-0018: HX como executável portável com auto-atualização
 
-- **Status:** proposto
+- **Status:** aceito — 2026-10-01: `v0.1.0-rc1` publicada pelo `release.yml` (4 binários + `hx-harness-v0.1.0-rc1.tar.gz` + CHECKSUMS) e instalada de verdade por `hx init`. Pendente: publicar NPM/Homebrew (só em release estável; exige o secret `NPM_TOKEN` e push no tap)
 - **Data:** 2026-09-19
 - **Relacionados:** ADR-0014, ADR-0016, SPEC-0012, ADR-0017
 

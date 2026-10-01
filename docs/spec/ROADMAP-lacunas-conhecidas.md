@@ -59,7 +59,7 @@ cobertos em `test/design/`, `test/orchestrator/design.test.ts` e `test/cli.test.
 | **8a.1** | parser, diagnóstico e `hx doctor` | ADR-0017 | ✅ 2026-10-01 |
 | **8a.2** | catálogo, `--ui` e contexto limitado | 8a.1 | ✅ 2026-10-01 |
 | **8a.3** | checklist de review e `report.json` | 8a.2 | ✅ 2026-10-01 |
-| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 | pendente |
+| **8a.4** | demo React/Vite + Bun/SQLite para estudos de SO | 8a.1–8a.3 | bloqueada: o `.ai/design.md` do `os-study-planner` (a demo, já existente) usa seções fora do formato da §4 da SPEC-0012 — o parser o recusa; ajustar no repo da demo |
 
 ## Fase 7 — workers declarativos e delegação segura
 

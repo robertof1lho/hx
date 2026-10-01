@@ -43,8 +43,23 @@ describe("releases (GitHub Releases)", () => {
     expect(readFileSync(join(dir, ".hx.lock"), "utf-8").trim()).toBe("v1.2.0");
     // config.toml é o template do init, não o que veio no tarball.
     expect(readFileSync(join(dir, ".hx", "config.toml"), "utf-8")).toContain("[project]");
-    expect(fake.requests).toContain("/download/v1.2.0/hx-harness-v1.2.0.tar.gz");
-    expect(fake.requests).toContain("/download/v1.2.0/CHECKSUMS-1.2.0.txt");
+    // Baixa pela URL de API do asset (vale em repo público e privado).
+    expect(fake.requests).toContain(
+      "/repos/robertof1lho/hx/releases/assets/v1.2.0/hx-harness-v1.2.0.tar.gz",
+    );
+    expect(fake.requests).toContain(
+      "/repos/robertof1lho/hx/releases/assets/v1.2.0/CHECKSUMS-1.2.0.txt",
+    );
+  });
+
+  it("R7: repo privado — baixa pela URL de API do asset, não pelo browser_download_url", async () => {
+    // Achado no primeiro release real (v0.1.0-rc1): com repo privado o
+    // browser_download_url não aceita o token e devolve 404.
+    fake.privateRepo = true;
+    fake.latest = "v1.3.0";
+    await initProject(dir, {});
+    expect(readFileSync(join(dir, ".hx", "VERSION"), "utf-8").trim()).toBe("v1.3.0");
+    expect(fake.requests.some((r) => r.startsWith("/download/"))).toBe(false);
   });
 
   it("R3: checksum divergente → erro e nada é extraído em .hx/", async () => {

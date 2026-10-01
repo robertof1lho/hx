@@ -109,7 +109,12 @@ async function getAssets(tag: string): Promise<ReleaseAsset[]> {
   const assets: ReleaseAsset[] = [];
   for (const a of raw as unknown[]) {
     if (typeof a !== "object" || a === null) continue;
-    const { name, browser_download_url: url } = a as Record<string, unknown>;
+    // `url` é a URL de API do asset: com `Accept: application/octet-stream` (e o
+    // GITHUB_TOKEN, se houver) devolve o binário em repo público E privado. O
+    // `browser_download_url` não aceita token e dá 404 em repo privado — achado
+    // no primeiro release real (v0.1.0-rc1). Fica só como fallback.
+    const { name, url: apiUrl, browser_download_url: browserUrl } = a as Record<string, unknown>;
+    const url = typeof apiUrl === "string" ? apiUrl : browserUrl;
     if (typeof name === "string" && typeof url === "string") assets.push({ name, url });
   }
   return assets;

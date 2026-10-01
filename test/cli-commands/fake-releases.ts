@@ -10,6 +10,8 @@ export interface FakeReleases {
   failWith: number | null;
   /** Publica um checksum que não confere com o tarball. */
   badChecksum: boolean;
+  /** Repo privado: browser_download_url dá 404; só a URL de API do asset serve. */
+  privateRepo: boolean;
   /** tag_name devolvido por /releases/latest. */
   latest: string;
   requests: string[];
@@ -73,8 +75,11 @@ export function startFakeReleases(): FakeReleases {
       if (m?.[1]) {
         const tag = decodeURIComponent(m[1]);
         const ver = tag.replace(/^v/, "");
+        // Como o GitHub: `url` é a URL de API do asset (exige Accept octet-stream);
+        // `browser_download_url` não aceita token e dá 404 em repo privado.
         const asset = (name: string) => ({
           name,
+          url: `${state.url}/repos/robertof1lho/hx/releases/assets/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`,
           browser_download_url: `${state.url}/download/${tag}/${name}`,
         });
         return Response.json({
@@ -86,10 +91,14 @@ export function startFakeReleases(): FakeReleases {
           ],
         });
       }
-      const d = pathname.match(/^\/download\/([^/]+)\/(.+)$/);
+      const api = pathname.match(/^\/repos\/robertof1lho\/hx\/releases\/assets\/([^/]+)\/(.+)$/);
+      if (api?.[1] && api[2] && req.headers.get("accept") !== "application/octet-stream") {
+        return Response.json({ name: decodeURIComponent(api[2]) }); // metadados, não o binário
+      }
+      const d = api ?? (state.privateRepo ? null : pathname.match(/^\/download\/([^/]+)\/(.+)$/));
       if (d?.[1] && d[2]) {
-        const tag = d[1];
-        const name = d[2];
+        const tag = decodeURIComponent(d[1]);
+        const name = decodeURIComponent(d[2]);
         const tb = await tarball(tag);
         if (name === `hx-harness-${tag}.tar.gz`) return new Response(tb);
         if (name.startsWith("CHECKSUMS-")) {
@@ -107,6 +116,7 @@ export function startFakeReleases(): FakeReleases {
     url: `http://127.0.0.1:${server.port}`,
     failWith: null,
     badChecksum: false,
+    privateRepo: false,
     latest: "v1.0.0",
     requests: [],
     stop: () => server.stop(true),
