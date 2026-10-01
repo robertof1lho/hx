@@ -54,7 +54,7 @@ if (cmd === "init") {
     await initProject(dir, opts);
     process.exit(0);
   } catch (e) {
-    console.error(`Erro: ${e}`);
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 } else if (cmd === "version" || cmd === "--version" || cmd === "-v") {
@@ -85,7 +85,7 @@ if (cmd === "init") {
     await upgradeHarness(root, version, opts);
     process.exit(0);
   } catch (e) {
-    console.error(`Erro: ${e}`);
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 } else if (cmd === "mcp") {
