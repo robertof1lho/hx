@@ -1,6 +1,7 @@
 // paridade: reference/harness/config.py (subconjunto da Fase 1)
 // Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
@@ -99,6 +100,9 @@ export interface Config {
   skillsDirs: string[];
   runsDir: string;
   projectInstructions: string;
+  /** Vocabulário/domínio do projeto (`.ai/CONTEXT.md`), mantido pela skill
+   *  `modelo-de-dominio`. Opcional: ausente é o caso normal. */
+  projectContext: string;
   operations: OperationsConfig;
   hooksEnabled: boolean;
   hooksDir: string;
@@ -160,6 +164,55 @@ interface RawConfig {
   };
 }
 
+/**
+ * Diretório de configuração por USUÁRIO (escopo global, fora de qualquer repo).
+ *
+ * `HX_HOME` sobrepõe o padrão. Isso não é só para testes: sem ele, a suíte leria
+ * o `~/.hx/config.toml` real da máquina de quem roda e passaria ou falharia
+ * conforme o ambiente. Testes precisam apontar para um tmpdir.
+ *
+ * Nota: `~/.hx/history` (src/tui/app.tsx) já usava este diretório; aqui ele
+ * ganha `config.toml` e `skills/` ao lado.
+ */
+export function globalConfigDir(): string {
+  return process.env.HX_HOME || join(homedir(), ".hx");
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * Merge recursivo de duas tabelas TOML. `override` vence.
+ *
+ * Regras (deliberadamente previsíveis):
+ * - Tabelas aninhadas são mescladas chave a chave, então o projeto pode
+ *   sobrescrever `[llm].base_url` sem perder `[llm].api_key_env` do global.
+ * - Arrays são SUBSTITUÍDOS por inteiro, nunca concatenados. Um projeto que
+ *   define `allow_commands` declara a lista completa; concatenar deixaria o
+ *   usuário sem meio de REMOVER um comando herdado do global.
+ * - `undefined` no override não apaga o valor do base.
+ */
+function mergeRaw(
+  base: Record<string, unknown>,
+  override: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [k, v] of Object.entries(override)) {
+    if (v === undefined) continue;
+    const prev = out[k];
+    out[k] = isPlainObject(prev) && isPlainObject(v) ? mergeRaw(prev, v) : v;
+  }
+  return out;
+}
+
+async function readToml(path: string): Promise<Record<string, unknown>> {
+  if (!existsSync(path)) return {};
+  const mod = await import(pathToFileURL(path).href, { with: { type: "toml" } });
+  const raw = mod.default as unknown;
+  return isPlainObject(raw) ? raw : {};
+}
+
 function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(o).map(([k, v]) => [k.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()), v]),
@@ -194,12 +247,24 @@ function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
   return out;
 }
 
+/**
+ * Carrega a config efetiva: `~/.hx/config.toml` (usuário) sob
+ * `<root>/config.toml` (projeto), com o projeto vencendo chave a chave.
+ *
+ * O global guarda preferência pessoal que vale em todo projeto (modelo padrão,
+ * preços, endpoint do proxy). O do projeto guarda o que pertence ao repo e é
+ * versionado (gates, orçamento, backend de operações).
+ */
 export async function loadConfig(root = "."): Promise<Config> {
   const abs = resolve(root);
-  const path = join(abs, "config.toml");
-  const raw: RawConfig = existsSync(path)
-    ? ((await import(pathToFileURL(path).href, { with: { type: "toml" } })).default as RawConfig)
-    : {};
+  const home = globalConfigDir();
+  const globalSkills = join(home, "skills");
+
+  // O projeto vence o global. Ausência de qualquer um dos arquivos é normal.
+  const rawGlobal = await readToml(join(home, "config.toml"));
+  const rawProject = await readToml(join(abs, "config.toml"));
+  const raw = mergeRaw(rawGlobal, rawProject) as RawConfig;
+
   return {
     projectRoot: abs,
     models: raw.models ?? { main: "gpt-5.5" },
@@ -229,9 +294,12 @@ export async function loadConfig(root = "."): Promise<Config> {
       excludeKinds: raw.memory?.exclude_kinds ?? [],
     },
     agentsDir: join(abs, ".ai/agents"),
-    skillsDirs: [join(abs, ".ai/skills")],
+    // Ordem importa: loadSkills() itera os roots e o ÚLTIMO a definir um nome
+    // vence, então uma skill do projeto sobrepõe a global de mesmo nome.
+    skillsDirs: [globalSkills, join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
+    projectContext: join(abs, ".ai/CONTEXT.md"),
     operations: {
       backend: (raw.operations?.backend ?? "local") as OperationsConfig["backend"],
       root: raw.operations?.root ?? "",
