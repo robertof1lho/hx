@@ -88,7 +88,8 @@ export interface Config {
   /** `[model_pools]`: papel → candidatos. Sem `executor`, vale `models.main`. */
   modelPools: Record<string, string[]>;
   budget: Budget;
-  llm: { baseUrl: string; apiKeyEnv: string };
+  /** `timeoutS`: teto por chamada ao proxy; estourou → 1 retry e depois fallback. */
+  llm: { baseUrl: string; apiKeyEnv: string; timeoutS: number };
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
   gates: GateSpec[];
@@ -148,7 +149,7 @@ interface RawConfig {
     }
   >;
   model_pools?: Record<string, string[]>;
-  llm?: { base_url?: string; api_key_env?: string };
+  llm?: { base_url?: string; api_key_env?: string; timeout_s?: number };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
   budget?: Record<string, unknown>;
@@ -319,6 +320,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     llm: {
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
       apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,
+      timeoutS: raw.llm?.timeout_s ?? 300,
     },
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},

@@ -118,13 +118,16 @@ export class LLMClient {
     trace?: TraceContext,
   ): Promise<LLMReply> {
     const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
-    return this.#attempt(messages, tools, m, onChunk, trace, new Set());
+    return this.#attempt(messages, tools, m, onChunk, trace, new Set(), new Set());
   }
 
   /**
    * Uma tentativa contra o proxy. Em 429 (cooldown do provedor) tenta o próximo
    * fallback de `m` ainda não tentado nesta chamada — o conjunto `attempted`
-   * impede ciclo (a → b → a). Qualquer outro erro, ou cadeia esgotada, propaga.
+   * impede ciclo (a → b → a). Timeout/falha de conexão: repete `m` uma vez
+   * (`retried`) e depois segue a mesma cadeia de fallback — achado no hx run
+   * --ui paralelo, em que o proxy saturado matava o run inteiro. Qualquer outro
+   * erro, ou cadeia esgotada, propaga.
    */
   async #attempt(
     messages: Message[],
@@ -133,6 +136,7 @@ export class LLMClient {
     onChunk: ((delta: string) => void) | null,
     trace: TraceContext | undefined,
     attempted: Set<string>,
+    retried: Set<string>,
   ): Promise<LLMReply> {
     attempted.add(m);
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
@@ -165,13 +169,19 @@ export class LLMClient {
         signal: AbortSignal.timeout(this.timeout),
       });
     } catch (e) {
+      if (!retried.has(m)) {
+        retried.add(m);
+        return this.#attempt(messages, tools, m, onChunk, trace, attempted, retried);
+      }
+      const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
+      if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted, retried);
       throw new LLMError(`falha de conexão com o proxy em ${this.baseUrl}: ${String(e)}`);
     }
     if (!resp.ok) {
       const detail = (await resp.text()).slice(0, 500);
       if (resp.status === 429) {
         const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
-        if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted);
+        if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted, retried);
       }
       throw new LLMError(`HTTP ${resp.status} do proxy: ${detail}`, resp.status);
     }
