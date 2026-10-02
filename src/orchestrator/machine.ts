@@ -739,7 +739,14 @@ export class Orchestrator {
     // `||` e não `??`: config.toml traz `reviewer = ""` de propósito (usar o
     // `model:` do próprio perfil, ADR-0013). `??` não cai em string vazia.
     const model = this.cfg.models.reviewer || base.model;
-    const profile = this.withEagerSkills({ ...base, model });
+    const ui = design?.applied && design.contract ? design.contract : null;
+    // SPEC-0012 §11: revisão de UI (contrato + checklist + diff) tem piso próprio de
+    // iterações; o review comum segue com o `max_iterations` do perfil.
+    const maxIterations = ui
+      ? Math.max(base.maxIterations, this.cfg.uiReviewMaxIterations)
+      : base.maxIterations;
+    const profile = this.withEagerSkills({ ...base, model, maxIterations });
+    const report = ui ? design?.report : undefined;
     const child: Runner = this.runnerFor(profile, 1, { fraction: 0.5 });
     const subset =
       profile.tools.length && profile.runtime === "model"
@@ -747,7 +754,6 @@ export class Orchestrator {
         : this.registry;
     // SPEC-0012 §6 / F42: reviewer de UI recebe contrato + checklist; sem poder ler
     // o contrato, falha antes do modelo em vez de omiti-lo em silêncio.
-    const ui = design?.applied && design.contract ? design.contract : null;
     if (ui && profile.runtime === "model" && profile.tools.length) {
       if (!profile.tools.includes("read_file")) {
         throw new Error(
@@ -768,6 +774,14 @@ export class Orchestrator {
     // Os portões determinísticos já passaram: revisão inconclusiva não barra.
     if (!res.ok || INCONCLUSIVE.has(res.reason)) {
       this.log.emit("review_inconclusive", { reason: res.reason, notes: res.output.slice(0, 300) });
+      if (report) {
+        report.review = {
+          checklist: true,
+          approved: null,
+          status: "inconclusive",
+          reason: res.reason || "not_ok",
+        };
+      }
       return {
         approved: true,
         notes: `(revisão inconclusiva: ${res.reason}; portões determinísticos passaram)`,
@@ -775,10 +789,15 @@ export class Orchestrator {
     }
     if (!(first.startsWith("APROVADO") || first.startsWith("REPROVADO"))) {
       this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
+      if (report) report.review = { checklist: true, approved: null, status: "no_verdict" };
       return { approved: true, notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)" };
     }
     const approved = first.startsWith("APROVADO");
-    if (ui && design?.report) design.report.review = { checklist: true, approved };
+    if (report) {
+      report.review = approved
+        ? { checklist: true, approved: true, status: "approved" }
+        : { checklist: true, approved: false, status: "rejected" };
+    }
     this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
     return { approved, notes: res.output };
   }

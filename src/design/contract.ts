@@ -187,12 +187,22 @@ export function readAllowed(readPaths: readonly string[] | undefined): boolean {
   });
 }
 
+/**
+ * SPEC-0012 §11 / F44: resultado da checklist de UI. `approved` é boolean quando
+ * houve veredito e `null` quando a revisão não concluiu (inconclusiva/sem veredito).
+ */
+export type DesignReview =
+  | { checklist: true; approved: true; status: "approved" }
+  | { checklist: true; approved: false; status: "rejected" }
+  | { checklist: true; approved: null; status: "inconclusive"; reason: string }
+  | { checklist: true; approved: null; status: "no_verdict" };
+
 export interface DesignReport {
   contractPath: typeof DESIGN_PATH;
   title: string | null;
   applied: boolean;
   diagnostics: DesignDiagnostic[];
-  review?: { checklist: true; approved: boolean };
+  review?: DesignReview;
 }
 
 export function designReport(c: DesignContract | null, applied: boolean): DesignReport {
