@@ -222,18 +222,18 @@ conteúdo de mensagens por default.
 
 ## 9. Critérios de aceite
 
-| ID | Critério |
-|---|---|
-| F28 | Perfil vanilla define ferramentas, skills, sandbox, orçamento e campos delegáveis; o projeto não pode ampliá-lo. |
-| F29 | `.ai/workers.toml` é validado no startup e erros de política impedem spawn. |
-| F30 | Capacidade efetiva é interseção de vanilla/projeto/grant; interseção vazia falha deterministicamente. |
-| F31 | Cada worker roda em sandbox derivado da capacidade efetiva; paths, rede e ambiente não autorizados são inacessíveis. |
-| F32 | O worker não possui ferramenta para elevar privilégios; pedidos ao Orchestrator são tipados e validados. |
-| F33 | Contexto adicional retorna conteúdo limitado quando possível; ampliação de sandbox requer novo worker e política permissiva. |
-| F34 | Spawn, turnos, mensagens, negações, falhas, retries e conclusão emitem eventos estruturados por worker. |
-| F35 | Eventos, `state.json` e `report.json` não serializam segredos, valores de ambiente ou I/O sensível. |
-| F36 | Retry só ocorre para causas explicitamente retryable e respeita teto por perfil/orçamento. |
-| F37 | Exemplo MCP inicia `hx mcp` dentro de `ai-jail`; `doctor` explica mounts/loopback ausentes. |
+| ID | Critério | Como se verifica |
+|---|---|---|
+| F28 | Perfil vanilla define ferramentas, skills, sandbox, orçamento e campos delegáveis; o projeto não pode ampliá-lo. | `test/workers/acceptance.test.ts`: "F28: perfil vanilla declara teto…", "F28: projeto não amplia o orçamento…", "F28: grant só especializa campos delegáveis…" |
+| F29 | `.ai/workers.toml` é validado no startup e erros de política impedem spawn. | `acceptance.test.ts`: "F29: política inválida impede o spawn…", "F29: Orchestrator valida .ai/workers.toml no startup do run" |
+| F30 | Capacidade efetiva é interseção de vanilla/projeto/grant; interseção vazia falha deterministicamente. | `test/workers/capabilities.test.ts`: "restringe política com grant", "rejeita grant que amplia", "falha com interseção vazia de ferramentas" |
+| F31 | Cada worker roda em sandbox derivado da capacidade efetiva; paths, rede e ambiente não autorizados são inacessíveis. | `acceptance.test.ts`: os 7 testes "F31: …" (jail derivado da capacidade, env filtrado, paths, rede, falha fechada, `claude_agent`); `test/operations/jail.test.ts` |
+| F32 | O worker não possui ferramenta para elevar privilégios; pedidos ao Orchestrator são tipados e validados. | `acceptance.test.ts`: "F32: pedido fora do schema é negado e não há ferramenta de elevação" |
+| F33 | Contexto adicional retorna conteúdo limitado quando possível; ampliação de sandbox requer novo worker e política permissiva. | `acceptance.test.ts`: "F33: contexto adicional volta truncado e ampliação exige novo worker" |
+| F34 | Spawn, turnos, mensagens, negações, falhas, retries e conclusão emitem eventos estruturados por worker. | `acceptance.test.ts`: "F34: cada turno do worker emite worker_iteration com uso", "F34/F36: erro transitório gera retry único…" |
+| F35 | Eventos, `state.json` e `report.json` não serializam segredos, valores de ambiente ou I/O sensível. | `acceptance.test.ts`: "F35: eventos do worker não serializam valores de ambiente nem I/O longo"; `test/orchestrator/worker-state.test.ts`: "C4: …(F35)" |
+| F36 | Retry só ocorre para causas explicitamente retryable e respeita teto por perfil/orçamento. | `acceptance.test.ts`: "F36: erro não retryable não recebe retry", "F36: max_retries = 0 …", "F34/F36: …" |
+| F37 | Exemplo MCP inicia `hx mcp` dentro de `ai-jail`; `doctor` explica mounts/loopback ausentes. | `test/cli.test.ts`: "exemplo MCP encapsula hx mcp em ai-jail", "hx doctor imprime a fiação…" (linhas sandbox/mounts/network) |
 
 ## 10. Fases posteriores
 

@@ -4,6 +4,26 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
+import { loadProfiles } from "../src/subagents/profiles.ts";
+
+// Os perfis do repo carregam o contrato de tarefa de docs/templates/TAREFA.md: a
+// sala 02 do hx run --ui gastou 30 iterações explorando sem critério de pronto.
+test("perfis do repo: main trata Critérios como pronto; reviewer julga contra eles", () => {
+  const p = loadProfiles(join(import.meta.dir, "..", ".ai", "agents"));
+  expect(Object.keys(p).sort()).toEqual([
+    "implementer",
+    "main",
+    "manager",
+    "researcher",
+    "reviewer",
+  ]);
+  const main = p.main?.systemPrompt ?? "";
+  expect(main).toContain("Definição de pronto");
+  expect(main).toContain("| # | Critério | Como se verifica |");
+  expect(main).toContain("A exploração termina quando");
+  expect(p.reviewer?.systemPrompt ?? "").toContain("Critérios");
+  expect(p.reviewer?.eagerSkills).toEqual(["revisao-dois-eixos"]);
+});
 
 test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo", async () => {
   // HX_HOME vazio: o ~/.hx real da máquina não pode mascarar o arquivo do repo.

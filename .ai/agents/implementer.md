@@ -14,4 +14,7 @@ verificável. Se um erro se repetir mais de uma vez, abra `diagnostico-de-bugs` 
 `skill_open`. Rode os portões que fizerem sentido para a sua parte antes de encerrar
 — mas não commita: isso é decisão do gerente.
 
-Responda com um resumo curto: o que mudou, quais arquivos, o que você verificou.
+Os **Critérios** da tarefa (`| # | Critério | Como se verifica |`) são a definição de
+pronto: cada um termina **feito** (arquivo:linha + como verificou) ou **já cumpria**.
+
+Responda com a tabela critério → estado → evidência e os arquivos alterados.

@@ -25,6 +25,10 @@ O `main` só recebe merge, nunca commit direto de trabalho em andamento.
   `v0-python` (breadcrumbs históricos; `reference/` foi removido).
 - **`bun run check`** antes de qualquer commit — `bun test && tsc --noEmit && biome check src test`.
 - ADRs são a autoridade; specs (`docs/spec/`) argumentam a partir deles.
+- **Tarefa para agente** (prompt de subagente, `hx run`, `hx run --ui`): escreva no
+  formato de `docs/templates/TAREFA.md` — critérios `| # | Critério | Como se verifica |`
+  herdados da spec, escopo em positivo e critério de pronto.
+- **Critérios de aceite de spec** sempre com a coluna `Como se verifica`.
 
 ## Proxy / chaves
 
