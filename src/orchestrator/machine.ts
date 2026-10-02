@@ -18,7 +18,7 @@ import {
 } from "../design/contract.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
-import { type Budget, BudgetExceeded, Spend, childBudget } from "../kernel/budget.ts";
+import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
@@ -202,7 +202,9 @@ export class Orchestrator {
   ): Runner {
     const budget =
       opts.budget ??
-      (opts.fraction === undefined ? this.budget : childBudget(this.budget, opts.fraction));
+      (opts.fraction === undefined
+        ? this.budget
+        : childBudgetFrom(this.budget, this.spend, opts.fraction));
     if (profile.runtime === "claude_agent") {
       return new ClaudeAgentRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
     }

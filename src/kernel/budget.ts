@@ -77,6 +77,34 @@ export function childBudget(b: Budget, fraction = 0.3): Budget {
   };
 }
 
+// O `Spend` é compartilhado entre pai e filhos e cumulativo desde o início do run,
+// então o teto do filho precisa ser ABSOLUTO no mesmo eixo: gasto atual + a fatia
+// do filho, nunca acima do teto do pai (rede de segurança global). `childBudget`
+// sozinho dá um teto absoluto pequeno (80 * 0.5 = 40) que um pai que já gastou 40
+// esgota antes de o filho fazer uma única chamada.
+export function childBudgetFrom(b: Budget, spend: Spend, fraction = 0.3): Budget {
+  const c = childBudget(b, fraction);
+  const from = (parentCap: number, share: number, spent: number) =>
+    parentCap <= 0 ? 0 : Math.min(parentCap, spent + share);
+  return {
+    ...c,
+    maxUsd: from(b.maxUsd, c.maxUsd, spend.usd),
+    maxTokens: from(b.maxTokens, c.maxTokens, spend.tokens),
+    maxLlmCalls: from(b.maxLlmCalls, c.maxLlmCalls, spend.llmCalls),
+    maxToolCalls: from(b.maxToolCalls, c.maxToolCalls, spend.toolCalls),
+    maxWallSeconds: from(b.maxWallSeconds, c.maxWallSeconds, Math.floor(spend.elapsedSeconds)),
+    warnUsd: from(b.warnUsd, c.warnUsd, spend.usd),
+    warnTokens: from(b.warnTokens, c.warnTokens, spend.tokens),
+    maxSubscriptionCalls: Object.fromEntries(
+      Object.entries(c.maxSubscriptionCalls).map(([k, v]) => {
+        const parent = b.maxSubscriptionCalls[k] ?? 0;
+        const spent = k === "_default" ? 0 : spend.subscriptionFor(k);
+        return [k, k === "_default" ? v : from(parent, v, spent)];
+      }),
+    ),
+  };
+}
+
 export function capFor(b: Budget, provider: string): number | undefined {
   return b.maxSubscriptionCalls[provider] ?? b.maxSubscriptionCalls._default;
 }
