@@ -210,6 +210,62 @@ test("U4: ui_review_max_iterations tem default 30", async () => {
   expect((await loadConfig(projeto())).uiReviewMaxIterations).toBe(30);
 });
 
+/** Coder faz `coderCalls` chamadas (tool calls) antes de terminar; reviewer conforme a resposta. */
+class LongCoderLLM extends SpyLLM {
+  constructor(
+    private readonly coderCalls: number,
+    reviewerReply: string,
+  ) {
+    super(reviewerReply);
+  }
+  override async complete(m: Message[], t: unknown, model: string | null): Promise<LLMReply> {
+    const coder = (model ?? this.defaultModel) === "fake/coder";
+    const n = this.seen.filter((s) => s.model === "fake/coder").length;
+    const reply = await super.complete(m, t, model);
+    if (coder && n + 1 < this.coderCalls) {
+      return {
+        ...reply,
+        content: "",
+        toolCalls: [
+          { id: `w${n}`, name: "write_file", arguments: `{"path":"f${n}.txt","content":"x"}` },
+        ],
+      };
+    }
+    return reply;
+  }
+}
+
+function projetoComTeto(maxLlmCalls: number): string {
+  const d = projeto({ design: validDesign() });
+  const cfg = readFileSync(join(d, "config.toml"), "utf8");
+  writeFileSync(join(d, "config.toml"), `[budget]\nmax_llm_calls = ${maxLlmCalls}\n${cfg}`);
+  return d;
+}
+
+test("B1: implementação longa (17 de 20 chamadas) não deixa o review de UI sem orçamento", async () => {
+  const orch = new Orchestrator(await loadConfig(projetoComTeto(20)), { echo: false });
+  const spy = new LongCoderLLM(17, "REPROVADO\nfalta contraste");
+  orch.llm = spy as never;
+  orch.rebuildRegistry();
+  const s = await orch.run("tarefa", { ui: true });
+  expect(spy.seen.filter((x) => x.model === "fake/coder").length).toBeGreaterThanOrEqual(17);
+  expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
+    checklist: true,
+    approved: false,
+    status: "rejected",
+  });
+}, 30_000);
+
+test("B2: teto global de max_llm_calls nunca é ultrapassado, nem com reviewer em loop", async () => {
+  const orch = new Orchestrator(await loadConfig(projetoComTeto(20)), { echo: false });
+  const spy = new LongCoderLLM(15, "loop");
+  orch.llm = spy as never;
+  orch.rebuildRegistry();
+  await orch.run("tarefa", { ui: true });
+  expect(spy.seen.length).toBeLessThanOrEqual(20);
+  expect(orch.spend.llmCalls).toBeLessThanOrEqual(20);
+}, 30_000);
+
 test("U5: run sem UI e sem contrato não ganha bloco design, mesmo com review inconclusivo", async () => {
   const { orch } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop");
   const s = await orch.run("tarefa");

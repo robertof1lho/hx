@@ -5,10 +5,37 @@ import {
   Spend,
   capFor,
   childBudget,
+  childBudgetFrom,
   defaultBudget,
 } from "../../src/kernel/budget.ts";
 
 const U = (i: number, o: number, c: number) => ({ inputTokens: i, outputTokens: o, costUsd: c });
+
+// B3: o Spend é compartilhado e cumulativo desde o início do run. Um teto filho
+// absoluto (childBudget: 80 * 0.5 = 40) comparado a esse Spend deixa o filho sem
+// nenhuma chamada quando o pai já gastou 40 — o sintoma "gasto=40 teto=40".
+test("B3: childBudget absoluto contra Spend compartilhado esgota o filho antes de começar", () => {
+  const b = defaultBudget({ maxLlmCalls: 80 });
+  const s = new Spend();
+  for (let i = 0; i < 40; i++) s.addLlm(U(1, 1, 0));
+  expect(() => s.check(childBudget(b, 0.5))).toThrow("gasto=40 teto=40");
+  expect(() => s.check(childBudgetFrom(b, s, 0.5))).not.toThrow();
+});
+
+test("B3: childBudgetFrom dá a fatia a partir do gasto atual, limitada ao teto global", () => {
+  const b = defaultBudget({ maxLlmCalls: 80, maxToolCalls: 100, maxUsd: 1, maxTokens: 1000 });
+  const s = new Spend();
+  for (let i = 0; i < 40; i++) s.addLlm(U(5, 5, 0.01));
+  s.bump("toolCalls", 90);
+  const c = childBudgetFrom(b, s, 0.5);
+  expect(c.maxLlmCalls).toBe(80); // min(80, 40 + 40)
+  expect(c.maxToolCalls).toBe(100); // min(100, 90 + 50)
+  expect(c.maxTokens).toBe(900); // min(1000, 400 + 500)
+  expect(c.maxUsd).toBeCloseTo(0.9);
+  expect(childBudgetFrom(b, new Spend(), 0.5).maxLlmCalls).toBe(40);
+  // desligado continua desligado
+  expect(childBudgetFrom(defaultBudget(), s, 0.5).maxLlmCalls).toBe(0);
+});
 
 test("circuit breaker por custo", () => {
   const b = defaultBudget({ maxUsd: 0.1 });
