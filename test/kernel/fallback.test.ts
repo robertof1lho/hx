@@ -1,6 +1,56 @@
 import { expect, test } from "bun:test";
 import { LLMClient, LLMError } from "../../src/kernel/llm.ts";
 
+// Achado no hx run --ui paralelo (2026-10-02): com o proxy saturado, uma chamada
+// passava do timeout e o run inteiro morria em halted_llm_error. Timeout/conexão
+// agora: 1 retry no mesmo modelo, depois a cadeia de fallback, depois propaga.
+function slowServer(plan: ("hang" | "ok")[]) {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const body = (await req.json()) as { model: string };
+      seen.push(body.model);
+      const step = plan[seen.length - 1] ?? plan[plan.length - 1];
+      if (step === "hang") await Bun.sleep(400);
+      return Response.json({ choices: [{ message: { content: `ok:${body.model}` } }] });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}/v1`, seen, stop: () => server.stop(true) };
+}
+
+test("timeout: repete uma vez no mesmo modelo e segue se a 2ª responde", async () => {
+  const s = slowServer(["hang", "ok"]);
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "a", timeout: 150 });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(s.seen).toEqual(["a", "a"]);
+  expect(r.content).toBe("ok:a");
+});
+
+test("timeout: depois do retry, cai na cadeia de fallback", async () => {
+  const s = slowServer(["hang", "hang", "ok"]);
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "a",
+    fallbackModels: { a: ["b"] },
+    timeout: 150,
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(s.seen).toEqual(["a", "a", "b"]);
+  expect(r.model).toBe("b");
+});
+
+test("timeout: sem fallback, propaga LLMError depois do retry", async () => {
+  const s = slowServer(["hang"]);
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "a", timeout: 150 });
+  await expect(c.complete([{ role: "user", content: "oi" }])).rejects.toBeInstanceOf(LLMError);
+  s.stop();
+  expect(s.seen).toEqual(["a", "a"]);
+});
+
 interface CompletionRequest {
   model: string;
 }

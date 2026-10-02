@@ -144,6 +144,7 @@ export class Orchestrator {
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
       quotaMap: cfg.quota,
+      timeout: cfg.llm.timeoutS * 1000,
     });
     this.skills = loadSkills(cfg.skillsDirs);
     this.profiles = loadProfiles(cfg.agentsDirs);
