@@ -30,6 +30,18 @@ export function parseEntries(stdout: string): [string, boolean][] {
   return out;
 }
 
+// Envolve o comando de run() num cão de guarda REMOTO. Achado validando contra
+// sshd real (alpine e debian): o timeout local mata só o cliente `ssh`; sem tty o
+// sshd não sinaliza o processo remoto, que seguia vivo (ex.: `sleep 30` órfão).
+// Com `setsid` o comando ganha um grupo de processos próprio, e o watchdog mata o
+// grupo inteiro em timeoutS+2 (o +2 garante que o timer local dispare antes e o
+// resultado saia como timedOut). Sem `setsid` no remoto, cai no comando puro.
+export function remoteWatchdogCmd(command: string, timeoutS: number): string {
+  const q = shQuote(command);
+  const limit = Math.ceil(timeoutS) + 2;
+  return `if command -v setsid >/dev/null 2>&1; then setsid sh -c ${q} </dev/null & c=$!; setsid sh -c "sleep ${limit}; kill -KILL -$c" </dev/null >/dev/null 2>&1 & w=$!; wait $c; s=$?; kill -KILL -$w 2>/dev/null; exit $s; else sh -c ${q}; fi`;
+}
+
 export class SSHOperations implements Operations {
   readonly root: string;
   private readonly host: string;
@@ -124,7 +136,7 @@ export class SSHOperations implements Operations {
   }
 
   async run(command: string, timeoutS: number): Promise<RunResult> {
-    const [bin, ...args] = this.sshArgv(this.runRemoteCmd(command));
+    const [bin, ...args] = this.sshArgv(remoteWatchdogCmd(this.runRemoteCmd(command), timeoutS));
     const proc = Bun.spawn([bin!, ...args], {
       stdout: "pipe",
       stderr: "pipe",

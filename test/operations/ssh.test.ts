@@ -5,7 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContainerOperations } from "../../src/operations/container.ts";
 import type { RunResult } from "../../src/operations/local.ts";
-import { SSHOperations, listEntriesCmd, parseEntries, shQuote } from "../../src/operations/ssh.ts";
+import {
+  SSHOperations,
+  listEntriesCmd,
+  parseEntries,
+  remoteWatchdogCmd,
+  shQuote,
+} from "../../src/operations/ssh.ts";
 
 // Achado validando o backend container contra alpine real: o `find` do busybox
 // não tem `-printf`, e listEntries voltava vazio. O comando agora é POSIX puro.
@@ -139,10 +145,53 @@ async function withPath(dir: string, fn: () => Promise<unknown>) {
   }
 }
 
-test.skipIf(skipSpawn)("run() monta 'ssh <host> \"cd <root> && <cmd>\"'", async () => {
+test.skipIf(skipSpawn)("run() monta 'ssh <host> \"<watchdog(cd <root> && <cmd>)>\"'", async () => {
   const { dir, argvFile } = fakeSshDir();
   const ops = new SSHOperations("/remoto/app", "user@host", ["-p", "2222"]);
   await withPath(dir, () => ops.run("ls -la", 30));
   const argv = readFileSync(argvFile, "utf8").trim().split("\n");
-  expect(argv).toEqual(["-p", "2222", "user@host", "cd '/remoto/app' && ls -la"]);
+  expect(argv).toEqual([
+    "-p",
+    "2222",
+    "user@host",
+    remoteWatchdogCmd("cd '/remoto/app' && ls -la", 30),
+  ]);
+});
+
+// Achado validando contra sshd real: o timeout de run() matava só o cliente ssh
+// local e o comando remoto seguia vivo. Aqui o "remoto" é o sh local: matamos o
+// sh externo (o que o sshd faria ao perder o cliente — nada) e o neto tem de morrer.
+test.skipIf(skipSpawn || !Bun.which("setsid"))(
+  "remoteWatchdogCmd: comando que estoura o timeout morre mesmo com o cliente ssh já morto",
+  async () => {
+    const d = mkdtempSync(join(tmpdir(), "hx-wd-"));
+    const pidFile = join(d, "pid");
+    const cmd = remoteWatchdogCmd(`sleep 30 & echo $! > ${shQuote(pidFile)}; wait`, 1);
+    const outer = Bun.spawn(["sh", "-c", cmd], { stdout: "ignore", stderr: "ignore" });
+    await Bun.sleep(500);
+    outer.kill("SIGKILL");
+    const pid = Number(readFileSync(pidFile, "utf8").trim());
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(alive()).toBe(true);
+    await Bun.sleep(4000);
+    expect(alive()).toBe(false);
+  },
+  10_000,
+);
+
+test.skipIf(skipSpawn)("remoteWatchdogCmd: preserva exit code, stdout e stderr", () => {
+  const p = Bun.spawnSync(["sh", "-c", remoteWatchdogCmd("echo out; echo err >&2; exit 3", 5)], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(p.exitCode).toBe(3);
+  expect(Buffer.from(p.stdout).toString()).toBe("out\n");
+  expect(Buffer.from(p.stderr).toString()).toBe("err\n");
 });

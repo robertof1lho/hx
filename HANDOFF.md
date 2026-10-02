@@ -207,8 +207,11 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
   com só a rc publicada use `--version v0.1.0-rc1`.
 - **Workers exigem `ai-jail`** com backend local (falham fechado sem ele); só
   `runtime = "model"`.
-- **Nunca testado contra infra real:** `backend=ssh` (sem host disponível); 429 vindo de
-  provedor real (só simulado por interposer).
+- **Nunca testado contra infra real:** 429 vindo de provedor real (só simulado por
+  interposer). `backend=ssh` validado em 2026-10-01 contra sshd em Docker (alpine/busybox
+  e debian/glibc): todas as operações + `runGates` OK; achado e corrigido o comando remoto
+  órfão após timeout (`remoteWatchdogCmd`). E2E opcional: `HX_SSH_E2E=1` em
+  `test/operations/ssh.e2e.test.ts`. Host SSH "de verdade" (fora de Docker) segue não exercitado.
 
 ## Fila — o que falta
 
@@ -217,7 +220,6 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
 | 8a.4: estender o `hx run --ui` às salas 02–05 do `os-study-planner` (F46) | sala 01 feita em 2026-10-01 (run `20261001T230914-88d804`) |
 | Review de UI inconclusivo não registra nada em `report.json` (`design.review` só é gravado com APROVADO/REPROVADO) e o reviewer (`max_iterations: 12`) não termina uma revisão de UI | achado no 1º `hx run --ui` real |
 | Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew | o rc exercitou tudo menos NPM/Homebrew |
-| `backend=ssh` contra um host real | sem host disponível nesta máquina |
 | Workers: rede só-loopback inviável no `ai-jail`; runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas, registradas na SPEC-0011 |
 | Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão de produto |
 | Execução durável / retomada após crash; suite de regressão; replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho (princípio do projeto) |
