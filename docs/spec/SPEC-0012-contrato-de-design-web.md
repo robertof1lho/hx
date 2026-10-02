@@ -227,7 +227,17 @@ Onde o texto acima era ambíguo, a implementação escolheu o menor default reve
 - **Diff do reviewer:** o reviewer recebe o contrato e o checklist inline e é instruído a
   ler a mudança com `git diff` (como já fazia); o diff não é pré-computado no prompt.
 - **report.json:** chave própria `design` (só quando há contrato ou a tarefa é de UI),
-  com `review: { checklist: true, approved }` quando o reviewer de UI emitiu veredito.
+  com `review` sempre que o reviewer de UI rodou: `{ checklist: true, approved, status }`.
+  Com veredito, `approved: true|false` e `status: "approved"|"rejected"` (formato
+  anterior preservado). Sem conclusão, `approved: null` e `status: "inconclusive"`
+  (com `reason`: `max_iterations`, `budget_exceeded`, `interrupted`…) ou
+  `status: "no_verdict"` (sem APROVADO/REPROVADO na 1ª linha). O run segue nos dois
+  casos (portões já passaram), mas o report registra que a checklist não concluiu.
+- **Orçamento do reviewer de UI:** a revisão de UI usa
+  `max(max_iterations do perfil, [validation] ui_review_max_iterations)` (default 30);
+  o review comum mantém o `max_iterations` do perfil. Motivo: no 1º `hx run --ui`
+  real o reviewer padrão (12) esgotou iterações lendo contrato + checklist + diff;
+  um piso só na revisão de UI não infla o review comum e reverte com uma chave.
   `runWorkflow` não escreve `report.json` hoje; o bloco fica restrito a `hx run`.
 - **Diagnósticos:** códigos estáveis `too_large`, `invalid_utf8`, `missing_title`,
   `unknown_section`, `duplicate_section`, `out_of_order`, `missing_section`,

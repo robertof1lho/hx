@@ -94,6 +94,8 @@ export interface Config {
   gates: GateSpec[];
   allowCommands: string[];
   reviewEnabled: boolean;
+  /** SPEC-0012 §11: piso de iterações do reviewer em tarefa de UI (`max(perfil, piso)`). */
+  uiReviewMaxIterations: number;
   observability: {
     enabled: boolean;
     provider: string;
@@ -150,7 +152,11 @@ interface RawConfig {
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
   budget?: Record<string, unknown>;
-  validation?: { gates?: GateSpec[]; review_enabled?: boolean };
+  validation?: {
+    gates?: GateSpec[];
+    review_enabled?: boolean;
+    ui_review_max_iterations?: number;
+  };
   tools?: { allow_commands?: string[] };
   observability?: {
     enabled?: boolean;
@@ -319,6 +325,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     gates: raw.validation?.gates ?? [],
     allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
     reviewEnabled: raw.validation?.review_enabled ?? true,
+    uiReviewMaxIterations: raw.validation?.ui_review_max_iterations ?? 30,
     observability: {
       enabled: raw.observability?.enabled ?? DEFAULT_OBSERVABILITY.enabled,
       provider: raw.observability?.provider ?? DEFAULT_OBSERVABILITY.provider,

@@ -21,7 +21,15 @@ afterAll(() => {
   else process.env.HX_HOME = PREV_HOME;
 });
 
-function projeto(o: { design?: string; reviewerTools?: string; workers?: string } = {}): string {
+function projeto(
+  o: {
+    design?: string;
+    reviewerTools?: string;
+    workers?: string;
+    reviewerMaxIter?: number;
+    extraValidation?: string;
+  } = {},
+): string {
   const d = mkdtempSync(join(tmpdir(), "hx-design-run-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   writeFileSync(
@@ -30,15 +38,13 @@ function projeto(o: { design?: string; reviewerTools?: string; workers?: string 
   );
   writeFileSync(
     join(d, ".ai", "agents", "reviewer.md"),
-    `---\nname: reviewer\ndescription: d\ntools: ${o.reviewerTools ?? "read_file"}\n---\nprompt de reviewer\n`,
+    `---\nname: reviewer\ndescription: d\ntools: ${o.reviewerTools ?? "read_file"}\n${o.reviewerMaxIter ? `max_iterations: ${o.reviewerMaxIter}\n` : ""}---\nprompt de reviewer\n`,
   );
   if (o.design !== undefined) writeFileSync(join(d, ".ai", "design.md"), o.design);
   if (o.workers !== undefined) writeFileSync(join(d, ".ai", "workers.toml"), o.workers);
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n' +
-      "[validation]\nreview_enabled = true\n" +
-      '[[validation.gates]]\nname = "trivial"\ncmd = "true"\n',
+    `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[validation]\nreview_enabled = true\n${o.extraValidation ?? ""}[[validation.gates]]\nname = "trivial"\ncmd = "true"\n`,
   );
   return d;
 }
@@ -47,11 +53,17 @@ function projeto(o: { design?: string; reviewerTools?: string; workers?: string 
 class SpyLLM {
   seen: { model: string | null; messages: Message[] }[] = [];
   defaultModel = "fake/coder";
+  /** "loop": o reviewer pede ferramenta para sempre (esgota max_iterations). */
+  constructor(private readonly reviewerReply: string | "loop" = "APROVADO\nok") {}
   async complete(m: Message[], _t: unknown, model: string | null): Promise<LLMReply> {
     this.seen.push({ model: model ?? this.defaultModel, messages: m });
+    const rev = model === "fake/reviewer";
+    const loop = rev && this.reviewerReply === "loop";
     return {
-      content: model === "fake/reviewer" ? "APROVADO\nok" : "pronto",
-      toolCalls: [],
+      content: rev ? (loop ? "" : this.reviewerReply) : "pronto",
+      toolCalls: loop
+        ? [{ id: `c${this.seen.length}`, name: "read_file", arguments: '{"path":"config.toml"}' }]
+        : [],
       raw: null,
       usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.0001 },
       provider: null,
@@ -66,9 +78,12 @@ class SpyLLM {
   }
 }
 
-async function orchFor(dir: string): Promise<{ orch: Orchestrator; spy: SpyLLM }> {
+async function orchFor(
+  dir: string,
+  reviewerReply?: string,
+): Promise<{ orch: Orchestrator; spy: SpyLLM }> {
   const orch = new Orchestrator(await loadConfig(dir), { echo: false });
-  const spy = new SpyLLM();
+  const spy = new SpyLLM(reviewerReply);
   orch.llm = spy as never;
   orch.rebuildRegistry();
   return { orch, spy };
@@ -128,8 +143,77 @@ test("F43/F44: reviewer de UI recebe contrato + checklist; report registra aplic
     title: "Planejador sóbrio",
     applied: true,
     diagnostics: [],
-    review: { checklist: true, approved: true },
+    review: { checklist: true, approved: true, status: "approved" },
   });
+}, 15_000);
+
+function reviewCalls(spy: SpyLLM): number {
+  return spy.seen.filter((s) => s.model === "fake/reviewer").length;
+}
+
+test("U1: review de UI inconclusivo grava design.review com status inconclusive e motivo", async () => {
+  const dir = projeto({
+    design: validDesign(),
+    reviewerMaxIter: 2,
+    extraValidation: "ui_review_max_iterations = 4\n",
+  });
+  const { orch } = await orchFor(dir, "loop");
+  const s = await orch.run("tarefa", { ui: true });
+  expect(s.outcome).toBe("completed");
+  expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
+    checklist: true,
+    approved: null,
+    status: "inconclusive",
+    reason: "max_iterations",
+  });
+}, 15_000);
+
+test("U2: reviewer de UI sem veredito grava status no_verdict", async () => {
+  const { orch } = await orchFor(projeto({ design: validDesign() }), "talvez\nnão sei");
+  const s = await orch.run("tarefa", { ui: true });
+  expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
+    checklist: true,
+    approved: null,
+    status: "no_verdict",
+  });
+}, 15_000);
+
+test("U3: REPROVADO de UI segue gravando approved false, com status rejected", async () => {
+  const { orch } = await orchFor(projeto({ design: validDesign() }), "REPROVADO\nruim");
+  const s = await orch.run("tarefa", { ui: true });
+  expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
+    checklist: true,
+    approved: false,
+    status: "rejected",
+  });
+}, 30_000);
+
+test("U4: review de UI recebe orçamento maior de iterações; review comum mantém o do perfil", async () => {
+  const opts = {
+    design: validDesign(),
+    reviewerMaxIter: 2,
+    extraValidation: "ui_review_max_iterations = 4\n",
+  };
+  const ui = await orchFor(projeto(opts), "loop");
+  await ui.orch.run("tarefa", { ui: true });
+  expect(reviewCalls(ui.spy)).toBe(4);
+  const plain = await orchFor(projeto(opts), "loop");
+  await plain.orch.run("tarefa");
+  expect(reviewCalls(plain.spy)).toBe(2);
+  // perfil acima do piso não é reduzido
+  const big = await orchFor(projeto({ ...opts, reviewerMaxIter: 5 }), "loop");
+  await big.orch.run("tarefa", { ui: true });
+  expect(reviewCalls(big.spy)).toBe(5);
+}, 30_000);
+
+test("U4: ui_review_max_iterations tem default 30", async () => {
+  expect((await loadConfig(projeto())).uiReviewMaxIterations).toBe(30);
+});
+
+test("U5: run sem UI e sem contrato não ganha bloco design, mesmo com review inconclusivo", async () => {
+  const { orch } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop");
+  const s = await orch.run("tarefa");
+  expect("design" in report(s.runDir)).toBe(false);
 }, 15_000);
 
 test("design.md inválido não quebra o run, mesmo com --ui: não aplica e registra diagnósticos", async () => {
