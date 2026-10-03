@@ -8,6 +8,7 @@ Este documento descreve como publicar uma nova versão do hx.
 - [ ] Acesso write ao repositório
 - [ ] NPM token configurado (para publicar no NPM)
 - [ ] Testes locais passando (`bun run check`)
+- [ ] CI verde na branch a liberar (`.github/workflows/ci.yml`, job `check`): roda em todo push
 - [ ] Commits de changelog atualizados
 - [ ] Documentação atualizada
 
