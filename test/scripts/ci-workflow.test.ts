@@ -45,6 +45,10 @@ describe("ci.yml", () => {
     }
   });
 
+  it("fixa a versão do runner: `ubuntu-latest` mudaria o ambiente sem nenhum commit", () => {
+    expect(ci.jobs.check?.["runs-on"]).toMatch(/^ubuntu-\d{2}\.\d{2}$/);
+  });
+
   it("usa a versão do Bun de .bun-version, nunca `latest`", () => {
     const setup = ci.jobs.check?.steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun"));
     expect(setup?.with?.["bun-version-file"]).toBe(".bun-version");
