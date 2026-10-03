@@ -465,3 +465,48 @@ test("Q35.3 — sem compactação (poucos turnos) não grava history", async () 
   );
   expect(existsSync(join(runDir, "history-1.jsonl"))).toBe(false);
 });
+
+// --- Trilha S5: skill aberta sobrevive à compactação completa ---
+
+const SKILL_BODY = `# SKILL: tdd\n(origem: x)\n\n${"passo do procedimento\n".repeat(60)}FIMDASKILL`;
+
+test("S5.3 — compact re-injeta o corpo integral da skill aberta (skill_open) que estava no meio", async () => {
+  const out = await compact(
+    buildWith([
+      turnTool(1, "skill_open", { name: "tdd" }, SKILL_BODY),
+      turnTool(2, "grep", { pattern: "x" }, "saída de grep"),
+    ]),
+    new FakeSummarizer("resumo curto"),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(out.some((m) => m.tool_call_id === "t1")).toBe(false); // o turno foi resumido
+  const text = out.map((m) => String(m.content ?? "")).join("\n");
+  expect(text).toContain(SKILL_BODY);
+  expect(text).not.toContain("saída de grep");
+  validaParesToolCall(out);
+});
+
+test("S5.3 — skill reaberta não duplica e sobrevive à re-compactação", async () => {
+  const c = cfg({ keepLastTurns: 3 });
+  const log = new EventLog(tmp(), { echo: false });
+  const first = await compact(
+    buildWith([
+      turnTool(1, "skill_open", { name: "tdd" }, SKILL_BODY),
+      turnTool(2, "skill_open", { name: "tdd" }, SKILL_BODY),
+    ]),
+    new FakeSummarizer("r1"),
+    new Spend(),
+    c,
+    log,
+    "x",
+  );
+  const grown = [...first];
+  for (let i = 0; i < 8; i++) grown.push(...turn(200 + i));
+  const second = await compact(grown, new FakeSummarizer("r2"), new Spend(), c, log, "x");
+  const text = second.map((m) => String(m.content ?? "")).join("\n");
+  expect(text.split("FIMDASKILL").length - 1).toBe(1);
+  expect(text).toContain(SKILL_BODY);
+});

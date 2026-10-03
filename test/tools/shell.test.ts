@@ -141,3 +141,40 @@ test("Q28.1 yolo exige confirmação explícita (--unsafe-yolo) e deixa aviso", 
   expect(shellWarnings({ yolo: true })).toEqual(["yolo"]);
   expect(shellWarnings({})).toEqual([]);
 });
+
+// --- Trilha S5: arquivos alterados por run_command entram em "arquivos tocados" ---
+test.skipIf(!hasShell)(
+  "S5.4: run_command que cria/edita arquivo aparece em touchedFiles",
+  async () => {
+    const { LocalOperations } = await import("../../src/operations/local.ts");
+    const { touchedFiles } = await import("../../src/kernel/compaction.ts");
+    const { writeFileSync } = await import("node:fs");
+    const root = mkdtempSync(join(tmpdir(), "hx-s54-"));
+    const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: root });
+    git("init", "-q");
+    writeFileSync(join(root, "existente.txt"), "v1\n");
+    writeFileSync(join(root, "intocado.txt"), "v2\n");
+    git("add", ".");
+    git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    const [run] = shellTools(new Sandbox(new LocalOperations(root)), ["mkdir", "touch", "cp"]);
+    const command = "mkdir sub && touch sub/novo.txt && cp intocado.txt existente.txt";
+    const result = await run!.fn({ command });
+    const files = touchedFiles([
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [
+          {
+            id: "r1",
+            type: "function",
+            function: { name: "run_command", arguments: JSON.stringify({ command }) },
+          },
+        ],
+      },
+      { role: "tool", tool_call_id: "r1", name: "run_command", content: result },
+    ]);
+    expect(files).toContain("sub/novo.txt");
+    expect(files).toContain("existente.txt");
+    expect(files).not.toContain("intocado.txt");
+  },
+);
