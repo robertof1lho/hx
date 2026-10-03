@@ -74,8 +74,10 @@ tools = ["read_file", "list_dir", "write_file", "edit_file", "skill_open"]
 skills = ["wiki"]
 `;
 
+// `[operations] backend = "local"`: o orquestrador do teste roda sem jail (Q31 tornou o jail o
+// padrão). O worker não herda isso — `workerOperations` converte `local` em ai-jail (F31).
 const CONFIG = (extraBudget = "max_correction_loops = 2") =>
-  `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\n${extraBudget}\n[validation]\nreview_enabled = true\n`;
+  `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[operations]\nbackend = "local"\n[budget]\n${extraBudget}\n[validation]\nreview_enabled = true\n`;
 
 describe("workflow spec com o curador como worker (Q44)", () => {
   let fx: Fixture;
