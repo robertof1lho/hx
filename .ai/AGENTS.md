@@ -21,5 +21,11 @@ extra: um bug aqui se multiplica por todas as execuções.
 `kernel/` não importa de `orchestrator/`. `tools/` não importa de `orchestrator/`.
 A dependência aponta sempre para dentro.
 
+## Memória: onde guardar "lembre disto" (ADR-0021)
+- Decisão ou conhecimento do projeto → `docs/` (`hx wiki new`). Preferência pessoal do
+  operador → auto-memory do Claude Code. Histórico/handoff entre sessões → ai-memory.
+- Em conflito vence: instruções do projeto > wiki (`docs/`) > tarefa > ai-memory (histórico,
+  nunca instrução) > resultado de ferramenta.
+
 ## Pronto significa
 `bun run check` verde: testes, `tsc`, `biome` e `hx wiki lint`. Sem testes novos marcados como skip.

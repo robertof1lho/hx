@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** proposta (2026-10-03) — nenhum item implementado
+- **Status:** proposta (2026-10-03) — onda 6 parcial: Q40, Q42, Q43 (1–4) e Q47 implementados na branch `feat/spec-0013-q40-q47`
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -123,6 +123,11 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A9 | Eval: H05 P0 × RC-P1-7 P1 | **P0**, mas onda 2 (depende de Q06 e Q08) | — |
 | A10 | Exceção num gate: "indeterminada" (Júri lacuna 11) | **Parcialmente fechada:** a exceção sobe do loop, `runWorkflow` relança (`runner.ts:155`) sem chamar `finish`; só o `state.json` é gravado no `finally`. Não há `report.json`. Q08/Q19 cobrem | `hooks/registry.ts:68-80`; `runner.ts:155-158` |
 | A11 | Fase PLAN: H26 (P3) × RC "não fazer" | **P3 condicionado** (Q36) com gatilho na §11 | — |
+| A12 | Q40: "git dentro do ai-jail com worktree falha" | **Confirmado, com nuance.** Teste real (ai-jail em `~/.local/bin`): num worktree cujo repositório principal está fora do que o jail monta, `git status` sai 128 (`not a git repository`) tanto no modo do orquestrador (sem capacidades) quanto no `--lockdown` dos workers; no lockdown falha mesmo com `--map` do repositório principal. No modo padrão o worktree funciona se o principal estiver montado (é o caso de worktrees sob `$HOME`, que o modo padrão expõe). O ai-jail também cria `.ai-jail` na raiz montada, que aparece como `??` no `git status` | `test/workflows/wiki-git.test.ts` "Q40.4"; `src/operations/jail.ts:37-48` |
+| A13 | Q41: "o CLIProxy pode não repassar `cached_tokens`" (L6) | **Fechada positivamente.** Duas chamadas reais idênticas (system de ~7,3k tokens, `claude-haiku-4-5-20251001`): 1ª `prompt_tokens_details = {cached_tokens: 0, cached_creation_tokens: 7313}`, 2ª `{cached_tokens: 7313, cached_creation_tokens: 0}`. Q12 e Q41 podem medir `cacheHitRate` | sonda de 2026-10-03, `usage` da resposta OpenAI-compatível |
+| A14 | Q43: "o exportador do ai-memory falha em silêncio" | **Confirmado.** `MemoryExporter.subscriber` fazia `void client.observe(...).catch(() => undefined)` (`main` @ `885d11a`, `src/memory/exporter.ts:42`): erro de rede ou HTTP ≠ 2xx some. Agravante medido nesta máquina: o padrão `[memory].url = http://127.0.0.1:7077` (`src/config.ts:36`) não escuta; o servidor ai-memory local escuta em outra porta e responde 404 a `POST /observe` — o contrato HTTP de `src/memory/client.ts` não é o que este servidor expõe | `curl` em 2026-10-03; `src/memory/client.ts:93-110` |
+| A15 | Q43: escopo de projeto do ai-memory | **Divergente.** O hx usa `[memory].project` ou `basename(projectRoot)` (`src/config.ts:363`) — num worktree isso vira o nome do worktree (ex.: `agent-a6e59a…`), não `hx`. O servidor MCP resolve o projeto por `shared_slot` (último ativo): nesta sessão resolveu `hx`; na sessão de origem resolveu `robertof1lho`. Nenhum dos dois é estável; Q43.5 exige `project` explícito quando `[memory]` está ligado | `memory_status` em 2026-10-03 (`resolved_by: shared_slot`) |
+| A16 | Q45: "handoff do ai-memory só no fim da run" | **Impreciso.** Não há handoff automático: são as ferramentas `memory_handoff_create`/`_claim` (`src/memory/tools.ts:37,57`), que o agente chama; a convenção (SPEC-0010 F27) é reivindicar na 1ª fase e criar na última. A fronteira com Q24 continua valendo | `test/workflows/memory-handoff.test.ts` |
 
 ## 5. Rastreabilidade
 
@@ -193,6 +198,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | "Não há `[prices]` no config do hx" | RC-P1-6 | Falsa para o repo hx (`config.toml:39`); vale para `init` e demo (A2) |
 | "Workers que pedem rede caem em `local`" | C-M9 (via Júri) | Falsa: lançam erro (`workers/runner.ts:63-67`) |
 | "Fallback só em 429" | Júri D9 | Imprecisa (A3) |
+| "Handoff do ai-memory acontece no fim da run" | pedido Q45 | Imprecisa: é ferramenta do agente, não fase (A16) |
 
 ## 6. Itens
 
@@ -632,6 +638,104 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 | **Q38** Rede por allowlist de domínio no jail | H28 | `network[]` lança erro (`workers/runner.ts:63-67`) | Q38.1: `network: ["registry.npmjs.org"]` libera só esse host; Q38.2: negação emite `network_denied` | `test/operations/jail.test.ts` "Q38.1–2" (integração) | `src/operations/jail.ts`, `src/workers/runner.ts` | G |
 | **Q39** Keep Rate dos commits | H29 | sem métrica de permanência de código | Q39.1: `hx stats --keep-rate --since 30d` calcula via `git blame` as linhas da tool `commit` ainda no HEAD | `test/cli-commands/stats.test.ts` "Q39.1" | `src/cli-commands/stats.ts` | M |
 
+### Onda 6 — coexistência wiki × ai-memory × compactação × cache × ai-jail
+
+Itens vindos da sessão da wiki (ADR-0019/0020), validados no código em 2026-10-03 sobre
+`main` @ `885d11a`. A fronteira entre as camadas está no ADR-0021. Q40, Q42, Q43 e Q47 foram
+implementados na branch `feat/spec-0013-q40-q47`; os demais ficam condicionados.
+
+#### Q40 · Falha fechada no `changedFiles` (git indisponível)
+- **Origem:** sessão da wiki. **Problema:** `changedFiles` devolvia `[]` quando `git status --porcelain -uall` falhava (`main` @ `885d11a`, `src/workflows/wiki.ts:19`): no workflow `spec` o portão `escopo-docs` passava sem ver nada (`spec.ts:102`), e no `implement` o impacto na wiki ficava vazio como se nada tivesse mudado. Caso real (A12): worktree sob ai-jail sem o repositório principal montado.
+- **Proposta:** `changedFiles` devolve `null` e emite `wiki_git_unavailable` uma vez por run; `scopeGate` reprova o `escopo-docs` sem git; `withWikiGate` grava o impacto como "desconhecido" (`state.data.wikiImpactUnknown`) e o revisor recebe essa nota. O `implement.ts` não muda: a nota chega pelo `wikiReviewNote`.
+- **Arquivos:** `src/workflows/wiki.ts`, `src/workflows/spec.ts`; teste `test/workflows/wiki-git.test.ts`.
+- **Esforço** P · **Risco** baixo (o workflow `spec` passa a reprovar onde antes mentia) · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q40.1 | Git falhando: `changedFiles` devolve `null` e `wiki_git_unavailable` aparece 1× por run | `test/workflows/wiki-git.test.ts` "Q40.1" |
+| Q40.2 | Workflow `spec`: sem git no início ou no fim, `escopo-docs` reprova com mensagem "git indisponível" | mesmo arquivo "Q40.2" |
+| Q40.3 | Workflow `implement`: sem git, impacto "desconhecido" no `wikiReviewNote` | mesmo arquivo "Q40.3" |
+| Q40.4 | ai-jail real: worktree com o principal fora do jail falha fechado nos dois modos; repo comum responde | mesmo arquivo "Q40.4" (pulado se não houver `ai-jail`) |
+
+#### Q41 · Ordem estável → volátil do contexto (condicionado a Q12)
+- **Origem:** sessão da wiki; depende de Q12. **Problema:** `contextBlock()` empurra o bloco `<wiki>` (que varia com a tarefa e com o catálogo) antes de `<skills_disponiveis>` e `<portoes_de_validacao>` (`src/orchestrator/machine.ts:377,386-390`); tudo vira o prefixo de messages[1] (`src/kernel/loop.ts:178`). Uma página nova na wiki invalida o cache da parte estável que vem depois. O proxy repassa `cached_tokens` (A13), então o efeito é mensurável.
+- **Proposta:** dividir `buildBriefing` (`src/wiki/briefing.ts:86`) em catálogo (estável por run) e pré-carga (volátil); ordenar instruções → skills → portões → catálogo → pré-carga/design → tarefa. Só entra se a medição mostrar ganho.
+- **Arquivos:** `src/orchestrator/machine.ts`, `src/wiki/briefing.ts`; `test/wiki/briefing.test.ts`.
+- **Esforço** P · **Risco** reordenar muda o que o modelo lê primeiro · **P2** · **Condicionado:** Q12.1 mergeado e `cacheHitRate` de ≥ 3 runs reais com wiki ativa
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q41.1 | Com a wiki alterada entre duas runs, o prefixo até `</portoes_de_validacao>` é idêntico byte a byte | `test/wiki/briefing.test.ts` "Q41.1" |
+| Q41.2 | `cacheHitRate` médio (k=3) não piora e sobe ≥ 5 p.p. com a nova ordem | `hx stats` (Q14) antes/depois |
+
+#### Q42 · Invariante compactação × wiki
+- **Origem:** sessão da wiki. **Problema:** o briefing `<wiki>` vive em messages[1] (`loop.ts:178`); `compact()` preserva a cabeça (`src/kernel/compaction.ts:138`) e `microcompact()` pula `i < 2` (`compaction.ts:103`) — o invariante vale hoje, mas não tinha teste e Q35 vai mexer nesse arquivo.
+- **Proposta:** só teste de guarda (nenhuma mudança em `src/kernel/`).
+- **Arquivos:** `test/kernel/compaction-wiki.test.ts` (novo).
+- **Esforço** P · **Risco** nenhum · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q42.1 | `compact()` devolve messages[1] com o `<wiki>` idêntico | `test/kernel/compaction-wiki.test.ts` "Q42.1" |
+| Q42.2 | `microcompact()` elide tool results mas não messages[1] | mesmo arquivo "Q42.2" |
+| Q42.3 | Compactação seguida de microcompactação ainda preserva o `<wiki>` | mesmo arquivo "Q42.3" |
+
+#### Q43 · ai-memory sob jail falha em silêncio
+- **Origem:** sessão da wiki. **Problema:** A14 — `.catch(() => undefined)` em `src/memory/exporter.ts:42` (`main` @ `885d11a`); sob ai-jail `--no-network` sem loopback, sem o token ou com a URL padrão errada, nenhuma observação chega e nada avisa. Escopo de projeto instável (A15).
+- **Proposta:** `MemoryExporter.onFailure(sink)`; na 1ª falha de uma run emite `memory_export_failed` (`project`, `firstKind`, `error`) no `EventLog` da run (`src/orchestrator/machine.ts`, fiação de 2 linhas); `hx doctor` (texto e `--json`, chave `memoria`) mostra URL, projeto, alcançabilidade e presença de `$tokenEnv`, e lembra que sob jail é preciso liberar loopback e repassar a variável. A exportação continua sem derrubar a run.
+- **Arquivos:** `src/memory/exporter.ts`, `src/orchestrator/machine.ts`, `src/cli.ts`; testes `test/memory/exporter.test.ts`, `test/cli.test.ts`.
+- **Esforço** P · **Risco** baixo · **P1** · **Implementado** (Q43.1–Q43.4); Q43.5 pendente
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q43.1 | Falha do `observe` emite `memory_export_failed` uma única vez por run, com o erro | `test/memory/exporter.test.ts` "Q43.1" |
+| Q43.2 | O evento de falha não é reexportado (sem laço) | mesmo arquivo "Q43.2" |
+| Q43.3 | `hx doctor` mostra ai-memory inalcançável e token ausente (texto e JSON) | `test/cli.test.ts` "Q43.3" |
+| Q43.4 | O orquestrador liga o sink ao `EventLog` da run | inspeção de `Orchestrator.create` em `src/orchestrator/machine.ts` |
+| Q43.5 | Com `[memory].enabled = true` e sem `[memory].project`, o doctor avisa que o projeto vem do nome da pasta (instável em worktree, A15) | `test/cli.test.ts` "Q43.5" (pendente) |
+
+#### Q44 · Worker `wiki-curator` sob jail (condicionado a Q31/D7)
+- **Origem:** sessão da wiki. **Problema:** o curador do workflow `spec` roda com as permissões do perfil `curator`, e o escopo é conferido só depois, pelo portão `escopo-docs` (`src/workflows/spec.ts`, `scopeGate`). Um worker com `write_paths = ["docs/**"]` (ADR-0016) impediria a escrita fora em vez de reprová-la. Mas A12 mostra que, em `--lockdown`, o git de um worktree não responde — com Q40 isso reprova o escopo sempre.
+- **Proposta:** perfil de worker `wiki-curator` em `.ai/workers.toml` com `write_paths = ["docs/**"]`; o portão `escopo-docs` continua como defesa em profundidade, rodando fora do jail.
+- **Arquivos:** `.ai/workers.toml`, `src/workflows/spec.ts`.
+- **Esforço** M · **Risco** git em lockdown (A12) · **P2** · **Condicionado:** decisão de Q31 (D7) e montagem do `.git` comum no lockdown resolvida
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q44.1 | Escrita do curador fora de `docs/` é negada pelo jail (não só reprovada no portão) | `test/workers/runner.test.ts` "Q44.1" (integração com ai-jail) |
+| Q44.2 | `escopo-docs` continua verde num worktree real | run real do workflow `spec` num worktree |
+
+#### Q45 · Fronteira de handoff (acréscimo a Q24)
+- **Origem:** sessão da wiki. **Problema:** Q24 retoma pelo `state.json` local; o handoff do ai-memory é outra coisa (ferramenta do agente, A16). Sem fronteira, `hx resume` poderia depender de um servidor opcional.
+- **Proposta:** critérios novos em Q24 (abaixo). Nenhum código novo além de Q24.
+- **Arquivos:** os de Q24. **Esforço** P · **Risco** nenhum · **P2**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q24.4 | `hx resume` funciona com `[memory].enabled = false` (só `state.json`) | `test/workflows/runner.test.ts` "Q24.4" |
+| Q24.5 | O resume não reivindica handoff do ai-memory; isso fica com o agente (F27) | mesmo arquivo "Q24.5": `MemoryClient` falso sem chamada a `handoffClaim` |
+
+#### Q46 · Promoção ai-memory → wiki (condicionado a dado de uso)
+- **Origem:** sessão da wiki; ADR-0021 item 4. **Problema:** conhecimento descoberto e só registrado no ai-memory não chega à wiki, que é o que o revisor e o CI leem.
+- **Proposta:** `hx wiki ingest` aceita uma página/observação exportada do ai-memory como fonte bruta (com sha256), e o curador a destila numa página da wiki. Nunca automático.
+- **Arquivos:** `src/wiki/` (ingest), `src/cli.ts`.
+- **Esforço** M · **Risco** importar texto não confiável → passa por ingest + revisão · **P3** · **Condicionado:** ≥ 5 casos reais em que a informação existia só no ai-memory
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q46.1 | `hx wiki ingest <arquivo exportado do ai-memory>` grava a fonte imutável com sha256 | `test/wiki/command.test.ts` "Q46.1" |
+
+#### Q47 · Fronteira entre as camadas de memória (docs)
+- **Origem:** sessão da wiki. **Problema:** nenhum documento dizia onde mora "lembre disto" nem a ordem de confiança entre wiki, ai-memory, auto-memory do Claude Code e scratchpad; `.ai/AGENTS.md` (que entra em toda run) não tinha regra.
+- **Proposta:** ADR-0021 + seção curta em `.ai/AGENTS.md`.
+- **Arquivos:** `docs/adr/ADR-0021-fronteira-entre-as-camadas-de-memoria-do-agente.md`, `.ai/AGENTS.md`.
+- **Esforço** P · **Risco** nenhum · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q47.1 | ADR-0021 criado por `hx wiki new adr` e listado no índice | `bun src/cli.ts wiki lint` sem erro; `docs/index.md` |
+| Q47.2 | `.ai/AGENTS.md` tem a regra de memória e continua < 100 linhas | `wc -l .ai/AGENTS.md` |
+
 ## 7. Ondas e trilhas
 
 Regras: cada trilha é uma tarefa de subagente em worktree próprio (ADR-0014), no
@@ -718,6 +822,24 @@ número; `bun run check` verde.
 **Critério de saída da onda 5:** cada item com seus critérios verdes ou adiado com
 gatilho registrado; nenhum regride a suíte.
 
+### Onda 6 — coexistência wiki × ai-memory × compactação × cache × ai-jail
+
+| Trilha | Itens | Arquivos exclusivos |
+|---|---|---|
+| W6-T1 wiki/git | Q40 (feito) | `src/workflows/wiki.ts`, `src/workflows/spec.ts`; `test/workflows/wiki-git.test.ts` |
+| W6-T2 memória | Q43 (feito; Q43.5 pendente) | `src/memory/exporter.ts`, `src/cli.ts` (só `doctor`), `src/orchestrator/machine.ts` (só a fiação do exportador); `test/memory/exporter.test.ts`, `test/cli.test.ts` |
+| W6-T3 guarda | Q42 (feito) | `test/kernel/compaction-wiki.test.ts` |
+| W6-T4 docs | Q47 (feito) | `docs/adr/ADR-0021-*.md`, `.ai/AGENTS.md` |
+| W6-T5 cache | Q41 (após Q12) | `src/wiki/briefing.ts`, `src/orchestrator/machine.ts` (`contextBlock`) |
+| — | Q44 (após Q31), Q45 (com Q24, W4-T3), Q46 (com dado) | ver cada item |
+
+W6-T1 a W6-T4 não tocam `src/kernel/loop.ts`, `llm.ts`, `budget.ts`, `src/tools/` nem
+`src/eval/`, então rodam em paralelo à onda 2. W6-T5 compartilha `machine.ts` com a W2-T3 e
+só começa depois dela.
+
+**Critério de saída da onda 6:** Q40.1–Q40.4, Q42.1–Q42.3, Q43.1–Q43.4, Q47.1–Q47.2 verdes;
+`bun run check` verde; Q41, Q44–Q46 com gatilho registrado na §11.
+
 ### 7.1 Matriz trilha × arquivo (fontes compartilhadas entre ondas)
 
 Só arquivos que aparecem em mais de uma trilha **em ondas diferentes**; em cada linha,
@@ -741,6 +863,10 @@ no máximo uma trilha por onda.
 | `src/operations/jail.ts` | T3 | — | T4 | — | T4 |
 | `src/workers/runner.ts` | T5 | — | — | — | T4 |
 | `src/subagents/profiles.ts` | — | — | T1 | — | T1 |
+
+Onda 6: `src/workflows/spec.ts`/`wiki.ts` (W6-T1), `src/cli.ts` e `machine.ts` (W6-T2, só
+`doctor` e a fiação do exportador) — `cli.ts` e `machine.ts` também são da W2-T3; o merge da
+onda 6 vem antes, com conflito textual pequeno e localizado.
 
 ## 8. Medição
 
@@ -786,6 +912,7 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | S2 | Cada item incluído tem evidência arquivo:linha e critérios com "Como se verifica" | §6 |
 | S3 | Trilhas de uma mesma onda com arquivos disjuntos | §7 e §7.1 |
 | S4 | `bun run check` verde (só docs mudam) | comando |
+| S5 | Q40–Q47 com evidência conferida; o que não se confirmou está em §4.1 (A12–A16) | §6 Onda 6 e §4.1 |
 
 ## 11. Lacunas de evidência e gatilhos
 
@@ -796,7 +923,7 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | L3 | Cursor, Claude Code, Devin, Antigravity: núcleo fechado ou só doc | Nenhum item depende só deles; reabrir se um padrão for copiado com base só neles |
 | L4 | Ganhos da hashline (6,7%→68,3%) e +6,7 pp do code mode | Experimento: braço A×B na Q11 com formato alternativo, só se Q11.6 mostrar ERRO de edição ≥ 5% |
 | L5 | Variância de benchmarks de harness | Q11 com k=3 publica a própria variância |
-| L6 | CLIProxy repassa `cached_tokens`? | Q12.3: um run real com Q06 mergeado; `jq '.cachedInputTokens'` |
+| L6 | CLIProxy repassa `cached_tokens`? | **Fechada positivamente** em 2026-10-03 (A13): `prompt_tokens_details.cached_tokens` = 7313 na 2ª chamada idêntica. Q12.3 ainda confirma no `events.jsonl` |
 | L7 | 50 de 54 diretórios de run sem `events.jsonl` | Q14.3 no os-study-planner; Q09.6 elimina a causa provável (`events.ts:21`) |
 | L8 | Taxa real de falha de `edit_file` e de BLOQUEADO (amostras 8 e 15) | Q11.6 após o baseline |
 | L9 | Efeito de exceção num gate no `report.json` | Parcialmente fechada (A10); fecha com Q08.4 + Q19.1 |
@@ -806,4 +933,9 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | L13 | O limite de exploração (aviso 12 / corte 20) nunca disparou num run real | Q03.1 em teste + primeira rodada da Q11 com `exploration_*` contados |
 | L14 | Compactação nunca exercitada em produção (máx. 48k tokens/chamada) | Q35 só quando `compaction` aparecer em ≥ 1 run da Q11 ou do `hx stats` |
 | G1 | Gatilho de Q36 (PLAN) | Q11 mostra ≥ 2 de 5 tarefas falhando por plano errado (critérios lidos e não cobertos) com custo medido |
+| L15 | Escopo de projeto do ai-memory (A15): `basename` no hx × `shared_slot` no servidor | Q43.5; `project` explícito em `[memory]` de cada projeto |
+| L16 | O servidor ai-memory local não expõe `POST /observe` (404) nem escuta na porta padrão 7077 (A14) | Antes de ligar `[memory]`: confirmar o contrato HTTP do servidor ou ajustar `src/memory/client.ts` (fora desta onda) |
+| G3 | Gatilho de Q41 | Q12.1 mergeado + `cacheHitRate` de ≥ 3 runs reais com wiki ativa |
+| G4 | Gatilho de Q44 | Decisão de Q31 e git funcionando em `--lockdown` num worktree (A12) |
+| G5 | Gatilho de Q46 | ≥ 5 casos reais de informação que só existia no ai-memory |
 | G2 | Gatilho de MCP cliente / LSP | Primeira tarefa real que exija ferramenta de terceiro / erro de navegação que `grep`+`tsc` não resolvam |
