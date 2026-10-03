@@ -158,7 +158,12 @@ export function teamTools(deps: TeamDeps): Tool[] {
     try {
       if (wtCfg) {
         for (const [idx, i] of items.entries()) {
-          wts.push(await addWorktree(wtCfg.repoRoot, `${String(i.agent ?? "")}-${idx}`));
+          const label = `${String(i.agent ?? "")}-${idx}`;
+          wts.push(
+            await addWorktree(wtCfg.repoRoot, label, (n) =>
+              log.emit("node_modules_copy", { label, ...n }),
+            ),
+          );
         }
       }
       results = await Promise.all(

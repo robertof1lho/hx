@@ -5,7 +5,17 @@
 // patch, o worktree é removido e o pai aplica os patches em sequência no repo
 // principal, com `git apply --check` antes de cada um, para nunca deixar o
 // principal meio-aplicado.
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  type Dirent,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 export interface GitResult {
@@ -85,25 +95,124 @@ async function snapshotWorkingTree(repoRoot: string, scratch: string): Promise<s
 }
 
 /**
- * Auditoria R7: o `node_modules` do filho é uma CÓPIA (`cp -a --reflink=auto`), não um
- * symlink — pelo symlink, o shell do filho (`run_command`, que não passa pelo Sandbox)
- * criava, apagava e alterava arquivos no `node_modules` do pai. Em btrfs/xfs a cópia é
- * CoW (instantânea); nos demais é cópia em disco. Sem `cp` GNU ou se a cópia falhar, o
- * filho roda sem dependências instaladas — nunca com acesso ao `node_modules` do pai.
+ * Comandos de cópia do `node_modules`, em ordem de tentativa. Linux: `cp -a --reflink=auto`
+ * (CoW em btrfs/xfs, cópia em disco nos demais). macOS: `cp -cR` (clonefile do APFS) e, se
+ * falhar (HFS+, cp sem `-c`), `cp -R`. Outras plataformas: nenhum — vai direto ao `cpSync`.
  */
-export async function copyNodeModules(repoRoot: string, dest: string): Promise<void> {
+export function nodeModulesCopyCommands(
+  platform: NodeJS.Platform,
+  src: string,
+  dest: string,
+): string[][] {
+  if (platform === "linux") return [["cp", "-a", "--reflink=auto", `${src}/.`, dest]];
+  if (platform === "darwin")
+    return [
+      ["cp", "-cR", `${src}/.`, dest],
+      ["cp", "-R", `${src}/.`, dest],
+    ];
+  return [];
+}
+
+/** Aviso de cópia lenta ou por fallback: o filho não fica parado em silêncio. */
+export interface CopyNotice {
+  /** `none`: nem `cp` nem `cpSync` conseguiram — o filho roda sem dependências. */
+  method: "cp" | "cpSync" | "none";
+  bytes: number;
+  ms: number;
+  message: string;
+}
+
+export interface CopyNodeModulesOptions {
+  platform?: NodeJS.Platform;
+  /** Recebe o aviso; padrão: uma linha no stderr. */
+  onNotice?: (n: CopyNotice) => void;
+  /** Acima disto (ms) a cópia pelo `cp` também avisa — FS sem reflink copia em disco. */
+  slowMs?: number;
+}
+
+/** Bytes de conteúdo sob `dir` (sem seguir symlink). */
+function treeBytes(dir: string): number {
+  let total = 0;
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) total += treeBytes(p);
+    else if (e.isFile()) total += lstatSync(p).size;
+  }
+  return total;
+}
+
+function formatBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  if (n >= 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${n} B`;
+}
+
+async function runCopy(argv: string[]): Promise<boolean> {
+  try {
+    // env explícito: o PATH vigente (não o da partida do processo) resolve o `cp`
+    const p = Bun.spawn(argv, { env: { ...process.env }, stdout: "ignore", stderr: "ignore" });
+    return (await p.exited) === 0;
+  } catch {
+    return false; // `cp` ausente
+  }
+}
+
+/**
+ * Auditoria R7: o `node_modules` do filho é uma CÓPIA, não um symlink — pelo symlink, o
+ * shell do filho (`run_command`, que não passa pelo Sandbox) criava, apagava e alterava
+ * arquivos no `node_modules` do pai. O comando vem de `nodeModulesCopyCommands`; se todos
+ * falharem (ou não houver `cp`), copia com `fs.cpSync`. Cópia por fallback ou lenta emite
+ * aviso com tamanho e tempo (`onNotice`).
+ */
+export async function copyNodeModules(
+  repoRoot: string,
+  dest: string,
+  opts: CopyNodeModulesOptions = {},
+): Promise<void> {
   const nm = join(repoRoot, "node_modules");
   if (!existsSync(nm) || existsSync(dest)) return;
-  try {
-    // realpath: se o próprio node_modules do pai for symlink, copia o conteúdo, não o link
-    const p = Bun.spawn(["cp", "-a", "--reflink=auto", `${realpathSync(nm)}/.`, dest], {
-      stdout: "ignore",
-      stderr: "ignore",
-    });
-    if ((await p.exited) !== 0) rmSync(dest, { recursive: true, force: true });
-  } catch {
+  // realpath: se o próprio node_modules do pai for symlink, copia o conteúdo, não o link
+  const src = realpathSync(nm);
+  const notify = opts.onNotice ?? ((n: CopyNotice) => process.stderr.write(`hx: ${n.message}\n`));
+  const t0 = performance.now();
+  let method: CopyNotice["method"] | undefined;
+  for (const argv of nodeModulesCopyCommands(opts.platform ?? process.platform, src, dest)) {
+    if (await runCopy(argv)) {
+      method = "cp";
+      break;
+    }
     rmSync(dest, { recursive: true, force: true });
   }
+  if (!method) {
+    try {
+      cpSync(src, dest, { recursive: true, verbatimSymlinks: true });
+      method = "cpSync";
+    } catch (e) {
+      rmSync(dest, { recursive: true, force: true });
+      const ms = Math.round(performance.now() - t0);
+      const why = e instanceof Error ? e.message : String(e);
+      notify({ method: "none", bytes: 0, ms, message: `cópia do node_modules falhou: ${why}` });
+      return;
+    }
+  }
+  const ms = Math.round(performance.now() - t0);
+  if (method === "cp" && ms < (opts.slowMs ?? 2000)) return;
+  const bytes = treeBytes(dest);
+  const how =
+    method === "cp" ? "cp lento (provável cópia em disco, sem reflink)" : "fs.cpSync (fallback)";
+  notify({
+    method,
+    bytes,
+    ms,
+    message: `node_modules copiado por ${how}: ${formatBytes(bytes)} em ${(ms / 1000).toFixed(1)} s`,
+  });
 }
 
 // Exclui a cópia do node_modules do patch. Não é `:!node_modules`: nomear literalmente um
@@ -128,7 +237,11 @@ async function scratchRoot(repoRoot: string): Promise<string> {
  * Cria um worktree destacado a partir do working tree atual de `repoRoot` (o filho
  * vê o que o pai vê, inclusive sujo); `node_modules` por cópia (`copyNodeModules`).
  */
-export async function addWorktree(repoRoot: string, label: string): Promise<ChildWorktree> {
+export async function addWorktree(
+  repoRoot: string,
+  label: string,
+  onNotice?: (n: CopyNotice) => void,
+): Promise<ChildWorktree> {
   const scratch = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
   const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
   let baseSha: string;
@@ -140,7 +253,7 @@ export async function addWorktree(repoRoot: string, label: string): Promise<Chil
     rmSync(scratch, { recursive: true, force: true });
     throw e;
   }
-  await copyNodeModules(repoRoot, join(path, "node_modules"));
+  await copyNodeModules(repoRoot, join(path, "node_modules"), onNotice ? { onNotice } : {});
   let removed = false;
   return {
     path,
