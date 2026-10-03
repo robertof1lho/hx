@@ -156,6 +156,7 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
       log(
         `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} tokens ${a.tokens} ${a.wall_s}s`,
       );
+      for (const f of (a.oracleFailures ?? []).slice(0, 6)) log(`    ${f}`);
     },
   });
   const summary = summarize(attempts);

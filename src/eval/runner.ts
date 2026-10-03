@@ -1,5 +1,5 @@
 // SPEC-0013 Q11: roda cada caso k vezes, cada tentativa numa cópia descartável.
-import { runOracle } from "./oracle.ts";
+import { oracleFailures, runOracle } from "./oracle.ts";
 import type { AgentRunner, Attempt, Suite, Workspaces } from "./types.ts";
 
 export interface RunSuiteOpts {
@@ -31,6 +31,7 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
           ...r,
           pass: v.exit === 0,
           oracleExit: v.exit,
+          ...(v.exit === 0 ? {} : { oracleFailures: oracleFailures(v.output) }),
           wall_s: Math.round(wall * 100) / 100,
         };
         out.push(a);

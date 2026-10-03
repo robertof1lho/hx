@@ -1,6 +1,6 @@
 // SPEC-0013 Q11: cada tentativa roda numa cópia descartável do repo@sha.
 // `git clone` local + checkout do sha: o repo de origem (e o seu main) não é tocado.
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { copyNodeModules } from "../operations/worktree.ts";
@@ -23,7 +23,21 @@ function evalBase(): string {
   return base;
 }
 
-export function gitWorkspaces(reposRoot: string, overlayDir: string | null): Workspaces {
+/**
+ * Como a sala recebe o `node_modules` da origem. `copy` (padrão, o eval de verdade): cópia
+ * reflink — dentro do jail um symlink que sai da raiz não é montado. `link`: symlink, para
+ * os testes da suíte, que não rodam no jail; copiar 300 MB de arquivos a cada sala de teste
+ * custava CPU (picos com várias suítes em paralelo) sem testar nada a mais.
+ */
+export interface WorkspaceOpts {
+  nodeModules?: "copy" | "link";
+}
+
+export function gitWorkspaces(
+  reposRoot: string,
+  overlayDir: string | null,
+  opts: WorkspaceOpts = {},
+): Workspaces {
   return {
     async prepare(c: EvalCase): Promise<string> {
       const src = join(reposRoot, c.repo);
@@ -58,7 +72,13 @@ export function gitWorkspaces(reposRoot: string, overlayDir: string | null): Wor
       // Dependências não versionadas: CÓPIA do node_modules da origem, não symlink — dentro do
       // jail um symlink que sai da raiz não é montado (jail.ts `mountPath`) e a sala ficava
       // sem dependências; a cópia também impede o agente de alterar o node_modules da origem.
-      await copyNodeModules(src, join(work, "node_modules"));
+      if (opts.nodeModules === "link") {
+        const nm = join(src, "node_modules");
+        const dest = join(work, "node_modules");
+        if (existsSync(nm) && !existsSync(dest)) symlinkSync(nm, dest, "dir");
+      } else {
+        await copyNodeModules(src, join(work, "node_modules"));
+      }
       return work;
     },
     async dispose(work: string): Promise<void> {

@@ -24,3 +24,24 @@ export async function runOracle(
   ]);
   return { exit, output: `${out}${err}`.trim() };
 }
+
+const MAX_FAIL_LINES = 40;
+const MAX_LINE = 240;
+
+/**
+ * Validação real pós-auditoria: as linhas `FALHA …` do `check.sh` (e os detalhes indentados
+ * logo abaixo), para o JSONL dizer QUAL critério reprovou — antes só o exit era gravado.
+ * Limitado em linhas e largura para não inchar o resultado.
+ */
+export function oracleFailures(output: string): string[] {
+  const out: string[] = [];
+  let inFail = false;
+  for (const line of output.split("\n")) {
+    if (line.startsWith("FALHA")) inFail = true;
+    else if (!/^\s+\S/.test(line)) inFail = false;
+    if (!inFail) continue;
+    out.push(line.length > MAX_LINE ? `${line.slice(0, MAX_LINE - 1)}…` : line);
+    if (out.length >= MAX_FAIL_LINES) break;
+  }
+  return out;
+}
