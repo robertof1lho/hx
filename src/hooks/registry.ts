@@ -23,9 +23,30 @@ export type GateFn = (
   ctx: HookCtx,
 ) => ToolCallDecision | null | undefined;
 
+const hex = (bytes: number): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+
+/** W3C `traceparent` (versão 00, sampled): `00-<trace 32 hex>-<span 16 hex>-01`. */
+export function makeTraceparent(traceId: string = hex(16), spanId: string = hex(8)): string {
+  return `00-${traceId}-${spanId}-01`;
+}
+
 export class HookRegistry {
   private readonly filters = new Map<string, FilterFn[]>();
   private readonly gates: GateFn[] = [];
+  /** Vai no `ctx` de todo hook (Q15.4); `ctx.traceparent` explícito vence. */
+  traceparent: string | null;
+
+  constructor(opts: { traceparent?: string | null } = {}) {
+    this.traceparent = opts.traceparent ?? null;
+  }
+
+  private withTrace(ctx: HookCtx): HookCtx {
+    if (this.traceparent === null || "traceparent" in ctx) return ctx;
+    return { traceparent: this.traceparent, ...ctx };
+  }
 
   on(event: string, fn: FilterFn | GateFn): void {
     if (event === BEFORE_TOOL_CALL) {
@@ -41,7 +62,8 @@ export class HookRegistry {
     return this.gates.length > 0;
   }
 
-  runFilter<T>(event: string, payload: T, ctx: HookCtx = {}): T {
+  runFilter<T>(event: string, payload: T, rawCtx: HookCtx = {}): T {
+    const ctx = this.withTrace(rawCtx);
     let cur: unknown = payload;
     for (const fn of this.filters.get(event) ?? []) {
       const out = fn(cur, ctx);
@@ -52,7 +74,8 @@ export class HookRegistry {
 
   // Variante assíncrona: um filtro pode devolver Promise (ex.: enricher de lint,
   // que roda um comando pelo Operations). Mesma regra de encadeamento do runFilter.
-  async runFilterAsync<T>(event: string, payload: T, ctx: HookCtx = {}): Promise<T> {
+  async runFilterAsync<T>(event: string, payload: T, rawCtx: HookCtx = {}): Promise<T> {
+    const ctx = this.withTrace(rawCtx);
     let cur: unknown = payload;
     for (const fn of this.filters.get(event) ?? []) {
       const out = await fn(cur, ctx);
@@ -61,11 +84,17 @@ export class HookRegistry {
     return cur as T;
   }
 
-  notify(event: string, payload: unknown, ctx: HookCtx = {}): void {
+  notify(event: string, payload: unknown, rawCtx: HookCtx = {}): void {
+    const ctx = this.withTrace(rawCtx);
     for (const fn of this.filters.get(event) ?? []) fn(payload, ctx);
   }
 
-  checkToolCall(name: string, args: Record<string, unknown>, ctx: HookCtx = {}): ToolCallDecision {
+  checkToolCall(
+    name: string,
+    args: Record<string, unknown>,
+    rawCtx: HookCtx = {},
+  ): ToolCallDecision {
+    const ctx = this.withTrace(rawCtx);
     let current = args;
     for (const fn of this.gates) {
       const out = fn(name, current, ctx);

@@ -1,13 +1,15 @@
 // paridade: reference/harness/tools/subagent.py
 // Delegação. O sub-agente roda o mesmo loop, com contexto isolado, ferramentas
 // reduzidas e uma fatia do orçamento. Só o texto final volta ao pai.
-import { type Budget, type Spend, childBudget } from "../kernel/budget.ts";
+import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { Tool, ToolRegistry } from "./registry.ts";
 
 interface ChildRunner {
+  /** Teto efetivo do runner — o que `delegate.childBudgetUsd` registra (Q15.1). */
+  readonly budget?: Budget;
   run(profile: AgentProfile, tools: ToolRegistry, task: string): Promise<AgentResult>;
 }
 
@@ -40,7 +42,9 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       return `ERRO: agente '${agent}' não existe. Disponíveis: ${JSON.stringify(Object.keys(delegable).sort())}`;
     }
     if (deps.withEagerSkills) profile = deps.withEagerSkills(profile);
-    const childBud = childBudget(budget, 0.3);
+    // Mesmo cálculo do runner real (`machine.runnerFor` → childBudgetFrom): o
+    // evento registra o teto do filho efetivo, não uma estimativa (Q15.1).
+    const childBud = childBudgetFrom(budget, spend, 0.3);
     const child: ChildRunner = deps.runnerFactory
       ? deps.runnerFactory(profile, depth + 1, 0.3)
       : new AgentLoop(llm, log, spend, childBud, { depth: depth + 1 });
@@ -56,7 +60,7 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       parentDepth: depth,
       agent,
       task: task.slice(0, 200),
-      childBudgetUsd: childBud.maxUsd,
+      childBudgetUsd: (child.budget ?? childBud).maxUsd,
     });
     const result = await child.run(profile, subset, task);
     return `[relatório de ${agent} | ok=${result.ok} | iterações=${result.iterations}]\n${result.output}`;
