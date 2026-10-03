@@ -66,6 +66,30 @@ importado apenas dentro de `LangfuseExporter.from_config()`.
 > `Usage.costKnown = false`, que faz `spend.usdKnown = false`; `hx doctor` lista
 > os modelos configurados sem preço. Com o catálogo, `max_usd` volta a disparar.
 
+> **Emenda (2026-10-03) — qual campo carrega o quê (SPEC-0013 Q06, fechamento).**
+> O `usd` mede o que o hx conta por token no `LLMClient`; `claude -p` sobre
+> assinatura só devolve uma estimativa (`total_cost_usd`). Antes, `hx stats` e
+> `hx eval` liam `usdEquivalent`, que só recebia essa estimativa — num run
+> `model` (`usd: 0.084`) o relatório saía com `usdEquivalent: 0`. Contrato
+> estável de `report.json`/`state.json` → `spend`:
+>
+> | Campo | Significado | No `maxUsd`? |
+> |---|---|---|
+> | `usd` | equivalente de API medido por token (entrada, saída, cache lido e criado); inclui o `claude -p` movido pelo `ApiClaudeRunner` | **sim** |
+> | `usdSubscription` | estimativa de `claude -p` sobre assinatura | não |
+> | `usdEquivalent` | `usd + usdSubscription` — o custo a reportar e comparar (`hx stats`, `hx eval`) | não (derivado) |
+> | `usdKnown` | `false` se algum modelo não tinha preço: `usd`/`usdEquivalent` são **piso** | n/a |
+>
+> `maxUsd` segue medindo só `usd`: é rede de segurança contra gasto descontrolado
+> das chamadas que o hx mede por token; a estimativa de assinatura é do cliente,
+> não é fatura, e a cota já tem teto próprio (`maxSubscriptionCalls`). Cache:
+> `cached_tokens` cobra `cachedInput` e `cache_creation_input_tokens` (quando o
+> gateway repassa) cobra `cacheCreationInput`; sem preço próprio, ambos cobram
+> como entrada. O catálogo traz criação de cache (1,25x a entrada) só para os
+> modelos Anthropic. `hx stats` lê reports anteriores a esta emenda (sem
+> `usdSubscription`) somando `usd + usdEquivalent` legado. O aviso de modelo sem
+> preço (`cost_unknown`, `usdKnown: false`, `hx doctor`) não muda.
+
 ## Consequências
 
 **Fácil:** ligar/desligar é uma linha de config; um segundo exportador (Phoenix,

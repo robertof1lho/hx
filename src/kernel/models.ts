@@ -142,6 +142,8 @@ export interface ModelPrice {
   input: number;
   output: number;
   cachedInput?: number;
+  /** Preço do token de entrada ESCRITO no cache; ausente, cobra como entrada normal. */
+  cacheCreationInput?: number;
 }
 
 /**
@@ -152,13 +154,26 @@ export interface ModelPrice {
  */
 export const PRICE_CATALOG_DATE = "2026-10-03";
 
-/** Modelos vistos nos runs e no config.toml do hx. Cache = 10% da entrada. */
+/**
+ * Modelos vistos nos runs e no config.toml do hx. Leitura de cache = 10% da entrada;
+ * criação de cache (só Anthropic) = 125% da entrada.
+ */
 export const PRICE_CATALOG: Readonly<Record<string, ModelPrice>> = {
   "gpt-5.5": { input: 1.25, output: 10.0, cachedInput: 0.125 },
   "gpt-5.6-terra": { input: 2.5, output: 20.0, cachedInput: 0.25 },
-  "claude-sonnet-5": { input: 3.0, output: 15.0, cachedInput: 0.3 },
-  "claude-haiku-4-5-20251001": { input: 1.0, output: 5.0, cachedInput: 0.1 },
-  "claude-3-5-haiku-20241022": { input: 0.8, output: 4.0, cachedInput: 0.08 },
+  "claude-sonnet-5": { input: 3.0, output: 15.0, cachedInput: 0.3, cacheCreationInput: 3.75 },
+  "claude-haiku-4-5-20251001": {
+    input: 1.0,
+    output: 5.0,
+    cachedInput: 0.1,
+    cacheCreationInput: 1.25,
+  },
+  "claude-3-5-haiku-20241022": {
+    input: 0.8,
+    output: 4.0,
+    cachedInput: 0.08,
+    cacheCreationInput: 1.0,
+  },
 };
 
 /** Preço do modelo: `[prices]` do config vence o catálogo; `undefined` = desconhecido. */
@@ -169,16 +184,27 @@ export function priceFor(
   return overrides[model] ?? PRICE_CATALOG[model];
 }
 
-/** USD de uma chamada. `cachedIn` é a parte de `inTok` que veio do cache. */
+/**
+ * USD de uma chamada. `cachedIn` (lido do cache) e `cacheCreationIn` (escrito no
+ * cache) são partes de `inTok`; juntos nunca passam dele (leitura tem prioridade).
+ */
 export function costFor(
   price: ModelPrice,
   inTok: number,
   outTok: number,
   cachedIn: number,
+  cacheCreationIn = 0,
 ): number {
   const cached = Math.min(Math.max(cachedIn, 0), inTok);
-  const cachedRate = price.cachedInput ?? price.input;
-  return ((inTok - cached) * price.input + cached * cachedRate + outTok * price.output) / 1_000_000;
+  const created = Math.min(Math.max(cacheCreationIn, 0), inTok - cached);
+  const plain = inTok - cached - created;
+  return (
+    (plain * price.input +
+      cached * (price.cachedInput ?? price.input) +
+      created * (price.cacheCreationInput ?? price.input) +
+      outTok * price.output) /
+    1_000_000
+  );
 }
 
 /** Modelos (sem repetição, na ordem dada) que não têm preço no config nem no catálogo. */

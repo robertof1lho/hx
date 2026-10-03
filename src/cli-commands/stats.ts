@@ -20,6 +20,8 @@ export interface RunStats {
   totals: {
     runs: number;
     usdEquivalent: number;
+    /** Runs cujo report marca `usdKnown: false`: o custo deles é piso (modelo sem preço). */
+    usdUnknownRuns: number;
     inputTokens: number;
     tokensCached: number;
     outputTokens: number;
@@ -69,6 +71,17 @@ function readEvents(path: string): Json[] {
   return out;
 }
 
+/**
+ * Custo equivalente de API de um `report.spend`. Reports atuais trazem
+ * `usdEquivalent` = `usd` + `usdSubscription`. Os anteriores à emenda (sem
+ * `usdSubscription`) guardavam em `usdEquivalent` só a estimativa de `claude -p`
+ * e o custo de modelo em `usd`: aí o total é a soma dos dois.
+ */
+function equivalentUsd(spend: Json): number {
+  if (typeof spend.usdSubscription === "number") return num(spend.usdEquivalent);
+  return num(spend.usd) + num(spend.usdEquivalent);
+}
+
 function add(map: Record<string, Bucket>, key: string, ev: Json): void {
   const b = map[key] ?? { calls: 0, inTokens: 0, outTokens: 0, usd: 0 };
   b.calls += 1;
@@ -87,6 +100,7 @@ export function collectStats(runsDir: string): RunStats {
     totals: {
       runs: 0,
       usdEquivalent: 0,
+      usdUnknownRuns: 0,
       inputTokens: 0,
       tokensCached: 0,
       outputTokens: 0,
@@ -119,7 +133,8 @@ export function collectStats(runsDir: string): RunStats {
       if (rep) {
         s.totals.runs += 1;
         const spend = (rep.spend ?? {}) as Json;
-        s.totals.usdEquivalent = round6(s.totals.usdEquivalent + num(spend.usdEquivalent));
+        s.totals.usdEquivalent = round6(s.totals.usdEquivalent + equivalentUsd(spend));
+        if (spend.usdKnown === false) s.totals.usdUnknownRuns += 1;
         s.totals.inputTokens += num(spend.inputTokens);
         s.totals.tokensCached += num(spend.tokensCached);
         s.totals.outputTokens += num(spend.outputTokens);
@@ -183,7 +198,7 @@ export function formatStats(s: RunStats): string {
   const t = s.totals;
   return [
     `diretórios: ${s.dirs} (com events: ${s.withEvents}, com report: ${s.withReport}, sem events nem report: ${s.withoutArtifacts})`,
-    `runs com report: ${t.runs}  usdEquivalent=${t.usdEquivalent}  tokens=${t.tokens} (in=${t.inputTokens} cached=${t.tokensCached} out=${t.outputTokens})  cacheHitRate=${t.cacheHitRate.toFixed(3)}`,
+    `runs com report: ${t.runs}  usdEquivalent=${t.usdEquivalent}${t.usdUnknownRuns ? ` (piso: ${t.usdUnknownRuns} run(s) com modelo sem preço)` : ""}  tokens=${t.tokens} (in=${t.inputTokens} cached=${t.tokensCached} out=${t.outputTokens})  cacheHitRate=${t.cacheHitRate.toFixed(3)}`,
     `desfechos: ${counts(s.outcomes)}`,
     `failureClass: ${counts(s.failureClass)}`,
     ...table("por perfil", s.byAgent),

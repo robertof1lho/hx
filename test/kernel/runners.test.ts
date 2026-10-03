@@ -81,7 +81,7 @@ test("cota de assinatura estourada → subscription_quota_exceeded, claude nem r
   expect(spend.subscriptionFor("claude")).toBe(2); // o gate volta sem bumpar
 });
 
-test("seam: stdout JSON → ok, conta cota, usdEquivalent recebe o custo", async () => {
+test("seam: stdout JSON → ok, conta cota, usdSubscription/usdEquivalent recebem o custo", async () => {
   const spend = new Spend();
   const r = new FakeClaude(spend, {
     stdout: '{"result":"pronto","total_cost_usd":0.42,"num_turns":3,"session_id":"s1"}',
@@ -93,6 +93,7 @@ test("seam: stdout JSON → ok, conta cota, usdEquivalent recebe o custo", async
   expect(res.reason).toBe("completed");
   expect(spend.subscriptionFor("claude")).toBe(1);
   expect(spend.usdEquivalent).toBeCloseTo(0.42);
+  expect(spend.usdSubscription).toBeCloseTo(0.42); // Q06.10: rótulo "assinatura", fora do max_usd
   expect(spend.usd).toBe(0); // assinatura não é fatura
 });
 
@@ -175,7 +176,9 @@ test("ApiClaudeRunner: custo de assinatura vira fatura em dólar (test_runners.p
 
   expect(res).toEqual({ ok: true, output: "pronto", iterations: 2, reason: "completed" });
   expect(spend.usd).toBeCloseTo(0.42); // movido para fatura
-  expect(spend.usdEquivalent).toBe(0); // drenado
+  // Q06.10: o equivalente de API não muda ao virar fatura — só deixa de ser "assinatura".
+  expect(spend.usdSubscription).toBe(0);
+  expect(spend.usdEquivalent).toBeCloseTo(0.42);
   expect(spend.subscriptionFor("claude")).toBe(0); // inner +1, ApiClaudeRunner -1
 });
 

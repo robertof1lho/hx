@@ -90,3 +90,15 @@ test("Q06.1: 1M tokens de entrada no catálogo dão o USD esperado; tabela datad
   expect(priceFor("nao-existe", {})).toBeUndefined();
   expect(unpricedModels(["claude-sonnet-5", "nao-existe"], {})).toEqual(["nao-existe"]);
 });
+
+test("Q06.12: criação de cache cobra o preço próprio; sem preço próprio, cobra como entrada", () => {
+  const p = { input: 10, output: 0, cachedInput: 1, cacheCreationInput: 12.5 };
+  // 1M de entrada: 300k lidos do cache, 200k escritos no cache, 500k comuns.
+  expect(costFor(p, 1_000_000, 0, 300_000, 200_000)).toBeCloseTo(0.3 + 2.5 + 5);
+  const semCriacao = { input: 10, output: 0, cachedInput: 1 };
+  expect(costFor(semCriacao, 1_000_000, 0, 300_000, 200_000)).toBeCloseTo(0.3 + 2 + 5);
+  // cache lido + criado nunca passa da entrada total
+  expect(costFor(p, 100, 0, 80, 80)).toBeCloseTo((80 * 1 + 20 * 12.5) / 1_000_000);
+  const sonnet = priceFor("claude-sonnet-5", {});
+  expect(sonnet?.cacheCreationInput).toBeCloseTo(3.75); // 1,25x a entrada (Anthropic)
+});

@@ -247,3 +247,35 @@ test("Q39.1: fora de um repo git não quebra (0 commits casados)", () => {
   expect(k.matched).toBe(0);
   expect(k.keepRate).toBeNull();
 });
+
+function runWithReport(spend: Record<string, unknown>): string {
+  const root = mkdtempSync(join(tmpdir(), "hx-stats-cost-"));
+  const runs = join(root, ".ai", "runs");
+  mkdirSync(join(runs, "r"), { recursive: true });
+  writeFileSync(join(runs, "r", "report.json"), JSON.stringify({ outcome: "completed", spend }));
+  return runs;
+}
+
+test("Q06.14: stats lê spend.usdEquivalent (equivalente de API total) de reports novos", () => {
+  const s = collectStats(
+    runWithReport({ usd: 0.084, usdSubscription: 0, usdEquivalent: 0.084, usdKnown: true }),
+  );
+  expect(s.totals.usdEquivalent).toBeCloseTo(0.084, 9);
+});
+
+test("Q06.14: report antigo (sem usdSubscription) soma usd + usdEquivalent legado", () => {
+  // Antes da emenda, usdEquivalent era só a estimativa de `claude -p`; usd era o modelo.
+  const s = collectStats(runWithReport({ usd: 0.084, usdEquivalent: 0 }));
+  expect(s.totals.usdEquivalent).toBeCloseTo(0.084, 9);
+  const s2 = collectStats(runWithReport({ usd: 0.1, usdEquivalent: 0.4 }));
+  expect(s2.totals.usdEquivalent).toBeCloseTo(0.5, 9);
+});
+
+test("Q06.15: stats conta runs com preço desconhecido e o formato avisa que é piso", () => {
+  const s = collectStats(runWithReport({ usd: 0, usdEquivalent: 0, usdKnown: false }));
+  expect(s.totals.usdUnknownRuns).toBe(1);
+  expect(formatStats(s)).toContain("sem preço");
+  const ok = collectStats(runWithReport({ usd: 1, usdEquivalent: 1, usdKnown: true }));
+  expect(ok.totals.usdUnknownRuns).toBe(0);
+  expect(formatStats(ok)).not.toContain("sem preço");
+});
