@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Sandbox } from "../../src/tools/fs.ts";
-import { shellTools } from "../../src/tools/shell.ts";
+import { YOLO_WARNING, assertYolo, shellTools, shellWarnings } from "../../src/tools/shell.ts";
 
 const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
 
@@ -131,4 +131,13 @@ test("Q03.3: fora de repo git, write só se exit=0 e o comando não é de leitur
   expect(run!.effect?.(ler, await run!.fn(ler))).toBe("read");
   const gerar = { command: "bun run gen" };
   expect(run!.effect?.(gerar, await run!.fn(gerar))).toBe("write");
+});
+
+test("Q28.1 yolo exige confirmação explícita (--unsafe-yolo) e deixa aviso", () => {
+  expect(() => assertYolo(true, false)).toThrow(/--unsafe-yolo/);
+  expect(() => assertYolo(true, true)).not.toThrow();
+  expect(() => assertYolo(false, false)).not.toThrow();
+  expect(YOLO_WARNING).toBe("yolo");
+  expect(shellWarnings({ yolo: true })).toEqual(["yolo"]);
+  expect(shellWarnings({})).toEqual([]);
 });

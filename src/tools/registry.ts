@@ -47,6 +47,15 @@ export function defaultEffect(tool: Tool | undefined, result: string): ToolEffec
   return tool?.mutates === true && result.startsWith("ok:") ? "write" : "read";
 }
 
+/**
+ * Permissão (SPEC-0013 Q28): `mutates` ausente conta como mutante — só
+ * `mutates: false` declara leitura. O efeito de exploração segue `defaultEffect`
+ * (Q03), que exige `mutates === true`.
+ */
+export function isMutating(tool: Tool | undefined): boolean {
+  return tool !== undefined && tool.mutates !== false;
+}
+
 export function effectOf(
   tool: Tool | undefined,
   args: Record<string, unknown>,
@@ -87,6 +96,11 @@ export class ToolRegistry {
 
   names(): string[] {
     return [...this.tools.keys()].sort();
+  }
+
+  /** Nomes das ferramentas tratadas como mutantes para permissão (Q28). */
+  mutating(): string[] {
+    return this.names().filter((n) => isMutating(this.tools.get(n)));
   }
 
   schemas(): ToolSchema[] {
