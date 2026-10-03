@@ -6,6 +6,19 @@ import { basename, join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
+test("[context] exploration_nudge_after / exploration_stop_after: default 12/20 e lidos do TOML", async () => {
+  const vazio = (await loadConfig(withToml(""))).compaction;
+  expect(vazio.explorationNudgeAfter).toBe(12);
+  expect(vazio.explorationStopAfter).toBe(20);
+  const cfg = (
+    await loadConfig(
+      withToml("[context]\nexploration_nudge_after = 5\nexploration_stop_after = 0\n"),
+    )
+  ).compaction;
+  expect(cfg.explorationNudgeAfter).toBe(5);
+  expect(cfg.explorationStopAfter).toBe(0);
+});
+
 test("[llm] timeout_s: default 300 s e lido do TOML", async () => {
   expect((await loadConfig(withToml(""))).llm.timeoutS).toBe(300);
   expect((await loadConfig(withToml("[llm]\ntimeout_s = 90\n"))).llm.timeoutS).toBe(90);

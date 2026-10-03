@@ -88,3 +88,17 @@ antes que dependam de sobreviver a uma compactação.
 > **Atualização (2026-09-05):** portado para TypeScript na SPEC-0009 (Fase 5 da
 > reescrita TS). `src/kernel/compaction.ts` + wiring no `AgentLoop`. Gatilho,
 > corte em fronteira de turno e contabilização no `Spend` idênticos ao Python.
+
+> **Emenda (2026-10-03) — limite de exploração.** Na demo os-study-planner
+> (`hx run --ui`), as salas 02 e 05 fizeram 24–30 chamadas só de leitura e zero
+> escritas, apesar de tarefa com arquivo:linha e perfil mandando parar. Instrução
+> em texto não bastou; o `AgentLoop` passa a impor em código: leitura = ferramenta
+> executada sem `mutates`; escrita = `mutates` (zera a sequência e rearma o aviso);
+> `note_append` é neutro. Após `[context] exploration_nudge_after` (12) leituras
+> seguidas, injeta UMA mensagem `[exploração] …` e emite `exploration_nudge`; após
+> `exploration_stop_after` (20), encerra com `reason: "exploration_limit"`
+> (ok=false, sem lançar) e emite `exploration_limit`. 0 desliga cada um; registry
+> sem nenhuma ferramenta `mutates` (reviewer, researcher) nunca é afetado. As
+> chaves vivem em `CompactionConfig` porque já chegam ao loop por `cfg.compaction`.
+> No modo determinístico o orchestrator trata o encerramento como qualquer fim
+> não-budget: segue para VALIDATE (portões decidem).

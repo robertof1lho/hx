@@ -101,6 +101,12 @@ keep_last_turns      = 6
 # saídas de ferramenta antigas SEM chamar LLM. 0 desliga.
 # micro_threshold_tokens = 150000
 # micro_placeholder      = "[saída elidida por microcompactação — reexecute a ferramenta se precisar]"
+# Limite de exploração (emenda ADR-0007): leituras seguidas sem nenhuma escrita.
+# Após nudge_after o loop injeta UM aviso; após stop_after encerra o agente com
+# reason "exploration_limit". note_append é neutro. Agente sem ferramenta de
+# escrita (reviewer/researcher) não é afetado. 0 desliga cada limite.
+# exploration_nudge_after = 12
+# exploration_stop_after  = 20
 
 # Hooks interceptivos (ADR-0008). Módulos .ts em .ai/hooks/*.ts. Executam com
 # privilégio total do processo — só ligue para repositórios em que você confia.

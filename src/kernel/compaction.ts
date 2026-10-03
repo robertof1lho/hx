@@ -20,6 +20,11 @@ export interface CompactionConfig {
   // SPEC-0004 §4: teto da microcompactação (elisão sem LLM). 0 = desligada.
   microThresholdTokens: number;
   microPlaceholder: string;
+  // Limite de exploração (emenda ADR-0007): leituras seguidas sem escrita.
+  // Mora aqui porque é lido do mesmo `[context]` e já chega ao AgentLoop pelo
+  // mesmo caminho (`cfg.compaction`). 0 desliga cada limite.
+  explorationNudgeAfter: number;
+  explorationStopAfter: number;
 }
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
@@ -29,6 +34,8 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   summarizerModel: null,
   microThresholdTokens: 150_000,
   microPlaceholder: "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
+  explorationNudgeAfter: 12,
+  explorationStopAfter: 20,
 };
 
 // Estrutural de propósito: o `AgentLoop.llm` (tipado AgentLike) satisfaz isto sem
