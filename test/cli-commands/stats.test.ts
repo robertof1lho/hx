@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectStats, formatStats } from "../../src/cli-commands/stats.ts";
+import {
+  collectKeepRate,
+  collectStats,
+  formatKeepRate,
+  formatStats,
+  parseSince,
+} from "../../src/cli-commands/stats.ts";
 
 const CLI = join(import.meta.dir, "..", "..", "src", "cli.ts");
 const BUN = process.execPath;
@@ -109,3 +115,135 @@ test("Q14.3: mostra quantos diretórios não têm events.jsonl nem report.json",
   expect(await pj.exited).toBe(0);
   expect(JSON.parse(await new Response(pj.stdout).text()).withoutArtifacts).toBe(2);
 }, 15_000);
+
+// ---- Q39: Keep Rate dos commits da tool `commit` ----------------------------
+
+const DAY = 86_400;
+const nowSec = () => Math.floor(Date.now() / 1000);
+
+function git(cwd: string, at: number, ...args: string[]): string {
+  const r = Bun.spawnSync(
+    ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+    {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_DATE: `${at} +0000`,
+        GIT_COMMITTER_DATE: `${at} +0000`,
+      },
+    },
+  );
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+}
+
+/** Repo com 2 commits de agente (A: 4 linhas, B: 2 linhas) e commits humanos depois. */
+function keepFixture(): { root: string; runs: string; t: number } {
+  const root = mkdtempSync(join(tmpdir(), "hx-keep-"));
+  const t = nowSec() - 10 * DAY;
+  git(root, t, "init", "-q");
+  writeFileSync(join(root, "a.txt"), "a1\na2\na3\na4\n");
+  git(root, t, "add", "-A");
+  git(root, t, "commit", "-q", "-m", "feat: a");
+  writeFileSync(join(root, "b.txt"), "b1\nb2\n");
+  git(root, t + 100, "add", "-A");
+  git(root, t + 100, "commit", "-q", "-m", "feat: b\n\ncorpo longo");
+  // humano: reescreve 1 linha de a.txt, apaga b.txt, adiciona 10 linhas próprias
+  writeFileSync(join(root, "a.txt"), "a1\nA2\na3\na4\n");
+  git(root, t + 200, "rm", "-q", "b.txt");
+  writeFileSync(join(root, "h.txt"), "h\n".repeat(10));
+  git(root, t + 200, "add", "-A");
+  git(root, t + 200, "commit", "-q", "-m", "humano");
+  const runs = join(root, ".ai", "runs");
+  mkdirSync(join(runs, "r1"), { recursive: true });
+  writeFileSync(
+    join(runs, "r1", "events.jsonl"),
+    jsonl([
+      { kind: "run_start", ts: t - 5 },
+      { kind: "commit_done", ts: t + 0.5, message: "feat: a" },
+      { kind: "commit_done", ts: t + 100.5, message: "feat: b\n\ncorpo longo" },
+      { kind: "commit_done", ts: t + 150, message: "commit que sumiu do histórico" },
+    ]),
+  );
+  return { root, runs, t };
+}
+
+test("Q39.1: keep rate = linhas dos commits da tool commit ainda no HEAD (git blame)", () => {
+  const { root, runs } = keepFixture();
+  const k = collectKeepRate(runs, root, {});
+  expect(k.commitEvents).toBe(3);
+  expect(k.matched).toBe(2);
+  expect(k.linesAdded).toBe(6);
+  expect(k.linesKept).toBe(3); // a: 3 de 4; b: 0 de 2; h.txt (humano) fica de fora
+  expect(k.keepRate).toBeCloseTo(0.5, 9);
+  expect(k.commits.map((c) => [c.added, c.kept])).toEqual([
+    [4, 3],
+    [2, 0],
+  ]);
+  expect(formatKeepRate(k)).toContain("keep rate: 50.0%");
+});
+
+test("Q39.1: --since descarta commit_done fora da janela; sem commit o keep rate é null", () => {
+  const { root, runs } = keepFixture();
+  // janela de 5 dias: os commits (10 dias atrás) ficam fora
+  const k = collectKeepRate(runs, root, { sinceSeconds: 5 * DAY });
+  expect(k.commitEvents).toBe(0);
+  expect(k.keepRate).toBeNull();
+  expect(formatKeepRate(k)).toContain("sem commits");
+  // janela de 30 dias inclui
+  expect(collectKeepRate(runs, root, { sinceSeconds: 30 * DAY }).matched).toBe(2);
+});
+
+test("Q39.1: parseSince aceita h, d, w e rejeita lixo", () => {
+  expect(parseSince("12h")).toBe(12 * 3600);
+  expect(parseSince("30d")).toBe(30 * DAY);
+  expect(parseSince("2w")).toBe(14 * DAY);
+  expect(() => parseSince("30")).toThrow();
+  expect(() => parseSince("abc")).toThrow();
+  expect(() => parseSince("0d")).toThrow();
+});
+
+test("Q39.1: hx stats --keep-rate --since 30d imprime e emite JSON", async () => {
+  const { root } = keepFixture();
+  const p = Bun.spawn([BUN, "run", CLI, "stats", "--keep-rate", "--since", "30d", "--root", root], {
+    stdout: "pipe",
+  });
+  expect(await p.exited).toBe(0);
+  const out = await new Response(p.stdout).text();
+  expect(out).toContain("keep rate: 50.0%");
+  expect(out).toContain("diretórios:"); // as estatísticas habituais seguem presentes
+  const pj = Bun.spawn(
+    [BUN, "run", CLI, "stats", "--json", "--keep-rate", "--since", "30d", "--root", root],
+    { stdout: "pipe" },
+  );
+  expect(await pj.exited).toBe(0);
+  const j = JSON.parse(await new Response(pj.stdout).text());
+  expect(j.keepRate.linesKept).toBe(3);
+  expect(j.keepRate.linesAdded).toBe(6);
+}, 15_000);
+
+test("Q39.1: --since sem --keep-rate e janela inválida saem com erro", async () => {
+  const { root } = keepFixture();
+  for (const a of [
+    ["--since", "30d"],
+    ["--keep-rate", "--since", "xx"],
+  ]) {
+    const p = Bun.spawn([BUN, "run", CLI, "stats", ...a, "--root", root], { stderr: "pipe" });
+    expect(await p.exited).toBe(1);
+    expect((await new Response(p.stderr).text()).length).toBeGreaterThan(0);
+  }
+}, 15_000);
+
+test("Q39.1: fora de um repo git não quebra (0 commits casados)", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-keep-nogit-"));
+  const runs = join(root, "runs", "r1");
+  mkdirSync(runs, { recursive: true });
+  writeFileSync(
+    join(runs, "events.jsonl"),
+    jsonl([{ kind: "commit_done", ts: nowSec(), message: "x" }]),
+  );
+  const k = collectKeepRate(join(root, "runs"), root, {});
+  expect(k.commitEvents).toBe(1);
+  expect(k.matched).toBe(0);
+  expect(k.keepRate).toBeNull();
+});

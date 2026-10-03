@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
-import { collectStats, formatStats } from "./cli-commands/stats.ts";
+import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
@@ -116,11 +116,9 @@ if (cmd === "init") {
   const { evalCommand } = await import("./cli-commands/eval.ts");
   process.exit(await evalCommand(rest));
 } else if (cmd === "stats") {
-  // hx stats [--json] — SPEC-0013 Q14: agregação de .ai/runs (sem LLM).
+  // hx stats [--json] [--keep-rate [--since 30d]] — SPEC-0013 Q14/Q39 (sem LLM).
   const cfg = await loadConfig(root);
-  const stats = collectStats(cfg.runsDir);
-  console.log(rest.includes("--json") ? JSON.stringify(stats) : formatStats(stats));
-  process.exit(0);
+  process.exit(statsCommand(rest, cfg));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
