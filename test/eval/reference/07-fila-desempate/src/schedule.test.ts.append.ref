@@ -1,0 +1,17 @@
+
+describe('regressão: desempate da fila e ordem do histórico', () => {
+  test('no mesmo status a data é crescente e o empate de data vai por capítulo', () => {
+    const [base] = scheduleReviews('ch04', '2026-09-01')
+    const mk = (chapterId: string, scheduledFor: string) => ({ ...base, id: `${chapterId}-${scheduledFor}`, chapterId, scheduledFor })
+    const fila = sortQueue([mk('ch09', '2026-09-05'), mk('ch07', '2026-09-02'), mk('ch05', '2026-09-05')], '2026-09-10')
+
+    expect(fila.map((review) => review.chapterId)).toEqual(['ch07', 'ch05', 'ch09'])
+  })
+
+  test('o histórico lista o resultado mais recente primeiro', () => {
+    const [first, second] = scheduleReviews('ch04', '2026-09-01')
+    const feitas = [completeReview(first, '2026-09-03', 'media', ''), completeReview(second, '2026-09-08', 'alta', '')]
+
+    expect(historyFromReviews(feitas).map((result) => result.completedAt)).toEqual(['2026-09-08', '2026-09-03'])
+  })
+})

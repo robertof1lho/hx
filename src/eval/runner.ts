@@ -19,7 +19,7 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
       const dir = await o.workspaces.prepare(c);
       try {
         const t0 = performance.now();
-        const r = await o.runAgent(c.task, dir, { ui: o.suite.ui });
+        const r = await o.runAgent(c.task, dir, { ui: c.ui });
         const wall = (performance.now() - t0) / 1000;
         // veredito: só o oráculo (Q11.3)
         const v = await runOracle(c.checkPath, dir);

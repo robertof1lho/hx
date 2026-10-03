@@ -1,0 +1,42 @@
+import {
+  FilaRevisaoNotFoundError,
+  FilaRevisaoValidationError,
+  agendarRevisao,
+  avaliarRevisao,
+  listarFila,
+  parseFilters,
+  resumoFila,
+} from '../db.filaRevisao'
+
+function json(data: unknown, init?: ResponseInit) { return Response.json(data, init) }
+function errorResponse(error: unknown) {
+  if (error instanceof FilaRevisaoValidationError || error instanceof FilaRevisaoNotFoundError) return json({ error: error.message }, { status: error.status })
+  console.error(error)
+  return json({ error: 'Erro interno' }, { status: 500 })
+}
+async function body(request: Request) {
+  try { return await request.json() as Record<string, unknown> } catch { throw new FilaRevisaoValidationError('JSON inválido') }
+}
+function id(request: Request) { return new URL(request.url).pathname.split('/').filter(Boolean)[2] }
+
+export const filaRevisaoRoutes = {
+  GET: (request: Request) => {
+    try {
+      if (id(request) === 'resumo') return json(resumoFila())
+      return json(listarFila(parseFilters(new URL(request.url).searchParams)))
+    } catch (error) { return errorResponse(error) }
+  },
+  POST: async (request: Request) => {
+    try {
+      const input = await body(request)
+      return json(agendarRevisao(input as never), { status: 201 })
+    } catch (error) { return errorResponse(error) }
+  },
+  PATCH: async (request: Request) => {
+    try {
+      const reviewId = id(request)
+      if (!reviewId) throw new FilaRevisaoValidationError('ID da revisão é obrigatório')
+      return json(avaliarRevisao(reviewId, await body(request) as never))
+    } catch (error) { return errorResponse(error) }
+  },
+}

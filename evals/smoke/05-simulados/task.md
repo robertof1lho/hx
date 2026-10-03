@@ -18,7 +18,7 @@ Alinhar a sala 05 Simulados ao contrato de design `.ai/design.md`.
 | # | Critério | Como se verifica |
 |---|---|---|
 | C1 | Histórico em `<table>` semântica com `<th scope="col">` | `src/rooms/Simulados.tsx` |
-| C2 | Barras de desempenho com `role="progressbar"` | `src/rooms/Simulados.tsx` |
+| C2 | Barras de desempenho com `role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax` e nome acessível (`aria-label` ou `aria-labelledby`) no mesmo elemento | `src/rooms/Simulados.tsx` |
 | C3 | Erros exibidos com `role="alert"`, sem `catch { return }` | `src/rooms/Simulados.tsx` |
 | C4 | `Finalizar` deixa de ser `button-primary` (um primário por tela) | `src/rooms/Simulados.tsx` |
 | C5 | Portões verdes | `bun test src server` e `bun run build` |

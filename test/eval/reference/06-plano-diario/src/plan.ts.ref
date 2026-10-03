@@ -1,0 +1,45 @@
+// Solução de referência do caso 06 (só os testes a usam; não vai no prompt do agente).
+export type Prioridade = 'alta' | 'média' | 'baixa' | 'integração'
+
+export type PendingChapter = {
+  id: string
+  ordem: number
+  prioridade: Prioridade
+  minutos: number
+}
+
+export type DayPlan = { data: string; capitulos: string[]; minutos: number }
+
+export type StudyPlan = { dias: DayPlan[]; sobra: string[] }
+
+const PESO: Record<Prioridade, number> = { alta: 0, média: 1, integração: 2, baixa: 3 }
+
+function byId(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** Distribui capítulos pendentes por dias de estudo (first-fit, sem dividir capítulo). */
+export function planStudyDays(pending: PendingChapter[], datas: string[], minutosPorDia: number): StudyPlan {
+  if (!(Number.isFinite(minutosPorDia) && minutosPorDia > 0)) throw new RangeError('minutosPorDia deve ser maior que 0')
+  for (const c of pending) {
+    if (!(Number.isFinite(c.minutos) && c.minutos > 0)) throw new RangeError(`minutos inválidos no capítulo ${c.id}`)
+  }
+  const ordenados = [...pending].sort(
+    (a, b) => PESO[a.prioridade] - PESO[b.prioridade] || a.ordem - b.ordem || byId(a.id, b.id),
+  )
+  const dias: DayPlan[] = datas.map((data) => ({ data, capitulos: [], minutos: 0 }))
+  const sobra: string[] = []
+  for (const c of ordenados) {
+    const dia =
+      c.minutos > minutosPorDia
+        ? dias.find((d) => d.capitulos.length === 0)
+        : dias.find((d) => d.minutos + c.minutos <= minutosPorDia)
+    if (!dia) {
+      sobra.push(c.id)
+      continue
+    }
+    dia.capitulos.push(c.id)
+    dia.minutos += c.minutos
+  }
+  return { dias, sobra }
+}

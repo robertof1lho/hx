@@ -4,6 +4,11 @@
 //   hx eval <suite> --check-oracles [--repos-root dir]
 //   hx eval --compare <A.jsonl|baseline.json> <B.jsonl|baseline.json>
 //
+// A suíte smoke tem 8 casos: 01–05 (salas de UI) e 06–08 (código com teste: função pura,
+// bug plantado, rota da API). Cada caso é um oráculo `check.sh` com portões, estrutura e,
+// nos casos de código, testes ocultos (evals/smoke/lib.sh). No proxy por assinatura o USD
+// equivalente é 0: o resumo e o comparador usam tokens como métrica de custo.
+//
 // O dispatch em src/cli.ts é da W2-T3; até lá: `bun src/cli-commands/eval.ts …`.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -149,7 +154,7 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
     onAttempt: (a) => {
       appendFileSync(outPath, `${JSON.stringify(a)}\n`, "utf8");
       log(
-        `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} ${a.wall_s}s`,
+        `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} tokens ${a.tokens} ${a.wall_s}s`,
       );
     },
   });

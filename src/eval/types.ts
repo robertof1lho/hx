@@ -16,6 +16,10 @@ export interface EvalCase {
   repo: string;
   sha: string;
   checkPath: string;
+  /** Tarefa de UI (`hx run --ui`): a da suíte, a menos que o caso tenha um arquivo `no-ui`. */
+  ui: boolean;
+  /** `<caso>/overlay/`: sobreposto depois do overlay da suíte (ex.: bug plantado), ou null. */
+  overlayDir: string | null;
 }
 
 export interface Suite {

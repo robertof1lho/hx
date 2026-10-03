@@ -5,9 +5,15 @@ export interface OracleVerdict {
   output: string;
 }
 
-export async function runOracle(checkPath: string, workdir: string): Promise<OracleVerdict> {
+/** `env` soma-se ao ambiente (ex.: `HX_ORACLE_FAST=1` nos testes do próprio oráculo). */
+export async function runOracle(
+  checkPath: string,
+  workdir: string,
+  env: Record<string, string> = {},
+): Promise<OracleVerdict> {
   const proc = Bun.spawn(["bash", checkPath], {
     cwd: workdir,
+    env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
   });

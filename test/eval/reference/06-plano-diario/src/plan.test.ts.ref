@@ -1,0 +1,32 @@
+import { describe, expect, test } from 'bun:test'
+import { planStudyDays, type PendingChapter } from './plan'
+
+const ch = (id: string, ordem: number, prioridade: PendingChapter['prioridade'], minutos: number): PendingChapter => ({
+  id,
+  ordem,
+  prioridade,
+  minutos,
+})
+
+describe('planStudyDays', () => {
+  test('aloca por prioridade e ordem, no primeiro dia em que cabe', () => {
+    const plan = planStudyDays([ch('d', 4, 'baixa', 40), ch('a', 2, 'alta', 60), ch('b', 1, 'alta', 50)], ['D1', 'D2', 'D3'], 90)
+    expect(plan.dias.map((d) => d.capitulos)).toEqual([['b', 'd'], ['a'], []])
+    expect(plan.sobra).toEqual([])
+  })
+
+  test('capítulo que não cabe em nenhum dia vai para a sobra', () => {
+    const plan = planStudyDays([ch('x', 1, 'alta', 40), ch('y', 2, 'alta', 40), ch('z', 3, 'alta', 40)], ['D1', 'D2'], 60)
+    expect(plan.sobra).toEqual(['z'])
+  })
+
+  test('não muta a entrada', () => {
+    const input = Object.freeze([Object.freeze(ch('a', 1, 'alta', 10))]) as PendingChapter[]
+    expect(() => planStudyDays(input, ['D1'], 60)).not.toThrow()
+  })
+
+  test('rejeita limites inválidos', () => {
+    expect(() => planStudyDays([], ['D1'], 0)).toThrow(RangeError)
+    expect(() => planStudyDays([ch('a', 1, 'alta', 0)], ['D1'], 60)).toThrow(RangeError)
+  })
+})

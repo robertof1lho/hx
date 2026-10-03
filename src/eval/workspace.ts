@@ -21,6 +21,28 @@ export function gitWorkspaces(reposRoot: string, overlayDir: string | null): Wor
       await git(["clone", "--quiet", "--no-checkout", src, work]);
       await git(["checkout", "--quiet", "--detach", c.sha], work);
       if (overlayDir) cpSync(overlayDir, work, { recursive: true });
+      // sobreposição do caso (bug plantado etc.): vem depois e vence a da suíte
+      if (c.overlayDir) cpSync(c.overlayDir, work, { recursive: true });
+      // A sobreposição vai commitada: o `git diff` do agente (e o do revisor) começa vazio.
+      // Sem isso, um bug plantado apareceria como diff e entregaria a resposta. Os oráculos
+      // medem sempre contra o sha do caso (`repo`), que continua sendo o pai deste commit.
+      if (overlayDir || c.overlayDir) {
+        await git(["add", "-A"], work);
+        await git(
+          [
+            "-c",
+            "user.name=hx-eval",
+            "-c",
+            "user.email=hx-eval@invalid",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "eval: sobreposição da suíte",
+          ],
+          work,
+        );
+      }
       // dependências não versionadas: reaproveita as do repo de origem (só leitura na prática)
       const nm = join(src, "node_modules");
       if (existsSync(nm) && !existsSync(join(work, "node_modules"))) {
