@@ -22,6 +22,7 @@ import { showVersion } from "./version.ts";
 import { runWikiCommand } from "./wiki/command.ts";
 import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
+import { assertRunId } from "./workflows/runner.ts";
 
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf("--root");
@@ -418,6 +419,12 @@ if (cmd === "init") {
   const id = flag("--revert");
   if (!id) {
     console.error("uso: hx run --revert <runId> [--dry-run]");
+    process.exit(2);
+  }
+  try {
+    assertRunId(id); // auditoria R7: o id vira caminho sob .ai/runs/
+  } catch (e) {
+    console.error((e as Error).message);
     process.exit(2);
   }
   const dryRun = rest.includes("--dry-run");

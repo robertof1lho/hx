@@ -157,3 +157,20 @@ test("Q25.7: hx run --revert --dry-run lista sem tocar; conflito sai com 1 e pre
   expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("usuário editou depois\n");
   expect(readFileSync(join(d, "b.txt"), "utf8")).toBe("b1\n");
 });
+
+test("R7.6: hx run --revert recusa runId com caminho (../) sem tocar a árvore", () => {
+  const d = repo();
+  // snapshot plantado FORA de .ai/runs/, alcançável por ../
+  const shadow = join(d, ".ai", "fora", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido\n");
+  sealSnapshot(d, shadow);
+  const cli = join(import.meta.dir, "..", "..", "src", "cli.ts");
+  const r = Bun.spawnSync(["bun", cli, "run", "--revert", "../fora", "--root", d], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(r.exitCode).toBe(2);
+  expect(r.stderr.toString()).toContain("runId inválido");
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("mexido\n");
+});
