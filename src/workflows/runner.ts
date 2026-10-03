@@ -1,8 +1,9 @@
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { BudgetExceeded } from "../kernel/budget.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { BudgetExceeded, type Spend } from "../kernel/budget.ts";
 import { LLMError } from "../kernel/llm.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
+import { diffBlock } from "../orchestrator/handoff.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import {
   type Ctx,
@@ -88,13 +89,26 @@ export interface RunWorkflowOptions {
   onFinish?: (summary: WorkflowSummary) => void;
   /** SPEC-0013 Q08: checagem barata do provedor antes da 1ª fase. */
   preflight?: () => Promise<PreflightResult>;
+  /** SPEC-0013 Q24: run de origem quando este é uma retomada (`hx resume`). */
+  resumedFrom?: string;
+  /** SPEC-0013 Q24: handoff injetado no `extraContext` da 1ª chamada de agente. */
+  resumeHandoff?: string;
+  /** SPEC-0013 Q28: avisos gravados no report (ex.: `yolo`). */
+  warnings?: string[];
+}
+
+/** SPEC-0013 Q24/Q28: o summary carrega a origem da retomada e os avisos do run. */
+export interface RunWorkflowSummary extends WorkflowSummary {
+  resumedFrom?: string;
+  warnings?: string[];
 }
 
 export async function runWorkflow(
   workflow: Workflow,
-  ctx: Ctx,
+  ctxIn: Ctx,
   options: RunWorkflowOptions,
-): Promise<WorkflowSummary> {
+): Promise<RunWorkflowSummary> {
+  let ctx = ctxIn;
   validateInput(ctx.input, workflow.input);
   for (const name of workflow.profiles ?? []) {
     if (!options.profiles[name])
@@ -106,12 +120,20 @@ export async function runWorkflow(
     else {
       writeFileSync(
         join(ctx.runDir, "state.json"),
-        JSON.stringify({ ...ctx.state, spend: ctx.spend.toJSON() }, null, 2),
+        JSON.stringify(
+          {
+            ...ctx.state,
+            ...(options.resumedFrom ? { resumedFrom: options.resumedFrom } : {}),
+            spend: ctx.spend.toJSON(),
+          },
+          null,
+          2,
+        ),
         "utf8",
       );
     }
   };
-  const finish = (outcome: string, failureClass?: FailureClass): WorkflowSummary => {
+  const finish = (outcome: string, failureClass?: FailureClass): RunWorkflowSummary => {
     const cls = failureClass ?? failureClassOf(outcome);
     const data = ctx.state.data;
     const reviewStatus =
@@ -120,7 +142,7 @@ export async function runWorkflow(
         : data.reviewEnabled === false
           ? "disabled"
           : undefined;
-    const summary: WorkflowSummary = {
+    const summary: RunWorkflowSummary = {
       runId: ctx.state.runId,
       workflow: workflow.name,
       outcome,
@@ -130,12 +152,34 @@ export async function runWorkflow(
       artifacts: { ...ctx.state.artifacts },
       ...(cls ? { failureClass: cls } : {}),
       ...(reviewStatus ? { review: { status: reviewStatus } } : {}),
+      ...(options.resumedFrom ? { resumedFrom: options.resumedFrom } : {}),
+      ...(options.warnings?.length ? { warnings: [...options.warnings] } : {}),
     };
     writeFileSync(join(ctx.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     ctx.log.emit("workflow_end", { ...summary });
     options.onFinish?.(summary);
     return summary;
   };
+
+  // SPEC-0013 Q24: na retomada, a 1ª chamada de agente recebe o handoff somado ao
+  // contexto que ela receberia (o `extraContext` explícito ou `state.data.context`).
+  let pendingHandoff = options.resumeHandoff;
+  const baseAgent = ctx.agent;
+  if (pendingHandoff) {
+    ctx = {
+      ...ctx,
+      agent: (profile, task, opts = {}) => {
+        const handoff = pendingHandoff;
+        if (!handoff) return baseAgent(profile, task, opts);
+        pendingHandoff = undefined;
+        const context = opts.extraContext ?? ctx.state.data.context;
+        const extraContext = [typeof context === "string" ? context : "", handoff]
+          .filter(Boolean)
+          .join("\n\n");
+        return baseAgent(profile, task, { ...opts, extraContext });
+      },
+    };
+  }
 
   options.onStart?.();
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
@@ -199,4 +243,90 @@ export async function runWorkflow(
       checkpoint();
     }
   }
+}
+
+// ---------- SPEC-0013 Q24: retomada por fase ----------
+
+const TERMINAL = new Set(["DONE", "FAIL"]);
+
+/** Estado salvo de um run interrompido: o `state.json` e o spend acumulado. */
+export interface ResumeState {
+  state: RunState;
+  spend: Record<string, unknown>;
+}
+
+/**
+ * Lê `state.json` de `runDir`. Recusa run concluído (fase terminal ou report
+ * `completed`). A retomada é na fronteira de fase: nada do log é reexecutado (D4).
+ */
+export function loadResumeState(runDir: string): ResumeState {
+  const path = join(runDir, "state.json");
+  if (!existsSync(path)) throw new Error(`run sem state.json: ${runDir}`);
+  const raw = JSON.parse(readFileSync(path, "utf8")) as RunState & {
+    spend?: Record<string, unknown>;
+    resumedFrom?: string;
+  };
+  const reportPath = join(runDir, "report.json");
+  const outcome = existsSync(reportPath)
+    ? (JSON.parse(readFileSync(reportPath, "utf8")) as { outcome?: unknown }).outcome
+    : undefined;
+  if (TERMINAL.has(raw.phase) || outcome === "completed") {
+    throw new Error(`run ${raw.runId} já concluído (fase ${raw.phase}); resume recusado`);
+  }
+  const { spend, resumedFrom: _origin, ...state } = raw;
+  return { state: { ...state, data: { ...(state.data ?? {}) } }, spend: spend ?? {} };
+}
+
+function num(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+/** Soma o spend do run de origem ao `Spend` do run retomado. */
+export function seedSpend(spend: Spend, prior: Record<string, unknown>): void {
+  spend.usd += num(prior.usd);
+  spend.usdEquivalent += num(prior.usdEquivalent);
+  spend.inputTokens += num(prior.inputTokens);
+  spend.outputTokens += num(prior.outputTokens);
+  spend.cachedInputTokens += num(prior.tokensCached);
+  spend.llmCalls += num(prior.llmCalls);
+  spend.toolCalls += num(prior.toolCalls);
+  spend.correctionLoops += num(prior.correctionLoops);
+  spend.escalations += num(prior.escalations);
+  if (prior.usdKnown === false) spend.usdKnown = false;
+  const subs = prior.subscriptionCalls;
+  if (subs && typeof subs === "object") {
+    for (const [provider, count] of Object.entries(subs))
+      spend.bumpSubscription(provider, num(count));
+  }
+}
+
+/** Bloco de handoff da retomada: origem, fase e o diff atual (Q22). */
+export async function resumeHandoff(sh: Ctx["sh"], origin: string, phase: string): Promise<string> {
+  const diff = await diffBlock(sh);
+  const head = `## Retomada do run ${origin}\nO run anterior foi interrompido na fase ${phase}. Ela recomeça do início: o repositório já contém o trabalho abaixo; continue a partir dele em vez de refazê-lo.`;
+  return diff ? `${head}\n\n${diff}` : head;
+}
+
+/**
+ * Retoma `saved` no início da fase gravada, com novo runId (o de `ctx.runDir`),
+ * handoff na 1ª chamada de agente e spend somado. Resultado de tool sem registro
+ * não é reexecutado: a fase recomeça do zero sobre o estado atual do repositório.
+ */
+export async function resumeWorkflow(
+  workflow: Workflow,
+  ctx: Omit<Ctx, "state">,
+  saved: ResumeState,
+  options: RunWorkflowOptions,
+  runId = basename(ctx.runDir),
+): Promise<RunWorkflowSummary> {
+  const origin = saved.state.runId;
+  const state: RunState = { ...saved.state, runId };
+  seedSpend(ctx.spend, saved.spend);
+  const handoff = await resumeHandoff(ctx.sh, origin, state.phase);
+  ctx.log.emit("workflow_resume", { runId, resumedFrom: origin, phase: state.phase });
+  return runWorkflow(
+    workflow,
+    { ...ctx, state },
+    { ...options, resumedFrom: origin, resumeHandoff: handoff },
+  );
 }

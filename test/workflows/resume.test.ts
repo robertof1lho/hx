@@ -1,0 +1,142 @@
+// SPEC-0013 Q24: retomada por fase com handoff (hx resume <runId>).
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../../src/config.ts";
+import { HookRegistry } from "../../src/hooks/registry.ts";
+import { Spend } from "../../src/kernel/budget.ts";
+import { EventLog } from "../../src/kernel/events.ts";
+import { LLMError } from "../../src/kernel/llm.ts";
+import { ToolRegistry } from "../../src/tools/registry.ts";
+import {
+  createRunState,
+  loadResumeState,
+  resumeWorkflow,
+  runWorkflow,
+} from "../../src/workflows/runner.ts";
+import type { Ctx, Workflow } from "../../src/workflows/types.ts";
+
+const schema = {
+  type: "object",
+  required: ["task"],
+  properties: { task: { type: "string" } },
+  additionalProperties: false,
+};
+
+type Call = { task: string; extra?: string };
+
+async function baseCtx(root: string, runId: string, calls: Call[], failAt = 0) {
+  const runDir = join(root, ".hx", "runs", runId);
+  mkdirSync(runDir, { recursive: true });
+  const cfg = await loadConfig(root);
+  const spend = new Spend();
+  let n = 0;
+  const ctx: Omit<Ctx, "state"> = {
+    cfg,
+    input: { task: "x" },
+    log: new EventLog(runDir),
+    spend,
+    budget: cfg.budget,
+    hooks: new HookRegistry(),
+    registry: new ToolRegistry(),
+    runDir,
+    agent: async (_p, task, opts = {}) => {
+      n += 1;
+      spend.addLlm({ costUsd: 0.01, inputTokens: 10, outputTokens: 5 });
+      if (n === failAt) throw new LLMError("503 do proxy", 503);
+      calls.push({
+        task,
+        ...(opts.extraContext !== undefined ? { extra: opts.extraContext } : {}),
+      });
+      return { ok: true, output: "", iterations: n, reason: "completed" };
+    },
+    worker: async () => ({ ok: true, output: "", iterations: 0, reason: "completed" }),
+    gates: async () => {
+      throw new Error("não esperado");
+    },
+    sh: async (cmd) =>
+      cmd.includes("--stat")
+        ? { exitCode: 0, stdout: " src/a.ts | 2 +-", stderr: "" }
+        : { exitCode: 0, stdout: "diff --git a/src/a.ts b/src/a.ts", stderr: "" },
+  };
+  return ctx;
+}
+
+// PLAN (1 chamada) → IMPLEMENT (2 chamadas) → DONE
+function workflow(): Workflow {
+  return {
+    name: "resumable",
+    describe: "PLAN → IMPLEMENT",
+    input: schema,
+    initial: "PLAN",
+    phases: {
+      PLAN: {
+        async run(ctx) {
+          await ctx.agent("planner", "planeje");
+          return { ok: true };
+        },
+        next: () => "IMPLEMENT",
+      },
+      IMPLEMENT: {
+        async run(ctx) {
+          await ctx.agent("main", "implemente");
+          await ctx.agent("main", "termine");
+          return { ok: true };
+        },
+        next: () => "DONE",
+      },
+    },
+  };
+}
+
+async function interrupted() {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-"));
+  const base = await baseCtx(root, "r1", [], 3); // LLMError na iteração 3 (dentro de IMPLEMENT)
+  const ctx: Ctx = { ...base, state: createRunState("r1", "PLAN") };
+  const summary = await runWorkflow(workflow(), ctx, { profiles: {} });
+  return { root, ctx, summary };
+}
+
+test("Q24.1: run interrompido em IMPLEMENT retoma em IMPLEMENT com handoff", async () => {
+  const { root, ctx, summary } = await interrupted();
+  expect(summary.outcome).toBe("halted_llm_error");
+  const saved = loadResumeState(ctx.runDir);
+  expect(saved.state.phase).toBe("IMPLEMENT");
+
+  const calls: Call[] = [];
+  const base = await baseCtx(root, "r2", calls);
+  const resumed = await resumeWorkflow(workflow(), base, saved, { profiles: {} });
+  expect(resumed.outcome).toBe("completed");
+  // reabre no INÍCIO da fase gravada: PLAN não roda de novo; IMPLEMENT roda inteira
+  expect(calls.map((c) => c.task)).toEqual(["implemente", "termine"]);
+  // só a 1ª chamada recebe o handoff
+  expect(calls[0]?.extra).toContain("Retomada do run r1");
+  expect(calls[0]?.extra).toContain("fase IMPLEMENT");
+  expect(calls[0]?.extra).toContain("src/a.ts | 2 +-");
+  expect(calls[1]?.extra).toBeUndefined();
+});
+
+test("Q24.2: run concluído recusa resume", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-"));
+  const base = await baseCtx(root, "r1", []);
+  const ctx: Ctx = { ...base, state: createRunState("r1", "PLAN") };
+  const summary = await runWorkflow(workflow(), ctx, { profiles: {} });
+  expect(summary.outcome).toBe("completed");
+  expect(() => loadResumeState(ctx.runDir)).toThrow(/concluído/);
+});
+
+test("Q24.3: report.json retomado aponta resumedFrom e soma o spend", async () => {
+  const { root, ctx } = await interrupted();
+  const saved = loadResumeState(ctx.runDir);
+  expect(saved.spend.llmCalls).toBe(3);
+  const base = await baseCtx(root, "r2", []);
+  await resumeWorkflow(workflow(), base, saved, { profiles: {} });
+  const report = JSON.parse(readFileSync(join(base.runDir, "report.json"), "utf8"));
+  expect(report.resumedFrom).toBe("r1");
+  expect(report.spend.llmCalls).toBe(5);
+  expect(report.spend.tokens).toBe(75);
+  const state = JSON.parse(readFileSync(join(base.runDir, "state.json"), "utf8"));
+  expect(state.runId).toBe("r2");
+  expect(state.resumedFrom).toBe("r1");
+});
