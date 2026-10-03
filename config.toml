@@ -70,7 +70,7 @@ warn_tokens = 180000
 max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }
 
 [tools]
-allow_commands = ["bun test", "bun x tsc", "bun x biome",
+allow_commands = ["bun test", "bun x tsc", "bun x biome", "bun src/cli.ts wiki",
                   "git status", "git diff", "git add", "ls", "cat"]
 
 [validation]
@@ -89,6 +89,11 @@ cmd  = "bun x biome check src test"
 [[validation.gates]]
 name = "testes"
 cmd  = "bun test"
+
+# Wiki de conhecimento (ADR-0019): só erros reprovam; avisos são a fila de manutenção.
+[[validation.gates]]
+name = "wiki"
+cmd  = "bun src/cli.ts wiki lint"
 
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
 # input_tokens da última chamada ultrapassa o teto abaixo.

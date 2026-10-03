@@ -7,7 +7,8 @@
     "hx": "src/cli.ts"
   },
   "scripts": {
-    "check": "bun test && tsc --noEmit && biome check src test",
+    "check": "bun test && tsc --noEmit && biome check src test && bun src/cli.ts wiki lint",
+    "wiki": "bun src/cli.ts wiki",
     "lint": "biome check src test",
     "fmt": "biome format --write src test",
     "build": "bun build:bundle && bun build:sign",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
+// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd>
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
@@ -13,6 +13,7 @@ import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { showVersion } from "./version.ts";
+import { runWikiCommand } from "./wiki/command.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
 
 const args = process.argv.slice(2);
@@ -90,6 +91,9 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "wiki") {
+  // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
+  process.exit(runWikiCommand(rest, root));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {

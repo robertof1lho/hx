@@ -9,16 +9,19 @@ boundary, public contract format, structural dependency. A decision reversible i
 afternoon does not become an ADR — it becomes a note.
 
 ## Procedure
-1. Find the next number: `find_files` on `docs/adr/*.md`.
-2. Create `docs/adr/ADR-NNNN-title-in-kebab-case.md` with the template below.
+1. Create it with `hx wiki new adr "<title>"`: it numbers the file, fills the template
+   below, updates `docs/index.md` and logs it. Do not hand-number.
+2. Fill the sections; keep the header bullets (`Status`, `Data`) — `hx wiki lint` checks them.
 3. Reference the ADR in the task's final summary.
+4. If it replaces an earlier ADR, add `- **Supersede:** ADR-XXXX` and mark the old one
+   `substituído por ADR-NNNN` (see the `wiki` skill).
 
 ## Template
 ```markdown
 # ADR-NNNN: <title>
 
-- **Status:** proposed | accepted | superseded by ADR-XXXX
-- **Date:** YYYY-MM-DD
+- **Status:** proposta | aceito | substituído por ADR-XXXX
+- **Data:** YYYY-MM-DD
 
 ## Context
 What forces the decision. Facts and constraints, not opinions.

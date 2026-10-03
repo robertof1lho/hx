@@ -1,0 +1,63 @@
+# Índice da wiki
+
+<!-- Gerado por `hx wiki index`. Não edite à mão: o lint compara este texto. -->
+
+Antes de criar uma página, procure aqui. Esquema e convenções: [WIKI.md](WIKI.md).
+Histórico de operações: [log.md](log.md).
+
+## ADRs
+
+| ID | Título | Status |
+|---|---|---|
+| [ADR-0001](adr/ADR-0001-um-unico-loop-de-agente.md) | Um único loop de agente, com perfis como dados | aceito |
+| [ADR-0002](adr/ADR-0002-skills-com-divulgacao-progressiva.md) | Skills como arquivos com divulgação progressiva | aceito |
+| [ADR-0003](adr/ADR-0003-orquestrador-deterministico.md) | O orquestrador é código determinístico | aceito |
+| [ADR-0004](adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md) | Claude por assinatura é um agente, não um modelo | aceito |
+| [ADR-0005](adr/ADR-0005-skills-importadas-eager-vs-lazy.md) | Skills importadas de terceiros, e a distinção eager/lazy | aceito |
+| [ADR-0006](adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md) | Modo agêntico — o orquestrador é o próprio modelo | aceito |
+| [ADR-0007](adr/ADR-0007-compactacao-de-contexto.md) | Compactação de contexto | aceito |
+| [ADR-0008](adr/ADR-0008-hooks-interceptivos.md) | Hooks interceptivos | aceito |
+| [ADR-0009](adr/ADR-0009-abstracao-de-operacoes.md) | Abstração de operações (local/SSH/container) | aceito |
+| [ADR-0010](adr/ADR-0010-cliproxy-no-lugar-do-litellm.md) | CLIProxyAPI no lugar do litellm | aceito |
+| [ADR-0011](adr/ADR-0011-observabilidade-via-langfuse.md) | Observabilidade de uso dos modelos via Langfuse self-hosted | aceito |
+| [ADR-0012](adr/ADR-0012-modo-interativo-tui.md) | Modo interativo (TUI de terminal) | substituído por SPEC-0005 (Bun é async-nativo; a decisão threads-vs-asyncio deixou de existir) |
+| [ADR-0013](adr/ADR-0013-reviewer-via-cliproxy-nao-claude-p.md) | Reviewer via CLIProxy (Claude como modelo), não `claude -p` | aceito |
+| [ADR-0014](adr/ADR-0014-worktree-dedicado-por-funcionalidade.md) | Funcionalidades e subagentes rodam em worktree git dedicado | aceito |
+| [ADR-0015](adr/ADR-0015-reescrita-typescript.md) | Reescrita em TypeScript (runtime Bun) | aceito — concluído em 2026-09-05 (SPEC-0005..0009 implementadas) |
+| [ADR-0016](adr/ADR-0016-workers-com-capacidades-declarativas.md) | Workers com capacidades declarativas | aceito |
+| [ADR-0017](adr/ADR-0017-contrato-de-design-web-declarativo.md) | Contrato de design web declarativo | aceito |
+| [ADR-0018](adr/ADR-0018-hx-como-executavel-portatil.md) | HX como executável portável com auto-atualização | aceito — 2026-10-01: `v0.1.0-rc1` publicada pelo `release.yml` (4 binários + `hx-harness-v0.1.0-rc1.tar.gz` + CHECKSUMS) e instalada de verdade por `hx init`. Pendente: publicar NPM/Homebrew (só em release estável; exige o secret `NPM_TOKEN` e push no tap) |
+| [ADR-0019](adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md) | LLM wiki como camada de conhecimento do projeto | aceito |
+
+## SPECs
+
+| ID | Título | Status |
+|---|---|---|
+| [SPEC-0001](spec/SPEC-0001-fiacao-inicial.md) | Fiação inicial do harness `hx` | implementado (fase 1) |
+| [SPEC-0002](spec/SPEC-0002-cliproxy-e-observabilidade.md) | CLIProxy no lugar do litellm, e observabilidade via Langfuse | implementada (merge `faa50da`) e validada contra modelo real em 2026-08-31. |
+| [SPEC-0003](spec/SPEC-0003-modo-interativo-tui.md) | Modo interativo: TUI de terminal estilo Claude Code | implementada (plano `docs/superpowers/plans/2026-09-01-spec-0003-tui.md`). |
+| [SPEC-0004](spec/SPEC-0004-higiene-de-contexto-e-feedback-barato.md) | Higiene de contexto e feedback barato | implementada em 2026-10-01 (adaptada ao TS): D1–D6 na T3a, D7–D9/D11 na T3b + fechamento, D10/D12 na T5; lint por `biome` no lugar do `ruff` |
+| [SPEC-0005](spec/SPEC-0005-reescrita-typescript-fase-1.md) | Reescrita em TypeScript, Fase 1: núcleo e orquestrador determinístico | implementada |
+| [SPEC-0006](spec/SPEC-0006-reescrita-typescript-fase-2.md) | Reescrita em TypeScript, Fase 2: observabilidade e avisos de orçamento | implementada |
+| [SPEC-0007](spec/SPEC-0007-reescrita-typescript-fase-3.md) | Reescrita em TypeScript, Fase 3: hooks, operations remotas e modo agêntico | implementada |
+| [SPEC-0008](spec/SPEC-0008-reescrita-typescript-fase-4.md) | Reescrita em TypeScript, Fase 4: TUI interativa (React Ink) | implementada (branch ts-fase-4) |
+| [SPEC-0009](spec/SPEC-0009-reescrita-typescript-fase-5.md) | Reescrita em TypeScript, Fase 5: compactação de contexto | implementada |
+| [SPEC-0010](spec/SPEC-0010-pilha-cc-hx-observabilidade.md) | Pilha CC + hx: o harness como motor de workflows delegáveis | implementada — 6a–6d mergeadas (PRs #3–#9; 6d em `09a277f`); status corrigido em 2026-10-01 |
+| [SPEC-0011](spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md) | Fase 7: workers declarativos e delegação segura | implementada (2026-10-01) — critérios F28–F37 cobertos em `test/workers/acceptance.test.ts` e testes vizinhos |
+| [SPEC-0012](spec/SPEC-0012-contrato-de-design-web.md) | Fase 8a: contrato de design web declarativo | implementada (8a.1–8a.3; 8a.4 pendente) |
+| [SPEC-0013](spec/SPEC-0013-veracidade-medicao-e-robustez.md) | Fase 9: veracidade, medição e robustez do harness | proposta (2026-10-03) — nenhum item implementado |
+
+## Pesquisas
+
+| ID | Título | Status |
+|---|---|---|
+| [RESEARCH-0001](research/RESEARCH-0001-gemini-student-como-backend.md) | Usar a cota Gemini de estudante como backend de modelo | concluída |
+| [RESEARCH-0002](research/RESEARCH-0002-linguagem-da-tui.md) | Vale fazer a TUI da SPEC-0003 em C/C++ (ou outra linguagem de baixo nível)? | concluída |
+| [RESEARCH-0003](research/RESEARCH-0003-arquitetura-decode-vs-hx.md) | Arquitetura de referência do curso Decode vs. o `hx` de hoje | concluída |
+
+## Outros
+
+| ID | Título | Status |
+|---|---|---|
+| [docs/research — deliberações e pesquisas](research/README.md) | docs/research — deliberações e pesquisas | — |
+| [Lacunas conhecidas — roadmap de curto e longo prazo](spec/ROADMAP-lacunas-conhecidas.md) | Lacunas conhecidas — roadmap de curto e longo prazo | — |

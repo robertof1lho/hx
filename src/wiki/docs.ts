@@ -1,0 +1,126 @@
+// Modelo de documentos da wiki (ADR-0019). Lê `docs/` sem dependência de YAML e aceita
+// dois formatos: o cabeçalho em bullets (`- **Status:** …`) das ADRs/SPECs/pesquisas
+// existentes e o frontmatter `chave: valor` das páginas novas (conceitos e fontes brutas).
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { parseFrontmatter } from "../skills/frontmatter.ts";
+
+export const WIKI_DIR = "docs";
+
+export type DocKind = "adr" | "spec" | "research" | "concept" | "raw" | "plan" | "debt" | "other";
+
+export interface WikiDoc {
+  /** Caminho relativo à raiz do projeto, com "/" como separador. */
+  path: string;
+  kind: DocKind;
+  /** `ADR-0017`, `SPEC-0013`, `RESEARCH-0003`; null para conceitos, fontes e demais. */
+  id: string | null;
+  title: string | null;
+  /** Texto livre do status, como escrito. */
+  status: string | null;
+  /** Primeira palavra do status, minúscula e sem acento (`substituido`). */
+  statusKey: string | null;
+  /** Primeira data ISO do status de data/atualização (`yyyy-mm-dd`). */
+  date: string | null;
+  /** Frontmatter (vazio nos docs legados). */
+  meta: Record<string, string>;
+  /** Cabeçalho em bullets, com a chave em minúscula e sem acento. */
+  fields: Record<string, string>;
+  /** Corpo sem frontmatter. */
+  body: string;
+  lineCount: number;
+}
+
+const ISO_DATE = /\d{4}-\d{2}-\d{2}/;
+const ID_FROM_FILE = /^(ADR|SPEC|RESEARCH)-(\d{4})(?=-|\.md$)/;
+const BULLET = /^- \*\*([^:*]+):\*\*\s*(.*)$/;
+
+// Arquivos da raiz da wiki que são infraestrutura, não conhecimento.
+const RESERVED = new Set(["docs/index.md", "docs/log.md", "docs/WIKI.md"]);
+
+function fold(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+export function statusKey(status: string | null): string | null {
+  if (!status) return null;
+  return fold(status).match(/^[a-z]+/)?.[0] ?? null;
+}
+
+// ADR/SPEC/pesquisa são só os arquivos com ID no nome; README e ROADMAP nessas pastas são "other".
+function kindOf(path: string, hasId: boolean): DocKind {
+  if (hasId && path.startsWith("docs/adr/")) return "adr";
+  if (hasId && path.startsWith("docs/spec/")) return "spec";
+  if (hasId && path.startsWith("docs/research/")) return "research";
+  if (path.startsWith("docs/concepts/")) return "concept";
+  if (path.startsWith("docs/raw/")) return "raw";
+  if (path.startsWith("docs/superpowers/")) return "plan";
+  if (path.startsWith("docs/debts/")) return "debt";
+  return "other";
+}
+
+function walk(dir: string, rel: string, out: string[]): void {
+  for (const entry of readdirSync(join(dir, rel), { withFileTypes: true })) {
+    const childRel = `${rel}/${entry.name}`;
+    if (entry.isDirectory()) {
+      if (childRel === "docs/templates") continue;
+      walk(dir, childRel, out);
+    } else if (entry.name.endsWith(".md") && !RESERVED.has(childRel)) {
+      out.push(childRel);
+    }
+  }
+}
+
+/** Cabeçalho em bullets: só as linhas antes da primeira seção `## `. */
+function parseBulletHeader(body: string): Record<string, string> {
+  const fields: Record<string, string> = {};
+  let current: string | null = null;
+  for (const line of body.split("\n")) {
+    if (line.startsWith("## ")) break;
+    const m = BULLET.exec(line);
+    if (m?.[1] !== undefined) {
+      current = fold(m[1]);
+      fields[current] = (m[2] ?? "").trim();
+    } else if (current !== null && /^\s+\S/.test(line)) {
+      fields[current] = `${fields[current] ?? ""} ${line.trim()}`.trim();
+    } else if (line.trim() !== "" && !line.startsWith("#")) {
+      current = null;
+    }
+  }
+  return fields;
+}
+
+export function parseDoc(root: string, path: string): WikiDoc {
+  const text = readFileSync(join(root, path), "utf-8");
+  const { meta, body } = parseFrontmatter(text);
+  const fields = parseBulletHeader(body);
+  const file = path.split("/").pop() ?? path;
+  const idMatch = ID_FROM_FILE.exec(file);
+  const kind = kindOf(path, idMatch !== null);
+  const status = meta.status ?? fields.status ?? null;
+  const dateText = meta.updated ?? meta.created ?? fields.data ?? meta.ingested ?? null;
+  return {
+    path,
+    kind,
+    id: idMatch ? `${idMatch[1]}-${idMatch[2]}` : null,
+    title: /^# (.+)$/m.exec(body)?.[1]?.trim() ?? meta.title ?? null,
+    status,
+    statusKey: statusKey(status),
+    date: dateText ? (ISO_DATE.exec(dateText)?.[0] ?? null) : null,
+    meta,
+    fields,
+    body,
+    lineCount: text.split("\n").length,
+  };
+}
+
+/** Todos os documentos de conhecimento em `docs/`, ordenados por caminho. */
+export function loadDocs(root: string): WikiDoc[] {
+  const paths: string[] = [];
+  try {
+    walk(root, WIKI_DIR, paths);
+  } catch {
+    return [];
+  }
+  return paths.sort().map((p) => parseDoc(root, p));
+}

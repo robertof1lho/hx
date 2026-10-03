@@ -11,6 +11,7 @@ import { loadProfiles } from "../src/subagents/profiles.ts";
 test("perfis do repo: main trata Critérios como pronto; reviewer julga contra eles", () => {
   const p = loadProfiles(join(import.meta.dir, "..", ".ai", "agents"));
   expect(Object.keys(p).sort()).toEqual([
+    "curator",
     "implementer",
     "main",
     "manager",

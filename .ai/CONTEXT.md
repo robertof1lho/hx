@@ -16,6 +16,20 @@ frontmatter) — necessário para `runtime=claude_agent`, que não tem o tool `s
 Lazy: só o nome+descrição entra no catálogo; o corpo é lido sob demanda via
 `skill_open`. Ver ADR-0002 e ADR-0005.
 
+## Wiki
+`docs/` tratado como base de conhecimento compilada e mantida por agentes (padrão "LLM
+wiki"): fontes brutas imutáveis em `docs/raw/`, páginas compiladas, e o esquema
+`docs/WIKI.md`. Não é uma pasta de anotações soltas: tem índice e log gerados e um lint
+determinístico (`hx wiki lint`). Ver ADR-0019.
+
+## Fonte bruta
+Texto de origem externa gravado por `hx wiki ingest` em `docs/raw/` com `sha256`. Nunca é
+editado; correção vai na página compilada que o cita.
+
+## Curador
+O perfil `curator` (`.ai/agents/curator.md`): único escritor de `docs/`. Outros perfis
+propõem; ele grava. O gate humano é a revisão do PR.
+
 ## Cota vs. dólar
 Dois orçamentos com naturezas diferentes: `max_usd` (caminho LiteLLM, você paga por
 token) e `max_subscription_calls` (caminho `claude -p` sobre assinatura, você gasta
