@@ -14,6 +14,15 @@ export interface AgentProfile {
   maxIterations: number;
   runtime: string; // "model" (nosso loop) | "claude_agent" | "claude_api"
   eagerSkills: string[]; // contraste com catálogo lazy
+  /** SPEC-0013 Q17.3: só encerra chamando `complete_task{summary}`. */
+  requireCompletion?: boolean;
+  /** SPEC-0013 Q16: limiares do detector de repetição (default em repetition.ts). */
+  repetition?: { warnAfter: number; stopAfter: number };
+}
+
+function intOr(value: string | undefined, fallback: number): number {
+  const n = Number.parseInt(value ?? "", 10);
+  return Number.isNaN(n) ? fallback : n;
 }
 
 function splitList(value: string | undefined): string[] {
@@ -39,6 +48,15 @@ function fromFile(path: string): AgentProfile {
     maxIterations: Number.isNaN(maxIterations) ? 25 : maxIterations,
     runtime: meta.runtime ?? "model",
     eagerSkills: splitList(meta.eager_skills),
+    requireCompletion: meta.require_completion === "true",
+    ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined
+      ? {
+          repetition: {
+            warnAfter: intOr(meta.repetition_warn, 3),
+            stopAfter: intOr(meta.repetition_stop, 5),
+          },
+        }
+      : {}),
   };
 }
 

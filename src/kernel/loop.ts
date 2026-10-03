@@ -22,8 +22,53 @@ import {
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
 import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
+import { DEFAULT_REPETITION, RepetitionDetector, repetitionWarning } from "./repetition.ts";
 
 export type CancelLike = { readonly aborted: boolean };
+
+/**
+ * SPEC-0013 Q20: contexto que o loop repassa a `ToolRegistry.call` (terceiro
+ * argumento, contrato de W3-T4). `deadline` em epoch ms.
+ */
+export interface ToolCallContext {
+  signal?: AbortSignal;
+  deadline?: number;
+}
+type CallWithContext = (
+  name: string,
+  args: string | Record<string, unknown>,
+  ctx?: ToolCallContext,
+) => Promise<string>;
+
+/** SPEC-0013 Q17: `finishReason` vem de W3-T2 (`LLMReply`); lido aqui como opcional. */
+type ReplyWithFinish = LLMReply & { finishReason?: string | null };
+
+/** Q17.2: truncamentos seguidos tolerados antes de encerrar com `truncated`. */
+const MAX_TRUNCATIONS = 3;
+const TRUNCATED_RESULT =
+  "ERRO: resposta cortada (finish_reason=length) antes de terminar a chamada; nada foi executado. Reenvie em partes menores.";
+const COMPLETE_TASK = "complete_task";
+const COMPLETE_TASK_SCHEMA = {
+  type: "function",
+  function: {
+    name: COMPLETE_TASK,
+    description: "Encerra a tarefa. Obrigatório para terminar: resuma o que foi feito.",
+    parameters: {
+      type: "object",
+      properties: { summary: { type: "string", description: "resumo do que foi feito" } },
+      required: ["summary"],
+    },
+  },
+};
+const COMPLETION_NUDGE =
+  "[conclusão] Este agente só encerra chamando complete_task{summary}. Se terminou, chame-a com o resumo; senão, continue.";
+
+/** Desfecho de um turno de tools que encerra o agente (Q16/Q17/Q20). */
+interface TurnStop {
+  reason: string;
+  output: string;
+  ok: boolean;
+}
 export type SteeringLike = { drain(): string[] };
 
 export interface AgentResult {
@@ -137,6 +182,9 @@ export class AgentLoop {
   /** Leituras executadas seguidas desde a última escrita (limite de exploração). */
   readStreak = 0;
   private nudged = false;
+  readonly signal?: AbortSignal;
+  readonly deadline?: number;
+  private repetition = new RepetitionDetector();
 
   constructor(
     llm: AgentLike,
@@ -152,6 +200,10 @@ export class AgentLoop {
       compaction?: CompactionConfig;
       /** Id da sessão interativa — vai no TraceContext de cada chamada. */
       sessionId?: string;
+      /** Q20: sinal repassado às tools; default = `cancel` quando ele é um AbortSignal. */
+      signal?: AbortSignal;
+      /** Q20: prazo absoluto (epoch ms); default = derivado de `budget.maxWallSeconds`. */
+      deadline?: number;
     } = {},
   ) {
     this.llm = llm;
@@ -165,6 +217,22 @@ export class AgentLoop {
     this.steering = opts.steering;
     this.compaction = opts.compaction ?? DEFAULT_COMPACTION;
     this.sessionId = opts.sessionId;
+    this.signal = opts.signal ?? (opts.cancel instanceof AbortSignal ? opts.cancel : undefined);
+    this.deadline = opts.deadline;
+  }
+
+  /** Q20: prazo efetivo — o dado, ou o que resta de `maxWallSeconds`. */
+  private effectiveDeadline(): number | undefined {
+    if (this.deadline !== undefined) return this.deadline;
+    const wall = this.budget.maxWallSeconds;
+    if (wall > 0) return Date.now() + (wall - this.spend.elapsedSeconds) * 1000;
+    return undefined;
+  }
+
+  private settle(agent: string, res: AgentResult): AgentResult {
+    if (res.ok) this.hooks.notify(AGENT_DONE, res, { agent });
+    this.hooks.notify(AGENT_SETTLED, res, { agent });
+    return res;
   }
 
   async run(
@@ -181,11 +249,15 @@ export class AgentLoop {
     this.mutated = false;
     this.readStreak = 0;
     this.nudged = false;
+    this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
+    let truncations = 0;
+    const requireCompletion = profile.requireCompletion === true;
     // Agente sem nenhuma ferramenta de escrita (reviewer, researcher) só lê por
     // definição — o limite de exploração não se aplica a ele.
     const canWrite = tools.names().some((n) => tools.get(n)?.mutates === true);
     let lastInputTokens = 0;
-    const schemas = tools.schemas();
+    const schemas: unknown[] = tools.schemas();
+    if (requireCompletion && !tools.get(COMPLETE_TASK)) schemas.push(COMPLETE_TASK_SCHEMA);
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
     const warned = new Set<string>();
     this.log.emit("agent_start", {
@@ -269,6 +341,14 @@ export class AgentLoop {
         }
       }
 
+      // Q18: orçamento visível a partir de 50% — anexado ao FIM (prefixo intacto).
+      if (2 * i >= profile.maxIterations) {
+        messages.push({
+          role: "user",
+          content: `<budget>${i}/${profile.maxIterations} iterações</budget>`,
+        });
+      }
+
       messages = this.hooks.runFilter(BEFORE_LLM_CALL, messages, {
         agent: profile.name,
         depth: this.depth,
@@ -343,6 +423,49 @@ export class AgentLoop {
         ...payloadFields(messages, rep.content),
       });
 
+      const finishReason = (rep as ReplyWithFinish).finishReason ?? null;
+      if (finishReason === "length") {
+        // Q17.2: turno cortado — nenhuma tool executa; cada uma recebe erro sintético.
+        truncations += 1;
+        this.log.emit("tool_call_truncated", {
+          agent: profile.name,
+          iteration: i,
+          tools: rep.toolCalls.map((c) => c.name),
+        });
+        if (rep.toolCalls.length > 0) {
+          messages.push(assistantTurn(rep));
+          for (const c of rep.toolCalls) {
+            messages.push({
+              role: "tool",
+              tool_call_id: c.id,
+              name: c.name,
+              content: TRUNCATED_RESULT,
+            });
+          }
+        } else {
+          messages.push({ role: "assistant", content: rep.content ?? "" });
+          messages.push({ role: "user", content: TRUNCATED_RESULT });
+        }
+        if (truncations >= MAX_TRUNCATIONS) {
+          return this.settle(profile.name, {
+            ok: false,
+            output: `resposta cortada ${truncations} vezes seguidas (finish_reason=length)`,
+            iterations: i,
+            reason: "truncated",
+          });
+        }
+        continue;
+      }
+      truncations = 0;
+
+      if (rep.toolCalls.length === 0 && requireCompletion) {
+        // Q17.3: perfil exige complete_task — texto sem tool não encerra.
+        messages.push({ role: "assistant", content: rep.content ?? "" });
+        messages.push({ role: "user", content: COMPLETION_NUDGE });
+        this.log.emit("completion_nudge", { agent: profile.name, iteration: i });
+        continue;
+      }
+
       if (rep.toolCalls.length === 0) {
         this.log.emit("agent_done", { agent: profile.name, iterations: i });
         const res: AgentResult = {
@@ -356,17 +479,10 @@ export class AgentLoop {
         return res;
       }
 
-      messages.push({
-        role: "assistant",
-        content: rep.content,
-        tool_calls: rep.toolCalls.map((c) => ({
-          id: c.id,
-          type: "function",
-          function: { name: c.name, arguments: c.arguments },
-        })),
-      });
+      messages.push(assistantTurn(rep));
+      let stop: TurnStop | null;
       try {
-        await this.runToolCalls(rep, tools, messages, profile.name);
+        stop = await this.runToolCalls(rep, tools, messages, profile.name, requireCompletion);
       } catch (error) {
         // Débito #10: o assistant com tool_calls já está no histórico; se algo
         // (hook, ferramenta) lançar antes de todos os role:"tool", fecha o turno
@@ -374,6 +490,11 @@ export class AgentLoop {
         // continueFrom) leva tool_calls órfãos e a próxima chamada dá 400.
         closePartialTurn(messages, rep, error);
         throw error;
+      }
+      if (stop) {
+        closePartialTurn(messages, rep, stop.reason);
+        if (stop.ok) this.log.emit("agent_done", { agent: profile.name, iterations: i });
+        return this.settle(profile.name, { ...stop, iterations: i });
       }
       // Limite de exploração (emenda ADR-0007). Checado depois do turno fechar
       // (todos os role:"tool" no histórico), então encerrar aqui não deixa órfão.
@@ -438,19 +559,61 @@ export class AgentLoop {
     tools: ToolRegistry,
     messages: Message[],
     agent: string,
-  ): Promise<void> {
+    requireCompletion = false,
+  ): Promise<TurnStop | null> {
+    const callTool = tools.call.bind(tools) as CallWithContext;
+    let warn: { tool: string; count: number } | null = null;
+    let completed: string | null = null;
     for (const call of rep.toolCalls) {
       let result: string;
+      // Q16: repetição idêntica consecutiva — a chamada do corte não executa.
+      const verdict = this.repetition.observe(call.name, call.arguments);
+      if (verdict === "stop") {
+        const count = this.repetition.count;
+        this.log.emit("repetition_limit", { agent, tool: call.name, count });
+        return {
+          ok: false,
+          reason: "repetition_limit",
+          output: `limite de repetição: '${call.name}' chamada ${count} vezes seguidas com os mesmos argumentos`,
+        };
+      }
+      if (verdict === "warn") warn = { tool: call.name, count: this.repetition.count };
+      if (requireCompletion && call.name === COMPLETE_TASK) {
+        // Q17.3: o loop atende complete_task; o resumo é a saída do agente.
+        const args = asArgs(safeParse(call.arguments));
+        completed = typeof args.summary === "string" ? args.summary : "";
+        messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: "ok" });
+        this.log.emit("tool_call", {
+          agent,
+          tool: call.name,
+          args: trim(call.arguments),
+          result: "ok",
+        });
+        continue;
+      }
+      const ctx: ToolCallContext = {};
+      if (this.signal) ctx.signal = this.signal;
+      const deadline = this.effectiveDeadline();
+      if (deadline !== undefined) ctx.deadline = deadline;
       // SPEC-0004 §4: os args finais vão no ctx do AFTER_TOOL_CALL (o enricher
       // de lint precisa saber QUAL arquivo foi escrito).
       let finalArgs: unknown = call.arguments;
+      let invalidJson: string | null = null;
+      let parsed: Record<string, unknown> = {};
       if (this.hooks.hasGates()) {
-        let parsed: Record<string, unknown> = {};
+        // Q19.2: JSON inválido NÃO vira `{}` diante do gate — devolve o mesmo
+        // ERRO do ToolRegistry e o gate não é chamado.
         try {
           parsed = JSON.parse(call.arguments) as Record<string, unknown>;
-        } catch {
-          parsed = {};
+        } catch (e) {
+          invalidJson = `ERRO: argumentos não são JSON válido (${String(e)})`;
         }
+      }
+      if (invalidJson !== null) {
+        this.spend.bump("toolCalls");
+        finalArgs = {};
+        result = invalidJson;
+      } else if (this.hooks.hasGates()) {
         const decision = this.hooks.checkToolCall(call.name, parsed, {
           agent,
           depth: this.depth,
@@ -482,10 +645,26 @@ export class AgentLoop {
         // paridade loop.py:175 — só conta a chamada que de fato executa
         this.spend.bump("toolCalls");
         finalArgs = decision.arguments ?? parsed;
-        result = await tools.call(call.name, decision.arguments ?? parsed);
+        result = await callTool(call.name, decision.arguments ?? parsed, ctx);
       } else {
         this.spend.bump("toolCalls");
-        result = await tools.call(call.name, call.arguments);
+        result = await callTool(call.name, call.arguments, ctx);
+      }
+      // Q20: cancelamento ou prazo durante a tool encerram o agente; o turno é
+      // fechado pelo chamador (closePartialTurn) para não deixar órfão.
+      if (this.cancel?.aborted || this.signal?.aborted) {
+        pushTool(messages, call, capToolResult(result));
+        this.log.emit("tool_aborted", { agent, tool: call.name });
+        return { ok: false, reason: "interrupted", output: "interrompido pelo usuário" };
+      }
+      if (deadline !== undefined && Date.now() >= deadline) {
+        pushTool(messages, call, capToolResult(result));
+        this.log.emit("time_limit", { agent, tool: call.name });
+        return {
+          ok: false,
+          reason: "time_limit",
+          output: "prazo do run (max_wall_seconds) estourado",
+        };
       }
       if (typeof finalArgs === "string") {
         try {
@@ -508,8 +687,38 @@ export class AgentLoop {
         args: trim(call.arguments),
         result: trim(result),
       });
-      messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: result });
+      pushTool(messages, call, result);
     }
+    if (completed !== null) return { ok: true, reason: "completed", output: completed };
+    if (warn) {
+      messages.push({ role: "user", content: repetitionWarning(warn.tool, warn.count) });
+      this.log.emit("repetition_warning", { agent, ...warn });
+    }
+    return null;
+  }
+}
+
+function pushTool(messages: Message[], call: { id: string; name: string }, content: string): void {
+  messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content });
+}
+
+function assistantTurn(rep: LLMReply): Message {
+  return {
+    role: "assistant",
+    content: rep.content,
+    tool_calls: rep.toolCalls.map((c) => ({
+      id: c.id,
+      type: "function",
+      function: { name: c.name, arguments: c.arguments },
+    })),
+  };
+}
+
+function safeParse(s: string): unknown {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return {};
   }
 }
 
