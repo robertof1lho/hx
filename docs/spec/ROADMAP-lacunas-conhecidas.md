@@ -63,7 +63,7 @@ já disparado: runs perdidos por timeout/503 do proxy). Custo = equivalente de A
 
 A próxima proposta de produto é a **`docs/spec/SPEC-0012-contrato-de-design-web.md`**,
 ancorada em **`docs/adr/ADR-0017-contrato-de-design-web-declarativo.md`**. Ela adiciona
-`.ai/design.md` opcional: um contrato de intenção visual descoberto progressivamente e
+`<projeto>/.ai/design.md` opcional: um contrato de intenção visual descoberto progressivamente e
 injetado apenas em tarefas/reviews marcados como UI. A Fase 8a não gera CSS, não impõe
 framework e não substitui capabilities.
 

@@ -1,6 +1,6 @@
 # ADR-0004: Claude por assinatura é um agente, não um modelo
 
-- **Status:** aceito
+- **Status:** substituído por ADR-0013 (a premissa "a assinatura não expõe completions" deixou de valer; o CLIProxy do ADR-0010 expõe Claude como modelo)
 - **Data:** 2026-08-30
 
 ## Contexto

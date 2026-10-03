@@ -104,7 +104,7 @@ Versionamento semântico:
 **Positivas:**
 - Cada projeto evolui independentemente; `hx` atualiza sem git merge
 - Novos projetos: `hx init` em 30 segundos
-- Observabilidade centralizada (`.ai/runs/`) mas segregada por projeto
+- Observabilidade centralizada (`<projeto>/.ai/runs/`) mas segregada por projeto
 - Skills podem ser versionadas globalmente (upgrade suave) ou customizadas localmente
 
 **Custos:**
@@ -118,7 +118,7 @@ Versionamento semântico:
 - Registro central de projetos (descoberta de recursos compartilhados)
 - Sincronização de resultados entre projetos (backups, analytics)
 - Marketplace de skills comunitárias
-- Sandboxing entre projetos (cada um pode ver `.ai/runs` do outro)
+- Sandboxing entre projetos (cada um pode ver `<projeto>/.ai/runs` do outro)
 
 ## Implementação
 
@@ -139,7 +139,7 @@ Versionamento semântico:
 > < `~/.hx/skills` < `.ai/skills`. Workers: `.hx/workers.toml`, com fallback para
 > `.ai/workers.toml`; `hx init` valida o que gera e `--force` preserva a política
 > editada. O `.gitignore` ignora só o harness baixado (`.hx/bin/`, `.hx/lib/`,
-> `.hx/VERSION`) e `.ai/runs/` — a política fica versionada e auditável.
+> `.hx/VERSION`) e `<projeto>/.ai/runs/` — a política fica versionada e auditável.
 > Perfis de agentes (item 3 de "Integração com projeto"), em camadas onde o
 > último vence: `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/`.
 > Fora do escopo: o download real do harness (`downloadHarness` e
@@ -169,7 +169,7 @@ customizam via `.hx/workers.toml`. O Orchestrator lê ambos e impõe
 
 ### Compatibilidade com ADR-0017 (design web)
 
-Cada projeto `.ai/design.md` continua versionado localmente. O executável
+Cada projeto `<projeto>/.ai/design.md` continua versionado localmente. O executável
 carrega-o via progressive disclosure (mesma lógica de hoje), mas sem estar
 amarrado a uma branch específica de `hx`.
 
@@ -177,5 +177,5 @@ amarrado a uma branch específica de `hx`.
 
 - **ADR-0014:** Worktrees dedicados — continuam sendo a unidade de trabalho local
 - **ADR-0016:** Workers declarativos — vanilla profiles agora fazem parte do executável
-- **ADR-0017:** Design web — `.ai/design.md` permanece local, não é afetado
+- **ADR-0017:** Design web — `<projeto>/.ai/design.md` permanece local, não é afetado
 - **SPEC-0012:** Contrato de design — documentado no projeto, não no executável

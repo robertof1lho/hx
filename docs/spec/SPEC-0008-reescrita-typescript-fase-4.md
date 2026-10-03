@@ -40,11 +40,11 @@ thread-safe.
 | `src/orchestrator/machine.ts` | `Orchestrator.openSession(): { session: AgentSession; channel: Channel }` — reusa `runnerFor`/`withEagerSkills`/`registry`/`hooks`. `run()`/`runAgentic()` intocados |
 | `src/tui/render.ts` | **novo** — `eventToLine(rec): RenderLine \| null`, `resultSummary(res): string` — puros, testáveis sem terminal |
 | `src/tui/app.tsx` | **novo** — o app Ink: scrollback (`<Static>`), região de stream + spinner, linha de input via `useInput`, keybindings, histórico `~/.hx/history`. Exporta `runTui(cfg, seed?): Promise<number>` |
-| `src/tui/index.ts` | **novo** — re-export fino |
+| `index.ts` da TUI | **não criado** — o `cli.ts` importa `src/tui/app.tsx` direto |
 | `src/cli.ts` | `hx` sem subcomando (e sem `--headless`) → `runTui`; `hx "texto"` → `runTui` com seed; `--headless "x"` = `hx run "x"`; `run`/`check`/`doctor` intocados. `runTui` faz `await import("./tui/app.tsx")` — se `react`/`ink` faltarem, imprime `bun add react ink` e sai 1 |
 | `tsconfig.json` | `"jsx": "react-jsx"`, `"jsxImportSource": "react"` |
 | `package.json` | `react` + `ink` em **`optionalDependencies`**; `@types/react` + `ink-testing-library` em `devDependencies`. `dependencies` continua ausente |
-| `docs/adr/ADR-0012` | status → "portado para TS na SPEC-0008" |
+| `docs/adr/ADR-0012-modo-interativo-tui.md` | status → "portado para TS na SPEC-0008" |
 
 ### Critérios de aceitação (verificáveis)
 
@@ -58,7 +58,7 @@ thread-safe.
 | D6 | `LLMClient` com `onChunk` streama deltas e devolve o mesmo `LLMReply` (regressão da Fase 1) | `test/kernel/llm.test.ts` (já existe) |
 | D7 | Stream sem `usage` → tokens estimados, evento `usage_estimated`, execução não quebra | `test/kernel/loop.test.ts`: `onChunk` + reply com `raw.usageEstimated` → emite `usage_estimated` |
 | D8 | `render.ts` mapeia cada tipo de evento para uma `RenderLine` (ou `null` para os ocultos) | `test/tui/render.test.ts` |
-| D9 | O app Ink roda sem TTY nos testes (`ink-testing-library`) | `test/tui/app.test.tsx` |
+| D9 | O app Ink roda sem TTY nos testes (`ink-testing-library`) | `test/tui/control-center.test.tsx` (era `app.test.tsx`) |
 | D10 | O núcleo não importa `react`/`ink` fora de `src/tui/`; `runTui` degrada com mensagem clara se faltarem | `git grep -l 'from "react"\|from "ink"' src/` → só `src/tui/`; teste do caminho de degradação de `runTui` |
 | D11 | Headless não regride — todos os ~130 testes das Fases 1–3 passam sem edição de asserção | `bun run check` |
 | T1 | Zero dependência de runtime no núcleo | `package.json` `dependencies` ausente; `react`/`ink` só em `optionalDependencies` |
@@ -290,7 +290,7 @@ agentic_run_start, agentic_run_end, context_compacted}` → `null`. Depois, por 
 | `test/orchestrator/session.test.ts` | `test_session.py` | D2 (`messages` persistem), D3 (`cancel` após tool call → `interrupted` sem re-run), D4 (`steering.push` → `[steering]` em `messages`), D5 (gate falso → re-roda, esgota em `maxCorrections`); `Channel` put/subscribe/drain + tipos |
 | `test/kernel/loop.test.ts` (adição) | `test_loop_steering.py` | `cancel.abort()` antes da iteração → `interrupted`, `messages` intacta; `steering` com 1 item → `[steering]` message + evento `steering_injected`; `onChunk` repassado; `raw.usageEstimated` → evento `usage_estimated`; `mutated` vira `true` só com tool `mutates` |
 | `test/tui/render.test.ts` | `test_render.py` | D8 — cada `kind` → `RenderLine` esperada; ocultos → `null`; `resultSummary` |
-| `test/tui/app.test.tsx` | `test_tui_app.py` | D9 — `ink-testing-library` `render()` + `stdin.write()`: digitar + Enter → `session.send` chamado; Ctrl+C → `cancel.abort()`; digitar com `busy` → `steering.push`; `lastFrame()` contém as linhas |
+| `app.test.tsx` (hoje `test/tui/control-center.test.tsx`) | `test_tui_app.py` | D9 — `ink-testing-library` `render()` + `stdin.write()`: digitar + Enter → `session.send` chamado; Ctrl+C → `cancel.abort()`; digitar com `busy` → `steering.push`; `lastFrame()` contém as linhas |
 | `test/cli.test.ts` (adição) | `test_cli_surface.py` | D1 (`hx` sem subcmd → runTui; `hx run "x"` / `--headless` → headless), D10 (runTui degrada: `import` falhando → mensagem + exit 1 — mockar via um `runTui` que recebe o importador) |
 
 `bun run check` verde no fim. Nenhum teste das Fases 1–3 muda de asserção (D11).

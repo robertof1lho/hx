@@ -3,6 +3,7 @@
 - **Status:** aceito
 - **Data:** 2026-08-31
 - **Emenda:** revê uma linha da tabela de alternativas do ADR-0004.
+- **Emendado por:** ADR-0013 (a ressalva "para julgamento, `claude -p` ganha" deixou de valer; o resto segue vigente).
 
 ## Contexto
 
