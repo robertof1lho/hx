@@ -27,6 +27,17 @@ export interface ClaudeRunnerOpts {
   permissionMode?: string;
   timeout?: number;
   cwd?: string;
+  /** SPEC-0013 Q20.3: prazo absoluto (epoch ms) herdado do pai; vale o menor com `timeout`. */
+  deadline?: number;
+}
+
+/** Mata o GRUPO do processo (o `claude -p` sobe subprocessos); cai para o pid sozinho. */
+function killGroup(proc: { pid: number; kill(signal?: number | NodeJS.Signals): void }): void {
+  try {
+    process.kill(-proc.pid, "SIGKILL");
+  } catch {
+    proc.kill("SIGKILL"); // Windows / grupo já encerrado
+  }
 }
 
 // Resultado bruto do subprocess `claude`. Isolado num método (`runProcess`) para que
@@ -60,6 +71,7 @@ export class ClaudeAgentRunner implements Runner {
   readonly permissionMode: string;
   readonly timeout: number;
   readonly cwd: string | undefined;
+  readonly deadline: number | undefined;
 
   constructor(log: EventLog, spend: Spend, budget: Budget, opts: ClaudeRunnerOpts = {}) {
     this.log = log;
@@ -69,6 +81,7 @@ export class ClaudeAgentRunner implements Runner {
     this.permissionMode = opts.permissionMode ?? "acceptEdits";
     this.timeout = opts.timeout ?? 900;
     this.cwd = opts.cwd;
+    this.deadline = opts.deadline;
   }
 
   available(): boolean {
@@ -81,19 +94,36 @@ export class ClaudeAgentRunner implements Runner {
 
   // Seam: encapsula `Bun.spawn` + timeout + coleta de stdout/stderr. Sobrescrevível em
   // teste para devolver output canned. A implementação real fica exatamente como era.
-  protected async runProcess(argv: string[], cwd?: string): Promise<ProcessResult> {
-    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", env: process.env });
+  // `timeoutMs` já traz o menor entre o timeout próprio e o prazo do pai; `signal` (prazo
+  // do `claude_api`, AbortSignal.timeout) também derruba o grupo inteiro.
+  protected async runProcess(
+    argv: string[],
+    cwd?: string,
+    timeoutMs: number = this.timeout * 1000,
+    signal?: AbortSignal,
+  ): Promise<ProcessResult> {
+    const proc = Bun.spawn(argv, {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+      detached: true,
+    });
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const expire = () => {
       timedOut = true;
-      proc.kill();
-    }, this.timeout * 1000);
+      killGroup(proc);
+    };
+    const timer = setTimeout(expire, timeoutMs);
+    if (signal?.aborted) expire();
+    else signal?.addEventListener("abort", expire, { once: true });
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
     clearTimeout(timer);
+    signal?.removeEventListener("abort", expire);
     return { exitCode, stdout, stderr, timedOut };
   }
 
@@ -101,8 +131,21 @@ export class ClaudeAgentRunner implements Runner {
     profile: AgentProfile,
     _tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string } = {},
+    opts: { extraContext?: string; deadline?: number; signal?: AbortSignal } = {},
   ): Promise<AgentResult> {
+    // Q20.3: o prazo efetivo é o menor entre o do construtor e o do run.
+    const deadline = [this.deadline, opts.deadline]
+      .filter((d): d is number => d !== undefined)
+      .reduce<number | undefined>((a, d) => (a === undefined ? d : Math.min(a, d)), undefined);
+    if (deadline !== undefined && Date.now() >= deadline) {
+      this.log.emit("time_limit", { agent: profile.name, tool: "claude_agent" });
+      return {
+        ok: false,
+        output: "prazo do run (max_wall_seconds) estourado",
+        iterations: 0,
+        reason: "time_limit",
+      };
+    }
     const cap = capFor(this.budget, "claude");
     if (cap !== undefined && cap > 0 && this.spend.subscriptionFor("claude") >= cap) {
       this.log.emit("subscription_quota_stop", {
@@ -145,13 +188,26 @@ export class ClaudeAgentRunner implements Runner {
       model: profile.model,
     });
 
-    const { exitCode, stdout, stderr, timedOut } = await this.runProcess(argv, this.cwd);
+    const ownMs = this.timeout * 1000;
+    const leftMs =
+      deadline === undefined ? Number.POSITIVE_INFINITY : Math.max(1, deadline - Date.now());
+    const byDeadline = leftMs < ownMs;
+    const { exitCode, stdout, stderr, timedOut } = await this.runProcess(
+      argv,
+      this.cwd,
+      Math.min(ownMs, leftMs),
+      opts.signal,
+    );
     if (timedOut) {
+      const viaDeadline = byDeadline || opts.signal?.aborted === true;
+      if (viaDeadline) this.log.emit("time_limit", { agent: profile.name, tool: "claude_agent" });
       return {
         ok: false,
-        output: `timeout de ${this.timeout}s`,
+        output: viaDeadline
+          ? "prazo do run (max_wall_seconds) estourado"
+          : `timeout de ${this.timeout}s`,
         iterations: 0,
-        reason: "timeout",
+        reason: viaDeadline ? "time_limit" : "timeout",
       };
     }
 
@@ -196,6 +252,7 @@ export class ClaudeAgentRunner implements Runner {
 export class ApiClaudeRunner implements Runner {
   private readonly inner: ClaudeAgentRunner;
   private readonly spend: Spend;
+  private readonly deadline: number | undefined;
 
   constructor(
     log: EventLog,
@@ -206,6 +263,7 @@ export class ApiClaudeRunner implements Runner {
   ) {
     this.inner = inner ?? new ClaudeAgentRunner(log, spend, budget, opts);
     this.spend = spend;
+    this.deadline = opts.deadline;
   }
 
   available(): boolean {
@@ -216,9 +274,22 @@ export class ApiClaudeRunner implements Runner {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string } = {},
+    opts: { extraContext?: string; deadline?: number } = {},
   ): Promise<AgentResult> {
-    const res = await this.inner.run(profile, tools, task, opts);
+    // Q20.3: prazo → AbortSignal.timeout; o inner derruba o grupo do processo ao abortar.
+    const deadline = Math.min(
+      this.deadline ?? Number.POSITIVE_INFINITY,
+      opts.deadline ?? Number.POSITIVE_INFINITY,
+    );
+    const signal =
+      deadline === Number.POSITIVE_INFINITY
+        ? undefined
+        : AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+    const res = await this.inner.run(profile, tools, task, {
+      ...opts,
+      ...(deadline === Number.POSITIVE_INFINITY ? {} : { deadline }),
+      ...(signal ? { signal } : {}),
+    });
     // Aqui o custo É fatura: move de usdSubscription para usd (sem _lock — Bun
     // single-thread). O equivalente de API (usd + usdSubscription) não muda.
     const moved = this.spend.usdSubscription;

@@ -9,10 +9,12 @@ import { EventLog } from "../../src/kernel/events.ts";
 import {
   ApiClaudeRunner,
   ClaudeAgentRunner,
+  type ClaudeRunnerOpts,
   type ProcessResult,
 } from "../../src/kernel/runners.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
+import { esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-run-"));
 const log = () => new EventLog(tmp(), { echo: false });
@@ -35,16 +37,31 @@ const hasBash = process.platform !== "win32" && !!(Bun.which("bash") ?? Bun.whic
 // capturando o argv que `run()` montou. Roda em qualquer OS (sem binário real).
 class FakeClaude extends ClaudeAgentRunner {
   argv: string[] = [];
+  timeoutMs: number | undefined;
+  signal: AbortSignal | undefined;
+  spawned = 0;
   canned: ProcessResult;
-  constructor(spend: Spend, canned: Partial<ProcessResult> & { stdout: string }) {
-    super(log(), spend, defaultBudget());
+  constructor(
+    spend: Spend,
+    canned: Partial<ProcessResult> & { stdout: string },
+    opts: ClaudeRunnerOpts = {},
+  ) {
+    super(log(), spend, defaultBudget(), opts);
     this.canned = { exitCode: 0, stderr: "", timedOut: false, ...canned };
   }
   override available(): boolean {
     return true;
   }
-  protected override runProcess(argv: string[]): Promise<ProcessResult> {
+  protected override runProcess(
+    argv: string[],
+    _cwd?: string,
+    timeoutMs?: number,
+    signal?: AbortSignal,
+  ): Promise<ProcessResult> {
     this.argv = argv;
+    this.timeoutMs = timeoutMs;
+    this.signal = signal;
+    this.spawned += 1;
     return Promise.resolve(this.canned);
   }
 }
@@ -196,4 +213,74 @@ test.skipIf(process.platform === "win32" || !hasBash)(
     expect(spend.subscriptionFor("claude")).toBe(1);
     expect(spend.usdEquivalent).toBeCloseTo(0.42);
   },
+);
+
+// Q20.3 — prazo do pai nos runners claude_agent / claude_api (D1).
+test("D1.1 claude_agent: deadline do run limita o timeout do processo ao prazo restante", async () => {
+  const r = new FakeClaude(new Spend(), { stdout: '{"result":"ok"}' });
+  await r.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() + 5_000 });
+  expect(r.timeoutMs).toBeGreaterThan(3_000);
+  expect(r.timeoutMs).toBeLessThanOrEqual(5_000); // < 900s do default
+});
+
+test("D1.2 claude_agent: deadline do construtor vale; o menor entre prazo e timeout próprio ganha", async () => {
+  const a = new FakeClaude(
+    new Spend(),
+    { stdout: '{"result":"ok"}' },
+    { deadline: Date.now() + 4_000 },
+  );
+  await a.run(prof(), new ToolRegistry(), "x");
+  expect(a.timeoutMs).toBeLessThanOrEqual(4_000);
+  const b = new FakeClaude(new Spend(), { stdout: '{"result":"ok"}' }, { timeout: 2 });
+  await b.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() + 60_000 });
+  expect(b.timeoutMs).toBe(2_000);
+});
+
+test("D1.3 claude_agent: prazo já vencido → time_limit sem subir o processo", async () => {
+  const spend = new Spend();
+  const r = new FakeClaude(spend, { stdout: '{"result":"ok"}' });
+  const res = await r.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() - 1 });
+  expect(res.ok).toBe(false);
+  expect(res.reason).toBe("time_limit");
+  expect(r.spawned).toBe(0);
+  expect(spend.subscriptionFor("claude")).toBe(0);
+});
+
+test("D1.4 claude_agent: processo estourado pelo prazo → reason time_limit; pelo timeout próprio → timeout", async () => {
+  const dl = new FakeClaude(new Spend(), { stdout: "", timedOut: true });
+  const r1 = await dl.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() + 1_000 });
+  expect(r1.reason).toBe("time_limit");
+  const own = new FakeClaude(new Spend(), { stdout: "", timedOut: true });
+  const r2 = await own.run(prof(), new ToolRegistry(), "x");
+  expect(r2.reason).toBe("timeout");
+});
+
+test("D1.5 claude_api: o prazo vira AbortSignal.timeout repassado ao processo", async () => {
+  const spend = new Spend();
+  const inner = new FakeClaude(spend, { stdout: '{"result":"ok","num_turns":1}' });
+  const api = new ApiClaudeRunner(log(), spend, defaultBudget(), {}, inner);
+  await api.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() + 30_000 });
+  expect(inner.signal).toBeInstanceOf(AbortSignal);
+  expect(inner.signal?.aborted).toBe(false);
+  const dead = await api.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() - 1 });
+  expect(dead.reason).toBe("time_limit");
+});
+
+test.skipIf(!hasBash)(
+  "D1.6 e2e: prazo estoura → mata o GRUPO do claude -p (sem órfão)",
+  async () => {
+    const marker = sleepUnico(47);
+    const d = mkdtempSync(join(tmpdir(), "hx-claude-"));
+    writeFileSync(join(d, "claude"), `#!/usr/bin/env bash\n${marker} &\nwait\n`);
+    chmodSync(join(d, "claude"), 0o755);
+    const r = new ClaudeAgentRunner(log(), new Spend(), defaultBudget(), {
+      binary: join(d, "claude"),
+    });
+    const t0 = performance.now();
+    const res = await r.run(prof(), new ToolRegistry(), "x", { deadline: Date.now() + 700 });
+    expect(res.reason).toBe("time_limit");
+    expect(performance.now() - t0).toBeLessThan(5_000);
+    expect(await esperarSemProcesso(marker)).toBe(true);
+  },
+  15_000,
 );
