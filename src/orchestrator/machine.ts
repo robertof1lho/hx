@@ -332,6 +332,31 @@ export class Orchestrator {
       runnerFactory: (p, d, frac, _span, deadline) =>
         this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
+      // Q30: isolamento por worktree só com backend local (o worktree vive em tmpdir,
+      // fora do que ssh/container/jail enxergam). As ferramentas do filho ficam presas
+      // ao worktree (Sandbox com realpath), com a mesma política de shell do pai;
+      // delegate/spawn_team/agentic ficam fora porque operariam no root comum.
+      ...(this.cfg.operations.backend === "local"
+        ? {
+            worktree: {
+              repoRoot: this.cfg.projectRoot,
+              toolsFor: (cwd: string) => {
+                const wt = new Sandbox(cwd);
+                const child = new ToolRegistry();
+                for (const t of fsTools(wt)) child.add(t);
+                for (const t of searchTools(wt)) child.add(t);
+                for (const t of shellTools(wt, this.cfg.allowCommands, { yolo: this.yolo }))
+                  child.add(t);
+                for (const t of noteTools(this.runDir)) child.add(t);
+                for (const name of reg.names()) {
+                  const t = reg.get(name);
+                  if (t && name.startsWith("memory_")) child.add(t);
+                }
+                return child;
+              },
+            },
+          }
+        : {}),
     })) {
       reg.add(t);
     }

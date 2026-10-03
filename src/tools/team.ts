@@ -58,13 +58,19 @@ export interface TeamDeps {
   agentPath?: string;
   /**
    * Q30: habilita `isolation: "worktree"`. `toolsFor(cwd)` monta o registro de
-   * ferramentas do filho enraizado no worktree dele.
+   * ferramentas do filho enraizado no worktree dele. Ausente, um pedido de
+   * isolamento é recusado com erro (falha fechada), nunca roda no root comum.
    */
   worktree?: { repoRoot: string; toolsFor: (cwd: string) => ToolRegistry };
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
 type RunResult = [agent: string, task: string, ok: boolean, output: string, span: ChildSpan | null];
+
+function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
+  if (!deps.worktree) throw new Error("isolation 'worktree' sem suporte");
+  return deps.worktree;
+}
 
 export function teamTools(deps: TeamDeps): Tool[] {
   const { log, budget, depth, profiles, toolRegistry, skillsTools } = deps;
@@ -98,7 +104,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
       agentPath: `${basePath}/${agent}#${idx}`,
     };
     const child = deps.runnerFactory(profile, depth + 1, fraction, span, deadline);
-    const registry = wt && deps.worktree ? deps.worktree.toolsFor(wt.path) : toolRegistry;
+    const registry = wt ? requireWorktree(deps).toolsFor(wt.path) : toolRegistry;
     let subset: ToolRegistry;
     if (profile.runtime === "model") {
       subset = profile.tools.length ? registry.subset(profile.tools) : registry;
@@ -125,6 +131,15 @@ export function teamTools(deps: TeamDeps): Tool[] {
     if (depth >= budget.maxSubagentDepth) {
       return `BLOQUEADO: profundidade máxima (${budget.maxSubagentDepth}) atingida.`;
     }
+    // Q30: isolamento pedido e não suportado falha FECHADO, antes de qualquer filho rodar.
+    const isolation = args.isolation ?? "none";
+    if (isolation !== "none" && isolation !== "worktree") {
+      return `ERRO: isolation '${String(isolation)}' inválido. Use "none" ou "worktree".`;
+    }
+    if (isolation === "worktree" && !deps.worktree) {
+      return "ERRO: isolation 'worktree' não é suportado nesta execução (repositório git local ausente ou backend de operações não local). Nenhum filho foi iniciado; repita sem 'isolation' para rodar no root compartilhado.";
+    }
+    const wtCfg = isolation === "worktree" ? deps.worktree : undefined;
     const items = parsed as Assignment[];
     log.emit("spawn_team", { n: items.length, agents: items.map((i) => i.agent) });
     // Gasto por filho (Q15.3): soma `llm_call.usd` pelo nome do agente enquanto
@@ -137,7 +152,6 @@ export function teamTools(deps: TeamDeps): Tool[] {
       if (!names.has(a)) return;
       usdByAgent.set(a, (usdByAgent.get(a) ?? 0) + Number(rec.usd ?? 0));
     });
-    const wtCfg = args.isolation === "worktree" ? deps.worktree : undefined;
     const wts: (ChildWorktree | undefined)[] = [];
     let results: RunResult[];
     let applied: string[] = [];
