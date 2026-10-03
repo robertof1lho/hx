@@ -10,6 +10,7 @@ export interface InitOptions {
   version?: string | null; // v1.2.3, padrão: latest
   dry?: boolean; // --dry-run
   force?: boolean; // --force (sobrescreve .hx/ existente)
+  hasAiJail?: boolean; // injeção nos testes; padrão: `ai-jail` no PATH
 }
 
 /**
@@ -62,7 +63,16 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   // harness é atualizado: a política que o projeto já editou é preservada.
   const configPath = join(projectRoot, ".hx", "config.toml");
   const workersPath = join(projectRoot, ".hx", "workers.toml");
-  if (!existsSync(configPath)) writeFileSync(configPath, configTemplate(projectRoot, version));
+  // Q31: o backend de operações é uma decisão explícita no arquivo gerado.
+  const backend = (opts.hasAiJail ?? Bun.which("ai-jail") !== null) ? "jail" : "local";
+  if (!existsSync(configPath)) {
+    writeFileSync(configPath, configTemplate(projectRoot, version, backend));
+    if (backend === "local") {
+      console.log(
+        '   ⚠ ai-jail não encontrado no PATH: o config declara backend = "local" (execução sem sandbox). Instale o ai-jail e troque para backend = "jail" em .hx/config.toml.',
+      );
+    }
+  }
   if (!existsSync(workersPath)) writeFileSync(workersPath, WORKERS_TEMPLATE);
 
   // Valida contra os perfis vanilla (ADR-0016): uma política que amplia
@@ -87,7 +97,19 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
  * Template de .hx/config.toml — mesmas chaves (snake_case) que `loadConfig` lê.
  * Fica entre `~/.hx/config.toml` e um `config.toml` na raiz (ADR-0018, Fase 8c).
  */
-function configTemplate(projectRoot: string, version: string): string {
+export function configTemplate(
+  projectRoot: string,
+  version: string,
+  backend: "jail" | "local",
+): string {
+  const operations =
+    backend === "jail"
+      ? `# Decisão explícita (ADR-0009): todas as ferramentas do agente rodam dentro do ai-jail.
+# "local" = sem sandbox.
+backend = "jail"`
+      : `# ai-jail não foi encontrado no PATH quando este arquivo foi gerado, então o backend
+# é "local" (execução SEM sandbox). Instale o ai-jail e troque para backend = "jail".
+backend = "local"`;
   return `# hx — configuração do projeto
 # Gerado por: hx init ${version}
 # Precedência: ~/.hx/config.toml < .hx/config.toml < config.toml (raiz)
@@ -102,6 +124,9 @@ api_key_env = "HX_PROXY_KEY"
 # [models]
 # main = "gpt-5.5"
 # reviewer = "claude-sonnet-5"
+
+[operations]
+${operations}
 
 [budget]
 max_usd = 1.0
@@ -154,12 +179,20 @@ skills = ["revisao-dois-eixos"]
 
 /**
  * Atualiza .gitignore do projeto. Ignora só o que é baixado ou gerado — o
- * harness em .hx/ e os runs — e deixa .hx/config.toml, .hx/workers.toml e
+ * harness em .hx/, os runs e o `.ai-jail` (config que o ai-jail grava na raiz) — e deixa .hx/config.toml, .hx/workers.toml e
  * .ai/ versionados: a política de workers precisa ser auditável no repo.
  */
 function updateGitignore(projectRoot: string): void {
   const gitignorePath = join(projectRoot, ".gitignore");
-  const entries = [".hx/bin/", ".hx/lib/", ".hx/VERSION", ".ai/runs/", ".env", "node_modules/"];
+  const entries = [
+    ".hx/bin/",
+    ".hx/lib/",
+    ".hx/VERSION",
+    ".ai/runs/",
+    ".ai-jail",
+    ".env",
+    "node_modules/",
+  ];
 
   let content = "";
   if (existsSync(gitignorePath)) {

@@ -19,9 +19,35 @@ test("backend local → LocalOperations", () => {
   expect(buildOperations("/tmp/proj", base)).toBeInstanceOf(LocalOperations);
 });
 
+const withJail = () => "/usr/bin/ai-jail";
+const noJail = () => null;
+
 test("backend jail → JailOperations; root padrão é o projeto", () => {
-  expect(buildOperations("/tmp/proj", { ...base, backend: "jail" })).toBeInstanceOf(JailOperations);
-  expect(buildOperations("/tmp/proj", { ...base, backend: "jail" }).root).toBe("/tmp/proj");
+  const cfg = { ...base, backend: "jail" as const };
+  expect(buildOperations("/tmp/proj", cfg, withJail)).toBeInstanceOf(JailOperations);
+  expect(buildOperations("/tmp/proj", cfg, withJail).root).toBe("/tmp/proj");
+});
+
+test("Q31.4 backend jail sem ai-jail no PATH falha fechado, com mensagem acionável", () => {
+  const cfg = { ...base, backend: "jail" as const };
+  expect(() => buildOperations("/tmp/proj", cfg, noJail)).toThrow(/ai-jail/);
+  expect(() => buildOperations("/tmp/proj", cfg, noJail)).toThrow(/backend = "local"/);
+  expect(() => buildOperations("/tmp/proj", cfg, noJail)).toThrow(/instale/i);
+});
+
+test("Q31.4 padrão implícito (backend não declarado) sem ai-jail: erro diz que o padrão é jail", () => {
+  const cfg = { ...base, backend: "jail" as const, backendDefaulted: true };
+  expect(() => buildOperations("/tmp/proj", cfg, noJail)).toThrow(/não declarado/);
+  expect(() => buildOperations("/tmp/proj", cfg, noJail)).toThrow(/backend = "local"/);
+  // com ai-jail, o padrão implícito sobe o jail
+  expect(buildOperations("/tmp/proj", cfg, withJail)).toBeInstanceOf(JailOperations);
+});
+
+test("Q31.4 backend local declarado nunca consulta o ai-jail", () => {
+  const boom = () => {
+    throw new Error("não deveria procurar o ai-jail");
+  };
+  expect(buildOperations("/tmp/proj", base, boom)).toBeInstanceOf(LocalOperations);
 });
 
 test("backend ssh → SSHOperations; exige ssh_host e root", () => {

@@ -81,7 +81,8 @@ já resolve.
 ## Quando ligar o quê
 
 Direto do próprio artigo, e vale como critério operacional aqui: **não sandboxe o
-tempo todo.** `backend = "local"` continua sendo o padrão do `hx` e deve continuar.
+tempo todo.** `backend = "local"` continua sendo o padrão do `hx` e deve continuar
+*(substituído pelo adendo de 2026-10-03: o padrão passou a ser `jail`)*.
 Isolamento (`ssh` ou `container`) vira não-negociável quando: a tarefa roda sem
 supervisão humana (fila em background); o harness vai ser usado por alguém que não
 é o dono do repositório; ou se busca paralelismo real (várias execuções
@@ -126,3 +127,41 @@ cai no `shell=True` do sistema se nenhum existir. `LocalOperations.run` e
 idênticos; Windows-com-git passa a rodar os comandos POSIX; Windows-sem-git fica
 como era. A troca `regex Python → grep -E` do texto acima continua valendo — o
 adendo só garante que existe um `grep` para executar.
+
+## Adendo (2026-10-03): `jail` é o padrão e o git funciona dentro dele (SPEC-0013 Q31)
+
+**Decisão (operador).** `[operations].backend` ausente vale **`"jail"`** (ai-jail). Sem `ai-jail`
+no PATH o `hx` **falha fechado** ao montar as operações (`buildOperations`), com mensagem que
+diz como sair: instalar o ai-jail ou declarar `backend = "local"` — nunca cai em `local` em
+silêncio. `local` continua existindo, mas só como escolha explícita. `hx init` grava a decisão no
+`.hx/config.toml`: `backend = "jail"` com ai-jail no PATH; sem ele, `backend = "local"` com aviso
+alto (Q31.2) — o arquivo registra o que de fato vale. Comandos que não executam ferramentas
+(`hx wiki lint`, `hx version`) não dependem do ai-jail.
+
+**Modelo de montagem do git (worktrees, ADR-0014).** O `.git` de um worktree é um arquivo que
+aponta para `<principal>/.git/worktrees/<nome>`; sem o repositório principal montado, o git sai
+128 (A12). O `hx` descobre o `.git` comum no host (`git rev-parse --git-common-dir --git-dir`) e,
+só para worktree vinculado, monta **cada entrada** do `.git` comum — nunca o diretório inteiro,
+porque `hooks/` e `config` (`core.fsmonitor`, `core.sshCommand`…) executam no host na próxima
+operação do operador:
+
+| Caminho (no `.git` comum) | Modo | Por quê |
+|---|---|---|
+| `objects/` | leitura e escrita | objetos novos de `add`/`commit` |
+| `refs/heads/` | leitura e escrita | mover a branch no `commit` |
+| `logs/` | leitura e escrita | reflog |
+| `worktrees/<nome>/` (o gitdir do worktree) | leitura e escrita | `index`, `HEAD`, `COMMIT_EDITMSG`, locks |
+| `config`, `hooks/`, `HEAD`, `info/`, `packed-refs`, `refs/tags/`, demais entradas | só leitura | executam ou definem comportamento no host |
+| `worktrees/<outro>/` (outros worktrees) | não montado | não é preciso |
+
+Worker em `--lockdown`: o ai-jail 1.21 **ignora `--map`/`--rw-map` sob lockdown** (e descarta
+`--rw-map` aninhado num `--map` ro), então o worker recebe `--worktree` do próprio ai-jail, que
+monta o `.git` comum **só-leitura** (`status`, `diff`, `log`; `add`/`commit` falham fechado —
+quem commita é o orquestrador). Residual aceito: o orquestrador pode mover qualquer ref em
+`refs/heads/` e gravar em `objects/`; um `config.worktree` criado no gitdir só vale se
+`extensions.worktreeConfig` já estiver ligado no `config` (só-leitura).
+
+**`.ai-jail`.** Fora do lockdown o ai-jail grava `.ai-jail` na raiz montada (e o relê na
+execução seguinte). O `hx` passa `--no-save-config` nos dois modos; por garantia o arquivo é
+ignorado no `.gitignore` do repo e do template do `hx init`, e filtrado de `changedFiles`
+(não é mudança do agente).

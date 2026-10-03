@@ -44,7 +44,7 @@ function projeto(
   if (o.workers !== undefined) writeFileSync(join(d, ".ai", "workers.toml"), o.workers);
   writeFileSync(
     join(d, "config.toml"),
-    `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[validation]\nreview_enabled = true\n${o.extraValidation ?? ""}[[validation.gates]]\nname = "trivial"\ncmd = "true"\n`,
+    `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[validation]\nreview_enabled = true\n${o.extraValidation ?? ""}[[validation.gates]]\nname = "trivial"\ncmd = "true"\n`,
   );
   return d;
 }

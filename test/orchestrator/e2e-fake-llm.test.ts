@@ -35,7 +35,7 @@ function projeto(
   const gateCmd = o.gateCmd ?? "test -f feito.txt";
   writeFileSync(
     join(d, "config.toml"),
-    `[models]\n${models}\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "${gateCmd}"\n`,
+    `[operations]\nbackend = "local"\n[models]\n${models}\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "${gateCmd}"\n`,
   );
   return d;
 }

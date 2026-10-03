@@ -15,3 +15,6 @@ node_modules/
 # Gerados por `bun run build` (scripts/build.mjs)
 dist/
 src/_build-info.ts
+
+# Config que o ai-jail grava na raiz montada (ADR-0009, adendo 2026-10-03)
+.ai-jail

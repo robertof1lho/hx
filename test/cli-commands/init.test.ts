@@ -42,6 +42,46 @@ describe("hx init", () => {
     expect(cfg).toMatch(/equivalente de API/);
   });
 
+  it('Q31.2 com ai-jail no PATH o config gerado declara backend = "jail"', async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false, hasAiJail: true });
+
+    const cfgText = readFileSync(join(testDir, ".hx", "config.toml"), "utf-8");
+    expect(cfgText).toMatch(/^\[operations\]\n(#.*\n)*backend = "jail"$/m);
+    const prevHome = process.env.HX_HOME;
+    process.env.HX_HOME = mkdtempSync(join(tmpdir(), "hx-home-q31-"));
+    try {
+      const ops = (await loadConfig(testDir)).operations;
+      expect(ops.backend).toBe("jail");
+      expect(ops.backendDefaulted).toBe(false); // decisão explícita, não padrão
+    } finally {
+      // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+      if (prevHome === undefined) delete process.env.HX_HOME;
+      else process.env.HX_HOME = prevHome;
+    }
+  });
+
+  it('Q31.2 sem ai-jail o config declara backend = "local" e o init avisa em voz alta', async () => {
+    const logged: string[] = [];
+    const orig = console.log;
+    console.log = (...a: unknown[]) => void logged.push(a.join(" "));
+    try {
+      await initProject(testDir, { version: "v1.0.0", dry: false, hasAiJail: false });
+    } finally {
+      console.log = orig;
+    }
+    const cfgText = readFileSync(join(testDir, ".hx", "config.toml"), "utf-8");
+    expect(cfgText).toMatch(/^\[operations\]\n(#.*\n)*backend = "local"$/m);
+    expect(cfgText).toContain("ai-jail");
+    const warning = logged.find((l) => l.includes("sem sandbox")) ?? "";
+    expect(warning).toContain("ai-jail");
+    expect(warning).toContain("backend");
+  });
+
+  it("Q31.10 .gitignore do projeto novo ignora o .ai-jail", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false, hasAiJail: true });
+    expect(readFileSync(join(testDir, ".gitignore"), "utf-8").split("\n")).toContain(".ai-jail");
+  });
+
   it("cria .hx.lock com versão", async () => {
     await initProject(testDir, { version: "v1.0.0", dry: false });
 

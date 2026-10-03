@@ -24,7 +24,10 @@ function makeRoot(): string {
     join(root, ".ai", "agents", "manager.md"),
     "---\nname: manager\ndescription: gerente\n---\nvoce e o gerente\n",
   );
-  writeFileSync(join(root, "config.toml"), '[models]\nmain = "fake/m"\n');
+  writeFileSync(
+    join(root, "config.toml"),
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/m"\n',
+  );
   return root;
 }
 

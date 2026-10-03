@@ -414,7 +414,10 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     instructionFiles: instructionFileCandidates(abs, opts.cwd ?? process.cwd()),
     projectContext: join(abs, ".ai/CONTEXT.md"),
     operations: {
-      backend: (raw.operations?.backend ?? "local") as OperationsConfig["backend"],
+      // Q31: padrão "jail" (ADR-0009, adendo 2026-10-03). Sem ai-jail, `buildOperations`
+      // falha fechado — comandos que não executam ferramentas (wiki lint, doctor) seguem.
+      backend: (raw.operations?.backend ?? "jail") as OperationsConfig["backend"],
+      backendDefaulted: raw.operations?.backend === undefined,
       root: raw.operations?.root ?? "",
       sshHost: raw.operations?.ssh_host ?? "",
       sshOpts: raw.operations?.ssh_opts ?? [],

@@ -30,7 +30,10 @@ async function runWithWorker() {
     join(d, ".ai", "workers.toml"),
     '[workers.reader]\nbase = "reader"\nread_paths = ["src/**"]\ntools = ["read_file"]\nmax_retries = 1\n',
   );
-  writeFileSync(join(d, "config.toml"), '[models]\nmain = "fake/coder"\n');
+  writeFileSync(
+    join(d, "config.toml"),
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\n',
+  );
   process.env.HX_W2C_PLANTED = SECRET;
   let calls = 0;
   const fake = {

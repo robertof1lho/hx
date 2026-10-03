@@ -17,7 +17,7 @@ function projeto(): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "m"\n[context]\nthreshold_tokens = 123456\n',
+    '[operations]\nbackend = "local"\n[models]\nmain = "m"\n[context]\nthreshold_tokens = 123456\n',
   );
   return d;
 }
