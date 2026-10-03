@@ -181,6 +181,35 @@ if (cmd === "init") {
     proxyError = String(e);
   }
 
+  // SPEC-0013 Q43: o exportador do ai-memory falha em silêncio por desenho (nunca derruba a
+  // run); o doctor é onde se vê, antes da run, se o servidor responde e se o token existe.
+  const memorySummary: {
+    enabled: boolean;
+    url: string;
+    project: string;
+    reachable: boolean | null;
+    error: string | null;
+    tokenEnv: string;
+    tokenPresent: boolean;
+  } = {
+    enabled: cfg.memory.enabled,
+    url: cfg.memory.url,
+    project: cfg.memory.project,
+    reachable: null,
+    error: null,
+    tokenEnv: cfg.memory.tokenEnv,
+    tokenPresent: (process.env[cfg.memory.tokenEnv] ?? "") !== "",
+  };
+  if (cfg.memory.enabled) {
+    try {
+      await fetch(cfg.memory.url, { signal: AbortSignal.timeout(2000) });
+      memorySummary.reachable = true; // qualquer resposta HTTP: o servidor está lá
+    } catch (e) {
+      memorySummary.reachable = false;
+      memorySummary.error = String(e);
+    }
+  }
+
   if (useJson) {
     const output = {
       modelos: cfg.models,
@@ -205,6 +234,7 @@ if (cmd === "init") {
       workers: workerSummary,
       design: designSummary,
       wiki: wikiSummary,
+      memoria: memorySummary,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -231,6 +261,19 @@ if (cmd === "init") {
     );
     console.log(
       `wiki:      ${wikiSummary.active ? `ativa (${wikiSummary.pages} páginas)` : `inativa — ${wikiSummary.reason}`}`,
+    );
+    console.log(
+      `ai-memory: ${
+        !memorySummary.enabled
+          ? "desligada em [memory]"
+          : `${memorySummary.url} projeto=${memorySummary.project} — ${
+              memorySummary.reachable ? "alcançável" : `inalcançável (${memorySummary.error})`
+            }; token $${memorySummary.tokenEnv} ${memorySummary.tokenPresent ? "presente" : "AUSENTE"}${
+              cfg.operations.backend === "jail"
+                ? "; sob ai-jail, libere loopback e repasse a variável do token"
+                : ""
+            }`
+      }`,
     );
     for (const d of designSummary.diagnostics) {
       console.log(`  ${d.code}${d.line ? `:${d.line}` : ""} — ${d.message}`);

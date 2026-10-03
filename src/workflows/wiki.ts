@@ -13,10 +13,25 @@ const INFRA = new Set([INDEX_PATH, LOG_PATH, "docs/WIKI.md"]);
 
 /** Arquivos que a árvore de trabalho mudou, sem os artefatos do próprio harness
  *  (`.ai/runs/`): eles não são alteração do agente e, num projeto que não os ignora no git,
- *  reprovariam o escopo de toda run. Vazio fora de um repositório git. */
-export async function changedFiles(ctx: Pick<Ctx, "sh" | "cfg">): Promise<string[]> {
+ *  reprovariam o escopo de toda run.
+ *
+ *  SPEC-0013 Q40: `null` quando o git não responde (fora de repositório, ou worktree cujo
+ *  `.git` aponta para fora do que o ai-jail montou). Falha fechada: quem chama decide —
+ *  o escopo reprova, o impacto vira "desconhecido". Emite `wiki_git_unavailable` 1×/run. */
+export async function changedFiles(
+  ctx: Pick<Ctx, "sh" | "cfg" | "log" | "state">,
+): Promise<string[] | null> {
   const status = await ctx.sh("git status --porcelain -uall");
-  if (status.exitCode !== 0) return [];
+  if (status.exitCode !== 0) {
+    if (ctx.state.data.wikiGitUnavailable !== true) {
+      ctx.state.data.wikiGitUnavailable = true;
+      ctx.log.emit("wiki_git_unavailable", {
+        exitCode: status.exitCode,
+        stderr: status.stderr.trim().slice(0, 300),
+      });
+    }
+    return null;
+  }
   const runs = `${relative(ctx.cfg.projectRoot, ctx.cfg.runsDir).replace(/\\/g, "/")}/`;
   return parseGitStatus(status.stdout).filter((p) => !p.startsWith(runs));
 }
@@ -46,10 +61,13 @@ export async function withWikiGate(ctx: Ctx, report: ValidationReport): Promise<
 
   // Impacto e trilha de edições: dependem do que o git diz que mudou na árvore de trabalho.
   const changed = await changedFiles(ctx);
-  const affected = affectedPages(root, changed);
-  ctx.state.data.wikiImpact = impactNote(affected);
-  ctx.state.data.wikiTouched = changed.filter((p) => p.startsWith("docs/") && !INFRA.has(p));
-  if (affected.length > 0) ctx.log.emit("wiki_impact", { pages: affected.map((a) => a.page) });
+  if (changed === null) {
+    ctx.state.data.wikiImpactUnknown = true;
+    ctx.state.data.wikiImpact = UNKNOWN_IMPACT;
+    ctx.state.data.wikiTouched = [];
+  } else {
+    recordImpact(ctx, root, changed);
+  }
 
   const gate: GateResult = {
     name: "wiki-regressao",
@@ -59,6 +77,17 @@ export async function withWikiGate(ctx: Ctx, report: ValidationReport): Promise<
     skipped: false,
   };
   return new ValidationReport([...report.results, gate]);
+}
+
+const UNKNOWN_IMPACT =
+  "Impacto na wiki desconhecido: o git não respondeu nesta run, então não há lista de arquivos alterados. Confira à mão se alguma página de docs/ descreve o que mudou.";
+
+function recordImpact(ctx: Ctx, root: string, changed: string[]): void {
+  ctx.state.data.wikiImpactUnknown = false;
+  const affected = affectedPages(root, changed);
+  ctx.state.data.wikiImpact = impactNote(affected);
+  ctx.state.data.wikiTouched = changed.filter((p) => p.startsWith("docs/") && !INFRA.has(p));
+  if (affected.length > 0) ctx.log.emit("wiki_impact", { pages: affected.map((a) => a.page) });
 }
 
 /** Nota para o revisor (zero chamadas extras de LLM): páginas que citam o que mudou. */

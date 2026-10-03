@@ -211,3 +211,25 @@ test("F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o 
     "unknown_section",
   );
 });
+
+// SPEC-0013 Q43.3: doctor checa o ai-memory quando [memory] está ligado.
+test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async () => {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\ntoken_env = "HX_Q43_TOKEN_AUSENTE"\n`,
+  );
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).toBe(0);
+  const json = JSON.parse(await new Response(pj.stdout).text());
+  expect(json.memoria).toMatchObject({
+    enabled: true,
+    url: "http://127.0.0.1:9",
+    reachable: false,
+    tokenEnv: "HX_Q43_TOKEN_AUSENTE",
+    tokenPresent: false,
+  });
+  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await p.exited).toBe(0);
+  expect(await new Response(p.stdout).text()).toMatch(/ai-memory:.*inalcançável/);
+});

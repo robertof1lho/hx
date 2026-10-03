@@ -184,12 +184,16 @@ export class Orchestrator {
       langfuseExporter = await LangfuseExporter.fromConfig(cfg);
       subscribers.push(langfuseExporter.subscriber);
     }
+    let memoryExporter: MemoryExporter | undefined;
     if (cfg.memory.enabled) {
       const client = new MemoryHttpClient(cfg.memory.url, process.env[cfg.memory.tokenEnv] ?? "");
-      subscribers.push(new MemoryExporter(client, cfg.memory).subscriber);
+      memoryExporter = new MemoryExporter(client, cfg.memory);
+      subscribers.push(memoryExporter.subscriber);
     }
     const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
     const orchestrator = new Orchestrator(cfg, { ...opts, subscribers, hooks });
+    // SPEC-0013 Q43: falha de exportação vira `memory_export_failed` no events.jsonl da run.
+    memoryExporter?.onFailure((kind, fields) => orchestrator.log.emit(kind, fields));
     if (langfuseExporter) {
       orchestrator.exporter = langfuseExporter;
     }
