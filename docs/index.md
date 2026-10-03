@@ -47,7 +47,7 @@ Histórico de operações: [log.md](log.md).
 | [SPEC-0010](spec/SPEC-0010-pilha-cc-hx-observabilidade.md) | Pilha CC + hx: o harness como motor de workflows delegáveis | implementada — 6a–6d mergeadas (PRs #3–#9; 6d em `09a277f`); status corrigido em 2026-10-01 |
 | [SPEC-0011](spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md) | Fase 7: workers declarativos e delegação segura | implementada (2026-10-01) — critérios F28–F37 cobertos em `test/workers/acceptance.test.ts` e testes vizinhos |
 | [SPEC-0012](spec/SPEC-0012-contrato-de-design-web.md) | Fase 8a: contrato de design web declarativo | implementada (8a.1–8a.3; 8a.4 pendente) |
-| [SPEC-0013](spec/SPEC-0013-veracidade-medicao-e-robustez.md) | Fase 9: veracidade, medição e robustez do harness | em implementação (2026-10-03) — ondas 1–5 mescladas no `main` (`957c720`); pendentes: Q31 (decisão do operador), Q36 e Q41/Q44–Q46 (gatilhos), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição final da onda 3; Q40, Q42, Q43 (1–4) e Q47 implementados na branch `feat/spec-0013-q40-q47` (ainda não mesclada) |
+| [SPEC-0013](spec/SPEC-0013-veracidade-medicao-e-robustez.md) | Fase 9: veracidade, medição e robustez do harness | parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição pós-auditoria (§8.1) |
 
 ## Pesquisas
 
