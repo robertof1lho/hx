@@ -140,6 +140,8 @@ export class Orchestrator {
   private resumedFrom?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
+  /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
+  private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
   llm: AgentLike;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
@@ -236,6 +238,17 @@ export class Orchestrator {
     return orchestrator;
   }
 
+  /**
+   * Trilha R8: interrompe o run em curso de forma ordeira — o agente para na próxima
+   * iteração (ou ao fim da tool em curso), o workflow encerra em `halted_user` na fronteira
+   * de fase, e report/state/selo do snapshot são gravados como em qualquer fim de run.
+   */
+  interrupt(signal: string): void {
+    if (this.interruption.signal.aborted) return;
+    this.log.emit("run_interrupted", { signal });
+    this.interruption.abort();
+  }
+
   // ---------- fiação ----------
   withEagerSkills(profile: AgentProfile): AgentProfile {
     if (!profile.eagerSkills.length) return profile;
@@ -285,6 +298,8 @@ export class Orchestrator {
     return new AgentLoop(this.llm, this.log, this.spend, budget, {
       depth,
       hooks: this.hooks,
+      // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
+      cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
       // SPEC-0013 Q20.3: filho de delegate/spawn_team herda o prazo do pai.
       ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
@@ -613,6 +628,7 @@ export class Orchestrator {
         profiles: this.profiles,
         checkpoint: (current) => this.checkpointWorkflow(current),
         preflight: () => this.preflight(),
+        signal: this.interruption.signal,
         ...(this.warnings.length ? { warnings: this.warnings } : {}),
       });
     } finally {
@@ -770,6 +786,7 @@ export class Orchestrator {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
       preflight: () => this.preflight(),
+      signal: this.interruption.signal,
       ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
       ...(this.warnings.length ? { warnings: this.warnings } : {}),
     }).finally(() => {
