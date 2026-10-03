@@ -196,6 +196,23 @@ test("U2: reviewer de UI sem veredito grava status no_verdict", async () => {
   });
 }, 15_000);
 
+test("veredito em markdown (**REPROVADO**, # APROVADO) é reconhecido", async () => {
+  // Achado no run real da onda 1: o reviewer respondeu "**REPROVADO**" e o hx
+  // registrou "sem veredito".
+  for (const [reply, status] of [
+    ["**REPROVADO**\nruim", "rejected"],
+    ["# APROVADO\nok", "approved"],
+  ] as const) {
+    const { orch } = await orchFor(projeto({ design: validDesign() }), reply);
+    const s = await orch.run("tarefa", { ui: true });
+    const review = (report(s.runDir).design as Record<string, unknown>).review as Record<
+      string,
+      unknown
+    >;
+    expect(review.status).toBe(status);
+  }
+}, 30_000);
+
 test("U3: REPROVADO de UI segue gravando approved false, com status rejected", async () => {
   const { orch } = await orchFor(projeto({ design: validDesign() }), "REPROVADO\nruim");
   const s = await orch.run("tarefa", { ui: true });
