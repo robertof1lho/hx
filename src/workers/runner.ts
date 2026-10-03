@@ -3,7 +3,12 @@ import type { EventLog, EventSubscriber } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import { redactForEvent } from "../kernel/redact.ts";
 import type { Runner } from "../kernel/runners.ts";
-import { type JailCapabilities, JailOperations } from "../operations/jail.ts";
+import {
+  type JailCapabilities,
+  JailOperations,
+  type NetworkDenial,
+  parseNetworkAllowlist,
+} from "../operations/jail.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
@@ -48,7 +53,16 @@ export interface WorkerRunnerDeps {
   /** Backoff entre tentativas (ms); limitado a 5s. Default 1000. */
   retryDelayMs?: number;
   /** Constrói o backend isolado do worker; default `workerOperations` (ai-jail). */
-  sandboxFor?(ops: Operations, capability: WorkerSandboxCapabilities): Operations;
+  sandboxFor?(
+    ops: Operations,
+    capability: WorkerSandboxCapabilities,
+    hooks?: WorkerSandboxHooks,
+  ): Operations;
+}
+
+export interface WorkerSandboxHooks {
+  /** Conexão de rede negada pelo gateway de allowlist (Q38) — vira `network_denied`. */
+  onNetworkDenied?(denial: NetworkDenial): void;
 }
 
 const MAX_CONTEXT = 40_000;
@@ -56,25 +70,25 @@ const MAX_CONTEXT = 40_000;
 /**
  * Backend em que o worker roda (F31): sempre `ai-jail` derivado da capacidade
  * efetiva. Backend local vira jail no mesmo root; container/SSH não têm jail
- * aplicável e falham fechado. Rede só é representável como `--no-network`.
+ * aplicável e falham fechado. Rede (Q38): o jail segue `--no-network`; `network`
+ * só admite hostnames exatos, atendidos por um gateway SOCKS5 no host (ver
+ * `operations/jail.ts`). Entrada inválida ou `loopback:<porta>` falha fechado.
  */
 export function workerOperations(
   ops: Operations,
   capability: WorkerSandboxCapabilities,
+  hooks: WorkerSandboxHooks = {},
 ): Operations {
-  if (capability.network.length > 0) {
-    throw new Error(
-      `rede solicitada (network=${capability.network.join(",")}), mas ai-jail só suporta --network irrestrito`,
-    );
-  }
   const jailCaps: JailCapabilities = {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,
     mounts: capability.mounts,
     envAllowlist: capability.envAllowlist,
+    network: parseNetworkAllowlist(capability.network),
   };
-  if (ops instanceof JailOperations) return ops.forWorker(jailCaps);
-  if (ops instanceof LocalOperations) return new JailOperations(ops.root).forWorker(jailCaps);
+  const net = { onDenied: hooks.onNetworkDenied };
+  if (ops instanceof JailOperations) return ops.forWorker(jailCaps, net);
+  if (ops instanceof LocalOperations) return new JailOperations(ops.root).forWorker(jailCaps, net);
   throw new Error("backend de operations sem sandbox ai-jail aplicável para workers");
 }
 
@@ -228,13 +242,27 @@ export async function runWorker(
     );
   }
   const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
-  const workerOps = (deps.sandboxFor ?? workerOperations)(deps.ops, {
-    readPaths: capability.readPaths,
-    writePaths: capability.writePaths,
-    mounts: capability.mounts,
-    envAllowlist: capability.envAllowlist,
-    network: capability.network,
-  });
+  const workerOps = (deps.sandboxFor ?? workerOperations)(
+    deps.ops,
+    {
+      readPaths: capability.readPaths,
+      writePaths: capability.writePaths,
+      mounts: capability.mounts,
+      envAllowlist: capability.envAllowlist,
+      network: capability.network,
+    },
+    {
+      onNetworkDenied: (denial) =>
+        deps.log.emit("network_denied", {
+          workerId,
+          profile: capability.profile,
+          phase: "worker",
+          host: redactForEvent(denial.host),
+          port: denial.port,
+          reason: denial.reason,
+        }),
+    },
+  );
   const sandbox = new Sandbox(workerOps, {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,

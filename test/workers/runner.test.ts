@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
 import { JailOperations } from "../../src/operations/jail.ts";
+import { LocalOperations } from "../../src/operations/local.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import type { ToolRegistry } from "../../src/tools/registry.ts";
-import { runWorker } from "../../src/workers/runner.ts";
+import { runWorker, workerOperations } from "../../src/workers/runner.ts";
 
 const profile: AgentProfile = {
   name: "main",
@@ -120,3 +121,89 @@ network = ["loopback:8317"]
     ),
   ).rejects.toThrow(/só suporta --network irrestrito/);
 });
+
+// ---------- SPEC-0013 Q38 ----------
+const NO_CAPS = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [] };
+
+test("Q38.1: workerOperations aceita host da allowlist e rejeita entrada inválida ou loopback", () => {
+  const ok = workerOperations(new LocalOperations("/app"), {
+    ...NO_CAPS,
+    network: ["registry.npmjs.org"],
+  });
+  expect(ok).toBeInstanceOf(JailOperations);
+  // O jail do worker segue sem rede direta, mesmo com allowlist.
+  expect((ok as JailOperations).jailArgv("true")).toContain("--no-network");
+  for (const bad of ["*.npmjs.org", "https://registry.npmjs.org", "127.0.0.1"]) {
+    expect(() =>
+      workerOperations(new LocalOperations("/app"), { ...NO_CAPS, network: [bad] }),
+    ).toThrow(/rede inválida/);
+  }
+  expect(() =>
+    workerOperations(new LocalOperations("/app"), { ...NO_CAPS, network: ["loopback:8317"] }),
+  ).toThrow(/só suporta --network irrestrito/);
+});
+
+test("Q38.2: runWorker repassa a negação do sandbox como evento network_denied", async () => {
+  const { root, runDir, log } = setup();
+  writeFileSync(
+    join(root, ".ai", "workers.toml"),
+    `
+[workers.researcher]
+base = "researcher"
+read_paths = ["src/**"]
+tools = ["read_file"]
+network = ["loopback:8317"]
+`,
+  );
+  await runWorker(
+    "researcher",
+    { task: "x" },
+    {
+      root,
+      ops: new JailOperations(root),
+      log,
+      profiles: { main: profile },
+      skills: {},
+      skillsTools: [],
+      extraContext: "",
+      sandboxFor: (ops, _cap, hooks) => {
+        hooks?.onNetworkDenied?.({ host: "evil.example", port: 443, reason: "host_not_allowed" });
+        return ops;
+      },
+      runnerFor: () => ({
+        run: async () => ({ ok: true, output: "", iterations: 1, reason: "completed" }),
+      }),
+    },
+  );
+  const lines = readFileSync(join(runDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  const denied = lines.filter((e) => e.kind === "network_denied");
+  expect(denied.length).toBe(1);
+  expect(denied[0]).toMatchObject({
+    phase: "worker",
+    profile: "researcher",
+    host: "evil.example",
+    port: 443,
+    reason: "host_not_allowed",
+  });
+  expect(typeof denied[0]?.workerId).toBe("string");
+});
+
+test.skipIf(!Bun.which("ai-jail") || !Bun.which("curl"))(
+  "Q38.2: workerOperations com ai-jail real nega host fora da allowlist e reporta",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "hx-worker-net-"));
+    const denied: { host: string; reason: string }[] = [];
+    const ops = workerOperations(
+      new LocalOperations(root),
+      { ...NO_CAPS, network: ["registry.npmjs.org"] },
+      { onNetworkDenied: (d) => denied.push({ host: d.host, reason: d.reason }) },
+    );
+    const r = await ops.run("curl -sS --max-time 5 https://example.com/", 30);
+    expect(r.exitCode).not.toBe(0);
+    expect(denied).toEqual([{ host: "example.com", reason: "host_not_allowed" }]);
+  },
+  30_000,
+);
