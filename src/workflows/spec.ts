@@ -2,9 +2,12 @@
 //   DRAFT → VALIDATE → CORRECT_CHECK → CORRECT ↺ → REVIEW → DONE
 // O orquestrador decide por código: se a spec existe, está completa, a wiki não regrediu e o
 // curador ficou dentro de docs/. O LLM só redige (curador) e julga o mérito (revisor).
+import type { AgentResult } from "../kernel/loop.ts";
 import { type GateResult, ValidationReport } from "../validation/gates.ts";
 import { loadDocs } from "../wiki/docs.ts";
+import { loadTemplate, nextNumber } from "../wiki/scaffold.ts";
 import { checkSpecComplete } from "../wiki/spec-check.ts";
+import { workerDeclared } from "../workers/config.ts";
 import { agentOutcome, implementWorkflow, reviewPhase } from "./implement.ts";
 import type { Ctx, PhaseResult, Workflow } from "./types.ts";
 import {
@@ -35,23 +38,98 @@ function specIds(root: string): string[] {
     .map((d) => d.id as string);
 }
 
-function draftInstruction(request: string, existing: string | undefined): string {
+/** Nome do worker (`.ai/workers.toml`) que roda o curador sob jail (SPEC-0013 Q44). */
+export const CURATOR_WORKER = "wiki-curator";
+
+/**
+ * Como o curador roda. `worker`: dentro do jail, só com as ferramentas de arquivo — o `hx`
+ * não existe lá, então o harness reserva o número e entrega o esqueleto (`hx wiki new`),
+ * e índice/log/lint ficam por conta dele. `agent`: em processo, com a CLI (recuo para
+ * projetos cuja política de workers não declara `wiki-curator`).
+ */
+type CuratorMode =
+  | { kind: "agent" }
+  | { kind: "worker"; specNumber: string; adrNumber: string; skeleton: string };
+
+function workerMode(root: string): CuratorMode {
+  const today = new Date().toISOString().slice(0, 10);
+  const specNumber = nextNumber(root, "spec");
+  return {
+    kind: "worker",
+    specNumber,
+    adrNumber: nextNumber(root, "adr"),
+    skeleton: loadTemplate(root, "SPEC")
+      .replaceAll("{{NUMBER}}", specNumber)
+      .replaceAll("{{DATE}}", today),
+  };
+}
+
+function creationSteps(existing: string | undefined, mode: CuratorMode): string[] {
+  if (existing) return ["2. Edite a spec existente."];
+  if (mode.kind === "agent") {
+    return ['2. Crie a página com `hx wiki new spec "<título>"` e edite o arquivo gerado.'];
+  }
+  return [
+    `2. Crie \`docs/spec/SPEC-${mode.specNumber}-<slug-do-titulo>.md\` com write_file (número já reservado; slug em minúsculas, sem acento, com hífens).`,
+    "   Parta deste esqueleto — troque `{{TITLE}}` pelo título e mantenha o cabeçalho:",
+    "```markdown",
+    mode.skeleton.trimEnd(),
+    "```",
+  ];
+}
+
+function adrStep(mode: CuratorMode): string {
+  return mode.kind === "agent"
+    ? '4. Decisão cara de reverter vira ADR (`hx wiki new adr "<título>"`) e a spec a cita.'
+    : `4. Decisão cara de reverter vira ADR em \`docs/adr/ADR-${mode.adrNumber}-<slug>.md\` (número reservado; copie o formato de uma ADR existente) e a spec a cita.`;
+}
+
+function draftInstruction(
+  request: string,
+  existing: string | undefined,
+  mode: CuratorMode,
+): string {
   const head = existing
     ? `Revise a ${existing} conforme o pedido abaixo, sem criar outra spec.`
     : "Desenvolva uma SPEC para o pedido abaixo.";
+  const closing =
+    mode.kind === "agent"
+      ? "5. O status continua `proposta`. Escreva só em docs/; não altere código."
+      : "5. O status continua `proposta`. Você só consegue escrever em docs/ e não tem a CLI `hx`: o índice, o log e o lint são do harness; não os edite.";
   return [
     `${head} Siga a skill \`wiki\` (fluxo de spec).`,
     "1. Investigue o código com as ferramentas de leitura e cite evidência (arquivo:linha) no Problema.",
-    existing
-      ? "2. Edite a spec existente."
-      : '2. Crie a página com `hx wiki new spec "<título>"` e edite o arquivo gerado.',
+    ...creationSteps(existing, mode),
     "3. Preencha TODAS as seções: Problema, Decisões (IDs D1…, com o porquê), Critérios de aceite",
     "   (tabela `| # | Critério | Como se verifica |`, cada critério verificável), Fora de escopo e Riscos.",
-    '4. Decisão cara de reverter vira ADR (`hx wiki new adr "<título>"`) e a spec a cita.',
-    "5. O status continua `proposta`. Escreva só em docs/; não altere código.",
+    adrStep(mode),
+    closing,
     "",
     `Pedido:\n${request}`,
   ].join("\n");
+}
+
+/**
+ * Roda o curador. Com `wiki-curator` declarado e habilitado na política de workers, é um
+ * worker sob jail (escrita só em `docs/**`, ADR-0016); sem ele, recua ao agente `curator`
+ * em processo e registra `wiki_curator_fallback` — o `escopo-docs` cobre os dois casos.
+ */
+async function runCurator(
+  ctx: Ctx,
+  instruction: (mode: CuratorMode) => string,
+  opts: { model?: string | null } = {},
+): Promise<AgentResult> {
+  const root = ctx.cfg.projectRoot;
+  if (await workerDeclared(root, CURATOR_WORKER)) {
+    return ctx.worker(CURATOR_WORKER, instruction(workerMode(root)));
+  }
+  ctx.log.emit("wiki_curator_fallback", {
+    reason: `worker '${CURATOR_WORKER}' ausente ou desabilitado na política de workers`,
+  });
+  return ctx.agent("curator", instruction({ kind: "agent" }), {
+    extraContext: ctx.state.data.context as string,
+    ...(opts.model !== undefined ? { model: opts.model } : {}),
+  });
 }
 
 /** Portão `escopo-docs`: só docs/ mudou desde o início da run. SPEC-0013 Q40: sem git
@@ -97,12 +175,11 @@ export const specWorkflow: Workflow = {
         const existing = typeof ctx.input.spec === "string" ? ctx.input.spec : undefined;
         ctx.state.data.specsBefore = specIds(root);
         ctx.state.data.startChanged = await changedFiles(ctx);
-        const instruction =
-          (ctx.state.data.instruction as string | undefined) ??
-          draftInstruction(task(ctx), existing);
-        const result = await ctx.agent("curator", instruction, {
-          extraContext: ctx.state.data.context as string,
-        });
+        const saved = ctx.state.data.instruction as string | undefined;
+        const result = await runCurator(
+          ctx,
+          (mode) => saved ?? draftInstruction(task(ctx), existing, mode),
+        );
         const outcome = agentOutcome(result); // SPEC-0013 Q01: só `completed` avança
         if (!outcome.ok) return outcome;
         const before = new Set(ctx.state.data.specsBefore as string[]);
@@ -157,8 +234,7 @@ export const specWorkflow: Workflow = {
           : `A spec falhou na validação determinística.\n\n${report?.feedback() ?? ""}\n\nCorrija e reexecute.`;
         ctx.state.data.instruction = instruction;
         ctx.state.data.reviewNotes = undefined;
-        const result = await ctx.agent("curator", instruction, {
-          extraContext: ctx.state.data.context as string,
+        const result = await runCurator(ctx, () => instruction, {
           model: (ctx.state.data.model as string | null | undefined) ?? null,
         });
         return agentOutcome(result); // SPEC-0013 Q01: só `completed` avança
