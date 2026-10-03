@@ -3,7 +3,7 @@
 // Bun.spawn/Bun.spawnSync + o cliente ssh do sistema. `root` é um caminho no HOST
 // REMOTO, não no disco local. Escrita usa `cat > arquivo` por stdin (evita limite
 // de tamanho de argumento e o escaping que um `ssh host "echo '...' > arquivo"` teria).
-import type { Operations, RunResult } from "./local.ts";
+import { type Operations, type RunResult, abortedResult, awaitProc } from "./local.ts";
 
 // Quoting POSIX de aspas simples: fecha a aspa, escapa a `'`, reabre a aspa.
 export function shQuote(s: string): string {
@@ -135,29 +135,14 @@ export class SSHOperations implements Operations {
     return parseEntries(this.sshSync(listEntriesCmd(path)).stdout);
   }
 
-  async run(command: string, timeoutS: number): Promise<RunResult> {
+  async run(command: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {
+    if (signal?.aborted) return abortedResult();
     const [bin, ...args] = this.sshArgv(remoteWatchdogCmd(this.runRemoteCmd(command), timeoutS));
     const proc = Bun.spawn([bin!, ...args], {
       stdout: "pipe",
       stderr: "pipe",
       env: process.env,
     });
-    let timedOut = false;
-    const t = setTimeout(() => {
-      timedOut = true;
-      proc.kill();
-    }, timeoutS * 1000);
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(t);
-    return {
-      exitCode,
-      stdout,
-      stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
-      timedOut,
-    };
+    return awaitProc(proc, timeoutS, () => proc.kill(), signal);
   }
 }

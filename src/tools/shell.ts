@@ -3,7 +3,7 @@
 // lógica de string pura — independe de onde o comando roda.
 import { posix } from "node:path";
 import type { Sandbox } from "./fs.ts";
-import type { Tool } from "./registry.ts";
+import { ABORTED_PREFIX, type Tool, type ToolContext, secondsLeft } from "./registry.ts";
 
 const MAX_OUTPUT = 8_000;
 
@@ -148,7 +148,7 @@ export function shellTools(
   };
 
   let lastEffect: "read" | "write" = "read";
-  const runCommand = async (args: Record<string, unknown>): Promise<string> => {
+  const runCommand = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const command = String(args.command ?? "");
     lastEffect = "read";
     const motivo = blocked(command);
@@ -160,8 +160,20 @@ export function shellTools(
     }
     // Q03.3: o efeito vem do que mudou de fato (hash do `git status`), não do
     // fato de ser shell. Fora de repo git: lista de comandos de leitura.
-    const before = await sandbox.ops.run("git status --porcelain", 10);
-    const r = await sandbox.ops.run(command, timeoutS);
+    // Q20: o timeout efetivo é min(timeoutS, deadline restante do run).
+    const left = secondsLeft(ctx);
+    if (left !== undefined && left <= 0) {
+      return "ERRO: tempo do run esgotado (max_wall_seconds); comando não executado.";
+    }
+    const effTimeout =
+      left === undefined ? timeoutS : Math.max(1, Math.min(timeoutS, Math.ceil(left)));
+    const signal = ctx?.signal;
+    const before = await sandbox.ops.run("git status --porcelain", 10, signal);
+    const r = await sandbox.ops.run(command, effTimeout, signal);
+    if (r.aborted) {
+      lastEffect = "write"; // pode ter mudado algo antes de morrer
+      return `${ABORTED_PREFIX} comando cancelado (grupo encerrado): '${command}'`;
+    }
     if (before.exitCode === 0) {
       const after = await sandbox.ops.run("git status --porcelain", 10);
       lastEffect = after.stdout !== before.stdout ? "write" : "read";
