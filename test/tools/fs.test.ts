@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Sandbox, fsTools } from "../../src/tools/fs.ts";
+import { fakeOps } from "../fake-ops.ts";
 
 function proj(): string {
   const d = mkdtempSync(join(tmpdir(), "hx-fs-"));
@@ -70,6 +71,84 @@ test("Q27.2 read_file via symlink para fora dá erro", async () => {
   symlinkSync(join(fora, "segredo.txt"), join(d, "s.txt"));
   const read = fsTools(new Sandbox(d)).find((t) => t.name === "read_file")!;
   expect(() => read.fn({ path: "s.txt" })).toThrow(/fora do sandbox/);
+});
+
+// S1a: a contenção por realpath vale em qualquer backend que implemente
+// `Operations.realpath` (ssh/container resolvem DENTRO do backend). Operations falso
+// com um "filesystem" de symlinks: prefixo → destino.
+function opsWithLinks(links: Record<string, string>, root = "/remoto") {
+  const calls: string[] = [];
+  const ops = {
+    ...fakeOps(),
+    root,
+    realpath(p: string): string {
+      calls.push(p);
+      const longestFirst = Object.entries(links).sort((a, b) => b[0].length - a[0].length);
+      for (const [from, to] of longestFirst) {
+        if (p === from || p.startsWith(`${from}/`)) return to + p.slice(from.length);
+      }
+      return p;
+    },
+  };
+  return { ops, calls };
+}
+
+test("S1a.6: backend remoto — symlink para fora da raiz é negado em leitura e escrita", () => {
+  const { ops } = opsWithLinks({ "/remoto/link": "/etc" });
+  const sb = new Sandbox(ops);
+  expect(() => sb.resolve("link/passwd")).toThrow(/fora do sandbox.*\/etc\/passwd/);
+  expect(() => sb.resolve("link/novo.txt", "write")).toThrow(/fora do sandbox/);
+  expect(() => sb.resolve("link")).toThrow(/fora do sandbox/);
+});
+
+test("S1a.7: backend remoto — caminho interno passa; raiz que é symlink não bloqueia a si mesma", () => {
+  const plain = new Sandbox(opsWithLinks({}).ops);
+  expect(plain.resolve("src/a.ts")).toBe("/remoto/src/a.ts");
+  // /remoto → /srv/real: o realpath do filho começa com o realpath da raiz
+  const sb = new Sandbox(opsWithLinks({ "/remoto": "/srv/real" }).ops);
+  expect(sb.resolve("src/a.ts")).toBe("/remoto/src/a.ts");
+  // prefixo parecido não conta como dentro: /srv/real-outro
+  const sneaky = new Sandbox(
+    opsWithLinks({ "/remoto": "/srv/real", "/remoto/x": "/srv/real-outro" }).ops,
+  );
+  expect(() => sneaky.resolve("x/f")).toThrow(/fora do sandbox/);
+});
+
+test("S1a.8: realpath do backend falhando nega o acesso (falha fechada)", () => {
+  const ops = {
+    ...fakeOps(),
+    realpath(): string {
+      throw new Error("ssh: connection refused");
+    },
+  };
+  expect(() => new Sandbox(ops).resolve("a.txt")).toThrow(/realpath.*connection refused/);
+});
+
+test("S1a.9: a raiz real é resolvida uma vez quando a raiz existe", () => {
+  const { ops, calls } = opsWithLinks({});
+  const sb = new Sandbox({ ...ops, exists: () => true });
+  sb.resolve("a");
+  sb.resolve("b");
+  sb.resolve("c");
+  expect(calls.filter((c) => c === "/remoto").length).toBe(1);
+  expect(calls.filter((c) => c !== "/remoto").length).toBe(3);
+});
+
+test("S1a.10: backend sem realpath (ex.: jail) segue só com a checagem textual", () => {
+  expect(new Sandbox(fakeOps()).resolve("a/b.txt")).toBe("/remoto/a/b.txt");
+  expect(() => new Sandbox(fakeOps()).resolve("../x")).toThrow(/fora do sandbox/);
+});
+
+test("S1a.11: local — symlink pendente (destino ainda inexistente) para fora é negado", () => {
+  const d = proj();
+  const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
+  symlinkSync(join(fora, "novo.txt"), join(d, "pendente.txt"));
+  const write = fsTools(new Sandbox(d)).find((t) => t.name === "write_file")!;
+  expect(() => write.fn({ path: "pendente.txt", content: "x" })).toThrow(/fora do sandbox/);
+  expect(existsSync(join(fora, "novo.txt"))).toBe(false);
+  // pendente para dentro da raiz continua permitido
+  symlinkSync(join(d, "interno-novo.txt"), join(d, "pendente-ok.txt"));
+  expect(new Sandbox(d).resolve("pendente-ok.txt", "write")).toBe(join(d, "pendente-ok.txt"));
 });
 
 // SPEC-0013 Q26 — só a checagem; a cascata não entra sem relatório A×B (Q26.2).

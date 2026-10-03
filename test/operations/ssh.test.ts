@@ -1,6 +1,14 @@
 // paridade: reference/tests/test_operations.py
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ContainerOperations } from "../../src/operations/container.ts";
@@ -9,6 +17,7 @@ import {
   SSHOperations,
   listEntriesCmd,
   parseEntries,
+  realpathCmd,
   remoteWatchdogCmd,
   shQuote,
 } from "../../src/operations/ssh.ts";
@@ -195,3 +204,91 @@ test.skipIf(skipSpawn)("remoteWatchdogCmd: preserva exit code, stdout e stderr",
   expect(Buffer.from(p.stdout).toString()).toBe("out\n");
   expect(Buffer.from(p.stderr).toString()).toBe("err\n");
 });
+
+// --- S1a: realpath DENTRO do backend (proteção contra symlink em ssh/container) ---
+
+class RecordingSSH extends SSHOperations {
+  seen: string[] = [];
+  constructor(private readonly reply: RunResult) {
+    super("/r", "h");
+  }
+  protected sshSync(cmd: string): RunResult {
+    this.seen.push(cmd);
+    return this.reply;
+  }
+}
+class RecordingContainer extends ContainerOperations {
+  seen: string[] = [];
+  constructor(private readonly reply: RunResult) {
+    super("/r", "c");
+  }
+  protected execSync(cmd: string): RunResult {
+    this.seen.push(cmd);
+    return this.reply;
+  }
+}
+const okReal = (stdout: string): RunResult => ({
+  exitCode: 0,
+  stdout,
+  stderr: "",
+  timedOut: false,
+});
+
+test("S1a.1: realpathCmd é POSIX: readlink -f, sem find -printf, path com aspas e espaço citado", () => {
+  const cmd = realpathCmd("/r/com espaço/it's");
+  expect(cmd).toContain("readlink -f");
+  expect(cmd).not.toContain("-printf");
+  expect(cmd).not.toContain("find ");
+  expect(cmd).toContain(shQuote("/r/com espaço/it's"));
+});
+
+test("S1a.2: SSHOperations.realpath envia o script via `sh -c` (shell de login pode não ser POSIX)", () => {
+  const ops = new RecordingSSH(okReal("/srv/real/x\n"));
+  expect(ops.realpath("/r/x")).toBe("/srv/real/x");
+  expect(ops.seen).toEqual([`sh -c ${shQuote(realpathCmd("/r/x"))}`]);
+});
+
+test("S1a.3: ContainerOperations.realpath roda o mesmo script (docker exec ... sh -c)", () => {
+  const ops = new RecordingContainer(okReal("/srv/real/x\n"));
+  expect(ops.realpath("/r/x")).toBe("/srv/real/x");
+  expect(ops.seen).toEqual([realpathCmd("/r/x")]);
+});
+
+test("S1a.4: realpath falho ou vazio lança (a contenção falha fechada)", () => {
+  for (const reply of [FAIL, okReal(""), okReal("\n")]) {
+    expect(() => new RecordingSSH(reply).realpath("/r/x")).toThrow(/realpath/);
+    expect(() => new RecordingContainer(reply).realpath("/r/x")).toThrow(/realpath/);
+  }
+});
+
+// O mesmo script, executado de verdade num sh POSIX local (ancestral existente,
+// symlink de diretório, symlink pendente, nomes com espaço, nada existente).
+test.skipIf(process.platform === "win32" || !Bun.which("sh"))(
+  "S1a.5: realpathCmd resolve ancestral existente, symlink de dir e symlink pendente",
+  () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "hx-rp-")));
+    const root = join(base, "raiz");
+    const fora = join(base, "fora");
+    mkdirSync(join(root, "sub dir"), { recursive: true });
+    mkdirSync(fora);
+    symlinkSync(fora, join(root, "link"));
+    symlinkSync(join(fora, "ainda-nao-existe"), join(root, "pendente"));
+    symlinkSync("sub dir", join(root, "rel"));
+    symlinkSync("pendente", join(root, "cadeia"));
+    symlinkSync("ciclo-b", join(root, "ciclo-a"));
+    symlinkSync("ciclo-a", join(root, "ciclo-b"));
+    const rp = (p: string): string => {
+      const r = Bun.spawnSync(["sh", "-c", realpathCmd(p)], { stdout: "pipe", stderr: "pipe" });
+      return r.exitCode === 0 ? Buffer.from(r.stdout).toString().trim() : `exit ${r.exitCode}`;
+    };
+    expect(rp(join(root, "sub dir", "novo", "x.txt"))).toBe(join(root, "sub dir"));
+    expect(rp(join(root, "link", "novo", "x.txt"))).toBe(fora);
+    expect(rp(join(root, "link"))).toBe(fora);
+    expect(rp(join(root, "pendente"))).toBe(fora);
+    expect(rp(join(root, "cadeia"))).toBe(fora);
+    expect(rp(join(root, "ciclo-a"))).toBe("exit 1");
+    expect(rp(join(root, "rel", "a", "b"))).toBe(join(root, "sub dir"));
+    expect(rp(root)).toBe(root);
+    expect(rp("/nao-existe-hx/a/b")).toBe("/");
+  },
+);
