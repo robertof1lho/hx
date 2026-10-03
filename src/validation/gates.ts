@@ -3,6 +3,27 @@
 import { type Operations, runShell } from "../operations/local.ts";
 
 const MAX_OUTPUT = 6_000;
+const MAX_FAILURE_LINES = 40;
+const FAILURE_LINE = /fail|error|✗/i;
+
+/**
+ * SPEC-0013 Q21: a falha costuma estar no fim da saída. Saída curta passa inteira;
+ * longa vira linhas de falha (até N) + cabeça e cauda, sempre dentro de MAX_OUTPUT.
+ */
+export function condenseOutput(raw: string, max = MAX_OUTPUT): string {
+  const text = raw.trim();
+  if (text.length <= max) return text;
+  const failures = text
+    .split("\n")
+    .filter((l) => FAILURE_LINE.test(l))
+    .slice(-MAX_FAILURE_LINES)
+    .map((l) => l.slice(0, 300));
+  const failBlock = failures.length ? `[linhas de falha]\n${failures.join("\n")}\n\n` : "";
+  const rest = Math.max(0, max - failBlock.length);
+  const head = text.slice(0, Math.floor(rest / 3));
+  const tail = text.slice(-Math.floor((rest * 2) / 3));
+  return `${failBlock}${head}\n…[truncado]…\n${tail}`;
+}
 
 export interface GateResult {
   name: string;
@@ -73,7 +94,7 @@ export async function runGates(
         skipped: false,
       });
     } else {
-      const out = (r.stdout + r.stderr).slice(0, MAX_OUTPUT).trim();
+      const out = condenseOutput(r.stdout + r.stderr);
       results.push({
         name: gate.name,
         passed: r.exitCode === 0,
