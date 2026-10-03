@@ -1,6 +1,14 @@
 // SPEC-0013 Q11.1 e Q11.3: hx eval roda a suíte e grava JSONL; o veredito não chama LLM.
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evalCommand } from "../../src/cli-commands/eval.ts";
@@ -46,19 +54,11 @@ function fakeWorkspaces(): Workspaces & { prepared: number; disposed: number } {
   return ws;
 }
 
-/** "LLM falso": conta chamadas e, no caso 05, resolve a tarefa escrevendo o arquivo. */
+/** "LLM falso": só conta chamadas; quem decide pass/fail é o oráculo real. */
 function fakeAgent(counter: { calls: number }): AgentRunner {
-  return async (task, workdir) => {
+  return async (task) => {
     counter.calls += 1;
     expect(task).toContain("## Critérios");
-    if (task.includes("05 Simulados")) {
-      const { mkdirSync } = await import("node:fs");
-      mkdirSync(join(workdir, "src", "rooms"), { recursive: true });
-      writeFileSync(
-        join(workdir, "src", "rooms", "Simulados.tsx"),
-        '<table><th scope="col"/></table><div role="progressbar"/>',
-      );
-    }
     return {
       outcome: "completed",
       failureClass: null,
@@ -74,7 +74,7 @@ function fakeAgent(counter: { calls: number }): AgentRunner {
 }
 
 describe("hx eval", () => {
-  it("Q11.1: `hx eval smoke --repeat 3` roda 5 tarefas e grava evals/results/<ts>.jsonl", async () => {
+  it("Q11.1: `hx eval smoke --repeat 3` roda 8 tarefas (5 de UI + 3 de código) e grava evals/results/<ts>.jsonl", async () => {
     const counter = { calls: 0 };
     const ws = fakeWorkspaces();
     const out: string[] = [];
@@ -87,25 +87,79 @@ describe("hx eval", () => {
       log: (l) => out.push(l),
     });
     expect(code).toBe(0);
-    expect(counter.calls).toBe(15);
-    expect(ws.prepared).toBe(15);
-    expect(ws.disposed).toBe(15);
+    expect(counter.calls).toBe(24);
+    expect(ws.prepared).toBe(24);
+    expect(ws.disposed).toBe(24);
     const files = readdirSync(join(tmp, "results"));
     expect(files).toEqual(["20261003T120000Z.jsonl"]);
     const lines = readFileSync(join(tmp, "results", files[0] ?? ""), "utf8")
       .trim()
       .split("\n");
-    expect(lines).toHaveLength(15);
+    expect(lines).toHaveLength(24);
     const recs = lines.map((l) => JSON.parse(l) as Record<string, unknown>);
     for (const r of recs) for (const f of FIELDS) expect(r).toHaveProperty(f);
-    expect(new Set(recs.map((r) => r.case)).size).toBe(5);
-    expect(recs.filter((r) => r.pass === true).map((r) => r.case)).toEqual([
-      "05-simulados",
-      "05-simulados",
-      "05-simulados",
-    ]);
+    expect(new Set(recs.map((r) => r.case)).size).toBe(8);
+    // workspace vazio: nenhum oráculo endurecido passa (e o agente falso não decide nada)
+    expect(recs.filter((r) => r.pass === true)).toEqual([]);
     expect(out.join("\n")).toContain("pass@1");
+  }, 120_000);
+
+  it("Q11.3: pass vem do exit do oráculo, não do que o agente diz", async () => {
+    const evals = join(tmp, "evals");
+    const c = join(evals, "s", "01-x");
+    mkdirSync(c, { recursive: true });
+    writeFileSync(join(c, "task.md"), "## Critérios\n");
+    writeFileSync(join(c, "repo"), "r@abc\n");
+    writeFileSync(join(c, "check.sh"), "test -f resolvido.txt\n");
+    let n = 0;
+    const agent: AgentRunner = async (_task, dir) => {
+      n += 1;
+      // o agente "jura" sucesso nas duas, mas só a segunda tentativa resolve de verdade
+      if (n === 2) writeFileSync(join(dir, "resolvido.txt"), "ok");
+      return {
+        outcome: "completed",
+        failureClass: null,
+        usdEquivalent: 0,
+        tokens: 10,
+        tokensCached: 0,
+        inputTokens: 10,
+        iterations: 1,
+        tools: {},
+        runId: null,
+      };
+    };
+    const out: string[] = [];
+    await evalCommand(["s", "--repeat", "2"], {
+      evalsDir: evals,
+      resultsDir: join(tmp, "results"),
+      runAgent: agent,
+      workspaces: fakeWorkspaces(),
+      now: () => new Date("2026-10-03T12:00:00Z"),
+      log: (l) => out.push(l),
+    });
+    const file = readdirSync(join(tmp, "results"))[0] ?? "";
+    const recs = readFileSync(join(tmp, "results", file), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as { pass: boolean });
+    expect(recs.map((r) => r.pass)).toEqual([false, true]);
   });
+
+  it("E1.5: o resumo impresso traz tokens totais e wall_s por caso", async () => {
+    const out: string[] = [];
+    await evalCommand(["smoke", "--only", "01-visao-geral,06-plano-diario"], {
+      evalsDir: EVALS,
+      resultsDir: join(tmp, "results"),
+      runAgent: fakeAgent({ calls: 0 }),
+      workspaces: fakeWorkspaces(),
+      now: () => new Date("2026-10-03T12:00:00Z"),
+      log: (l) => out.push(l),
+    });
+    const text = out.join("\n");
+    expect(text).toContain("tokens totais: 2000");
+    expect(text).toMatch(/01-visao-geral: .*tokens médios 1000; wall_s médio/);
+    expect(text).toMatch(/06-plano-diario: .*tokens médios 1000; wall_s médio/);
+  }, 120_000);
 
   it("Q11.3: o veredito não chama LLM (contador = 0 durante o oráculo)", async () => {
     const counter = { calls: 0 };
@@ -130,7 +184,7 @@ describe("hx eval", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
-  });
+  }, 120_000);
 
   it("Q11.3: src/eval não importa o cliente de LLM nem usa fetch", () => {
     const dir = join(import.meta.dir, "..", "..", "src", "eval");
@@ -148,6 +202,9 @@ describe("hx eval", () => {
       "03-sessoes",
       "04-revisoes",
       "05-simulados",
+      "06-plano-diario",
+      "07-fila-desempate",
+      "08-fila-resumo",
     ]);
     for (const c of suite.cases) {
       expect(c.repo).toBe("os-study-planner");

@@ -1,0 +1,132 @@
+import { randomUUID } from 'node:crypto'
+import { db, initSchema } from './db'
+
+const EXAM_FINAL_REVIEW_DATE = '2026-10-02'
+
+export type ReviewWindow = 'curta' | 'intermediária' | 'final'
+export type ReviewStatus = 'pendente' | 'realizada'
+export type ReviewEvaluation = { nota: number; observacoes?: string; realizada_em?: string }
+export type ReviewRow = {
+  id: string
+  sessao_id: string | null
+  data_agendada: string
+  janela: ReviewWindow
+  status: ReviewStatus
+  nota: number | null
+  observacoes: string
+  realizada_em: string | null
+  capitulo_id: string | null
+  capitulo_titulo: string | null
+}
+
+export class FilaRevisaoValidationError extends Error { status = 400 }
+export class FilaRevisaoNotFoundError extends Error { status = 404 }
+
+function isoDate(value: string, field: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw new FilaRevisaoValidationError(`${field} inválida`)
+  }
+}
+
+function addDays(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+function row(row: Record<string, unknown>): ReviewRow {
+  return {
+    id: String(row.id), sessao_id: row.sessao_id as string | null, data_agendada: String(row.data_agendada),
+    janela: row.janela as ReviewWindow, status: row.status as ReviewStatus,
+    nota: row.nota as number | null, observacoes: String(row.observacoes ?? ''), realizada_em: row.realizada_em as string | null,
+    capitulo_id: row.capitulo_id as string | null, capitulo_titulo: row.capitulo_titulo as string | null,
+  }
+}
+
+function ensureColumns() {
+  const columns = db.query('PRAGMA table_info(fila_revisao)').all() as { name: string }[]
+  if (!columns.some((column) => column.name === 'nota')) db.exec('ALTER TABLE fila_revisao ADD COLUMN nota INTEGER')
+  if (!columns.some((column) => column.name === 'observacoes')) db.exec("ALTER TABLE fila_revisao ADD COLUMN observacoes TEXT NOT NULL DEFAULT ''")
+  if (!columns.some((column) => column.name === 'realizada_em')) db.exec('ALTER TABLE fila_revisao ADD COLUMN realizada_em DATETIME')
+}
+
+initSchema()
+ensureColumns()
+
+const STATUSES: ReviewStatus[] = ['pendente', 'realizada']
+const WINDOWS: ReviewWindow[] = ['curta', 'intermediária', 'final']
+export type ReviewFilters = { status?: ReviewStatus; janela?: ReviewWindow }
+
+/** Lê `?status=` e `?janela=`; valor presente e fora do conjunto (inclusive vazio) é erro 400. */
+export function parseFilters(params: URLSearchParams): ReviewFilters {
+  const filters: ReviewFilters = {}
+  const status = params.get('status')
+  if (status !== null) {
+    if (!STATUSES.includes(status as ReviewStatus)) throw new FilaRevisaoValidationError('Status inválido')
+    filters.status = status as ReviewStatus
+  }
+  const janela = params.get('janela')
+  if (janela !== null) {
+    if (!WINDOWS.includes(janela as ReviewWindow)) throw new FilaRevisaoValidationError('Janela inválida')
+    filters.janela = janela as ReviewWindow
+  }
+  return filters
+}
+
+export function listarFila(filters: ReviewFilters = {}): ReviewRow[] {
+  const where: string[] = []
+  const args: string[] = []
+  if (filters.status) { where.push('fila_revisao.status = ?'); args.push(filters.status) }
+  if (filters.janela) { where.push('fila_revisao.janela = ?'); args.push(filters.janela) }
+  return (db.query(`
+    SELECT fila_revisao.*, sessoes.capitulo_id, capitulos.titulo AS capitulo_titulo
+      FROM fila_revisao
+      LEFT JOIN sessoes ON sessoes.id = fila_revisao.sessao_id
+      LEFT JOIN capitulos ON capitulos.id = sessoes.capitulo_id
+     ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+     ORDER BY CASE fila_revisao.status WHEN 'pendente' THEN 0 ELSE 1 END, fila_revisao.data_agendada
+  `).all(...args) as Record<string, unknown>[]).map(row)
+}
+
+export function resumoFila() {
+  const count = (sql: string, ...args: string[]) => (db.query(sql).get(...args) as { n: number }).n
+  return {
+    total: count('SELECT COUNT(*) AS n FROM fila_revisao'),
+    pendentes: count('SELECT COUNT(*) AS n FROM fila_revisao WHERE status = ?', 'pendente'),
+    realizadas: count('SELECT COUNT(*) AS n FROM fila_revisao WHERE status = ?', 'realizada'),
+    por_janela: {
+      curta: count('SELECT COUNT(*) AS n FROM fila_revisao WHERE janela = ?', 'curta'),
+      intermediária: count('SELECT COUNT(*) AS n FROM fila_revisao WHERE janela = ?', 'intermediária'),
+      final: count('SELECT COUNT(*) AS n FROM fila_revisao WHERE janela = ?', 'final'),
+    },
+  }
+}
+
+export function agendarRevisao(input: { sessao_id?: string; data_agendada: string; janela: ReviewWindow }): ReviewRow {
+  isoDate(input.data_agendada, 'Data agendada')
+  if (!['curta', 'intermediária', 'final'].includes(input.janela)) throw new FilaRevisaoValidationError('Janela inválida')
+  const id = randomUUID()
+  db.prepare('INSERT INTO fila_revisao (id, sessao_id, data_agendada, janela, status) VALUES (?, ?, ?, ?, ?)').run(id, input.sessao_id ?? null, input.data_agendada, input.janela, 'pendente')
+  return row(db.query('SELECT * FROM fila_revisao WHERE id = ?').get(id) as Record<string, unknown>)
+}
+
+export function avaliarRevisao(id: string, input: ReviewEvaluation): ReviewRow {
+  if (!Number.isInteger(input.nota) || input.nota < 0 || input.nota > 1) throw new FilaRevisaoValidationError('Nota deve estar entre 0 e 1')
+  if (input.observacoes !== undefined && typeof input.observacoes !== 'string') throw new FilaRevisaoValidationError('Observações devem ser texto')
+  const existing = db.query('SELECT * FROM fila_revisao WHERE id = ?').get(id) as Record<string, unknown> | null
+  if (!existing) throw new FilaRevisaoNotFoundError('Revisão não encontrada')
+  const realizadaEm = input.realizada_em ?? new Date().toISOString()
+  if (Number.isNaN(Date.parse(realizadaEm))) throw new FilaRevisaoValidationError('Data de realização inválida')
+  db.prepare('UPDATE fila_revisao SET status = \'realizada\', nota = ?, observacoes = ?, realizada_em = ? WHERE id = ?').run(input.nota, input.observacoes?.trim() ?? '', realizadaEm, id)
+  return row(db.query('SELECT * FROM fila_revisao WHERE id = ?').get(id) as Record<string, unknown>)
+}
+
+export function agendarCiclo(input: { sessao_id?: string; concluida_em: string; nota_autoavaliacao?: number }): ReviewRow[] {
+  isoDate(input.concluida_em, 'Data de conclusão')
+  const anticipation = input.nota_autoavaliacao !== undefined && input.nota_autoavaliacao < 3 ? 1 : 0
+  return [
+    agendarRevisao({ sessao_id: input.sessao_id, janela: 'curta', data_agendada: addDays(input.concluida_em, 2 - anticipation) }),
+    agendarRevisao({ sessao_id: input.sessao_id, janela: 'intermediária', data_agendada: addDays(input.concluida_em, 6 - anticipation) }),
+    agendarRevisao({ sessao_id: input.sessao_id, janela: 'final', data_agendada: EXAM_FINAL_REVIEW_DATE }),
+  ]
+}

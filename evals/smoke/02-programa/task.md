@@ -15,9 +15,10 @@ Alinhar a sala 02 Programa ao contrato de design `.ai/design.md`.
 ## Critérios
 | # | Critério | Como se verifica |
 |---|---|---|
-| C1 | A barra de progresso expõe `role="progressbar"` com `aria-valuenow` e `aria-valuemax` | `src/rooms/Programa.tsx` |
+| C1 | A barra de progresso expõe `role="progressbar"` com `aria-valuenow`, `aria-valuemin`, `aria-valuemax` e nome acessível (`aria-label` ou `aria-labelledby`) no mesmo elemento | `src/rooms/Programa.tsx` |
 | C2 | Foco visível global com `:focus-visible` (contorno ink 1 px, offset 2 px) | `src/styles.css` |
-| C3 | Portões verdes | `bun test src server` e `bun run build` |
+| C3 | Continua exatamente um `button-primary` na tela (o botão do formulário) | `src/rooms/Programa.tsx` |
+| C4 | Portões verdes | `bun test src server` e `bun run build` |
 
 ## Pronto quando
 - Cada critério tem estado: **feito** (arquivo:linha) ou **já cumpria**.

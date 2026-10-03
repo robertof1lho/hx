@@ -17,10 +17,11 @@ Alinhar a sala 01 Visão geral ao contrato de design `.ai/design.md`.
 ## Critérios
 | # | Critério | Como se verifica |
 |---|---|---|
-| C1 | A barra de progresso expõe `role="progressbar"` com `aria-valuenow` | `src/rooms/VisaoGeral.tsx` |
+| C1 | A barra de progresso expõe `role="progressbar"` com `aria-valuenow`, `aria-valuemin`, `aria-valuemax` e nome acessível (`aria-label` ou `aria-labelledby`) no mesmo elemento | `src/rooms/VisaoGeral.tsx` |
 | C2 | O rótulo do risco é texto para o usuário, sem `signal/danger` nem `signal/warning` | `src/rooms/VisaoGeral.tsx` |
 | C3 | Foco visível global com `:focus-visible` (contorno ink 1 px, offset 2 px) | `src/styles.css` |
-| C4 | Portões verdes | `bun test src server` e `bun run build` |
+| C4 | Continua exatamente um `button-primary` na tela (a ação "Iniciar sessão" não muda de papel) | `src/rooms/VisaoGeral.tsx` |
+| C5 | Portões verdes | `bun test src server` e `bun run build` |
 
 ## Pronto quando
 - Cada critério tem estado: **feito** (arquivo:linha) ou **já cumpria**.

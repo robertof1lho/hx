@@ -1,0 +1,39 @@
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { db, initSchema } from './db'
+import { agendarRevisao, avaliarRevisao, listarFila, parseFilters, resumoFila } from './db.filaRevisao'
+import { filaRevisaoRoutes } from './routes/filaRevisao'
+
+beforeEach(() => {
+  initSchema()
+  db.exec('DELETE FROM fila_revisao')
+  db.exec('DELETE FROM sessoes')
+  agendarRevisao({ data_agendada: '2026-09-03', janela: 'curta' })
+  agendarRevisao({ data_agendada: '2026-10-01', janela: 'final' })
+  const feita = agendarRevisao({ data_agendada: '2026-09-02', janela: 'curta' })
+  avaliarRevisao(feita.id, { nota: 1 })
+})
+
+describe('filtros da fila', () => {
+  test('filtra por status e por janela, combinados', () => {
+    expect(listarFila({ status: 'pendente' })).toHaveLength(2)
+    expect(listarFila({ janela: 'curta' })).toHaveLength(2)
+    expect(listarFila({ status: 'realizada', janela: 'curta' })).toHaveLength(1)
+    expect(listarFila({ status: 'realizada', janela: 'final' })).toHaveLength(0)
+  })
+
+  test('valor fora do conjunto é erro de validação (400)', () => {
+    expect(() => parseFilters(new URLSearchParams('status=feito'))).toThrow()
+    expect(() => parseFilters(new URLSearchParams('janela='))).toThrow()
+  })
+
+  test('GET /api/fila_revisao/resumo conta por status e janela', async () => {
+    expect(resumoFila()).toEqual({
+      total: 3,
+      pendentes: 2,
+      realizadas: 1,
+      por_janela: { curta: 2, intermediária: 0, final: 1 },
+    })
+    const res = await filaRevisaoRoutes.GET(new Request('http://localhost/api/fila_revisao/resumo'))
+    expect(res.status).toBe(200)
+  })
+})

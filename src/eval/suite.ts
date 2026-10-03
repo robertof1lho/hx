@@ -8,6 +8,7 @@ export function loadSuite(evalsDir: string, name: string): Suite {
   const dir = join(evalsDir, name);
   if (!existsSync(dir)) throw new Error(`suíte não encontrada: ${dir}`);
   const cases: EvalCase[] = [];
+  const suiteUi = !existsSync(join(dir, "no-ui"));
   for (const id of readdirSync(dir).sort()) {
     const cdir = join(dir, id);
     if (!statSync(cdir).isDirectory() || !existsSync(join(cdir, "task.md"))) continue;
@@ -21,6 +22,8 @@ export function loadSuite(evalsDir: string, name: string): Suite {
       repo: ref.slice(0, at),
       sha: ref.slice(at + 1),
       checkPath: join(cdir, "check.sh"),
+      ui: suiteUi && !existsSync(join(cdir, "no-ui")),
+      overlayDir: existsSync(join(cdir, "overlay")) ? join(cdir, "overlay") : null,
     });
   }
   const overlay = join(dir, "overlay");
@@ -29,7 +32,7 @@ export function loadSuite(evalsDir: string, name: string): Suite {
     dir,
     cases,
     overlayDir: existsSync(overlay) ? overlay : null,
-    ui: !existsSync(join(dir, "no-ui")),
+    ui: suiteUi,
   };
 }
 

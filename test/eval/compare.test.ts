@@ -1,5 +1,7 @@
 // SPEC-0013 Q11.5: comparador A×B com regressão e "dentro do ruído" (bootstrap).
 import { describe, expect, it } from "bun:test";
+import { join } from "node:path";
+import { readAttempts } from "../../src/cli-commands/eval.ts";
 import { compareRuns, formatComparison } from "../../src/eval/compare.ts";
 import { arm } from "./fixtures.ts";
 
@@ -121,5 +123,18 @@ describe("compareRuns", () => {
     const r = compareRuns(a, b);
     expect(r.costPctCi[1]).toBeLessThan(0);
     expect(r.verdict).toBe("melhora");
+  });
+
+  it("E1.6: o baseline versionado (USD 0 em todas as tentativas) compara por tokens", () => {
+    const baseline = readAttempts(
+      join(import.meta.dir, "..", "..", "docs", "evals", "baseline-f05ae73.json"),
+    );
+    expect(baseline.length).toBeGreaterThan(0);
+    const r = compareRuns(baseline, baseline);
+    expect(r.costMetric).toBe("tokens");
+    expect(r.deltaCostPct).toBe(0);
+    expect(r.tokensA).toBeGreaterThan(0);
+    expect(r.perCase.length).toBe(5);
+    expect(r.verdict).toBe("dentro do ruído");
   });
 });
