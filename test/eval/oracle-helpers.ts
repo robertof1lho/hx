@@ -66,7 +66,7 @@ export async function limited<T>(fn: () => Promise<T>): Promise<T> {
 export function withWork<T>(c: EvalCase, fn: (dir: string) => Promise<T>): Promise<T> {
   return limited(async () => {
     const suite = loadSuite(EVALS, "smoke");
-    const ws = gitWorkspaces(REPOS, suite.overlayDir);
+    const ws = gitWorkspaces(REPOS, suite.overlayDir, { nodeModules: "link" });
     const dir = await ws.prepare(c);
     try {
       return await fn(dir);

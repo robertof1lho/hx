@@ -73,7 +73,7 @@ describe("suíte: sobreposição e ui por caso", () => {
         runId: null,
       };
     };
-    const ws = gitWorkspaces(repos, suite.overlayDir);
+    const ws = gitWorkspaces(repos, suite.overlayDir, { nodeModules: "link" });
     await runSuite({ suite, repeat: 1, runAgent: agent, workspaces: ws });
     expect(seen).toEqual({ "01": true, "02": false });
   });
@@ -81,7 +81,7 @@ describe("suíte: sobreposição e ui por caso", () => {
   it("E1.2: o overlay do caso vem depois do overlay da suíte (bug plantado vence)", async () => {
     const { evals, repos } = await fixture();
     const suite = loadSuite(evals, "s");
-    const ws = gitWorkspaces(repos, suite.overlayDir);
+    const ws = gitWorkspaces(repos, suite.overlayDir, { nodeModules: "link" });
     const [c1, c2] = suite.cases;
     if (!c1 || !c2) throw new Error("fixture sem casos");
     const d1 = await ws.prepare(c1);

@@ -54,6 +54,8 @@ export interface Attempt extends AgentResult {
   /** Veredito do oráculo (`check.sh` exit 0). Nunca vem de LLM. */
   pass: boolean;
   oracleExit: number;
+  /** Linhas `FALHA` do oráculo (só em tentativa reprovada). */
+  oracleFailures?: string[];
   wall_s: number;
 }
 

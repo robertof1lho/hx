@@ -56,3 +56,19 @@ test("EV.1: a sala recebe node_modules como diretório real (não symlink), sob 
   }
   expect(existsSync(work)).toBe(false);
 });
+
+test("EV.2: modo link (testes, fora do jail) liga o node_modules da origem sem copiar", async () => {
+  const { reposRoot, sha } = fixture();
+  process.env.HX_EVAL_DIR = mkdtempSync(join(tmpdir(), "hx-evalbase-"));
+  const ws = gitWorkspaces(reposRoot, null, { nodeModules: "link" });
+  const work = await ws.prepare({ id: "c2", repo: "proj", sha } as EvalCase);
+  try {
+    const nm = join(work, "node_modules");
+    expect(lstatSync(nm).isSymbolicLink()).toBe(true);
+    expect(realpathSync(nm)).toBe(realpathSync(join(reposRoot, "proj", "node_modules")));
+  } finally {
+    await ws.dispose(work);
+  }
+  // dispose não segue o link: a origem continua intacta
+  expect(existsSync(join(reposRoot, "proj", "node_modules", "dep", "index.js"))).toBe(true);
+});
