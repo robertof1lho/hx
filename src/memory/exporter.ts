@@ -1,7 +1,27 @@
 import type { EventSubscriber } from "../kernel/events.ts";
+import { redactForEvent } from "../kernel/redact.ts";
 import type { MemoryClient } from "./client.ts";
 
+/** Campos com texto livre (tarefa, prompt, saída): nunca vão ao ai-memory (M2). */
+const FREE_TEXT_KEYS = new Set([
+  "task",
+  "input",
+  "prompt",
+  "output",
+  "text",
+  "content",
+  "message",
+  "summary",
+  "result",
+  "args",
+  "error",
+  "reason",
+]);
+const MAX_VALUE = 120;
+
 const ALLOWED_KINDS = new Set([
+  "run_start",
+  "agentic_run_start",
   "workflow_start",
   "phase_done",
   "run_end",
@@ -65,8 +85,18 @@ export class MemoryExporter {
   }
 
   private fields(record: Record<string, unknown>, kind: string): Record<string, unknown> {
+    if (kind === "run_start" || kind === "agentic_run_start") {
+      // Só o tamanho da tarefa: o conteúdo é do usuário e não vai por padrão.
+      return typeof record.task === "string" ? { taskChars: record.task.length } : {};
+    }
     if (kind !== "tool_call") {
-      const { kind: _kind, runId: _runId, ...fields } = record;
+      // Escalares curtos e redigidos; texto livre, objetos e listas ficam de fora.
+      const fields: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(record)) {
+        if (key === "kind" || key === "runId" || FREE_TEXT_KEYS.has(key)) continue;
+        if (typeof value === "string") fields[key] = redactForEvent(value, MAX_VALUE);
+        else if (typeof value === "number" || typeof value === "boolean") fields[key] = value;
+      }
       return fields;
     }
     const resultText = typeof record.result === "string" ? record.result : "";

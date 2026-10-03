@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { MemoryHttpClient, MemoryObserveUnsupportedError } from "../../src/memory/client.ts";
+import { MemoryHttpClient } from "../../src/memory/client.ts";
 
 // SPEC-0013 L16: o contrato REAL do servidor ai-memory (v2.4.0, verificado em 2026-10-03 contra
 // 127.0.0.1:49374): MCP Streamable HTTP em `POST /mcp` (JSON-RPC 2.0; o resultado de
 // `tools/call` traz o JSON da ferramenta como texto em `content[0].text`) e `POST /hook`
-// só para eventos de ciclo de vida de harness. Não existem `/observe`, `/search` nem `/handoffs`.
+// só para eventos de ciclo de vida de harness (cobertos em hook-contract.test.ts). Não existem `/observe`, `/search` nem `/handoffs`.
 
 interface RpcRequest {
   jsonrpc: string;
@@ -172,17 +172,6 @@ test("L16.2 handoffClaim sem id reivindica o último elegível (sem handoff_id)"
   const client = new MemoryHttpClient("http://memory.local", "", server.fetcher);
   await expect(client.handoffClaim({ project: "hx" })).resolves.toBeNull();
   expect(toolCalls(server.seen)[0]?.rpc.params?.arguments).toEqual({ project: "hx" });
-});
-
-test("L16.3 observe falha de forma explícita: o servidor não expõe API de observação", async () => {
-  const server = fakeServer({});
-  const client = new MemoryHttpClient("http://memory.local", "", server.fetcher);
-  const erro = await client
-    .observe({ project: "hx", session: "r1", kind: "run_end", fields: {} })
-    .catch((e: unknown) => e);
-  expect(erro).toBeInstanceOf(MemoryObserveUnsupportedError);
-  expect(String(erro)).toMatch(/\/hook/);
-  expect(server.seen.length).toBe(0); // nenhuma requisição: não existe rota para tentar
 });
 
 test("L16.4 erros viram exceções explícitas (HTTP, JSON-RPC, isError)", async () => {

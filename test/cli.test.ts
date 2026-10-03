@@ -271,15 +271,33 @@ test("Q43.5 com [memory].project explícito (ou [memory] desligado) não há avi
   expect(desligado.memoria.avisos).toEqual([]);
 });
 
-// SPEC-0013 L16: o servidor ai-memory não tem API HTTP de observação; o doctor diz isso antes
-// da run, em vez de o operador descobrir pelo `memory_export_failed`.
-test("L16.5 hx doctor avisa que a exportação de observações não é suportada pelo servidor", async () => {
+// Trilha M2: o doctor mostra o contrato resolvido (rota do /hook) e a alcançabilidade, e avisa
+// quando o servidor está fora (as observações não serão gravadas).
+test("M2.14 hx doctor mostra a rota /hook resolvida e avisa quando o ai-memory está fora", async () => {
   const { memoria, texto } = await doctorMemoria(
     '[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\nproject = "hx"\n',
   );
-  expect(memoria.avisos.join("\n")).toMatch(/observações.*\/hook.*memory_export_failed/);
-  expect(texto).toMatch(/aviso:.*observações/);
+  expect(memoria.contrato.route).toMatch(/^POST \/hook\?event=.*agent=hx/);
+  expect(memoria.contrato.events).toContain("session-start");
+  expect(memoria.reachable).toBe(false);
+  expect(memoria.avisos.join("\n")).toMatch(/inalcançável.*memory_export_failed/);
+  expect(texto).toMatch(/contrato: POST \/hook/);
 });
+
+test("M2.15 hx doctor reporta alcançável via /healthz com servidor falso", async () => {
+  const server = Bun.serve({ port: 0, fetch: () => Response.json({ status: "ok" }) });
+  try {
+    const { memoria, texto } = await doctorMemoria(
+      `[memory]\nenabled = true\nurl = "http://127.0.0.1:${server.port}"\nproject = "hx"\n`,
+    );
+    expect(memoria.reachable).toBe(true);
+    expect(memoria.avisos.join("\n")).not.toMatch(/inalcançável/);
+    expect(texto).toMatch(/alcançável/);
+  } finally {
+    server.stop(true);
+  }
+});
+
 test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async () => {
   const dir = projeto();
   writeFileSync(
