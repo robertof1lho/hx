@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** proposta (2026-10-03) — nenhum item implementado
+- **Status:** em implementação (2026-10-03) — ondas 1–5 mescladas no `main` (`957c720`); pendentes: Q31 (decisão do operador), Q36 e Q41/Q44–Q46 (gatilhos), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição final da onda 3; Q40–Q47 na branch `feat/spec-0013-q40-q47`
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
