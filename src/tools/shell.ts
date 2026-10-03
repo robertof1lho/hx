@@ -91,6 +91,19 @@ export function parseCommand(cmd: string): Parsed {
 
 // Filtros de pipe liberados por padrão (o hx já trunca a saída).
 const PIPE_FILTERS = ["head", "tail", "grep", "wc"];
+// Q03.3: comandos de leitura (fora de repo git, decidem o efeito do run_command).
+const READ_COMMANDS = [
+  "cat",
+  "ls",
+  "grep",
+  "git diff",
+  "git log",
+  "git status",
+  "head",
+  "tail",
+  "wc",
+  "find",
+];
 
 function startsWithTokens(tokens: string[], prefix: string[]): boolean {
   return prefix.length > 0 && prefix.every((p, k) => tokens[k] === p);
@@ -134,8 +147,10 @@ export function shellTools(
     return null;
   };
 
+  let lastEffect: "read" | "write" = "read";
   const runCommand = async (args: Record<string, unknown>): Promise<string> => {
     const command = String(args.command ?? "");
+    lastEffect = "read";
     const motivo = blocked(command);
     if (motivo !== null) {
       return (
@@ -143,7 +158,18 @@ export function shellTools(
         `Permitidos: ${JSON.stringify(allowPrefixes)}. Peça ao humano para autorizar.`
       );
     }
+    // Q03.3: o efeito vem do que mudou de fato (hash do `git status`), não do
+    // fato de ser shell. Fora de repo git: lista de comandos de leitura.
+    const before = await sandbox.ops.run("git status --porcelain", 10);
     const r = await sandbox.ops.run(command, timeoutS);
+    if (before.exitCode === 0) {
+      const after = await sandbox.ops.run("git status --porcelain", 10);
+      lastEffect = after.stdout !== before.stdout ? "write" : "read";
+    } else {
+      const head = command.trim().split(/\s+/).slice(0, 2).join(" ");
+      const leitura = READ_COMMANDS.some((c) => head === c || head.startsWith(`${c} `));
+      lastEffect = r.exitCode === 0 && !leitura ? "write" : "read";
+    }
     if (r.timedOut) return `ERRO: ${r.stderr}`;
     let out = (r.stdout || "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
     if (out.length > MAX_OUTPUT) {
@@ -162,6 +188,7 @@ export function shellTools(
         required: ["command"],
       },
       fn: runCommand,
+      effect: () => lastEffect,
       mutates: true,
       dangerous: true,
     },
