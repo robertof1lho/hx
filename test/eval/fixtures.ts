@@ -26,6 +26,7 @@ export function attempt(over: Partial<Attempt> & { case: string }): Attempt {
 export function arm(
   pass: boolean[][],
   usd: number | ((c: number, k: number) => number),
+  extra?: (c: number, k: number) => Partial<Attempt>,
 ): Attempt[] {
   const out: Attempt[] = [];
   pass.forEach((runs, c) => {
@@ -37,6 +38,7 @@ export function arm(
           pass: p,
           oracleExit: p ? 0 : 1,
           usdEquivalent: typeof usd === "number" ? usd : usd(c, k),
+          ...(extra?.(c, k) ?? {}),
         }),
       );
     });
