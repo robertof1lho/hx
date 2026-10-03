@@ -1,13 +1,14 @@
 // paridade: reference/tests/test_spawn_team.py
 
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { AgentLoop, type AgentResult } from "../../src/kernel/loop.ts";
+import { git } from "../../src/operations/worktree.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { teamTools } from "../../src/tools/team.ts";
@@ -217,4 +218,110 @@ test("Q15.3: spend dos filhos + pai = report.spend", async () => {
   expect(children + 0.005).toBeCloseTo(spend.usd, 9);
   const team = evs.find((e) => e.kind === "team_spend");
   expect(Number(team?.childrenUsd)).toBeCloseTo(0.03, 9);
+});
+
+// ── Q30: isolamento por worktree ─────────────────────────────────────────────
+
+async function tmpRepo(): Promise<string> {
+  const d = tmp();
+  await git(d, ["init", "-q"]);
+  await git(d, ["config", "user.email", "t@t"]);
+  await git(d, ["config", "user.name", "t"]);
+  writeFileSync(join(d, "f.txt"), "linha\n");
+  await git(d, ["add", "."]);
+  await git(d, ["commit", "-qm", "init"]);
+  return d;
+}
+
+class CwdRegistry extends ToolRegistry {
+  constructor(readonly cwd: string) {
+    super();
+  }
+}
+
+/** Filho falso que escreve `content` em `file` dentro do cwd que recebeu. */
+function writerDeps(repo: string, plan: Record<string, [string, string]>, seen: string[] = []) {
+  return deps({
+    runnerFactory: (p: AgentProfile) => ({
+      run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
+        const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+        seen.push(cwd);
+        const [file, content] = plan[p.name] ?? ["x", ""];
+        writeFileSync(join(cwd, file), content);
+        return { ok: true, output: `escrevi ${file}` } as AgentResult;
+      },
+    }),
+    worktree: { repoRoot: repo, toolsFor: (cwd: string) => new CwdRegistry(cwd) },
+  });
+}
+
+const wtCount = async (repo: string) =>
+  (await git(repo, ["worktree", "list", "--porcelain"])).stdout
+    .split("\n")
+    .filter((l) => l.startsWith("worktree ")).length;
+
+test("Q30.1 cada filho recebe worktree próprio e devolve patch", async () => {
+  const repo = await tmpRepo();
+  const seen: string[] = [];
+  const [spawn] = teamTools(writerDeps(repo, { a: ["a.txt", "A\n"], b: ["b.txt", "B\n"] }, seen));
+  const out = await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([
+      { agent: "a", task: "x" },
+      { agent: "b", task: "y" },
+    ]),
+  });
+  expect(seen).toHaveLength(2);
+  expect(new Set(seen).size).toBe(2);
+  for (const s of seen) expect(s).not.toBe(repo);
+  expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("A\n");
+  expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("B\n");
+  expect(out).toContain("patch a#0: aplicado");
+});
+
+test("Q30.2 dois filhos no mesmo arquivo: conflito reportado sem corromper o principal", async () => {
+  const repo = await tmpRepo();
+  const [spawn] = teamTools(writerDeps(repo, { a: ["f.txt", "de a\n"], b: ["f.txt", "de b\n"] }));
+  const out = await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([
+      { agent: "a", task: "x" },
+      { agent: "b", task: "y" },
+    ]),
+  });
+  expect(out).toContain("CONFLITO");
+  const f = readFileSync(join(repo, "f.txt"), "utf8");
+  expect(f).toBe("de a\n");
+  expect(f).not.toContain("<<<<<<<");
+});
+
+test("Q30.3 git worktree list limpo após sucesso e abort", async () => {
+  const repo = await tmpRepo();
+  const [spawn] = teamTools(writerDeps(repo, { a: ["a.txt", "A\n"] }));
+  await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([{ agent: "a", task: "x" }]),
+  });
+  expect(await wtCount(repo)).toBe(1);
+
+  const ac = new AbortController();
+  const [spawnAbort] = teamTools(
+    deps({
+      runnerFactory: () => ({
+        run: async (): Promise<AgentResult> => {
+          ac.abort();
+          throw new Error("abortado");
+        },
+      }),
+      worktree: { repoRoot: repo, toolsFor: (cwd: string) => new CwdRegistry(cwd) },
+    }),
+  );
+  await Promise.resolve(
+    spawnAbort!.fn(
+      { isolation: "worktree", assignments: JSON.stringify([{ agent: "a", task: "x" }]) },
+      { signal: ac.signal },
+    ),
+  ).catch(() => "");
+  expect(ac.signal.aborted).toBe(true);
+  expect(await wtCount(repo)).toBe(1);
 });
