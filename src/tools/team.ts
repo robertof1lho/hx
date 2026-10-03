@@ -6,6 +6,7 @@
 import type { Budget } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
+import { type ChildWorktree, addWorktree, applyPatches } from "../operations/worktree.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
@@ -46,6 +47,11 @@ export interface TeamDeps {
   parentSpanId?: string;
   /** Caminho do gerente na árvore de agentes (ex.: "main/manager"). */
   agentPath?: string;
+  /**
+   * Q30: habilita `isolation: "worktree"`. `toolsFor(cwd)` monta o registro de
+   * ferramentas do filho enraizado no worktree dele.
+   */
+  worktree?: { repoRoot: string; toolsFor: (cwd: string) => ToolRegistry };
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
@@ -63,6 +69,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     task: string,
     idx: number,
     deadline?: number,
+    wt?: ChildWorktree,
   ): Promise<RunResult> => {
     let profile = delegable[agent];
     if (!profile) {
@@ -82,12 +89,13 @@ export function teamTools(deps: TeamDeps): Tool[] {
       agentPath: `${basePath}/${agent}#${idx}`,
     };
     const child = deps.runnerFactory(profile, depth + 1, fraction, span, deadline);
+    const registry = wt && deps.worktree ? deps.worktree.toolsFor(wt.path) : toolRegistry;
     let subset: ToolRegistry;
     if (profile.runtime === "model") {
-      subset = profile.tools.length ? toolRegistry.subset(profile.tools) : toolRegistry;
+      subset = profile.tools.length ? registry.subset(profile.tools) : registry;
       for (const t of skillsTools) subset.add(t);
     } else {
-      subset = toolRegistry; // o claude -p traz as próprias ferramentas
+      subset = registry; // o claude -p traz as próprias ferramentas
     }
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
     const res = await child.run(profile, subset, task);
@@ -120,15 +128,39 @@ export function teamTools(deps: TeamDeps): Tool[] {
       if (!names.has(a)) return;
       usdByAgent.set(a, (usdByAgent.get(a) ?? 0) + Number(rec.usd ?? 0));
     });
+    const wtCfg = args.isolation === "worktree" ? deps.worktree : undefined;
+    const wts: (ChildWorktree | undefined)[] = [];
     let results: RunResult[];
+    let applied: string[] = [];
     try {
+      if (wtCfg) {
+        for (const [idx, i] of items.entries()) {
+          wts.push(await addWorktree(wtCfg.repoRoot, `${String(i.agent ?? "")}-${idx}`));
+        }
+      }
       results = await Promise.all(
         items.map((i, idx) =>
-          runOne(String(i.agent ?? ""), String(i.task ?? ""), idx, ctx?.deadline),
+          runOne(String(i.agent ?? ""), String(i.task ?? ""), idx, ctx?.deadline, wts[idx]),
         ),
       );
+      if (wtCfg && !ctx?.signal?.aborted) {
+        // patches na ordem das atribuições; conflito recusa o patch inteiro
+        const patches: { label: string; patch: string }[] = [];
+        for (const [idx, wt] of wts.entries()) {
+          if (!wt) continue;
+          patches.push({
+            label: `${String(items[idx]?.agent ?? "")}#${idx}`,
+            patch: await wt.patch(),
+          });
+        }
+        const outcomes = await applyPatches(wtCfg.repoRoot, patches);
+        for (const o of outcomes) log.emit("worktree_patch", { label: o.label, ok: o.ok });
+        applied = outcomes.map((o) => `patch ${o.label}: ${o.detail}`);
+      }
     } finally {
       unsubscribe();
+      // remoção garantida em sucesso, erro e abort (Q30.3)
+      await Promise.all(wts.map((w) => w?.remove()));
     }
     const runsPerAgent = new Map<string, number>();
     for (const r of results) if (r[4]) runsPerAgent.set(r[0], (runsPerAgent.get(r[0]) ?? 0) + 1);
@@ -151,6 +183,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
         ([agent, task, ok, output]) =>
           `## ${agent} ${ok ? "✓" : "✗"}\ntarefa: ${task.slice(0, 150)}\n${output}`,
       )
+      .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
       .join("\n\n");
   };
 
@@ -172,6 +205,16 @@ export function teamTools(deps: TeamDeps): Tool[] {
             description:
               'Lista JSON: [{"agent": "implementer", "task": "instrução completa e autocontida"}]',
           },
+          ...(deps.worktree
+            ? {
+                isolation: {
+                  type: "string",
+                  enum: ["none", "worktree"],
+                  description:
+                    "'worktree': cada filho trabalha num worktree git próprio; os patches voltam ao repo em sequência e conflitos são reportados.",
+                },
+              }
+            : {}),
         },
         required: ["assignments"],
       },
