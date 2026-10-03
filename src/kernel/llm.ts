@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
 import { type ModelPrice, costFor, priceFor } from "./models.ts";
 import { providerFor } from "./quota.ts";
+import { TapeMismatch, type Transport, transportFromEnv } from "./tape.ts";
 export { providerFor };
 
 /**
@@ -84,6 +85,8 @@ export interface LLMClientOpts {
   onEvent?: LLMEventSink;
   /** Espera do backoff — injetável para relógio falso nos testes. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Seam de transporte (SPEC-0013 Q13). Padrão: fita de `HX_REPLAY`/`HX_RECORD`, senão `fetch`. */
+  transport?: Transport;
 }
 
 interface RawChoice {
@@ -157,6 +160,7 @@ export class LLMClient {
   readonly retries: number;
   onEvent: LLMEventSink | null;
   readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  readonly #transport: Transport;
   /** Modelos sem preço já avisados — `cost_unknown` sai uma vez por cliente (run). */
   readonly #unpricedWarned = new Set<string>();
 
@@ -174,6 +178,7 @@ export class LLMClient {
     this.retries = Math.max(1, opts.retries ?? 3);
     this.onEvent = opts.onEvent ?? null;
     this.#sleep = opts.sleep ?? abortableSleep;
+    this.#transport = opts.transport ?? transportFromEnv() ?? fetch;
   }
 
   /**
@@ -244,7 +249,7 @@ export class LLMClient {
 
       let resp: Response;
       try {
-        resp = await fetch(`${this.baseUrl}/chat/completions`, {
+        resp = await this.#transport(`${this.baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -266,6 +271,8 @@ export class LLMClient {
         });
       } catch (e) {
         disarm();
+        // fita divergente/esgotada: determinística, sem retry nem fallback
+        if (e instanceof TapeMismatch) throw new LLMError(e.message);
         this.#checkAbort(signal);
         if (!connRetried) {
           connRetried = true;
