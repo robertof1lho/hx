@@ -54,3 +54,19 @@ test("Q17.3/Q16: require_completion e limiares de repetição vêm do frontmatte
   expect(p.plain!.requireCompletion).toBe(false);
   expect(p.plain!.repetition).toBeUndefined();
 });
+
+test("Q34.1: output_schema do frontmatter vira outputSchema; JSON inválido falha alto", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-"));
+  writeFileSync(
+    join(d, "rev.md"),
+    '---\nname: rev\noutput_schema: {"type":"object","required":["a"]}\n---\nx\n',
+  );
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\nx\n");
+  const p = loadProfiles(d);
+  expect(p.rev!.outputSchema).toEqual({ type: "object", required: ["a"] });
+  expect(p.plain!.outputSchema).toBeUndefined();
+
+  const bad = mkdtempSync(join(tmpdir(), "hx-ag-"));
+  writeFileSync(join(bad, "x.md"), "---\nname: x\noutput_schema: {nope\n---\nx\n");
+  expect(() => loadProfiles(bad)).toThrow(/output_schema/);
+});
