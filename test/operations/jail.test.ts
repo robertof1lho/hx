@@ -86,3 +86,18 @@ test("JailOperations propaga falha nas operações que exigem sucesso", () => {
   expect(ops.exists("/app/x")).toBe(false);
   expect(ops.isDir("/app/x")).toBe(false);
 });
+
+test.skipIf(!Bun.which("ai-jail"))(
+  "Q05.3: JailOperations.run com pipeline respeita o timeout",
+  async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "hx-jail-to-"));
+    const t0 = performance.now();
+    const r = await new JailOperations(root).run("sleep 32 | cat", 1);
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(r.timedOut).toBe(true);
+  },
+  15_000,
+);

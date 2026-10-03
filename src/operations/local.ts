@@ -24,14 +24,33 @@ export interface Operations {
 
 // Comandos de search.ts e dos portões são POSIX (find, grep -E, test, pipes).
 // No Windows, se um shell POSIX está no PATH (Git Bash traz `bash`), roda por ele.
+// SPEC-0013 Q05: o processo sobe como líder de grupo (`detached`) e o timeout
+// mata o GRUPO inteiro — `proc.kill()` só no shell deixava `sleep 30 | cat` vivo.
+export function killGroup(proc: {
+  pid: number;
+  kill(signal?: number | NodeJS.Signals): void;
+}): void {
+  try {
+    process.kill(-proc.pid, "SIGKILL");
+  } catch {
+    proc.kill("SIGKILL"); // Windows / grupo já encerrado
+  }
+}
+
 export async function runShell(cmd: string, cwd: string, timeoutS: number): Promise<RunResult> {
   const shell = Bun.which("bash") ?? Bun.which("sh");
   const argv = shell ? [shell, "-c", cmd] : ["cmd", "/c", cmd];
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", env: process.env });
+  const proc = Bun.spawn(argv, {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    env: process.env,
+    detached: true,
+  });
   let timedOut = false;
   const t = setTimeout(() => {
     timedOut = true;
-    proc.kill();
+    killGroup(proc);
   }, timeoutS * 1000);
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
