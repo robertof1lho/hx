@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
+// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx stats
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
+import { collectStats, formatStats } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
@@ -92,6 +93,12 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "stats") {
+  // hx stats [--json] — SPEC-0013 Q14: agregação de .ai/runs (sem LLM).
+  const cfg = await loadConfig(root);
+  const stats = collectStats(cfg.runsDir);
+  console.log(rest.includes("--json") ? JSON.stringify(stats) : formatStats(stats));
+  process.exit(0);
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
