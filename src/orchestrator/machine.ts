@@ -65,6 +65,7 @@ import {
   failureClassOf,
   llmFailureClass,
 } from "../workflows/types.ts";
+import { diffBlock } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -873,10 +874,15 @@ export class Orchestrator {
       }
     }
     const uiBlock = ui ? `\n\n${designContext(ui)}\n\n${uiReviewChecklist()}` : "";
+    // SPEC-0013 Q23: diff e --stat calculados via Operations e injetados (com teto);
+    // sem isso o revisor gastava > 20 `run_command` procurando o diff.
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const diff = await diffBlock((cmd) => ops.run(cmd, this.cfg.operations.timeout));
+    const diffPart = diff ? `\n\n${diff}` : "";
     const res = await child.run(
       profile,
       subset,
-      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
+      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}${diffPart}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
     // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
