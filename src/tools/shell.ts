@@ -109,6 +109,24 @@ function startsWithTokens(tokens: string[], prefix: string[]): boolean {
   return prefix.length > 0 && prefix.every((p, k) => tokens[k] === p);
 }
 
+/** Aviso gravado no report quando o run libera o shell sem allowlist (Q28). */
+export const YOLO_WARNING = "yolo";
+
+/**
+ * SPEC-0013 Q28: `yolo` só com confirmação explícita (`--unsafe-yolo`).
+ * Lança se `yolo` vier sem ela.
+ */
+export function assertYolo(yolo: boolean, unsafeYolo: boolean): void {
+  if (yolo && !unsafeYolo) {
+    throw new Error("yolo desliga a allowlist do shell; confirme com --unsafe-yolo");
+  }
+}
+
+/** Avisos que as opções do shell deixam no report (`warnings`). */
+export function shellWarnings(opts: { yolo?: boolean }): string[] {
+  return opts.yolo ? [YOLO_WARNING] : [];
+}
+
 export function shellTools(
   sandbox: Sandbox,
   allowPrefixes: string[],
