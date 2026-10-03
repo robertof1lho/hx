@@ -98,6 +98,10 @@ if (cmd === "init") {
 } else if (cmd === "wiki") {
   // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
   process.exit(runWikiCommand(rest, root));
+} else if (cmd === "eval") {
+  // hx eval smoke --repeat 3 [--only ids] [--baseline f] · hx eval --compare A B (SPEC-0013 Q11)
+  const { evalCommand } = await import("./cli-commands/eval.ts");
+  process.exit(await evalCommand(rest));
 } else if (cmd === "stats") {
   // hx stats [--json] — SPEC-0013 Q14: agregação de .ai/runs (sem LLM).
   const cfg = await loadConfig(root);
