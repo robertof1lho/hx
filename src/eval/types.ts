@@ -1,0 +1,65 @@
+// SPEC-0013 Q11: tipos da suíte de regressão `hx eval`.
+
+/** Uso de uma ferramenta numa tentativa: chamadas, resultados `ERRO…` e `BLOQUEADO…`. */
+export interface ToolStat {
+  calls: number;
+  erro: number;
+  bloqueado: number;
+}
+
+/** Um caso da suíte: `evals/<suite>/<id>/{task.md,repo,check.sh}`. */
+export interface EvalCase {
+  id: string;
+  dir: string;
+  task: string;
+  /** Nome do repo (resolvido contra a raiz de repos) e commit fixo. */
+  repo: string;
+  sha: string;
+  checkPath: string;
+}
+
+export interface Suite {
+  name: string;
+  dir: string;
+  cases: EvalCase[];
+  /** Arquivos sobrepostos à cópia do repo (config do hx, perfis), se houver. */
+  overlayDir: string | null;
+  /** Tarefa de UI (`hx run --ui`). Padrão true na smoke. */
+  ui: boolean;
+}
+
+/** O que o agente devolve de uma tentativa (via report do hx). */
+export interface AgentResult {
+  outcome: string;
+  failureClass: string | null;
+  usdEquivalent: number;
+  tokens: number;
+  tokensCached: number;
+  inputTokens: number;
+  iterations: number;
+  tools: Record<string, ToolStat>;
+  runId: string | null;
+}
+
+/** Uma linha do JSONL de resultados. */
+export interface Attempt extends AgentResult {
+  suite: string;
+  case: string;
+  attempt: number;
+  ts: string;
+  /** Veredito do oráculo (`check.sh` exit 0). Nunca vem de LLM. */
+  pass: boolean;
+  oracleExit: number;
+  wall_s: number;
+}
+
+export type AgentRunner = (
+  task: string,
+  workdir: string,
+  opts: { ui: boolean },
+) => Promise<AgentResult>;
+
+export interface Workspaces {
+  prepare(c: EvalCase): Promise<string>;
+  dispose(dir: string): Promise<void>;
+}

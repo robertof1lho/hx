@@ -1,0 +1,172 @@
+// SPEC-0013 Q11: `hx eval` — suíte de regressão com oráculo, baseline e A×B.
+//
+//   hx eval <suite> [--repeat k] [--repos-root dir] [--budget-usd x] [--baseline out.json]
+//   hx eval <suite> --check-oracles [--repos-root dir]
+//   hx eval --compare <A.jsonl|baseline.json> <B.jsonl|baseline.json>
+//
+// O dispatch em src/cli.ts é da W2-T3; até lá: `bun src/cli-commands/eval.ts …`.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { hxAgent } from "../eval/agent.ts";
+import { compareRuns, formatComparison } from "../eval/compare.ts";
+import { checkOracles, runSuite } from "../eval/runner.ts";
+import { findReposRoot, loadSuite } from "../eval/suite.ts";
+import { formatSummary, summarize } from "../eval/summary.ts";
+import type { AgentRunner, Attempt, Workspaces } from "../eval/types.ts";
+import { gitWorkspaces } from "../eval/workspace.ts";
+
+const HX_ROOT = resolve(import.meta.dir, "..", "..");
+
+export interface EvalDeps {
+  evalsDir: string;
+  resultsDir: string;
+  runAgent: AgentRunner;
+  workspaces: Workspaces;
+  now: () => Date;
+  log: (line: string) => void;
+}
+
+const VALUE_FLAGS = new Set(["--repeat", "--repos-root", "--budget-usd", "--baseline"]);
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+function positionals(args: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === undefined) continue;
+    if (a.startsWith("--")) {
+      if (VALUE_FLAGS.has(a)) i += 1;
+      continue;
+    }
+    out.push(a);
+  }
+  return out;
+}
+
+/** `20261003T120000Z` — nome do arquivo de resultados. */
+export function stamp(d: Date): string {
+  return d
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+}
+
+/** Lê tentativas de um JSONL de resultados ou de um baseline JSON (`attempts`). */
+export function readAttempts(path: string): Attempt[] {
+  const text = readFileSync(path, "utf8");
+  if (path.endsWith(".json")) {
+    const v = JSON.parse(text) as { attempts?: Attempt[] };
+    return v.attempts ?? [];
+  }
+  return text
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l) as Attempt);
+}
+
+async function hxSha(): Promise<string> {
+  const proc = Bun.spawn(["git", "rev-parse", "--short", "HEAD"], {
+    cwd: HX_ROOT,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const out = await new Response(proc.stdout).text();
+  return (await proc.exited) === 0 ? out.trim() : "desconhecido";
+}
+
+export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}): Promise<number> {
+  const log = deps.log ?? ((l: string) => console.log(l));
+  const now = deps.now ?? (() => new Date());
+
+  if (argv.includes("--compare")) {
+    const [a, b] = positionals(argv);
+    if (!a || !b) {
+      log("uso: hx eval --compare <A.jsonl|baseline.json> <B.jsonl|baseline.json>");
+      return 2;
+    }
+    const ra = readAttempts(a);
+    const rb = readAttempts(b);
+    const sa = summarize(ra);
+    const sb = summarize(rb);
+    const cmp = compareRuns(ra, rb);
+    log(formatComparison(cmp));
+    if (sa.invalid || sb.invalid) {
+      log("comparação inválida: > 1/3 das tentativas excluídas (provider/config)");
+      return 2;
+    }
+    return cmp.regression ? 1 : 0;
+  }
+
+  const [name] = positionals(argv);
+  if (!name) {
+    log("uso: hx eval <suite> [--repeat k] [--check-oracles] | hx eval --compare A B");
+    return 2;
+  }
+  const evalsDir = deps.evalsDir ?? join(HX_ROOT, "evals");
+  const suite = loadSuite(evalsDir, name);
+  const firstRepo = suite.cases[0]?.repo ?? "";
+  const reposRoot =
+    flag(argv, "--repos-root") ??
+    process.env.HX_EVAL_REPOS ??
+    findReposRoot(HX_ROOT, firstRepo) ??
+    dirname(HX_ROOT);
+  const workspaces = deps.workspaces ?? gitWorkspaces(reposRoot, suite.overlayDir);
+
+  if (argv.includes("--check-oracles")) {
+    // Q11.2: todos os oráculos devem falhar no repo inicial.
+    const res = await checkOracles(suite, workspaces);
+    for (const r of res) log(`${r.id}  exit=${r.exit}`);
+    const ok = res.every((r) => r.exit !== 0);
+    log(
+      ok ? "ok: todos os oráculos falham no repo inicial" : "ERRO: oráculo passa no repo inicial",
+    );
+    return ok ? 0 : 1;
+  }
+
+  const repeat = Math.max(1, Number(flag(argv, "--repeat") ?? "1") || 1);
+  const resultsDir = deps.resultsDir ?? join(evalsDir, "results");
+  mkdirSync(resultsDir, { recursive: true });
+  const outPath = join(resultsDir, `${stamp(now())}.jsonl`);
+  const runAgent =
+    deps.runAgent ??
+    hxAgent(join(HX_ROOT, "src", "cli.ts"), { budgetUsd: flag(argv, "--budget-usd") });
+
+  const attempts = await runSuite({
+    suite,
+    repeat,
+    runAgent,
+    workspaces,
+    now,
+    onAttempt: (a) => {
+      appendFileSync(outPath, `${JSON.stringify(a)}\n`, "utf8");
+      log(
+        `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} ${a.wall_s}s`,
+      );
+    },
+  });
+  const summary = summarize(attempts);
+  log(`\nresultados: ${outPath}`);
+  log(formatSummary(summary));
+
+  const baseline = flag(argv, "--baseline");
+  if (baseline) {
+    const sha = await hxSha();
+    const path = baseline.replace("<sha>", sha);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(
+      path,
+      `${JSON.stringify({ hx: sha, suite: suite.name, repeat, ts: now().toISOString(), summary, attempts }, null, 2)}\n`,
+      "utf8",
+    );
+    log(`baseline: ${path}`);
+  }
+  return existsSync(outPath) ? 0 : 1;
+}
+
+if (import.meta.main) {
+  process.exit(await evalCommand(process.argv.slice(2)));
+}
