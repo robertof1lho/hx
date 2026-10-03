@@ -386,6 +386,7 @@ test("Q23.1: o prompt do reviewer contém o diff calculado", async () => {
   await orch.run("tarefa");
   const rev = spy.seen.find((s) => s.model === "fake/reviewer");
   const prompt = JSON.stringify(rev?.messages[1] ?? "");
-  expect(prompt).toContain("soma.ts | 2 +-");
+  // Arquivos novos (perfis, config.toml) também entram no --stat e alargam a coluna.
+  expect(prompt).toMatch(/soma\.ts +\| +2 \+-/);
   expect(prompt).toContain("marcador-q23");
 }, 15_000);

@@ -2,14 +2,41 @@
 // O agente do CORRECT e o revisor recebem `git diff --stat` e o diff com teto em vez
 // de reexplorar o repositório com dezenas de `run_command`.
 
-export type Shell = (cmd: string) => Promise<{ exitCode: number; stdout: string }>;
+export type Shell = (cmd: string) => Promise<{ exitCode: number; stdout: string; stderr?: string }>;
 
 export const DIFF_MAX_CHARS = 12_000;
 const NOTES_MAX_CHARS = 2_000;
+const ERROR_MAX_CHARS = 300;
+const HEADING = "## Diff atual do repositório";
 
-// Contra HEAD: inclui staged e não staged; arquivos não rastreados ficam de fora.
-const STAT_CMD = "git diff HEAD --stat";
-const DIFF_CMD = "git diff HEAD";
+const RUNS_EXCLUDE = "':(exclude,glob)**/.ai/runs/**' ':(exclude,glob)**/.hx/runs/**'";
+
+/**
+ * Diff do commit atual (ou da árvore vazia, em repo sem commit) contra a árvore de
+ * trabalho, incluindo arquivos não rastreados e não ignorados (auditoria Q22/Q23:
+ * `git diff HEAD` sozinho deixava "crie o arquivo X" com diff vazio).
+ *
+ * Os não rastreados entram como intent-to-add (`git add -N`) numa CÓPIA do índice
+ * (`GIT_INDEX_FILE` temporário): o índice do usuário não é tocado e nenhum blob é
+ * gravado. O estado do próprio hx (`.ai/runs/`, `.hx/runs/`: eventos, snapshot.git) fica
+ * de fora, como no snapshot. POSIX sh — roda via Operations (local, ssh, container).
+ */
+function diffScript(args: string): string {
+  return [
+    "top=$(git rev-parse --show-toplevel) || exit $?",
+    `cd "$top" || exit $?`,
+    "base=$(git rev-parse -q --verify HEAD) || base=$(git hash-object -t tree /dev/null) || exit $?",
+    "idx=$(git rev-parse --path-format=absolute --git-path index 2>/dev/null) || idx=$(git rev-parse --git-path index) || exit $?",
+    `tmp=$(mktemp "\${TMPDIR:-/tmp}/hx-diff-index.XXXXXX") || exit $?`,
+    `trap 'rm -f "$tmp"' EXIT`,
+    `if [ -f "$idx" ]; then cp "$idx" "$tmp" || exit $?; else rm -f "$tmp"; fi`,
+    `git ls-files -z --others --exclude-standard -- . ${RUNS_EXCLUDE} | GIT_INDEX_FILE="$tmp" xargs -0 git add -N -- || exit $?`,
+    `GIT_INDEX_FILE="$tmp" git diff --no-color --no-ext-diff ${args} "$base" --`,
+  ].join("\n");
+}
+
+const STAT_CMD = diffScript("--stat");
+const DIFF_CMD = diffScript("");
 
 export function capText(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -18,24 +45,50 @@ export function capText(text: string, max: number): string {
   return `${head}\n…[truncado: ${text.length - max} chars omitidos]…\n${tail}`;
 }
 
-async function safe(sh: Shell, cmd: string): Promise<string> {
-  try {
-    const r = await sh(cmd);
-    return r.exitCode === 0 ? r.stdout.trim() : "";
-  } catch {
-    return "";
-  }
+/** Estado do diff: `stat`/`diff` vazios = repo limpo; `error` = o diff não pôde ser obtido. */
+export interface RepoDiff {
+  stat: string;
+  diff: string;
+  error?: string;
 }
 
-/** `--stat` + diff (com teto). Vazio quando não há diff ou o git falhou. */
-export async function diffBlock(sh: Shell, maxChars = DIFF_MAX_CHARS): Promise<string> {
-  const stat = await safe(sh, STAT_CMD);
-  const diff = await safe(sh, DIFF_CMD);
-  if (!stat && !diff) return "";
-  const parts = ["## Diff atual do repositório"];
-  if (stat) parts.push(`### git diff --stat\n${stat}`);
-  if (diff) parts.push(`### git diff\n\`\`\`diff\n${capText(diff, maxChars)}\n\`\`\``);
+async function gitOut(sh: Shell, cmd: string): Promise<{ out: string } | { error: string }> {
+  let r: Awaited<ReturnType<Shell>>;
+  try {
+    r = await sh(cmd);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  if (r.exitCode === 0) return { out: r.stdout.trim() };
+  const detail = (r.stderr ?? "").trim() || r.stdout.trim();
+  return {
+    error: `git saiu com exit ${r.exitCode}${detail ? `: ${detail.slice(0, ERROR_MAX_CHARS)}` : ""}`,
+  };
+}
+
+export async function repoDiff(sh: Shell): Promise<RepoDiff> {
+  const stat = await gitOut(sh, STAT_CMD);
+  if ("error" in stat) return { stat: "", diff: "", error: stat.error };
+  const diff = await gitOut(sh, DIFF_CMD);
+  if ("error" in diff) return { stat: stat.out, diff: "", error: diff.error };
+  return { stat: stat.out, diff: diff.out };
+}
+
+/** Bloco markdown de um `RepoDiff`: vazio só quando o repo está limpo; falha vira aviso explícito. */
+export function formatDiff(d: RepoDiff, maxChars = DIFF_MAX_CHARS): string {
+  if (d.error) {
+    return `${HEADING}\n\n(diff indisponível: ${d.error}. Não presuma que não houve mudança; inspecione o repositório se precisar.)`;
+  }
+  if (!d.stat && !d.diff) return "";
+  const parts = [HEADING];
+  if (d.stat) parts.push(`### git diff --stat\n${d.stat}`);
+  if (d.diff) parts.push(`### git diff\n\`\`\`diff\n${capText(d.diff, maxChars)}\n\`\`\``);
   return parts.join("\n\n");
+}
+
+/** `--stat` + diff (com teto), arquivos novos incluídos. Vazio só sem mudança; git com falha → aviso. */
+export async function diffBlock(sh: Shell, maxChars = DIFF_MAX_CHARS): Promise<string> {
+  return formatDiff(await repoDiff(sh), maxChars);
 }
 
 /** Handoff do CORRECT: feedback + diff + resumo do NOTES.md. */
