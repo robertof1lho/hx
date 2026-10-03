@@ -302,3 +302,43 @@ test("Q08: preflight reprovado encerra antes da 1ª fase com failureClass", asyn
   expect(s.failureClass).toBe("config");
   expect(called).toBe(0);
 });
+
+// ---------- SPEC-0013 Q22 ----------
+
+test("Q22.1: a instrução do CORRECT contém o diff atual (com teto)", async () => {
+  const calls: string[] = [];
+  let gateRuns = 0;
+  const hugeDiff = `diff --git a/src/soma.ts b/src/soma.ts\n+export const soma = 1;\n${"+x\n".repeat(20_000)}`;
+  const { ctx } = await implementCtx({
+    gates: async () => {
+      gateRuns += 1;
+      return {
+        passed: gateRuns > 1,
+        summary: () => "",
+        feedback: () => "O portão 'testes' falhou: expected 4",
+      } as unknown as Awaited<ReturnType<Ctx["gates"]>>;
+    },
+  });
+  const c: Ctx = {
+    ...ctx,
+    agent: async (_p, instruction) => {
+      calls.push(instruction);
+      return { ok: true, output: "", iterations: 1, reason: "completed" };
+    },
+    sh: async (cmd) => {
+      if (cmd.includes("--stat"))
+        return { exitCode: 0, stdout: " src/soma.ts | 2 +-\n", stderr: "" };
+      if (cmd.includes("diff")) return { exitCode: 0, stdout: hugeDiff, stderr: "" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
+  };
+  const s = await runWorkflow(implementWorkflow, c, PROFILES);
+  expect(s.outcome).toBe("completed");
+  expect(calls).toHaveLength(2);
+  const correct = calls[1] ?? "";
+  expect(correct).toContain("expected 4");
+  expect(correct).toContain("src/soma.ts | 2 +-");
+  expect(correct).toContain("+export const soma = 1;");
+  expect(correct).toContain("[truncado");
+  expect(correct.length).toBeLessThan(20_000);
+});
