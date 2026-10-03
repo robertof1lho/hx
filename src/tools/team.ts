@@ -5,9 +5,11 @@
 // (cada child.run() aguarda um fetch), não sequencial disfarçado.
 import type { Budget } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
+import type { Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import { type ChildWorktree, addWorktree, applyPatches } from "../operations/worktree.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
+import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
@@ -24,7 +26,14 @@ export interface ChildSpan {
 }
 
 interface ChildRunner {
-  run(profile: AgentProfile, tools: ToolRegistry, task: string): Promise<AgentResult>;
+  /** Histórico do filho (AgentLoop): nudge de schema na mesma conversa (Q34). */
+  readonly messages?: Message[];
+  run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts?: { extraContext?: string; continueFrom?: Message[] },
+  ): Promise<AgentResult>;
 }
 
 export interface TeamDeps {
@@ -98,7 +107,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
       subset = registry; // o claude -p traz as próprias ferramentas
     }
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
-    const res = await child.run(profile, subset, task);
+    const res = await runStructured(child, profile, subset, task, log);
     return [agent, task, res.ok, res.output, span];
   };
 

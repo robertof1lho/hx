@@ -105,3 +105,104 @@ test("Q15.1: delegate.childBudgetUsd = maxUsd do runner filho", async () => {
   await d2!.fn({ agent: "researcher", task: "x" });
   expect((await delegateEvent(log2))?.childBudgetUsd).toBe(0.42);
 });
+
+// --- Q34: saída estruturada de subagente -------------------------------------
+
+const SCHEMA = {
+  type: "object",
+  properties: { verdict: { type: "string", enum: ["ok", "falha"] }, score: { type: "integer" } },
+  required: ["verdict", "score"],
+  additionalProperties: false,
+};
+const completeCall = (summary: string): LLMReply => ({
+  content: null,
+  toolCalls: [
+    { id: `c${Math.random()}`, name: "complete_task", arguments: JSON.stringify({ summary }) },
+  ],
+  raw: null,
+  usage: { inputTokens: 5, outputTokens: 2, costUsd: 0 },
+  provider: null,
+});
+const eventKinds = async (log: EventLog) =>
+  (await Bun.file(log.path).text())
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .map((e) => e.kind);
+
+function structuredDeps(script: LLMReply[], seen: Message[][] = []) {
+  const llm = {
+    defaultModel: "m",
+    async complete(m: Message[]) {
+      seen.push(structuredClone(m));
+      return script.shift()!;
+    },
+  };
+  return deps({
+    llm,
+    profiles: { main: prof("main"), rev: prof("rev", { outputSchema: SCHEMA }) },
+  });
+}
+
+test("Q34.1: perfil com output_schema termina com complete_task validado", async () => {
+  const d = structuredDeps([completeCall('{"verdict":"ok","score":3}')]);
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "rev", task: "revise" });
+  expect(out).toContain("[relatório de rev | ok=true | iterações=1]");
+  expect(out.split("\n").slice(1).join("\n")).toBe('{"verdict":"ok","score":3}');
+});
+
+test("Q34.1: o schema chega ao modelo no prompt do sistema", async () => {
+  const seen: Message[][] = [];
+  const [delegate] = subagentTools(
+    structuredDeps([completeCall('{"verdict":"ok","score":1}')], seen),
+  );
+  await delegate!.fn({ agent: "rev", task: "revise" });
+  const sys = String(seen[0]![0]!.content);
+  expect(sys).toContain("complete_task");
+  expect(sys).toContain('"verdict"');
+});
+
+test("Q34.1: erro de schema gera no máximo 1 nudge e o conserto é aceito", async () => {
+  const seen: Message[][] = [];
+  const d = structuredDeps(
+    [
+      completeCall('{"verdict":"talvez","score":"x"}'),
+      completeCall('{"verdict":"falha","score":0}'),
+    ],
+    seen,
+  );
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "rev", task: "revise" });
+  expect(out).toContain("ok=true");
+  expect(out).toContain('{"verdict":"falha","score":0}');
+  expect((await eventKinds(d.log)).filter((k) => k === "structured_nudge")).toHaveLength(1);
+  // o nudge nomeia o campo inválido e continua a mesma conversa
+  const last = seen[1]!.at(-1)!;
+  expect(String(last.content)).toContain("$.verdict");
+  expect(seen[1]!.length).toBeGreaterThan(seen[0]!.length);
+});
+
+test("Q34.1: segundo erro de schema NÃO gera novo nudge — falha explícita", async () => {
+  const d = structuredDeps([completeCall("não é json"), completeCall('{"verdict":"ok"}')]);
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "rev", task: "revise" });
+  expect(out).toContain("ok=false");
+  expect(out).toContain("output_schema");
+  expect(out).toContain("$.score");
+  expect((await eventKinds(d.log)).filter((k) => k === "structured_nudge")).toHaveLength(1);
+});
+
+test("Q34.1: saída em cerca ```json é aceita", async () => {
+  const d = structuredDeps([completeCall('```json\n{"verdict":"ok","score":2}\n```')]);
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "rev", task: "revise" });
+  expect(out).toContain("ok=true");
+  expect(out).toContain('{"verdict":"ok","score":2}');
+});
+
+test("Q34.1: perfil sem output_schema segue devolvendo texto livre", async () => {
+  const [delegate] = subagentTools(deps());
+  const out = await delegate!.fn({ agent: "researcher", task: "x" });
+  expect(out).toContain("achei o arquivo X");
+});

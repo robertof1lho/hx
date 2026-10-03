@@ -220,6 +220,37 @@ test("Q15.3: spend dos filhos + pai = report.spend", async () => {
   expect(Number(team?.childrenUsd)).toBeCloseTo(0.03, 9);
 });
 
+test("Q34.1 (team): filho com output_schema devolve JSON validado ou falha explícita", async () => {
+  const schema = { type: "object", properties: { n: { type: "integer" } }, required: ["n"] };
+  const mk = (summary: string): LLMReply => ({
+    content: null,
+    toolCalls: [{ id: "c", name: "complete_task", arguments: JSON.stringify({ summary }) }],
+    raw: null,
+    usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+    provider: null,
+  });
+  const script = [mk('{"n":1}'), mk('{"n":"x"}'), mk('{"n":"y"}')];
+  const d = deps();
+  const llm = { defaultModel: "m", complete: async () => script.shift()! };
+  const spend = new Spend();
+  const [spawn] = teamTools({
+    ...d,
+    profiles: {
+      manager: prof("manager"),
+      a: { ...prof("a"), maxIterations: 4, outputSchema: schema },
+    },
+    runnerFactory: (_p: AgentProfile, depth: number) =>
+      new AgentLoop(llm as never, d.log, spend, d.budget, { depth }),
+    withEagerSkills: (p: AgentProfile) => p,
+  });
+  const ok = await spawn!.fn({ assignments: JSON.stringify([{ agent: "a", task: "t" }]) });
+  expect(ok).toContain("## a ✓");
+  expect(ok).toContain('{"n":1}');
+  const bad = await spawn!.fn({ assignments: JSON.stringify([{ agent: "a", task: "t" }]) });
+  expect(bad).toContain("## a ✗");
+  expect(bad).toContain("output_schema");
+});
+
 // ── Q30: isolamento por worktree ─────────────────────────────────────────────
 
 async function tmpRepo(): Promise<string> {

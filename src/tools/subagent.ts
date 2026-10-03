@@ -3,14 +3,23 @@
 // reduzidas e uma fatia do orçamento. Só o texto final volta ao pai.
 import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
+import type { Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
+import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
 interface ChildRunner {
   /** Teto efetivo do runner — o que `delegate.childBudgetUsd` registra (Q15.1). */
   readonly budget?: Budget;
-  run(profile: AgentProfile, tools: ToolRegistry, task: string): Promise<AgentResult>;
+  /** Histórico do filho (AgentLoop): permite o nudge de schema na mesma conversa (Q34). */
+  readonly messages?: Message[];
+  run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts?: { extraContext?: string; continueFrom?: Message[] },
+  ): Promise<AgentResult>;
 }
 
 export interface SubagentDeps {
@@ -80,7 +89,7 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       childBudgetUsd: (child.budget ?? childBud).maxUsd,
       childWallSeconds: (child.budget ?? childBud).maxWallSeconds,
     });
-    const result = await child.run(profile, subset, task);
+    const result = await runStructured(child, profile, subset, task, log);
     return `[relatório de ${agent} | ok=${result.ok} | iterações=${result.iterations}]\n${result.output}`;
   };
 
