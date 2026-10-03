@@ -65,7 +65,12 @@ export interface Ctx {
     task: string,
     opts?: { extraContext?: string; fraction?: number; budget?: Budget; model?: string | null },
   ): Promise<AgentResult>;
-  worker(name: string, task: string, opts?: { grant?: WorkerGrant }): Promise<AgentResult>;
+  /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */
+  worker(
+    name: string,
+    task: string,
+    opts?: { grant?: WorkerGrant; model?: string },
+  ): Promise<AgentResult>;
   gates(): Promise<ValidationReport>;
   sh(cmd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readonly state: RunState;

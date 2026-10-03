@@ -172,7 +172,11 @@ export class Orchestrator {
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
-    this.warnings = this.yolo ? ["yolo"] : [];
+    // Q31.1: backend efetivo local = ferramentas do agente sem sandbox.
+    this.warnings = [
+      ...(this.yolo ? ["yolo"] : []),
+      ...(cfg.operations.backend === "local" ? ["unsandboxed_run"] : []),
+    ];
     this.hooks = opts.hooks ?? new HookRegistry();
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
@@ -523,7 +527,9 @@ export class Orchestrator {
         await this.assertWorkerReadsDesign(design, name, opts.grant);
         return runWorker(
           name,
-          { task, grant: opts.grant },
+          // `model` casa com WorkerRunOptions.model (trilha A1); spread condicional evita
+          // enviar a chave quando ausente.
+          { task, grant: opts.grant, ...(opts.model ? { model: opts.model } : {}) },
           {
             root: this.cfg.projectRoot,
             ops,
@@ -549,6 +555,7 @@ export class Orchestrator {
         profiles: this.profiles,
         checkpoint: (current) => this.checkpointWorkflow(current),
         preflight: () => this.preflight(),
+        ...(this.warnings.length ? { warnings: this.warnings } : {}),
       });
     } finally {
       untrack();
@@ -675,7 +682,9 @@ export class Orchestrator {
         await this.assertWorkerReadsDesign(design, name, opts.grant);
         return runWorker(
           name,
-          { task, grant: opts.grant },
+          // `model` casa com WorkerRunOptions.model (trilha A1); spread condicional evita
+          // enviar a chave quando ausente.
+          { task, grant: opts.grant, ...(opts.model ? { model: opts.model } : {}) },
           {
             root: this.cfg.projectRoot,
             ops,
@@ -1079,6 +1088,7 @@ export class Orchestrator {
         {
           ...st,
           ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
+          ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
           spend: this.spend.toJSON(),
         },
         null,

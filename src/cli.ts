@@ -131,7 +131,29 @@ if (cmd === "init") {
   process.exit(rep.passed ? 0 : 1);
 } else if (cmd === "doctor") {
   const cfg = await loadConfig(root);
-  const orch = await Orchestrator.create(cfg, { echo: false });
+  // A2.1: backend jail sem ai-jail faz o Orchestrator lançar; o doctor captura, avisa
+  // (saída ≠ 0) e segue listando o restante do diagnóstico.
+  let orchError: string | null = null;
+  let orchOrNull: Orchestrator | null = null;
+  try {
+    orchOrNull = await Orchestrator.create(cfg, { echo: false });
+  } catch (e) {
+    orchError = e instanceof Error ? e.message : String(e);
+  }
+  const jailAusente =
+    orchOrNull === null && cfg.operations.backend === "jail" && Bun.which("ai-jail") === null;
+  const JAIL_LINE = 'ai-jail: ausente — instale ou declare [operations].backend = "local"';
+  if (orchOrNull === null && !jailAusente) {
+    // Falha que não é o jail: não esconder.
+    throw new Error(orchError ?? "falha ao montar o orquestrador");
+  }
+  const orch = {
+    profiles: orchOrNull?.profiles ?? {},
+    skills: orchOrNull?.skills ?? {},
+    registry: { names: () => orchOrNull?.registry.names() ?? [] },
+    workflows: { names: () => orchOrNull?.workflows.names() ?? [] },
+  };
+  if (jailAusente) process.exitCode = 1;
   const useJson = rest.includes("--json");
   const workersPath = workersPolicyPath(cfg.projectRoot);
   const workers = workersPath ? await loadWorkerPolicies(cfg.projectRoot) : {};
@@ -281,6 +303,7 @@ if (cmd === "init") {
       design: designSummary,
       wiki: wikiSummary,
       memoria: memorySummary,
+      ...(jailAusente ? { aiJail: { presente: false, aviso: JAIL_LINE } } : {}),
       eagerAusentes,
       runsRastreado,
       proxy: {
@@ -291,7 +314,8 @@ if (cmd === "init") {
     console.log(JSON.stringify(output));
   } else {
     console.log(`projeto:   ${cfg.projectRoot}`);
-    console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
+    if (jailAusente) console.log(JAIL_LINE);
+    console.log(`modelos:  ${JSON.stringify(cfg.models)}`);
     console.log(
       `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );

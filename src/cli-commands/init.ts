@@ -175,6 +175,19 @@ enabled = true
 read_paths = ["."]
 tools = ["read_file", "list_dir", "grep", "find_files", "skill_open"]
 skills = ["revisao-dois-eixos"]
+
+# O curador do workflow \`spec\` (SPEC-0013 Q44): escreve só em docs/, sem run_command (o harness
+# regenera índice e log) e sem rede além do loop do modelo, que roda fora do jail. O portão
+# \`escopo-docs\` do workflow continua como defesa em profundidade.
+[workers.wiki-curator]
+base = "code-writer"
+agent = "curator"
+enabled = true
+read_paths = ["docs/**", "src/**", "test/**", ".ai/**", "README.md"]
+write_paths = ["docs/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open"]
+skills = ["wiki"]
+max_iterations = 25
 `;
 
 /**

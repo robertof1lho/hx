@@ -27,8 +27,12 @@ Texto de origem externa gravado por `hx wiki ingest` em `docs/raw/` com `sha256`
 editado; correção vai na página compilada que o cita.
 
 ## Curador
-O perfil `curator` (`.ai/agents/curator.md`): único escritor de `docs/`. Outros perfis
-propõem; ele grava. O gate humano é a revisão do PR.
+O perfil `curator` (`.ai/agents/curator.md`) é o prompt do agente que mantém `docs/`. No
+workflow `spec` ele roda como o worker `wiki-curator` (`.ai/workers.toml`, e `.hx/workers.toml`
+nos projetos novos do `hx init`): `write_paths = ["docs/**"]`, sem `run_command`, sem rede,
+skill `wiki`. Não é o "único escritor": o enforcement é o gate `escopo-docs` do workflow, que
+reprova a run se algo fora de `docs/` mudou desde o início. Outros perfis propõem; o curador
+grava em `docs/`. O gate humano continua sendo a revisão do PR.
 
 ## Cota vs. dólar
 Dois orçamentos com naturezas diferentes: `max_usd` (caminho LiteLLM, você paga por
