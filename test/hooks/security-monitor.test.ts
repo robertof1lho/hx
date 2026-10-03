@@ -158,3 +158,82 @@ describe("R7.5 protected_paths: docs/adr/** e a criação de ADR pela CLI", () =
     expect(decision("run_command", { command: 'hx wiki new adr "x"' })).toBe(true);
   });
 });
+
+describe("S2.1 security_monitor: su -c examinado como bash -c", () => {
+  test("comando interno de su -c / --command é examinado", () => {
+    expect(allowsCommand('su -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand("su root -c 'rm -rf x'")).toBe(false);
+    expect(allowsCommand('su - -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand('su -l root -c "kill 1"')).toBe(false);
+    expect(allowsCommand('su -lc "rm -rf x"')).toBe(false);
+    expect(allowsCommand('su --command="rm -rf x" root')).toBe(false);
+    expect(allowsCommand('su --command "rm -rf x"')).toBe(false);
+    expect(allowsCommand('su -s /bin/bash root -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand('sudo su -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand('runuser -u root -- sh -c "rm -rf x"')).toBe(false);
+  });
+
+  test("su -c com comando inofensivo passa", () => {
+    expect(allowsCommand('su -c "bun test"')).toBe(true);
+    expect(allowsCommand("su root -c 'git status'")).toBe(true);
+  });
+});
+
+describe("S2.2 security_monitor: opção de wrapper desconhecida deixa o hook conservador", () => {
+  test("wrappers com opção desconhecida, valor ou operando posicional não escondem o comando", () => {
+    expect(allowsCommand("sudo --opcao-nova rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo -Z valor rm -rf x")).toBe(false);
+    expect(allowsCommand("timeout 5 rm -rf x")).toBe(false);
+    expect(allowsCommand("timeout -s KILL 5 rm -rf x")).toBe(false);
+    expect(allowsCommand("timeout --signal=KILL 5s kill 1")).toBe(false);
+    expect(allowsCommand("nice -n 5 rm -rf x")).toBe(false);
+    expect(allowsCommand("nice -5 rm -rf x")).toBe(false);
+    expect(allowsCommand("nohup rm -rf x")).toBe(false);
+    expect(allowsCommand("stdbuf -o L rm -rf x")).toBe(false);
+    expect(allowsCommand("stdbuf -oL rm -rf x")).toBe(false);
+    expect(allowsCommand("ionice -c 3 rm -rf x")).toBe(false);
+    expect(allowsCommand("ionice -c3 -n7 nice -n 5 timeout 9 rm -rf x")).toBe(false);
+    expect(allowsCommand("env --opcao-nova valor rm -rf x")).toBe(false);
+    expect(allowsCommand("xargs --opcao-nova valor rm -rf")).toBe(false);
+    expect(allowsCommand("time --opcao-nova valor rm -rf x")).toBe(false);
+    expect(allowsCommand("exec -Z valor rm -rf x")).toBe(false);
+    expect(allowsCommand("doas -Z valor rm -rf x")).toBe(false);
+    expect(allowsCommand("nohup --opcao-nova valor rm -rf x")).toBe(false);
+    expect(allowsCommand("timeout -- 5 rm -rf x")).toBe(false);
+  });
+
+  test("wrappers com comando inofensivo continuam passando", () => {
+    expect(allowsCommand("timeout 60 bun test")).toBe(true);
+    expect(allowsCommand("nice -n 10 bun test")).toBe(true);
+    expect(allowsCommand("stdbuf -oL bun test")).toBe(true);
+    expect(allowsCommand("ionice -c 3 git status")).toBe(true);
+    expect(allowsCommand("sudo --opcao-nova ls -la")).toBe(true);
+    expect(allowsCommand("nohup bun run dev")).toBe(true);
+  });
+});
+
+describe("S2.3 protected_paths: configuração de política em .ai/*.toml", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-policy-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const allows = (tool: string, path: string): boolean => {
+    const h = new HookRegistry();
+    registerProtected(h, { projectRoot: root });
+    return h.checkToolCall(tool, { path }).allow;
+  };
+
+  test("escrita em .ai/workers.toml e outros .ai/*.toml é negada", () => {
+    expect(allows("write_file", ".ai/workers.toml")).toBe(false);
+    expect(allows("edit_file", ".ai/workers.toml")).toBe(false);
+    expect(allows("write_file", "./.ai/politica.toml")).toBe(false);
+    expect(allows("write_file", ".ai/CONTEXT.md")).toBe(true);
+    expect(allows("read_file", ".ai/workers.toml")).toBe(true);
+  });
+});
+
+// S2.4: tsc checa .ai/hooks/*.ts diretamente, não só o que os testes importam.
+test("S2.4 tsconfig inclui .ai/hooks", async () => {
+  const tsconfig = (await Bun.file(join(import.meta.dir, "../../tsconfig.json")).json()) as {
+    include: string[];
+  };
+  expect(tsconfig.include).toContain(".ai/hooks");
+});

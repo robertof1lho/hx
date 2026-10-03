@@ -20,6 +20,8 @@ const PROTECTED_GLOBS = [
   ".git/**",
   ".ai/hooks",
   ".ai/hooks/**",
+  // Trilha S2: configuração de política (ex.: workers.toml — modelos, jail, limites).
+  ".ai/*.toml",
 ];
 
 const GUARDED_TOOLS = new Set(["write_file", "edit_file"]);
