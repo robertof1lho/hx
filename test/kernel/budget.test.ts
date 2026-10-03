@@ -136,13 +136,43 @@ test("childBudget escala warnUsd e warnTokens", () => {
   expect(child.warnTokens).toBe(500);
 });
 
-test("usdEquivalent acumula à parte de usd e não dispara o circuit breaker", () => {
+test("Q06.9: estimativa de assinatura não dispara o circuit breaker (max_usd mede só usd)", () => {
   const b = defaultBudget({ maxUsd: 0.1 });
   const s = new Spend();
-  s.usdEquivalent += 5.0;
+  s.usdSubscription += 5.0;
   expect(s.usd).toBe(0);
   expect(() => s.check(b)).not.toThrow();
-  expect(s.toJSON().usdEquivalent).toBe(5);
+  expect(s.toJSON().usdSubscription).toBe(5);
+  s.addLlm({ inputTokens: 10, outputTokens: 1, costUsd: 0.2 });
+  expect(() => s.check(b)).toThrow(BudgetExceeded);
+});
+
+test("Q06.8: usdEquivalent = usd + usdSubscription, em campos estáveis do spend", () => {
+  const s = new Spend();
+  s.addLlm({ inputTokens: 1000, outputTokens: 100, costUsd: 0.084, costKnown: true });
+  expect(s.usdEquivalent).toBeCloseTo(0.084, 9); // chamada de modelo já entra no equivalente
+  s.usdSubscription += 0.4; // estimativa de `claude -p` (fora do max_usd)
+  const j = s.toJSON();
+  expect(j.usd).toBeCloseTo(0.084, 9);
+  expect(j.usdSubscription).toBeCloseTo(0.4, 9);
+  expect(j.usdEquivalent).toBeCloseTo(0.484, 9);
+  expect(s.usd).toBeCloseTo(0.084, 9); // max_usd não vê a estimativa
+});
+
+test("Q06.8: sem chamadas, os três campos de custo são 0 (nunca ausentes)", () => {
+  expect(new Spend().toJSON()).toMatchObject({ usd: 0, usdSubscription: 0, usdEquivalent: 0 });
+});
+
+test("Q06.11: tokens de criação de cache entram no spend e no report", () => {
+  const s = new Spend();
+  s.addLlm({
+    inputTokens: 100,
+    outputTokens: 1,
+    costUsd: 0,
+    cachedInputTokens: 40,
+    cacheCreationInputTokens: 20,
+  });
+  expect(s.toJSON()).toMatchObject({ tokensCached: 40, tokensCacheCreation: 20 });
 });
 
 test("subscriptionFor devolve a contagem por provedor (0 se ausente)", () => {

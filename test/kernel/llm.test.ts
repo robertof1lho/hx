@@ -291,6 +291,52 @@ test("Q06.4: cached_tokens (streaming e não streaming) chega a Usage com preço
   expect(r2.usage.costUsd).toBeCloseTo(6.4);
 });
 
+test("Q06.11: criação de cache (streaming e não streaming) chega a Usage e é cobrada pelo preço de criação", async () => {
+  const usage = {
+    prompt_tokens: 1_000_000,
+    completion_tokens: 0,
+    prompt_tokens_details: { cached_tokens: 300_000 },
+    cache_creation_input_tokens: 200_000,
+  };
+  const prices = { m: { input: 10, output: 0, cachedInput: 1, cacheCreationInput: 12.5 } };
+  const s = usageServer(usage);
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m", prices });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.usage.cacheCreationInputTokens).toBe(200_000);
+  expect(r.usage.costUsd).toBeCloseTo(0.3 + 2.5 + 5);
+
+  const enc = new TextEncoder();
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: "x" } }] })}`,
+    `data: ${JSON.stringify({ choices: [], usage })}`,
+    "data: [DONE]",
+    "",
+  ].join("\n\n");
+  const s2 = fakeServer(
+    () => new Response(enc.encode(sse), { headers: { "Content-Type": "text/event-stream" } }),
+  );
+  const c2 = new LLMClient({ baseUrl: s2.url, apiKey: "k", defaultModel: "m", prices });
+  const r2 = await c2.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  s2.stop();
+  expect(r2.usage.cacheCreationInputTokens).toBe(200_000);
+  expect(r2.usage.costUsd).toBeCloseTo(0.3 + 2.5 + 5);
+});
+
+test("Q06.13: chamada de modelo precificada soma em spend.usd e em spend.usdEquivalent", async () => {
+  const s = usageServer({ prompt_tokens: 1000, completion_tokens: 100 });
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "claude-haiku-4-5-20251001",
+  });
+  const spend = new Spend();
+  spend.addLlm((await c.complete([{ role: "user", content: "oi" }])).usage);
+  s.stop();
+  expect(spend.usd).toBeGreaterThan(0);
+  expect(spend.toJSON().usdEquivalent).toBe(spend.toJSON().usd);
+});
+
 test("Q06.3: modelo sem preço emite cost_unknown uma vez e o spend marca usdKnown false", async () => {
   const s = usageServer({ prompt_tokens: 10, completion_tokens: 1 });
   const events: string[] = [];

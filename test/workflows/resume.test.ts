@@ -14,6 +14,7 @@ import {
   loadResumeState,
   resumeWorkflow,
   runWorkflow,
+  seedSpend,
 } from "../../src/workflows/runner.ts";
 import type { Ctx, Workflow } from "../../src/workflows/types.ts";
 
@@ -139,4 +140,17 @@ test("Q24.3: report.json retomado aponta resumedFrom e soma o spend", async () =
   const state = JSON.parse(readFileSync(join(base.runDir, "state.json"), "utf8"));
   expect(state.runId).toBe("r2");
   expect(state.resumedFrom).toBe("r1");
+});
+
+test("Q06.17: seedSpend na retomada preserva usd e usdSubscription (equivalente não duplica)", () => {
+  const sp = new Spend();
+  seedSpend(sp, { usd: 0.1, usdSubscription: 0.4, usdEquivalent: 0.5 });
+  expect(sp.usd).toBeCloseTo(0.1, 9);
+  expect(sp.usdSubscription).toBeCloseTo(0.4, 9);
+  expect(sp.usdEquivalent).toBeCloseTo(0.5, 9);
+  // state.json antigo: usdEquivalent era só a estimativa de assinatura
+  const legacy = new Spend();
+  seedSpend(legacy, { usd: 0.1, usdEquivalent: 0.4 });
+  expect(legacy.usdSubscription).toBeCloseTo(0.4, 9);
+  expect(legacy.usdEquivalent).toBeCloseTo(0.5, 9);
 });

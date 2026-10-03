@@ -332,3 +332,20 @@ test("Q10.3: strict_eager = true aborta com failureClass config e 0 chamadas de 
   expect(fake.modelsUsed).toHaveLength(0);
   expect(existsSync(join(s.runDir, "report.json"))).toBe(true);
 });
+
+test("Q06.16: report.json de run no runtime model traz spend.usdEquivalent > 0 igual a usd", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8")) as {
+    spend: Record<string, number>;
+  };
+  expect(report.spend.usdEquivalent).toBeGreaterThan(0);
+  expect(report.spend.usdEquivalent).toBeCloseTo(report.spend.usd as number, 9);
+  expect(report.spend.usdSubscription).toBe(0);
+  const state = JSON.parse(readFileSync(join(s.runDir, "state.json"), "utf8")) as {
+    spend: Record<string, number>;
+  };
+  expect(state.spend.usdEquivalent).toBeCloseTo(report.spend.usdEquivalent as number, 9);
+});

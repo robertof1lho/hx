@@ -105,7 +105,20 @@ interface RawToolCall {
 interface RawUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
-  prompt_tokens_details?: { cached_tokens?: number };
+  prompt_tokens_details?: { cached_tokens?: number; cache_creation_input_tokens?: number };
+  /** Formato Anthropic repassado por gateways; ausente em OpenAI puro. */
+  cache_creation_input_tokens?: number;
+}
+
+/** Tokens de cache de um `usage`: leitura (`cached_tokens`) e criação, ambos parte de `prompt_tokens`. */
+function cacheTokens(usage: RawUsage | undefined): { read: number; created: number } {
+  return {
+    read: usage?.prompt_tokens_details?.cached_tokens ?? 0,
+    created:
+      usage?.cache_creation_input_tokens ??
+      usage?.prompt_tokens_details?.cache_creation_input_tokens ??
+      0,
+  };
 }
 interface RawPayload {
   choices?: RawChoice[];
@@ -332,14 +345,14 @@ export class LLMClient {
     }));
     const inTok = payload.usage?.prompt_tokens ?? 0;
     const outTok = payload.usage?.completion_tokens ?? 0;
-    const cached = payload.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    const cache = cacheTokens(payload.usage);
     const finish = payload.choices?.[0]?.finish_reason ?? null;
     return this.#buildReply(
       msg.content ?? null,
       calls,
       inTok,
       outTok,
-      cached,
+      cache,
       payload,
       model,
       finish,
@@ -419,9 +432,9 @@ export class LLMClient {
     const estimated = usage === undefined;
     const inTok = usage?.prompt_tokens ?? 0;
     const outTok = usage?.completion_tokens ?? (estimated ? Math.floor(text.length / 4) : 0);
-    const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    const cache = cacheTokens(usage);
     const raw = estimated ? { usageEstimated: true } : { streamed: true };
-    return this.#buildReply(text || null, calls, inTok, outTok, cached, raw, model, finish);
+    return this.#buildReply(text || null, calls, inTok, outTok, cache, raw, model, finish);
   }
 
   #buildReply(
@@ -429,7 +442,7 @@ export class LLMClient {
     calls: ToolCall[],
     inTok: number,
     outTok: number,
-    cachedIn: number,
+    cache: { read: number; created: number },
     raw: unknown,
     model: string,
     finishReason: string | null,
@@ -441,7 +454,7 @@ export class LLMClient {
       this.#unpricedWarned.add(model);
       this.onEvent?.("cost_unknown", { model });
     }
-    const costUsd = price ? costFor(price, inTok, outTok, cachedIn) : 0;
+    const costUsd = price ? costFor(price, inTok, outTok, cache.read, cache.created) : 0;
     return {
       content,
       toolCalls: calls,
@@ -450,7 +463,8 @@ export class LLMClient {
         inputTokens: inTok,
         outputTokens: outTok,
         costUsd,
-        cachedInputTokens: cachedIn,
+        cachedInputTokens: cache.read,
+        cacheCreationInputTokens: cache.created,
         costKnown: price !== undefined,
       },
       provider: providerFor(model, this.quotaMap),

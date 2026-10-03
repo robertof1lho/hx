@@ -5,6 +5,8 @@ export interface Usage {
   readonly costUsd: number;
   /** Parte de `inputTokens` servida do cache do provedor (`cached_tokens`). */
   readonly cachedInputTokens?: number;
+  /** Parte de `inputTokens` escrita no cache do provedor (criação de cache). */
+  readonly cacheCreationInputTokens?: number;
   /** `false` quando o modelo não tem preço: `costUsd` 0 não é custo zero. */
   readonly costKnown?: boolean;
 }
@@ -133,12 +135,30 @@ export class Spend {
   correctionLoops = 0;
   escalations = 0;
   subscriptionCalls: Record<string, number> = {};
-  usdEquivalent = 0;
+  /**
+   * Estimativa de custo (preço de API) das chamadas `claude -p` sobre ASSINATURA
+   * (`total_cost_usd` do cliente). Fica fora de `usd` e, portanto, do `maxUsd`:
+   * a cota da assinatura é o recurso escasso e já tem teto próprio
+   * (`maxSubscriptionCalls`). Ver ADR-0011, emenda de custo.
+   */
+  usdSubscription = 0;
   /** Tokens de entrada servidos do cache (subconjunto de `inputTokens`). */
   cachedInputTokens = 0;
+  /** Tokens de entrada escritos no cache (subconjunto de `inputTokens`). */
+  cacheCreationInputTokens = 0;
   /** Cai para `false` na primeira chamada de modelo sem preço (SPEC-0013 Q06). */
   usdKnown = true;
   private readonly startedAt = Date.now();
+
+  /**
+   * Custo EQUIVALENTE DE API do run inteiro (SPEC-0013 D1): `usd` (chamadas de
+   * modelo medidas por token, com cache) + `usdSubscription` (estimativa de
+   * `claude -p`). É o campo que `hx stats`/`hx eval` leem. Com `usdKnown: false`
+   * é um PISO — chamadas de modelo sem preço entram como 0.
+   */
+  get usdEquivalent(): number {
+    return this.usd + this.usdSubscription;
+  }
 
   get tokens(): number {
     return this.inputTokens + this.outputTokens;
@@ -153,6 +173,7 @@ export class Spend {
     this.inputTokens += u.inputTokens;
     this.outputTokens += u.outputTokens;
     this.cachedInputTokens += u.cachedInputTokens ?? 0;
+    this.cacheCreationInputTokens += u.cacheCreationInputTokens ?? 0;
     if (u.costKnown === false) this.usdKnown = false;
     this.llmCalls += 1;
   }
@@ -208,10 +229,15 @@ export class Spend {
 
   toJSON(): Record<string, unknown> {
     return {
+      // Contrato estável de custo (ADR-0011, emenda): `usd` = medido por token (base do
+      // maxUsd); `usdSubscription` = estimativa de `claude -p` fora do maxUsd;
+      // `usdEquivalent` = usd + usdSubscription (o número a reportar/comparar).
       usd: Math.round(this.usd * 1e6) / 1e6,
-      usdKnown: this.usdKnown,
+      usdSubscription: Math.round(this.usdSubscription * 1e6) / 1e6,
       usdEquivalent: Math.round(this.usdEquivalent * 1e6) / 1e6,
+      usdKnown: this.usdKnown,
       tokensCached: this.cachedInputTokens,
+      tokensCacheCreation: this.cacheCreationInputTokens,
       tokensUncached: this.inputTokens - this.cachedInputTokens,
       // SPEC-0013 Q12.1: fração da entrada servida do cache; 0 sem entrada.
       cacheHitRate: this.inputTokens > 0 ? this.cachedInputTokens / this.inputTokens : 0,

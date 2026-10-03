@@ -284,7 +284,12 @@ function num(value: unknown): number {
 /** Soma o spend do run de origem ao `Spend` do run retomado. */
 export function seedSpend(spend: Spend, prior: Record<string, unknown>): void {
   spend.usd += num(prior.usd);
-  spend.usdEquivalent += num(prior.usdEquivalent);
+  // usdEquivalent é derivado (usd + usdSubscription). state.json anterior à emenda de custo
+  // não tem usdSubscription e seu usdEquivalent era só a estimativa de `claude -p`.
+  spend.usdSubscription += num(
+    prior.usdSubscription !== undefined ? prior.usdSubscription : prior.usdEquivalent,
+  );
+  spend.cacheCreationInputTokens += num(prior.tokensCacheCreation);
   spend.inputTokens += num(prior.inputTokens);
   spend.outputTokens += num(prior.outputTokens);
   spend.cachedInputTokens += num(prior.tokensCached);

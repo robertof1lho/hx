@@ -172,9 +172,11 @@ export class ClaudeAgentRunner implements Runner {
 
     const output = payload.result ?? "";
     // Sobre assinatura você não é cobrado por token: isso é referência de grandeza,
-    // não fatura — fica fora de max_usd.
+    // não fatura — fica fora de max_usd (a cota é o teto: maxSubscriptionCalls).
+    // Soma em `usdEquivalent` (= usd + usdSubscription). `total_cost_usd` já inclui
+    // leitura/criação de cache pelos preços do cliente.
     const cost = Number(payload.total_cost_usd ?? 0) || 0;
-    this.spend.usdEquivalent += cost;
+    this.spend.usdSubscription += cost;
     this.log.emit("claude_agent_done", {
       agent: profile.name,
       exit: exitCode,
@@ -217,9 +219,10 @@ export class ApiClaudeRunner implements Runner {
     opts: { extraContext?: string } = {},
   ): Promise<AgentResult> {
     const res = await this.inner.run(profile, tools, task, opts);
-    // Aqui o custo É fatura: move de usdEquivalent para usd (sem _lock — Bun single-thread).
-    const moved = this.spend.usdEquivalent;
-    this.spend.usdEquivalent = 0;
+    // Aqui o custo É fatura: move de usdSubscription para usd (sem _lock — Bun
+    // single-thread). O equivalente de API (usd + usdSubscription) não muda.
+    const moved = this.spend.usdSubscription;
+    this.spend.usdSubscription = 0;
     this.spend.addLlm({ inputTokens: 0, outputTokens: 0, costUsd: moved });
     this.spend.bumpSubscription("claude", -1);
     return res;
