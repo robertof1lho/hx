@@ -11,6 +11,7 @@ import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { showVersion } from "./version.ts";
@@ -144,6 +145,15 @@ if (cmd === "init") {
     semPreco: unpricedModels(configuredModels, cfg.prices),
   };
 
+  // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
+  const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
+  const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
+    cwd: cfg.projectRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
+
   // Coleta de dados compartilhada
   let proxyReachable = false;
   let proxyError: string | null = null;
@@ -183,6 +193,8 @@ if (cmd === "init") {
       cota: cfg.quota,
       workers: workerSummary,
       design: designSummary,
+      eagerAusentes,
+      runsRastreado,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -234,7 +246,14 @@ if (cmd === "init") {
       }`,
     );
     console.log(`proxy:     ${proxyReachable ? "OK" : `inacessível — ${proxyError}`}`);
+    console.log(
+      `eager ausentes: ${eagerAusentes.map((m) => `${m.agent} → ${m.skill}`).join(", ") || "(nenhuma)"}`,
+    );
+    if (runsRastreado) {
+      console.log("aviso:     .ai/runs rastreado pelo git — adicione-o ao .gitignore");
+    }
   }
+  if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
   const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
   if (!task) {

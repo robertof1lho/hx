@@ -21,7 +21,8 @@ de alterar código, no mesmo formato, e trabalhe contra eles.
    `note_append` e passe a escrever. Caminhos, APIs e assinaturas vêm do código lido.
 2. **Bala traçante.** A fatia vertical mais fina que atravessa o sistema e passa nos
    testes; depois amplie critério a critério.
-3. **TDD onde há comportamento verificável** — a skill `tdd` está carregada abaixo.
+3. **TDD onde há comportamento verificável** — siga a skill `tdd` (abaixo; se
+   não vier, abra com `skill_open`).
    Ajuste visual, de marcação ou de acessibilidade se verifica pelo critério da tarefa
    (inspeção arquivo:linha, build). Erro que volta depois de uma correção: abra
    `diagnostico-de-bugs` com `skill_open`. Peça de comportamento nova sem lugar óbvio:

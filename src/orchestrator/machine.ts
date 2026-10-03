@@ -31,7 +31,13 @@ import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
-import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
+import {
+  type Skill,
+  catalog,
+  loadSkills,
+  missingEagerSkills,
+  skillTools,
+} from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -199,14 +205,22 @@ export class Orchestrator {
     const blocks: string[] = [];
     for (const name of profile.eagerSkills) {
       const skill = this.skills[name];
-      if (!skill) {
-        this.log.emit("eager_skill_missing", { agent: profile.name, skill: name });
-        continue;
-      }
+      if (!skill) continue; // SPEC-0013 Q10: avisado uma vez por run em eagerPreflight()
       blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
     }
     if (!blocks.length) return profile;
     return { ...profile, systemPrompt: `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` };
+  }
+
+  /**
+   * SPEC-0013 Q10: eager skills ausentes viram UM evento por run, antes da primeira
+   * fase. Devolve true quando `[skills].strict_eager` manda abortar.
+   */
+  private eagerPreflight(): boolean {
+    const missing = missingEagerSkills(this.profiles, this.skills);
+    if (!missing.length) return false;
+    this.log.emit("eager_skill_missing", { missing, strict: this.cfg.strictEager });
+    return this.cfg.strictEager;
   }
 
   runnerFor(
@@ -425,6 +439,17 @@ export class Orchestrator {
   async run(task: string, opts: { ui?: boolean } = {}): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    if (this.eagerPreflight()) {
+      const st: RunState = {
+        runId: this.runId,
+        task,
+        phase: "IMPLEMENT",
+        correctionLoops: 0,
+        escalations: 0,
+        history: [],
+      };
+      return this.finish(st, "halted_config", undefined, "config");
+    }
     const workflow = this.workflows.get("implement");
     const state = createRunState(this.runId, workflow.initial);
     const design = this.designRun(opts.ui === true);
@@ -622,6 +647,7 @@ export class Orchestrator {
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
     });
+    if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
 
     // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
