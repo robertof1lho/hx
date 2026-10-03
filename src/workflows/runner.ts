@@ -102,6 +102,11 @@ export interface RunWorkflowOptions {
   resumeHandoff?: string;
   /** SPEC-0013 Q28: avisos gravados no report (ex.: `yolo`). */
   warnings?: string[];
+  /**
+   * Trilha R8: interrupção externa (SIGINT/SIGTERM do `hx run` headless). Abortado, o run
+   * encerra em `halted_user` na fronteira de fase, com a fase em curso retomável.
+   */
+  signal?: AbortSignal;
 }
 
 /** SPEC-0013 Q24/Q28: o summary carrega a origem da retomada e os avisos do run. */
@@ -199,6 +204,8 @@ export async function runWorkflow(
 
   options.onStart?.();
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
+  // Trilha R8: estado gravado já no início — um run morto na 1ª fase é retomável dela.
+  checkpoint();
   if (options.preflight) {
     const check = await options.preflight();
     if (!check.ok) {
@@ -210,13 +217,21 @@ export async function runWorkflow(
       return finish("halted_llm_error", check.failureClass);
     }
   }
+  // Trilha R8: a fase interrompida não conta como concluída (uma revisão interrompida
+  // "aprovaria" por inconclusiva); `state.phase` fica nela para o resume recomeçá-la.
+  const interrupted = (): RunWorkflowSummary => {
+    ctx.state.history.push({ phase: ctx.state.phase, ok: false, reason: "halted_user" });
+    return finish("halted_user");
+  };
   for (;;) {
     try {
+      if (options.signal?.aborted) return interrupted();
       ctx.spend.check(ctx.budget);
       const phase = workflow.phases[ctx.state.phase];
       if (!phase)
         throw new Error(`fase '${ctx.state.phase}' não encontrada no workflow '${workflow.name}'`);
       const result = await phase.run(ctx);
+      if (options.signal?.aborted) return interrupted();
       ctx.state.history.push({
         phase: ctx.state.phase,
         ok: result.ok,
