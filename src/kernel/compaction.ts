@@ -5,12 +5,13 @@
 // compreensão semântica). O corte só acontece em fronteira de turno completo
 // (mensagem do assistente + todos os tool_result dela) — nunca no meio de um
 // par, ou a próxima chamada à API quebra com tool_call órfão.
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Spend } from "./budget.ts";
 import type { EventLog } from "./events.ts";
 import type { LLMReply, Message } from "./llm.ts";
-import { redactDeep } from "./redact.ts";
+import { logPayloadsEnabled, redactDeep } from "./redact.ts";
 
 const MAX_RENDER_CHARS_PER_MSG = 500;
 const MAX_SUMMARY_CHARS = 4_000;
@@ -186,10 +187,33 @@ function touchedSection(files: string[]): string {
   return `\n\n${TOUCHED_LABEL}: ${shown}${extra}`;
 }
 
-// Q35.3: grava o transcript PRÉ-resumo (redigido) em `history-<n>.jsonl` na pasta
-// do run, para que o que o resumo descartou seja auditável. n = maior existente + 1
-// (vale também após retomada). Falha de disco não derruba a compactação.
-function saveHistory(messages: Message[], runDir: string): string | null {
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+// Q35.3 + Q09/D4: metadados de uma mensagem — papel, ids, nomes das ferramentas
+// chamadas, tamanho e hash do conteúdo. Nada do conteúdo em si.
+function messageMeta(m: Message): Record<string, unknown> {
+  const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? null);
+  const meta: Record<string, unknown> = { role: m.role ?? "?" };
+  const name = (m as { name?: unknown }).name;
+  if (typeof name === "string") meta.name = name;
+  const callId = (m as { tool_call_id?: unknown }).tool_call_id;
+  if (typeof callId === "string") meta.tool_call_id = callId;
+  const calls = m.tool_calls as { id?: string; function?: { name?: string } }[] | undefined;
+  if (calls && calls.length > 0) meta.toolCalls = calls.map((c) => c.function?.name ?? "?");
+  meta.chars = m.content == null ? 0 : content.length;
+  meta.sha256 = sha256(content);
+  return meta;
+}
+
+// Q35.3: grava o transcript PRÉ-resumo em `history-<n>.jsonl` na pasta do run, para
+// que o que o resumo descartou seja auditável. Segue a regra de Q09/D4 dos eventos:
+// por padrão só metadados (1ª linha = cabeçalho com contagem, hash do transcript e
+// arquivos tocados; depois uma linha de metadados por mensagem); o conteúdo
+// completo, redigido, só com `HX_LOG_PAYLOADS=1`. n = maior existente + 1 (vale
+// também após retomada). Falha de disco não derruba a compactação.
+function saveHistory(messages: Message[], runDir: string, payloads: boolean): string | null {
   try {
     mkdirSync(runDir, { recursive: true });
     let max = 0;
@@ -198,10 +222,18 @@ function saveHistory(messages: Message[], runDir: string): string | null {
       if (n) max = Math.max(max, Number(n));
     }
     const name = `history-${max + 1}.jsonl`;
-    const body = redactDeep(messages)
-      .map((m) => JSON.stringify(m))
-      .join("\n");
-    writeFileSync(join(runDir, name), `${body}\n`, "utf8");
+    const lines = payloads
+      ? redactDeep(messages).map((m) => JSON.stringify(m))
+      : [
+          JSON.stringify({
+            payloads: false,
+            messages: messages.length,
+            sha256: sha256(JSON.stringify(messages)),
+            touchedFiles: touchedFiles(messages),
+          }),
+          ...messages.map((m) => JSON.stringify(messageMeta(m))),
+        ];
+    writeFileSync(join(runDir, name), `${lines.join("\n")}\n`, "utf8");
     return name;
   } catch {
     return null;
@@ -234,7 +266,8 @@ export async function compact(
   const tail = rest.slice(cut);
   if (middle.length === 0) return messages;
 
-  const historyFile = saveHistory(messages, log.runDir);
+  const historyPayloads = logPayloadsEnabled();
+  const historyFile = saveHistory(messages, log.runDir, historyPayloads);
   const files = touchedFiles(middle);
 
   const reply = await llm.complete(
@@ -256,6 +289,7 @@ export async function compact(
     keptTurns: keep,
     summaryTokens: reply.usage.outputTokens,
     historyFile,
+    historyPayloads,
     touchedFiles: files.length,
   });
   return [...head, summaryMsg, ...tail];
