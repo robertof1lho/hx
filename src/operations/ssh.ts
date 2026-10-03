@@ -30,6 +30,41 @@ export function parseEntries(stdout: string): [string, boolean][] {
   return out;
 }
 
+// Resolve o caminho real (sem symlink) DENTRO do backend — S1a / SPEC-0013 Q27.
+// sh POSIX puro (sem `find -printf`, que o busybox não tem): sobe até o ancestral
+// que existe e resolve ele com `readlink -f`, caindo em `realpath` e depois em
+// `cd && pwd -P`. Symlink pendente (destino inexistente) é seguido À MÃO com
+// `readlink` e a subida recomeça no destino: o `readlink -f` do busybox (alpine)
+// recusa um destino que não existe, achado validando contra container alpine real.
+// Falha (exit != 0) se nada resolver — ex.: ciclo de symlinks — e quem chama trata
+// como negação. O resultado é sempre o de um caminho que existe.
+export function realpathCmd(path: string): string {
+  return [
+    `p=${shQuote(path)}; n=0`,
+    "while :; do",
+    `  while [ ! -e "$p" ] && [ ! -L "$p" ]; do case "$p" in */*) p=\${p%/*}; [ -n "$p" ] || p=/;; *) p=.;; esac; done`,
+    `  if [ -L "$p" ] && [ ! -e "$p" ]; then`,
+    `    n=$((n+1)); [ "$n" -le 40 ] || exit 1`,
+    `    t=$(readlink -- "$p") || exit 1`,
+    `    case "$t" in /*) p=$t;; *) case "$p" in */*) d=\${p%/*}; [ -n "$d" ] || d=/;; *) d=.;; esac; p="$d/$t";; esac`,
+    "    continue",
+    "  fi",
+    "  break",
+    "done",
+    `readlink -f -- "$p" 2>/dev/null || realpath -- "$p" 2>/dev/null || { [ -d "$p" ] && cd "$p" 2>/dev/null && pwd -P; }`,
+  ].join("\n");
+}
+
+// Saída de realpathCmd → caminho; lança se o comando falhou ou não devolveu nada.
+export function parseRealpath(r: RunResult, path: string, where: string): string {
+  const out = r.stdout.trim();
+  if (r.exitCode !== 0 || r.timedOut || !out) {
+    const why = r.timedOut ? "timeout" : r.stderr.trim() || `exit ${r.exitCode}`;
+    throw new Error(`realpath de ${path} falhou ${where}: ${why}`);
+  }
+  return out;
+}
+
 // Envolve o comando de run() num cão de guarda REMOTO. Achado validando contra
 // sshd real (alpine e debian): o timeout local mata só o cliente `ssh`; sem tty o
 // sshd não sinaliza o processo remoto, que seguia vivo (ex.: `sleep 30` órfão).
@@ -133,6 +168,12 @@ export class SSHOperations implements Operations {
 
   listEntries(path: string): [string, boolean][] {
     return parseEntries(this.sshSync(listEntriesCmd(path)).stdout);
+  }
+
+  // S1a: o shell de login remoto pode não ser POSIX; o script vai por `sh -c`.
+  realpath(path: string): string {
+    const r = this.sshSync(`sh -c ${shQuote(realpathCmd(path))}`);
+    return parseRealpath(r, path, "via ssh");
   }
 
   async run(command: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {

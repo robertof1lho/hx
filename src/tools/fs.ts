@@ -1,7 +1,7 @@
 // paridade: reference/harness/tools/fs.py
 // Ferramentas de arquivo, com backend abstraído via Operations (local/SSH/container).
-// Sandbox faz a contenção de caminho com string pura (posix), sem tocar o disco.
-import { existsSync, realpathSync } from "node:fs";
+// Sandbox faz a contenção de caminho com string posix e, quando o backend tem
+// `realpath`, também pelo caminho real (symlink).
 import { posix } from "node:path";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import type { Tool } from "./registry.ts";
@@ -83,17 +83,30 @@ export class Sandbox {
     return candidate;
   }
 
-  // SPEC-0013 Q27: a checagem de string não vê symlink; no backend local, resolve
-  // o ancestral existente com realpath e exige que continue dentro da raiz real.
-  // Backends remotos (SSH/container) seguem só com a checagem de string.
+  // SPEC-0013 Q27 / S1a: a checagem de string não vê symlink. O realpath é
+  // resolvido pelo próprio backend (`Operations.realpath`: fs local, ou `readlink
+  // -f` dentro do ssh/container) — o ancestral existente do caminho tem de
+  // continuar dentro da raiz real. Backend sem `realpath` (jail) segue só com a
+  // checagem de string. Falha ao resolver nega o acesso. Há janela TOCTOU entre
+  // esta checagem e o uso: ela barra o symlink pré-existente, não um criado em
+  // paralelo (isso é papel do jail).
+  private realRoot: string | undefined;
+
   private checkRealPath(candidate: string, rootNorm: string, rel: string): void {
-    if (!(this.ops instanceof LocalOperations) || !existsSync(rootNorm)) return;
-    const realRoot = realpathSync(rootNorm);
-    let probe = candidate;
-    while (!existsSync(probe) && probe !== rootNorm) probe = posix.dirname(probe);
-    const real = realpathSync(probe);
-    if (real !== realRoot && !real.startsWith(`${realRoot}/`)) {
-      throw new Error(`caminho fora do sandbox: ${rel} (symlink para ${real})`);
+    const ops = this.ops;
+    if (typeof ops.realpath !== "function") return;
+    try {
+      const realRoot = this.realRoot ?? ops.realpath(rootNorm);
+      // só memoriza com a raiz existente: senão o "real" seria o de um ancestral.
+      if (this.realRoot === undefined && ops.exists(rootNorm)) this.realRoot = realRoot;
+      const real = ops.realpath(candidate);
+      const inside = realRoot === "/" || real === realRoot || real.startsWith(`${realRoot}/`);
+      if (!inside) throw new Error(`caminho fora do sandbox: ${rel} (symlink para ${real})`);
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("caminho fora do sandbox")) throw e;
+      throw new Error(
+        `caminho não verificável (realpath): ${rel}: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 

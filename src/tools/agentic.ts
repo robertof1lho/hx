@@ -41,6 +41,14 @@ export function agenticTools(
     return `REPROVADO: ${report.summary()}\n\n${report.feedback()}`;
   };
 
+  // sha completo do HEAD, pelo mesmo `Operations` que commitou; undefined se não der.
+  const headSha = async (): Promise<string | undefined> => {
+    const r = await ops.run("git rev-parse HEAD", GIT_TIMEOUT_S);
+    if (r.exitCode !== 0 || r.timedOut) return undefined;
+    const sha = r.stdout.trim().toLowerCase();
+    return /^[0-9a-f]{40}$/.test(sha) ? sha : undefined;
+  };
+
   // A ÚNICA porta de saída do trabalho. Roda os portões primeiro; se algum falhar,
   // RECUSA o commit e devolve o motivo — não existe caminho no código que permita
   // commitar sem os portões verdes, mesmo que o modelo tente.
@@ -64,7 +72,10 @@ export function agenticTools(
       const out = (r.stdout + r.stderr).slice(0, MAX_OUTPUT);
       return `ERRO no git commit (exit=${r.exitCode}):\n${out}`;
     }
-    log.emit("commit_done", { message: message.slice(0, 120) });
+    // S1b: o sha identifica o commit sem depender de mensagem + janela de tempo
+    // (Keep Rate, SPEC-0013 Q39). Best-effort: falhar aqui não desfaz o commit.
+    const sha = await headSha();
+    log.emit("commit_done", { message: message.slice(0, 120), ...(sha ? { sha } : {}) });
     return `ok: commit realizado — ${report.summary()}`;
   };
 

@@ -7,6 +7,7 @@
 import { expect, test } from "bun:test";
 import { SSHOperations } from "../../src/operations/ssh.ts";
 import { runGates } from "../../src/validation/gates.ts";
+import { symlinkScenario } from "./realpath-scenario.ts";
 
 const on = process.env.HX_SSH_E2E === "1";
 const host = process.env.HX_SSH_E2E_HOST ?? "";
@@ -64,6 +65,14 @@ test.skipIf(!on)(
     expect(rep.results[1]?.output).toContain("quebrou");
 
     await ops.run(`rm -rf ${root}`, 10);
+  },
+  60_000,
+);
+
+test.skipIf(!on)(
+  "ssh real: S1a — realpath no sshd e contenção de symlink",
+  async () => {
+    await symlinkScenario((root) => new SSHOperations(root, host, opts, 20));
   },
   60_000,
 );

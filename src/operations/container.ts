@@ -3,7 +3,14 @@
 // nova. `root` é um caminho DENTRO do container. Peça de baixo nível para o gatilho
 // de sandbox previsto na SPEC-0001 §7; só precisa existir, não precisa ser o padrão.
 import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
-import { listEntriesCmd, parseEntries, remoteWatchdogCmd, shQuote } from "./ssh.ts";
+import {
+  listEntriesCmd,
+  parseEntries,
+  parseRealpath,
+  realpathCmd,
+  remoteWatchdogCmd,
+  shQuote,
+} from "./ssh.ts";
 
 export class ContainerOperations implements Operations {
   readonly root: string;
@@ -91,6 +98,11 @@ export class ContainerOperations implements Operations {
 
   listEntries(path: string): [string, boolean][] {
     return parseEntries(this.execSync(listEntriesCmd(path)).stdout);
+  }
+
+  // S1a: `execArgv` já roda o comando em `sh -c`.
+  realpath(path: string): string {
+    return parseRealpath(this.execSync(realpathCmd(path)), path, "no container");
   }
 
   async run(command: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {

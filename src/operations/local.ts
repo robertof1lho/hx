@@ -1,7 +1,17 @@
 // paridade: reference/harness/operations/{__init__,local}.py (parte usada pela Fase 1)
 // O backend local — filesystem e subprocess. grep/find/shell delegam a `run()`,
 // o que os torna backend-agnósticos.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 
 export interface RunResult {
@@ -21,6 +31,14 @@ export interface Operations {
   exists(path: string): boolean;
   isDir(path: string): boolean;
   listEntries(path: string): [string, boolean][];
+  /**
+   * S1a (SPEC-0013 Q27): caminho real (sem symlink) de `path`, resolvido DENTRO do
+   * backend. Se `path` não existe, o do ancestral existente mais próximo; um
+   * symlink pendente conta pelo destino. Lança se não conseguir resolver — quem
+   * usa para conter caminho deve tratar como negação. Síncrono como `exists`/
+   * `readText`. Opcional: backend sem ele (jail) fica só com a checagem textual.
+   */
+  realpath?(path: string): string;
   run(cmd: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult>;
 }
 
@@ -145,7 +163,40 @@ export class LocalOperations {
     return readdirSync(path, { withFileTypes: true }).map((e) => [e.name, e.isDirectory()]);
   }
 
+  realpath(path: string): string {
+    return localRealpath(path, 0);
+  }
+
   run(cmd: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {
     return runShell(cmd, this.root, timeoutS, signal);
+  }
+}
+
+const MAX_SYMLINK_HOPS = 40;
+
+function lexists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Sobe até o ancestral que existe (lstat: symlink pendente existe) e resolve ele.
+// Symlink pendente: realpathSync falha com ENOENT; segue o destino do link.
+function localRealpath(path: string, hops: number): string {
+  if (hops > MAX_SYMLINK_HOPS) throw new Error(`symlinks demais ao resolver ${path}`);
+  let probe = resolve(path);
+  while (!lexists(probe)) {
+    const up = dirname(probe);
+    if (up === probe) break;
+    probe = up;
+  }
+  try {
+    return realpathSync(probe);
+  } catch (e) {
+    if (!lstatSync(probe, { throwIfNoEntry: false })?.isSymbolicLink()) throw e;
+    return localRealpath(resolve(dirname(probe), readlinkSync(probe)), hops + 1);
   }
 }
