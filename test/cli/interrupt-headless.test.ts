@@ -186,3 +186,34 @@ test("R8.2: segundo SIGINT força a saída imediata (130) com o LLM ainda preso"
   expect(r).not.toBeNull();
   expect(r?.code).toBe(130);
 }, 30_000);
+
+test("S1.1: SIGINT com o LLM preso por 30 s cancela o fetch → saída 130 em < 5 s, halted_user", async () => {
+  let enter = () => {};
+  const entered = new Promise<void>((r) => {
+    enter = r;
+  });
+  // proxy lento: a chamada ao LLM só responderia depois de 30 s (bem abaixo do llm.timeoutS)
+  const server = Bun.serve({
+    port: 0,
+    idleTimeout: 0,
+    async fetch(req) {
+      if (new URL(req.url).pathname.endsWith("/models")) return Response.json({ data: [] });
+      enter();
+      await Bun.sleep(30_000);
+      return Response.json({ choices: [{ message: { role: "assistant", content: "tarde" } }] });
+    },
+  });
+  servers.push(server);
+  const dir = projeto(`http://127.0.0.1:${server.port}/v1`);
+  const proc = spawnCli(dir, ["run", "crie feito.txt"]);
+  await entered;
+  const t0 = performance.now();
+  proc.kill("SIGINT");
+  const r = await Promise.race([done(proc), Bun.sleep(10_000).then(() => null)]);
+  if (!r) proc.kill("SIGKILL");
+  expect(r).not.toBeNull();
+  expect(performance.now() - t0).toBeLessThan(5_000);
+  expect(r?.code).toBe(130);
+  const runDir = join(dir, ".ai", "runs", onlyRun(dir));
+  expect(json(join(runDir, "report.json")).outcome).toBe("halted_user");
+}, 30_000);

@@ -14,7 +14,7 @@ import {
 } from "../../src/kernel/runners.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
-import { esperarSemProcesso, sleepUnico } from "../proc-util.ts";
+import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-run-"));
 const log = () => new EventLog(tmp(), { echo: false });
@@ -284,3 +284,42 @@ test.skipIf(!hasBash)(
   },
   15_000,
 );
+
+// Trilha S1: o abort do run (SIGINT do `hx run` headless) mata o `claude -p` em curso e a
+// fase termina `interrupted` na hora, não só na fronteira de fase.
+for (const runtime of ["claude_agent", "claude_api"] as const) {
+  test.skipIf(!hasBash)(
+    `S1.2 ${runtime}: abort → mata o GRUPO do processo e retorna interrupted em < 2 s`,
+    async () => {
+      const marker = sleepUnico(31);
+      const d = mkdtempSync(join(tmpdir(), "hx-claude-"));
+      writeFileSync(join(d, "claude"), `#!/usr/bin/env bash\n${marker} &\nwait\n`);
+      chmodSync(join(d, "claude"), 0o755);
+      const cancel = new AbortController();
+      const opts: ClaudeRunnerOpts = { binary: join(d, "claude"), cancel: cancel.signal };
+      const r =
+        runtime === "claude_agent"
+          ? new ClaudeAgentRunner(log(), new Spend(), defaultBudget(), opts)
+          : new ApiClaudeRunner(log(), new Spend(), defaultBudget(), opts);
+      const running = r.run(prof({ runtime }), new ToolRegistry(), "x");
+      expect(await esperarProcesso(marker)).toBe(true);
+      const t0 = performance.now();
+      cancel.abort();
+      const res = await running;
+      expect(performance.now() - t0).toBeLessThan(2_000);
+      expect(res.ok).toBe(false);
+      expect(res.reason).toBe("interrupted");
+      expect(await esperarSemProcesso(marker)).toBe(true);
+    },
+    10_000,
+  );
+}
+
+test("S1.2 claude_agent: abort antes de começar → interrupted sem subir o processo", async () => {
+  const cancel = new AbortController();
+  cancel.abort();
+  const r = new FakeClaude(new Spend(), { stdout: "{}" }, { cancel: cancel.signal });
+  const res = await r.run(prof(), new ToolRegistry(), "x");
+  expect(res.reason).toBe("interrupted");
+  expect(r.spawned).toBe(0);
+});
