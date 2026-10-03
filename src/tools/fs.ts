@@ -4,6 +4,7 @@
 // `realpath`, também pelo caminho real (symlink).
 import { posix } from "node:path";
 import { LocalOperations, type Operations } from "../operations/local.ts";
+import { secretReason } from "../operations/secrets.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_READ_CHARS = 40_000;
@@ -31,15 +32,21 @@ export class Sandbox {
   readonly root: string;
   private readonly readPaths: string[] | undefined;
   private readonly writePaths: string[] | undefined;
+  private readonly denySecrets: boolean;
 
+  /**
+   * `denySecrets` (SPEC-0011 F31, só workers): nega `.env`, chaves, `.git`, `.ssh`, logs de run
+   * etc. mesmo dentro de `readPaths`/`writePaths` — ver `operations/secrets.ts`.
+   */
   constructor(
     rootOrOps: string | Operations,
-    scope: { readPaths?: string[]; writePaths?: string[] } = {},
+    scope: { readPaths?: string[]; writePaths?: string[]; denySecrets?: boolean } = {},
   ) {
     this.ops = isOperations(rootOrOps) ? rootOrOps : new LocalOperations(String(rootOrOps));
     this.root = this.ops.root;
     this.readPaths = scope.readPaths;
     this.writePaths = scope.writePaths;
+    this.denySecrets = scope.denySecrets === true;
   }
 
   private allows(rel: string, paths: string[] | undefined): boolean {
@@ -47,7 +54,7 @@ export class Sandbox {
     const normalized = rel.replace(/\\/g, "/").replace(/^\.\//, "");
     return paths.some((path) => {
       const allowed = path.replace(/\\/g, "/").replace(/^\.\//, "");
-      if (normalized === allowed) return true;
+      if (normalized === allowed || allowed === "**") return true;
       if (!allowed.endsWith("/**")) return false;
       const prefix = allowed.slice(0, -2).replace(/\/$/, "");
       return normalized === prefix || normalized.startsWith(`${prefix}/`);
@@ -58,7 +65,9 @@ export class Sandbox {
     if (!this.readPaths) return ["."];
     return [
       ...new Set(
-        this.readPaths.map((path) => (path.endsWith("/**") ? path.slice(0, -3) || "." : path)),
+        this.readPaths.map((path) =>
+          path === "**" ? "." : path.endsWith("/**") ? path.slice(0, -3) || "." : path,
+        ),
       ),
     ];
   }
@@ -75,12 +84,35 @@ export class Sandbox {
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {
       throw new Error(`caminho fora do sandbox: ${rel}`);
     }
-    this.checkRealPath(candidate, rootNorm, rel);
+    const real = this.checkRealPath(candidate, rootNorm, rel);
     const relative = this.relative(candidate);
-    if (!this.allows(relative, access === "read" ? this.readPaths : this.writePaths)) {
-      throw new Error(`caminho não concedido para ${access}: ${rel}`);
+    const paths = access === "read" ? this.readPaths : this.writePaths;
+    this.checkPolicy(relative, rel, access, paths);
+    // O texto do caminho pode estar no escopo e o destino real (symlink) não: o escopo e a
+    // política de segredos valem também para o caminho real, relativo à raiz real.
+    if (real !== undefined && (paths !== undefined || this.denySecrets)) {
+      const realRel = posix.relative(real.root, real.path);
+      if (realRel !== relative) this.checkPolicy(realRel, rel, access, paths, real.path);
     }
     return candidate;
+  }
+
+  // Segredo primeiro (vale em qualquer escopo), depois o escopo declarado.
+  private checkPolicy(
+    relative: string,
+    rel: string,
+    access: "read" | "write",
+    paths: string[] | undefined,
+    via?: string,
+  ): void {
+    const suffix = via === undefined ? "" : ` (symlink para ${via})`;
+    if (this.denySecrets) {
+      const why = secretReason(relative);
+      if (why) throw new Error(`segredo negado (${why}): ${rel}${suffix}`);
+    }
+    if (!this.allows(relative, paths)) {
+      throw new Error(`caminho não concedido para ${access}: ${rel}${suffix}`);
+    }
   }
 
   // SPEC-0013 Q27 / S1a: a checagem de string não vê symlink. O realpath é
@@ -92,9 +124,13 @@ export class Sandbox {
   // paralelo (isso é papel do jail).
   private realRoot: string | undefined;
 
-  private checkRealPath(candidate: string, rootNorm: string, rel: string): void {
+  private checkRealPath(
+    candidate: string,
+    rootNorm: string,
+    rel: string,
+  ): { root: string; path: string } | undefined {
     const ops = this.ops;
-    if (typeof ops.realpath !== "function") return;
+    if (typeof ops.realpath !== "function") return undefined;
     try {
       const realRoot = this.realRoot ?? ops.realpath(rootNorm);
       // só memoriza com a raiz existente: senão o "real" seria o de um ancestral.
@@ -102,12 +138,34 @@ export class Sandbox {
       const real = ops.realpath(candidate);
       const inside = realRoot === "/" || real === realRoot || real.startsWith(`${realRoot}/`);
       if (!inside) throw new Error(`caminho fora do sandbox: ${rel} (symlink para ${real})`);
+      return { root: realRoot, path: this.realTarget(candidate, real) };
     } catch (e) {
       if (e instanceof Error && e.message.startsWith("caminho fora do sandbox")) throw e;
       throw new Error(
         `caminho não verificável (realpath): ${rel}: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
+  }
+
+  // `realpath` de um caminho que ainda não existe devolve o do ancestral existente: o alvo
+  // real do arquivo a criar é esse ancestral mais o resto do caminho (um symlink pendente
+  // o realpath já seguiu).
+  private realTarget(candidate: string, real: string): string {
+    if (this.ops.exists(candidate)) return real;
+    let probe = candidate;
+    const rest: string[] = [];
+    while (!this.ops.exists(probe)) {
+      const up = posix.dirname(probe);
+      if (up === probe) return real;
+      rest.unshift(posix.basename(probe));
+      probe = up;
+    }
+    return rest.length ? posix.join(this.ops.realpath?.(probe) ?? probe, ...rest) : real;
+  }
+
+  /** Entrada de diretório que a listagem pode mostrar (com `denySecrets`, segredo não aparece). */
+  visible(absolute: string): boolean {
+    return !this.denySecrets || secretReason(this.relative(absolute)) === null;
   }
 
   relative(absolute: string): string {
@@ -181,7 +239,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     if (!ops.isDir(p)) return `ERRO: não é diretório: ${path}`;
     const entries = ops
       .listEntries(p)
-      .filter(([name]) => !SKIP_NAMES.has(name))
+      .filter(([name]) => !SKIP_NAMES.has(name) && sandbox.visible(posix.join(p, name)))
       .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     const out = entries.map(
       ([name, isDir]) => `${isDir ? "d" : "-"} ${sandbox.relative(posix.join(p, name))}`,

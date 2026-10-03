@@ -20,7 +20,7 @@ function shQuote(s: string): string {
 }
 
 // equivalente a fnmatch.translate do Python, para o casamento local do glob.
-function fnmatchToRegex(glob: string): RegExp {
+export function fnmatchToRegex(glob: string): RegExp {
   const g = glob.replace(/\*\*\//g, "").replace(/\*\*/g, "*");
   let re = "";
   for (const ch of g) {

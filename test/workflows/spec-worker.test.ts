@@ -228,22 +228,74 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(fake.of("fake/coder")[0]).toContain("hx wiki new spec");
   });
 
-  test("Q44.12 sem ai-jail utilizável o worker não escreve em docs/ (falha fechado)", async () => {
-    const fake = new FakeLLM([
-      reply({ toolCalls: [write("1", SPEC_PATH, SPEC_OK)] }),
-      reply({ content: "não consegui escrever" }),
-    ]);
-    // sem `sandboxFor`: o backend `local` vira ai-jail; com o PATH sem ele, as
-    // ferramentas do worker falham e a run não conclui nem escreve a spec.
+  test("Q44.12 sem ai-jail o worker falha ANTES do modelo, com mensagem explícita e classe env (não 'sem_spec')", async () => {
+    const fake = new FakeLLM([reply({ toolCalls: [write("1", SPEC_PATH, SPEC_OK)] })]);
+    // sem `sandboxFor`: o backend `local` vira ai-jail; com o PATH sem ele o worker nem sobe.
     const o = await orch(fake, false);
     const prev = process.env.PATH;
-    process.env.PATH = "/nonexistent";
+    process.env.PATH = "/usr/bin:/bin"; // sem ~/.local/bin (ai-jail), com git
     try {
-      const s = await run(o);
-      expect(s.outcome).not.toBe("completed");
-      expect(existsSync(join(fx.root, SPEC_PATH))).toBe(false);
+      await expect(run(o)).rejects.toThrow(/jail indisponível \(instale o ai-jail/);
     } finally {
       process.env.PATH = prev;
     }
+    expect(fake.calls).toHaveLength(0); // nenhum modelo foi chamado
+    expect(existsSync(join(fx.root, SPEC_PATH))).toBe(false);
+    const report = JSON.parse(readFileSync(join(o.runDir, "report.json"), "utf8")) as {
+      outcome: string;
+      failureClass?: string;
+    };
+    expect(report.outcome).toBe("failed_exception");
+    expect(report.failureClass).toBe("env");
+    expect(report.outcome).not.toBe("sem_spec");
+  });
+
+  test.skipIf(!Bun.which("ai-jail"))(
+    "Q44.2 ai-jail REAL: o workflow spec conclui com o curador gravando em docs/ pelo jail; src/ segue intocado",
+    async () => {
+      const fake = new FakeLLM([
+        reply({
+          toolCalls: [write("1", SPEC_PATH, SPEC_OK), write("2", "src/oops.ts", "export {};\n")],
+        }),
+        reply({ content: "spec escrita" }),
+        reply({ content: "APROVADO\nsólida" }),
+      ]);
+      const o = await orch(fake, false); // sem `sandboxFor`: o ai-jail de verdade
+      const s = await run(o);
+      expect(s.outcome).toBe("completed");
+      expect(readFileSync(join(fx.root, SPEC_PATH), "utf8")).toContain("# SPEC-0002");
+      expect(existsSync(join(fx.root, "src/oops.ts"))).toBe(false);
+      const denial =
+        fake.of("fake/coder").find((t) => t.includes("não concedido para write")) ?? "";
+      expect(denial).toContain("src/oops.ts");
+      const spawned = events(o, "worker_spawned")[0] as { capabilitySummary?: { jail?: boolean } };
+      expect(spawned.capabilitySummary?.jail).toBe(true);
+    },
+    60_000,
+  );
+
+  test("Q44.12b com `jail = false` declarado (worker sem shell) o curador roda sem ai-jail, só com a política em código", async () => {
+    fx.write(
+      ".ai/workers.toml",
+      CURATOR_WORKER.replace(WRITE_SCOPE, `${WRITE_SCOPE}\njail = false`),
+    );
+    const fake = new FakeLLM([
+      reply({ toolCalls: [write("1", SPEC_PATH, SPEC_OK), write("2", "src/oops.ts", "x\n")] }),
+      reply({ content: "spec escrita" }),
+      reply({ content: "APROVADO\nsólida" }),
+    ]);
+    const o = await orch(fake, false);
+    const prev = process.env.PATH;
+    process.env.PATH = "/usr/bin:/bin"; // sem ~/.local/bin (ai-jail), com git
+    try {
+      const s = await run(o);
+      expect(s.outcome).toBe("completed");
+    } finally {
+      process.env.PATH = prev;
+    }
+    expect(existsSync(join(fx.root, SPEC_PATH))).toBe(true);
+    expect(existsSync(join(fx.root, "src/oops.ts"))).toBe(false); // a política em código nega
+    const spawned = events(o, "worker_spawned")[0] as { capabilitySummary?: { jail?: boolean } };
+    expect(spawned.capabilitySummary?.jail).toBe(false); // o evento registra que não houve jail
   });
 });

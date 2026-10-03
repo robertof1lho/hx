@@ -4,9 +4,11 @@ import type { AgentResult } from "../kernel/loop.ts";
 import { redactForEvent } from "../kernel/redact.ts";
 import type { Runner } from "../kernel/runners.ts";
 import {
+  JAIL_UNAVAILABLE,
   type JailCapabilities,
   JailOperations,
   type NetworkDenial,
+  jailAvailable,
   parseNetworkAllowlist,
 } from "../operations/jail.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
@@ -14,10 +16,25 @@ import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
-import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "./capabilities.ts";
 import { loadWorkerPolicies } from "./config.ts";
+import { WorkerFileOps, scopedSearchTools } from "./scoped-fs.ts";
+import { wikiIngestTool } from "./wiki-tools.ts";
+
+/**
+ * Falha de preparação do worker, ANTES de qualquer modelo: `failureClass` diz de quem é o
+ * conserto (`env`: instalar/ligar algo na máquina; `config`: corrigir a política/backend).
+ * O runner de workflows grava essa classe no report.json.
+ */
+export class WorkerSetupError extends Error {
+  readonly failureClass: "env" | "config";
+  constructor(failureClass: "env" | "config", message: string) {
+    super(message);
+    this.name = "WorkerSetupError";
+    this.failureClass = failureClass;
+  }
+}
 
 export type WorkerRequest =
   | { kind: "context.read_file"; path: string; reason: string }
@@ -35,6 +52,8 @@ export type OrchestratorResponse =
 export interface WorkerRunOptions {
   task: string;
   grant?: WorkerGrant;
+  /** Modelo do worker (ex.: escalada do CORRECT do curador); default: o do perfil de agente. */
+  model?: string;
 }
 
 export interface WorkerSandboxCapabilities extends JailCapabilities {
@@ -68,11 +87,13 @@ export interface WorkerSandboxHooks {
 const MAX_CONTEXT = 40_000;
 
 /**
- * Backend em que o worker roda (F31): sempre `ai-jail` derivado da capacidade
- * efetiva. Backend local vira jail no mesmo root; container/SSH não têm jail
- * aplicável e falham fechado. Rede (Q38): o jail segue `--no-network`; `network`
- * só admite hostnames exatos, atendidos por um gateway SOCKS5 no host (ver
- * `operations/jail.ts`). Entrada inválida ou `loopback:<porta>` falha fechado.
+ * Backend do SHELL e das ESCRITAS do worker (F31): `ai-jail` por caminho derivado da
+ * capacidade efetiva (ver `operations/jail.ts`: só `readPaths` ro, só `writePaths` rw, segredos
+ * mascarados). Backend local vira jail no mesmo root; container/SSH não têm jail aplicável e
+ * falham fechado. Rede (Q38): o jail segue `--no-network`; `network` só admite hostnames
+ * exatos, atendidos por um gateway SOCKS5 no host. Entrada inválida ou `loopback:<porta>`
+ * falha fechado. A leitura de arquivo do worker NÃO passa por aqui: roda no processo do hx
+ * (`scoped-fs.ts`).
  */
 export function workerOperations(
   ops: Operations,
@@ -85,6 +106,7 @@ export function workerOperations(
     mounts: capability.mounts,
     envAllowlist: capability.envAllowlist,
     network: parseNetworkAllowlist(capability.network),
+    ...(capability.git ? { git: true } : {}),
   };
   const net = { onDenied: hooks.onNetworkDenied };
   if (ops instanceof JailOperations) return ops.forWorker(jailCaps, net);
@@ -265,41 +287,75 @@ export async function runWorker(
   const profile = {
     ...profileBase,
     name,
+    model: options.model ?? profileBase.model,
     maxIterations: capability.maxIterations,
     systemPrompt: withEagerSkills(profileBase, deps.skills, capability.skills),
   };
-  const workerOps = (deps.sandboxFor ?? workerOperations)(
-    deps.ops,
-    {
-      readPaths: capability.readPaths,
-      writePaths: capability.writePaths,
-      mounts: capability.mounts,
-      envAllowlist: capability.envAllowlist,
-      network: capability.network,
-    },
-    {
-      onNetworkDenied: (denial) =>
-        deps.log.emit("network_denied", {
-          workerId,
-          profile: capability.profile,
-          phase: "worker",
-          host: redactForEvent(denial.host),
-          port: denial.port,
-          reason: denial.reason,
-        }),
-    },
-  );
-  const sandbox = new Sandbox(workerOps, {
+
+  // F31: pré-condição de jail, ANTES de qualquer modelo e com mensagem acionável — não como
+  // ferramenta que falha no meio do loop e deixa o fluxo parar com "sem_spec"/sem progresso.
+  // `sandboxFor` injetado (teste/integração) substitui o jail; `jail = false` na política é a
+  // única recusa declarada, e só para worker sem shell.
+  const jailRequired = policy.jail !== false;
+  const wantsShell = capability.tools.includes("run_command");
+  const sandboxCaps: WorkerSandboxCapabilities = {
     readPaths: capability.readPaths,
     writePaths: capability.writePaths,
+    mounts: capability.mounts,
+    envAllowlist: capability.envAllowlist,
+    network: capability.network,
+    // `git` no shell: o jail passa a montar o projeto inteiro só-leitura (ver `JailCapabilities.git`)
+    git: capability.allowCommands.some((c) => /^git(\s|$)/.test(c)),
+  };
+  let jail: Operations | undefined;
+  if (jailRequired) {
+    try {
+      jail = (deps.sandboxFor ?? workerOperations)(deps.ops, sandboxCaps, {
+        onNetworkDenied: (denial) =>
+          deps.log.emit("network_denied", {
+            workerId,
+            profile: capability.profile,
+            phase: "worker",
+            host: redactForEvent(denial.host),
+            port: denial.port,
+            reason: denial.reason,
+          }),
+      });
+    } catch (error) {
+      if (error instanceof WorkerSetupError) throw error;
+      throw new WorkerSetupError("config", error instanceof Error ? error.message : String(error));
+    }
+    // Política e backend válidos; só falta o binário (por último: erro de config vem antes).
+    if (deps.sandboxFor === undefined && !jailAvailable()) {
+      throw new WorkerSetupError("env", `worker '${name}': ${JAIL_UNAVAILABLE}`);
+    }
+  }
+
+  // Arquivos: leitura/lista/busca NO PROCESSO do hx contra o disco local, com a política em
+  // código (escopo por glob, realpath, segredos negados); escrita passa pela política e depois
+  // é gravada dentro do jail por caminho. Só `run_command` roda inteiro no jail.
+  const fileOps = new WorkerFileOps(new LocalOperations(deps.root), jail);
+  const sandbox = new Sandbox(fileOps, {
+    readPaths: capability.readPaths,
+    writePaths: capability.writePaths,
+    denySecrets: true,
   });
-  const tools = new ToolRegistry([
+  const available: Tool[] = [
     ...fsTools(sandbox),
-    ...searchTools(sandbox),
-    ...shellTools(sandbox, capability.allowCommands),
+    ...scopedSearchTools(sandbox),
     scopedSkillTool(deps.skills, capability.skills),
     responseTool(workerId, capability.profile, sandbox, deps.log),
-  ]);
+    wikiIngestTool(sandbox, deps.log, { workerId, profile: capability.profile }),
+  ];
+  if (wantsShell && jail) {
+    available.push(
+      ...shellTools(
+        new Sandbox(jail, { readPaths: capability.readPaths, writePaths: capability.writePaths }),
+        capability.allowCommands,
+      ),
+    );
+  }
+  const tools = new ToolRegistry(available);
   const names = [...capability.tools, "request_orchestrator"];
   const registry = tools.subset(names);
   deps.log.emit("worker_spawned", {
@@ -315,6 +371,9 @@ export async function runWorker(
       writePaths: capability.writePaths,
       network: capability.network,
       envAllowlist: capability.envAllowlist,
+      // como o worker é contido: jail por caminho (shell e escritas) ou só a política em código
+      jail: jailRequired,
+      fileTools: "in_process",
     },
     grantSummary: Object.keys(options.grant ?? {}),
   });

@@ -143,9 +143,10 @@ test.skipIf(!aiJail)(
             stderr: p.stderr.toString(),
           };
         };
-      const caps = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [] };
+      // worker com `git` no shell: o projeto entra inteiro só-leitura (jail por caminho)
+      const caps = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [], git: true };
 
-      // modo do orquestrador (sem capacidades) e modo worker (--lockdown)
+      // modo do orquestrador (sem capacidades) e modo worker (jail por caminho)
       const modes = [new JailOperations(wt), new JailOperations(wt).forWorker(caps)];
       for (const ops of modes) {
         const ctx = await makeCtx(wt, viaJail(ops));

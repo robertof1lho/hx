@@ -28,8 +28,11 @@ CLI `hx` não existe no jail. A tarefa entrega o número reservado e o esqueleto
 crie o arquivo com `write_file` no caminho indicado e edite com `edit_file`. Não tente
 `hx wiki ...`, `docs/index.md` ou `docs/log.md`: o harness regenera o índice, escreve o log
 e roda o lint depois de você. Escrita fora de `docs/` volta como "caminho não concedido";
-não insista, registre o que faltaria na resposta. Ingerir uma fonte bruta (`hx wiki ingest`)
-não é possível nesse modo.
+não insista, registre o que faltaria na resposta. Segredos (`.env`, chaves, `.git`, `.ssh`,
+logs de run) são negados mesmo dentro do que você pode ler — não os procure.
+Para ingerir uma fonte bruta use a ferramenta `wiki_ingest` (arquivo de texto do projeto →
+`docs/raw/` com sha256; não baixa nada, `url` é só o rótulo de origem), nunca `write_file` em
+`docs/raw/`. Se `wiki_ingest` não estiver entre as suas ferramentas, a ingestão não é possível.
 
 Responda com a tabela critério → estado → evidência (os **Critérios** da tarefa são a
 definição de pronto), as páginas criadas ou alteradas e, quando você mesmo rodou o lint, o

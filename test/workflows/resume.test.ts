@@ -142,6 +142,85 @@ test("Q24.3: report.json retomado aponta resumedFrom e soma o spend", async () =
   expect(state.resumedFrom).toBe("r1");
 });
 
+// A1 (SPEC-0013 Q24 / Q44): na fase de um worker (curador do `spec`) o handoff também chega.
+test("Q24.6: a retomada entrega o handoff ao worker na 1ª chamada, uma vez só (agent OU worker)", async () => {
+  const { root, ctx } = await interrupted();
+  const saved = loadResumeState(ctx.runDir);
+  const tasks: string[] = [];
+  const base = await baseCtx(root, "r2", []);
+  base.worker = async (_name, task) => {
+    tasks.push(task);
+    return { ok: true, output: "", iterations: 1, reason: "completed" };
+  };
+  const wf: Workflow = {
+    name: "com-worker",
+    describe: "worker duas vezes",
+    input: schema,
+    initial: "DRAFT",
+    phases: {
+      DRAFT: {
+        async run(c) {
+          await c.worker("wiki-curator", "redija a spec");
+          await c.worker("wiki-curator", "corrija");
+          return { ok: true };
+        },
+        next: () => "DONE",
+      },
+    },
+  };
+  await resumeWorkflow(
+    wf,
+    base,
+    { ...saved, state: { ...saved.state, phase: "DRAFT" } },
+    {
+      profiles: {},
+    },
+  );
+  expect(tasks).toHaveLength(2);
+  expect(tasks[0]).toContain("Retomada do run r1");
+  expect(tasks[0]).toContain("src/a.ts | 2 +-");
+  expect(tasks[0]).toContain("redija a spec"); // a tarefa original segue inteira, depois do handoff
+  expect(tasks[1]).toBe("corrija");
+});
+
+test("Q24.6: o handoff consumido por um agent não se repete no worker seguinte", async () => {
+  const { root, ctx } = await interrupted();
+  const saved = loadResumeState(ctx.runDir);
+  const tasks: string[] = [];
+  const calls: Call[] = [];
+  const base = await baseCtx(root, "r3", calls);
+  base.worker = async (_name, task) => {
+    tasks.push(task);
+    return { ok: true, output: "", iterations: 1, reason: "completed" };
+  };
+  const wf: Workflow = {
+    name: "agent-depois-worker",
+    describe: "agent e worker",
+    input: schema,
+    initial: "A",
+    phases: {
+      A: {
+        async run(c) {
+          await c.agent("main", "primeiro");
+          await c.worker("wiki-curator", "depois");
+          return { ok: true };
+        },
+        next: () => "DONE",
+      },
+    },
+  };
+  await resumeWorkflow(
+    wf,
+    base,
+    { ...saved, state: { ...saved.state, phase: "A" } },
+    {
+      profiles: {},
+    },
+  );
+  expect(calls[0]?.extra).toContain("Retomada do run r1");
+  expect(tasks).toEqual(["depois"]);
+});
+
 test("Q06.17: seedSpend na retomada preserva usd e usdSubscription (equivalente não duplica)", () => {
   const sp = new Spend();
   seedSpend(sp, { usd: 0.1, usdSubscription: 0.4, usdEquivalent: 0.5 });
