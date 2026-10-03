@@ -53,6 +53,19 @@ importado apenas dentro de `LangfuseExporter.from_config()`.
 > `TraceContext.sessionId`. `X-Hx-Run-Id` segue com o runId cru; em sessão vai
 > também `X-Hx-Session-Id`.
 
+> **Emenda (2026-10-03) — custo = equivalente de API (SPEC-0013 D1, Q06).**
+> Decisão do operador: o `usd` registrado em `llm_call`, em `report.spend` e
+> exportado ao Langfuse é o **equivalente de API** — o preço público por token,
+> mesmo quando a chamada sai de uma assinatura via CLIProxy. Não é fatura; é a
+> régua comum para comparar runs, modelos e o efeito do cache. A tabela de
+> preços é um catálogo datado em `src/kernel/models.ts` (`PRICE_CATALOG_DATE`,
+> entrada/saída/cache por 1M tokens); `[prices]` do config sobrescreve por
+> modelo. `prompt_tokens_details.cached_tokens` é lido (streaming e não
+> streaming) e cobrado pelo preço de cache. Modelo sem preço **nunca** vira
+> custo 0 silencioso: o `LLMClient` emite `cost_unknown` uma vez por modelo e
+> `Usage.costKnown = false`, que faz `spend.usdKnown = false`; `hx doctor` lista
+> os modelos configurados sem preço. Com o catálogo, `max_usd` volta a disparar.
+
 ## Consequências
 
 **Fácil:** ligar/desligar é uma linha de config; um segundo exportador (Phoenix,

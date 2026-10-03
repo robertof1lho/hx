@@ -7,6 +7,7 @@ import { initProject } from "./cli-commands/init.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
@@ -132,6 +133,17 @@ if (cmd === "init") {
     diagnostics: contract ? [...contract.diagnostics] : [],
   };
 
+  // SPEC-0013 Q06: modelos configurados (papéis, pools, fallbacks) sem preço.
+  const configuredModels = [
+    ...Object.values(cfg.models),
+    ...Object.values(cfg.modelPools).flat(),
+    ...Object.entries(cfg.fallbackModels).flatMap(([k, v]) => [k, ...v]),
+  ];
+  const priceSummary = {
+    catalogo: PRICE_CATALOG_DATE,
+    semPreco: unpricedModels(configuredModels, cfg.prices),
+  };
+
   // Coleta de dados compartilhada
   let proxyReachable = false;
   let proxyError: string | null = null;
@@ -151,6 +163,7 @@ if (cmd === "init") {
   if (useJson) {
     const output = {
       modelos: cfg.models,
+      precos: priceSummary,
       llm: {
         baseUrl: cfg.llm.baseUrl,
         apiKeyEnv: cfg.llm.apiKeyEnv,
@@ -179,6 +192,9 @@ if (cmd === "init") {
   } else {
     console.log(`projeto:   ${cfg.projectRoot}`);
     console.log(`modelos:   ${JSON.stringify(cfg.models)}`);
+    console.log(
+      `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
+    );
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
     console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
     console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);

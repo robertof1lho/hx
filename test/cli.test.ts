@@ -54,6 +54,19 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("mcp network:");
 });
 
+test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
+  const dir = projeto(); // models.main = "m", fora do catálogo e sem [prices]
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  const out = await new Response(proc.stdout).text();
+  expect(out).toMatch(/preços:.*sem preço: m\b/);
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).toBe(0);
+  const json = JSON.parse(await new Response(pj.stdout).text());
+  expect(json.precos.semPreco).toContain("m");
+  expect(json.precos.catalogo).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
 test("hx doctor mostra observabilidade e cota", async () => {
   const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
