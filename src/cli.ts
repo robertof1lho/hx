@@ -12,6 +12,7 @@ import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
+import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
@@ -222,6 +223,7 @@ if (cmd === "init") {
     projectExplicit: boolean;
     reachable: boolean | null;
     error: string | null;
+    contrato: { route: string; events: readonly string[] } | null;
     tokenEnv: string;
     tokenPresent: boolean;
     avisos: string[];
@@ -232,6 +234,7 @@ if (cmd === "init") {
     projectExplicit: cfg.memory.projectExplicit,
     reachable: null,
     error: null,
+    contrato: null,
     tokenEnv: cfg.memory.tokenEnv,
     tokenPresent: (process.env[cfg.memory.tokenEnv] ?? "") !== "",
     avisos: [],
@@ -243,16 +246,16 @@ if (cmd === "init") {
         `[memory].project ausente: usando o nome da pasta ("${cfg.memory.project}"), instável em worktree; o servidor ai-memory escolhe o projeto por shared_slot. Defina [memory].project`,
       );
     }
-    // L16: o servidor não tem API de observação (só /mcp, /hook de harness e /healthz).
-    memorySummary.avisos.push(
-      "exportação de observações indisponível: o servidor ai-memory não expõe API para elas (só /hook, de eventos de harness); cada run emite memory_export_failed. memory_search e handoff funcionam via /mcp",
-    );
-    try {
-      await fetch(cfg.memory.url, { signal: AbortSignal.timeout(2000) });
-      memorySummary.reachable = true; // qualquer resposta HTTP: o servidor está lá
-    } catch (e) {
-      memorySummary.reachable = false;
-      memorySummary.error = String(e);
+    // M2: observações vão pelo contrato real do servidor (POST /hook, eventos de ciclo de vida);
+    // o doctor mostra a rota resolvida e a alcançabilidade (GET /healthz).
+    const contract = await resolveHookContract(cfg.memory.url);
+    memorySummary.contrato = { route: contract.route, events: contract.events };
+    memorySummary.reachable = contract.reachable;
+    memorySummary.error = contract.error;
+    if (!contract.reachable) {
+      memorySummary.avisos.push(
+        `ai-memory inalcançável em ${cfg.memory.url}/healthz: as observações não serão gravadas (cada run emite memory_export_failed)`,
+      );
     }
   }
 
@@ -323,6 +326,11 @@ if (cmd === "init") {
             }`
       }`,
     );
+    if (memorySummary.contrato) {
+      console.log(
+        `  contrato: ${memorySummary.contrato.route} (eventos: ${memorySummary.contrato.events.join(", ")}; texto só em user-prompt/notification)`,
+      );
+    }
     for (const aviso of memorySummary.avisos) {
       console.log(`  aviso: ${aviso}`);
     }

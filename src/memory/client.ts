@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { redactDeep, redactForEvent } from "../kernel/redact.ts";
+
 export interface MemoryObservation {
   project: string;
   session: string;
@@ -30,24 +33,88 @@ export interface MemoryClient {
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
+/** Agente com que o hx se identifica no `/hook` (`?agent=hx`). */
+const HOOK_AGENT = "hx";
+
+/** Eventos de ciclo de vida do `/hook` que o hx usa (os demais, como pre-tool-use, não). */
+const HOOK_EVENTS = [
+  "session-start",
+  "user-prompt",
+  "post-tool-use",
+  "notification",
+  "session-end",
+] as const;
+type HookEvent = (typeof HOOK_EVENTS)[number];
+
 /**
- * O servidor ai-memory não tem API de observação. SPEC-0013 L16 (verificado em 2026-10-03
- * contra o ai-memory 2.4.0 local): ele expõe só `POST /mcp` (MCP Streamable HTTP, onde as
- * ferramentas `memory_*` leem/gravam PÁGINAS e handoffs), `POST /hook` (eventos de ciclo de
- * vida de um harness: sessão, prompt, tool use) e `GET /healthz`. Não há `/observe`.
- * Gravar um evento do hx como página de wiki poluiria a memória durável, e fingi-lo como
- * evento de harness forjaria sessões; por isso o exportador falha de forma explícita (vira
- * `memory_export_failed`) em vez de tentar uma rota que não existe.
+ * Contrato real de observação do ai-memory (v2.4.0, verificado em 2026-10-03 contra a máquina
+ * local). Não existe `/observe`; o servidor aceita eventos de ciclo de vida de harness em
+ * `POST /hook?event=<evento>&agent=<agente>&project=…&cwd=…`, com o JSON do hook do Claude Code
+ * no corpo e resposta `202 queued`. O `session_id` precisa ser UUID para a sessão ser legível
+ * por `memory_read_session_observations`. Só `user-prompt` e `notification` guardam texto;
+ * `post-tool-use` guarda apenas a presença (corpo vazio): o servidor já descarta E/S de ferramenta.
  */
-export class MemoryObserveUnsupportedError extends Error {
-  constructor() {
-    super(
-      "o servidor ai-memory não expõe API de observação (só /mcp, /hook para eventos de harness e /healthz); " +
-        "observações do hx não são exportadas — use memory_search/memory_handoff_* ou desligue [memory].enabled",
-    );
-    this.name = "MemoryObserveUnsupportedError";
-  }
+export const HOOK_ROUTE = `POST /hook?event=<evento>&agent=${HOOK_AGENT}&project=<projeto>`;
+
+export interface HookContract {
+  route: string;
+  events: readonly string[];
+  reachable: boolean;
+  error: string | null;
 }
+
+/** Rota que o exportador usa e se o servidor responde (`GET /healthz`); usada pelo doctor. */
+export async function resolveHookContract(
+  baseUrl: string,
+  fetcher: Fetch = fetch,
+): Promise<HookContract> {
+  const contract: HookContract = {
+    route: HOOK_ROUTE,
+    events: HOOK_EVENTS,
+    reachable: false,
+    error: null,
+  };
+  try {
+    const response = await fetcher(`${baseUrl.replace(/\/+$/, "")}/healthz`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    contract.reachable = response.ok;
+    if (!response.ok) contract.error = `/healthz respondeu ${response.status}`;
+  } catch (e) {
+    contract.error = String(e);
+  }
+  return contract;
+}
+
+/** UUID v5-like determinístico: o mesmo runId sempre cai na mesma sessão do ai-memory. */
+export function sessionUuid(runId: string): string {
+  const hex = createHash("sha1").update(`hx-run:${runId}`).digest("hex");
+  const variant = ((Number.parseInt(hex.slice(16, 18), 16) & 0x3f) | 0x80).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(18, 20)}-${hex.slice(20, 32)}`;
+}
+
+const MAX_NOTE_VALUE = 120;
+
+/** `[hx] <kind> k=v …` — só escalares, redigidos e curtos; objetos/listas são descartados. */
+function noteText(kind: string, fields: Record<string, unknown>): string {
+  const parts = [`[hx] ${kind}`];
+  for (const [key, value] of Object.entries(fields)) {
+    if (typeof value === "string") {
+      parts.push(`${key}=${redactForEvent(value.replace(/\s+/g, " "), MAX_NOTE_VALUE)}`);
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      parts.push(`${key}=${value}`);
+    }
+  }
+  return parts.join(" ");
+}
+
+const HOOK_NAMES: Record<HookEvent, string> = {
+  "session-start": "SessionStart",
+  "user-prompt": "UserPromptSubmit",
+  "post-tool-use": "PostToolUse",
+  notification: "Notification",
+  "session-end": "SessionEnd",
+};
 
 const MCP_PROTOCOL_VERSION = "2025-03-26";
 
@@ -69,15 +136,100 @@ export class MemoryHttpClient implements MemoryClient {
   private nextId = 1;
   private sessionId: string | undefined;
   private ready: Promise<void> | undefined;
+  private readonly baseUrl: string;
+  private readonly cwd: string;
+  private readonly projectExplicit: boolean;
+  private readonly started = new Set<string>();
+  private readonly chains = new Map<string, Promise<void>>();
 
-  constructor(baseUrl: string, token: string, fetcher: Fetch = fetch) {
-    this.endpoint = `${baseUrl.replace(/\/+$/, "")}/mcp`;
+  constructor(
+    baseUrl: string,
+    token: string,
+    fetcher: Fetch = fetch,
+    opts: { cwd?: string; projectExplicit?: boolean } = {},
+  ) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.endpoint = `${this.baseUrl}/mcp`;
     this.token = token;
     this.fetcher = fetcher;
+    this.cwd = opts.cwd ?? process.cwd();
+    this.projectExplicit = opts.projectExplicit ?? false;
   }
 
-  async observe(_observation: MemoryObservation): Promise<void> {
-    throw new MemoryObserveUnsupportedError();
+  /**
+   * Exporta um evento do hx pelo `/hook` (ver `HOOK_ROUTE`). Eventos da mesma sessão são
+   * serializados: o `session-start` sempre chega antes e a falha de um não trava os seguintes.
+   */
+  observe(observation: MemoryObservation): Promise<void> {
+    const key = observation.session;
+    const previous = this.chains.get(key) ?? Promise.resolve();
+    const next = previous.then(() => this.deliver(observation));
+    this.chains.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
+  private async deliver(observation: MemoryObservation): Promise<void> {
+    const { session, kind, fields } = observation;
+    if (!this.started.has(session)) {
+      await this.hook(observation, "session-start", {});
+      this.started.add(session);
+    }
+    switch (kind) {
+      case "run_start":
+      case "agentic_run_start": {
+        const chars = typeof fields.taskChars === "number" ? fields.taskChars : 0;
+        await this.hook(observation, "user-prompt", {
+          prompt: `[hx] tarefa recebida (${chars} caracteres; conteúdo omitido)`,
+        });
+        return;
+      }
+      case "tool_call": {
+        const body: Record<string, unknown> = { tool_name: String(fields.tool ?? "") };
+        if (fields.args !== undefined) body.tool_input = redactDeep(fields.args);
+        if (fields.result !== undefined) body.tool_response = redactDeep(fields.result);
+        await this.hook(observation, "post-tool-use", body);
+        return;
+      }
+      case "run_end":
+      case "agentic_run_end":
+        await this.hook(observation, "notification", { message: noteText(kind, fields) });
+        await this.hook(observation, "session-end", { reason: "other" });
+        this.started.delete(session);
+        return;
+      default:
+        await this.hook(observation, "notification", { message: noteText(kind, fields) });
+    }
+  }
+
+  private async hook(
+    observation: MemoryObservation,
+    event: HookEvent,
+    extra: Record<string, unknown>,
+  ): Promise<void> {
+    const url = new URL(`${this.baseUrl}/hook`);
+    url.searchParams.set("event", event);
+    url.searchParams.set("agent", HOOK_AGENT);
+    url.searchParams.set("project", observation.project);
+    // `[memory].project` explícito é um escopo deliberado (como o marcador `.ai-memory.toml`).
+    if (this.projectExplicit) url.searchParams.set("project_src", "marker");
+    url.searchParams.set("cwd", this.cwd);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    const response = await this.fetcher(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        session_id: sessionUuid(observation.session),
+        cwd: this.cwd,
+        hook_event_name: HOOK_NAMES[event],
+        ...extra,
+      }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!response.ok) throw new Error(`ai-memory /hook (${event}) respondeu ${response.status}`);
   }
 
   async search(args: { project: string; query: string; limit?: number }): Promise<

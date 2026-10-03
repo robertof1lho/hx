@@ -209,7 +209,12 @@ export class Orchestrator {
     }
     let memoryExporter: MemoryExporter | undefined;
     if (cfg.memory.enabled) {
-      const client = new MemoryHttpClient(cfg.memory.url, process.env[cfg.memory.tokenEnv] ?? "");
+      const client = new MemoryHttpClient(
+        cfg.memory.url,
+        process.env[cfg.memory.tokenEnv] ?? "",
+        fetch,
+        { projectExplicit: cfg.memory.projectExplicit },
+      );
       memoryExporter = new MemoryExporter(client, cfg.memory);
       subscribers.push(memoryExporter.subscriber);
     }
