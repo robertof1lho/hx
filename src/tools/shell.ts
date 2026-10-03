@@ -1,19 +1,99 @@
 // paridade: reference/harness/tools/shell.py
-// Execução de comandos via Operations. Allowlist por prefixo é lógica de string
-// pura — independe de onde o comando roda.
+// Execução de comandos via Operations. A allowlist (por token, SPEC-0013 Q04) é
+// lógica de string pura — independe de onde o comando roda.
+import { posix } from "node:path";
 import type { Sandbox } from "./fs.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_OUTPUT = 8_000;
 
-// split que respeita aspas simples/duplas (subconjunto de shlex.split).
-function shlexSplit(s: string): string[] {
-  const out: string[] = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m: RegExpExecArray | null;
-  // biome-ignore lint/suspicious/noAssignInExpressions: idioma de varredura de regex
-  while ((m = re.exec(s)) !== null) out.push(m[1] ?? m[2] ?? m[3] ?? "");
-  return out;
+// SPEC-0013 Q04: o comando é tokenizado (aspas simples/duplas respeitadas) e
+// dividido em partes por `&&`, `||`, `;` e `|`. Fora de aspas simples, recusa
+// `` ` ``, `$(`, `>`, `<`, quebra de linha e `&` isolado; `2>&1` é permitido.
+type Parsed = { parts: { tokens: string[]; afterPipe: boolean }[] } | { error: string };
+
+export function parseCommand(cmd: string): Parsed {
+  const parts: { tokens: string[]; afterPipe: boolean }[] = [];
+  let tokens: string[] = [];
+  let cur: string | null = null;
+  let afterPipe = false;
+  const endToken = () => {
+    if (cur !== null) tokens.push(cur);
+    cur = null;
+  };
+  const endPart = (nextAfterPipe: boolean) => {
+    endToken();
+    parts.push({ tokens, afterPipe });
+    tokens = [];
+    afterPipe = nextAfterPipe;
+  };
+  let i = 0;
+  while (i < cmd.length) {
+    const c = cmd[i] ?? "";
+    if (c === "'") {
+      const j = cmd.indexOf("'", i + 1);
+      if (j < 0) return { error: "aspas simples sem fechamento" };
+      cur = (cur ?? "") + cmd.slice(i + 1, j);
+      i = j + 1;
+      continue;
+    }
+    if (c === '"') {
+      const j = cmd.indexOf('"', i + 1);
+      if (j < 0) return { error: "aspas duplas sem fechamento" };
+      const inner = cmd.slice(i + 1, j);
+      if (inner.includes("`") || inner.includes("$(")) {
+        return { error: "substituição de comando (` ou $() não é permitida" };
+      }
+      cur = (cur ?? "") + inner;
+      i = j + 1;
+      continue;
+    }
+    if (cur === null && cmd.startsWith("2>&1", i)) {
+      const nx = cmd[i + 4];
+      if (nx === undefined || /[\s;|&]/.test(nx)) {
+        tokens.push("2>&1");
+        i += 4;
+        continue;
+      }
+    }
+    if (c === "`" || cmd.startsWith("$(", i)) {
+      return { error: "substituição de comando (` ou $() não é permitida" };
+    }
+    if (c === ">" || c === "<") return { error: `redirecionamento '${c}' não é permitido` };
+    if (c === "\n" || c === "\r") return { error: "quebra de linha não é permitida" };
+    if (c === "&" || c === "|") {
+      if (cmd[i + 1] === c) {
+        endPart(false);
+        i += 2;
+        continue;
+      }
+      if (c === "&") return { error: "'&' isolado (segundo plano) não é permitido" };
+      endPart(true);
+      i += 1;
+      continue;
+    }
+    if (c === ";") {
+      endPart(false);
+      i += 1;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      endToken();
+      i += 1;
+      continue;
+    }
+    cur = (cur ?? "") + c;
+    i += 1;
+  }
+  endPart(false);
+  return { parts };
+}
+
+// Filtros de pipe liberados por padrão (o hx já trunca a saída).
+const PIPE_FILTERS = ["head", "tail", "grep", "wc"];
+
+function startsWithTokens(tokens: string[], prefix: string[]): boolean {
+  return prefix.length > 0 && prefix.every((p, k) => tokens[k] === p);
 }
 
 export function shellTools(
@@ -24,17 +104,42 @@ export function shellTools(
   const yolo = opts.yolo ?? false;
   const timeoutS = opts.timeoutS ?? 180;
 
-  const allowed = (cmd: string): boolean => {
-    if (yolo) return true;
-    const head = shlexSplit(cmd).slice(0, 2).join(" ");
-    return allowPrefixes.some((p) => head.startsWith(p) || cmd.startsWith(p));
+  const prefixes = allowPrefixes.map((p) => p.trim().split(/\s+/).filter(Boolean));
+  const rootNorm = posix.normalize(sandbox.root.replace(/\\/g, "/"));
+
+  // Retorna null se permitido, ou o motivo do bloqueio (com a parte culpada).
+  const blocked = (cmd: string): string | null => {
+    if (yolo) return null;
+    const parsed = parseCommand(cmd);
+    if ("error" in parsed) return parsed.error;
+    for (const { tokens: raw, afterPipe } of parsed.parts) {
+      const tokens = raw.filter((t) => t !== "2>&1");
+      const part = raw.join(" ");
+      if (tokens.length === 0) return `parte vazia em '${cmd}'`;
+      if (tokens[0] === "cd") {
+        const dest = tokens[1] ?? "";
+        const abs = posix.normalize(
+          dest.startsWith("/") ? dest : posix.join(rootNorm, dest.replace(/\\/g, "/")),
+        );
+        if (tokens.length !== 2 || (abs !== rootNorm && !abs.startsWith(`${rootNorm}/`))) {
+          return `'${part}' sai do diretório do projeto`;
+        }
+        continue;
+      }
+      if (afterPipe && PIPE_FILTERS.includes(tokens[0] ?? "")) continue;
+      if (!prefixes.some((p) => startsWithTokens(tokens, p))) {
+        return `'${part}' não está na allowlist`;
+      }
+    }
+    return null;
   };
 
   const runCommand = async (args: Record<string, unknown>): Promise<string> => {
     const command = String(args.command ?? "");
-    if (!allowed(command)) {
+    const motivo = blocked(command);
+    if (motivo !== null) {
       return (
-        `BLOQUEADO: '${command}' não está na allowlist. ` +
+        `BLOQUEADO: ${motivo} (comando: '${command}'). ` +
         `Permitidos: ${JSON.stringify(allowPrefixes)}. Peça ao humano para autorizar.`
       );
     }
