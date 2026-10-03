@@ -2,10 +2,11 @@
 
 - **Status:** aceito
 - **Data:** 2026-08-31
-- **Supersede:** a decisão do ADR-0004 de que o `reviewer` roda em `runtime:
-  claude_agent`; e a ressalva do ADR-0010 de que "para julgamento, `claude -p`
-  ganha". O ADR-0004 fica registrado como histórico — a premissa dele ("a assinatura
-  não expõe completions") deixou de valer.
+- **Supersede:** ADR-0004 — a decisão de que o `reviewer` roda em `runtime:
+  claude_agent`. O ADR-0004 fica registrado como histórico — a premissa dele ("a
+  assinatura não expõe completions") deixou de valer.
+- **Emenda:** ADR-0010 — a ressalva de que "para julgamento, `claude -p` ganha". O
+  ADR-0010 segue vigente quanto à escolha do CLIProxy.
 
 ## Contexto
 

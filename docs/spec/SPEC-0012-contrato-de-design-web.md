@@ -15,7 +15,7 @@ ou contraditórias e não existe um critério comum para implementar e revisar f
 
 ### Objetivo
 
-Permitir que um projeto declare, em `.ai/design.md`, a intenção visual, regras de
+Permitir que um projeto declare, em `<projeto>/.ai/design.md`, a intenção visual, regras de
 layout, componentes, estados e restrições de acessibilidade de uma aplicação web. O
 `hx` deve descobrir o contrato sem carregar seu corpo sempre, disponibilizá-lo para
 tarefas de UI e reportar sua aplicação no resultado do run.
@@ -33,7 +33,7 @@ tarefas de UI e reportar sua aplicação no resultado do run.
 
 | Termo | Significado |
 |---|---|
-| **Contrato de design** | Arquivo `.ai/design.md` com direção visual e critérios de frontend do projeto. |
+| **Contrato de design** | Arquivo `<projeto>/.ai/design.md` com direção visual e critérios de frontend do projeto. |
 | **Resumo de design** | Versão curta, determinística e sem Markdown livre usada no catálogo de contexto. |
 | **Tarefa de UI** | Tarefa que cria ou altera interface renderizada, estilos, componentes ou fluxos visuais. |
 | **Regra negativa** | Restrição explícita: algo que a interface não pode usar ou fazer. |
@@ -41,7 +41,7 @@ tarefas de UI e reportar sua aplicação no resultado do run.
 
 ## 4. Formato do contrato
 
-`.ai/design.md` é opcional. Quando presente, deve usar as seções abaixo, nesta ordem.
+`<projeto>/.ai/design.md` é opcional. Quando presente, deve usar as seções abaixo, nesta ordem.
 Cada seção pode conter texto e listas. Seções vazias devem declarar `Não aplicável`.
 
 ```md
@@ -106,7 +106,7 @@ tal; a classificação não é decidida pelo modelo.
 
 Para uma tarefa de UI válida, o loop carrega o contrato inteiro no contexto antes do
 planejamento. Workers que alterem UI recebem a mesma versão limitada a 32 KiB, desde
-que a política efetiva permita leitura de `.ai/design.md`. Reviewers de UI recebem o
+que a política efetiva permita leitura de `<projeto>/.ai/design.md`. Reviewers de UI recebem o
 contrato e o diff. Sem permissão, o spawn falha antes do modelo, em vez de omitir o
 contrato silenciosamente.
 
@@ -173,7 +173,7 @@ Ela organiza estudos para uma prova de sistemas operacionais em **2026-10-02**.
   de cards concorrentes;
 - microcopy: direta, em português brasileiro, focada em ação e sem linguagem de culpa.
 
-O repositório da demo inicia com `.ai/design.md` contendo esse contrato e com uma
+O repositório da demo inicia com `<projeto>/.ai/design.md` contendo esse contrato e com uma
 especificação local de domínio/API antes da implementação.
 
 ## 8. Fatiamento de implementação
@@ -189,15 +189,15 @@ especificação local de domínio/API antes da implementação.
 
 | ID | Critério | Como se verifica |
 |---|---|---|
-| F38 | `.ai/design.md` ausente mantém comportamento atual; arquivo válido é descoberto sem carregar corpo completo. | `test/design/contract.test.ts`: "F38: ausente devolve null…", "F38: catálogo traz título/resumo/diagnósticos, nunca o corpo"; `test/orchestrator/design.test.ts`: "F38: design.md ausente — prompt idêntico…" |
+| F38 | `<projeto>/.ai/design.md` ausente mantém comportamento atual; arquivo válido é descoberto sem carregar corpo completo. | `test/design/contract.test.ts`: "F38: ausente devolve null…", "F38: catálogo traz título/resumo/diagnósticos, nunca o corpo"; `test/orchestrator/design.test.ts`: "F38: design.md ausente — prompt idêntico…" |
 | F39 | Parser aceita o formato definido, limita tamanho e emite diagnósticos determinísticos para seções inválidas. | `contract.test.ts`: os 5 testes "F39: …" (formato válido, resumo ≤ 800, seções inválidas, seção vazia/H1, 32 KiB/UTF-8) |
 | F40 | `hx doctor` apresenta título/resumo/diagnósticos sem imprimir conteúdo fora do contrato. | `test/cli.test.ts`: "F40: hx doctor sem .ai/design.md informa ausência", "F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o corpo" |
 | F41 | `hx run --ui` e workflows `ui: true` carregam o contrato antes de planejar; runs comuns não o carregam. | `test/orchestrator/design.test.ts`: "F41: hx run --ui carrega o contrato inteiro…", "F41: workflow ui: true…", "F38/F41: run comum com contrato vê só o catálogo…" |
-| F42 | Worker/reviewer de UI recebe o mesmo contrato somente se sua capacidade permite ler `.ai/design.md`; caso contrário, o spawn falha. | `design.test.ts`: "F42: reviewer de UI sem permissão de leitura falha antes do modelo", "F42: worker de UI sem read_paths…", "F42: readAllowed…" |
+| F42 | Worker/reviewer de UI recebe o mesmo contrato somente se sua capacidade permite ler `<projeto>/.ai/design.md`; caso contrário, o spawn falha. | `design.test.ts`: "F42: reviewer de UI sem permissão de leitura falha antes do modelo", "F42: worker de UI sem read_paths…", "F42: readAllowed…" |
 | F43 | Review de UI usa restrições, estados, acessibilidade e critérios documentados. | `design.test.ts`: "F43: checklist cobre restrições, estados, acessibilidade e tokens/layout", "F43/F44: reviewer de UI recebe contrato + checklist…" |
 | F44 | `report.json` registra título, caminho, diagnósticos e se o contrato foi aplicado. | `design.test.ts`: "F44: bloco de report com caminho, título, aplicado e diagnósticos", "F43/F44: …", "U1–U3: …" (review inconclusivo/sem veredito/rejeitado) |
 | F45 | A demo usa React/Vite + API Bun/SQLite local, tem sessões, revisões, simulados e planejamento até 2026-10-02. | inspeção do repo `os-study-planner` (React/Vite + `server/` Bun/SQLite) e `hx doctor --root` (design ok) |
-| F46 | A demo atende ao seu `.ai/design.md`, inclusive visual sóbrio/focado, responsividade e requisitos básicos de acessibilidade. | `hx run --ui` por sala na demo com portões `bun test` + `bun run build` verdes e `report.json` → `design.applied: true`; revisão contra `.ai/design.md` |
+| F46 | A demo atende ao seu `<projeto>/.ai/design.md`, inclusive visual sóbrio/focado, responsividade e requisitos básicos de acessibilidade. | `hx run --ui` por sala na demo com portões `bun test` + `bun run build` verdes e `report.json` → `design.applied: true`; revisão contra `<projeto>/.ai/design.md` |
 
 ## 10. Fases posteriores
 
@@ -222,7 +222,7 @@ Onde o texto acima era ambíguo, a implementação escolheu o menor default reve
 - **Catálogo:** entra em todo bloco de contexto quando o arquivo existe (título, resumo,
   diagnósticos, sem corpo). Ausente, o prompt é byte a byte o de antes.
 - **Permissão (F42):** worker de UI exige que os `read_paths` efetivos (política ∩
-  grant) cubram `.ai/design.md`; reviewer de UI com `tools` explícitas exige `read_file`.
+  grant) cubram `<projeto>/.ai/design.md`; reviewer de UI com `tools` explícitas exige `read_file`.
   Em ambos, o erro é lançado antes de qualquer chamada ao modelo.
 - **Diff do reviewer:** o reviewer recebe o contrato e o checklist inline e é instruído a
   ler a mudança com `git diff` (como já fazia); o diff não é pré-computado no prompt.

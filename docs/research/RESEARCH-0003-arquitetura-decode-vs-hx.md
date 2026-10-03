@@ -224,7 +224,7 @@ deslocado em um. Renumerar specs ainda não escritas custa zero.
 | **2** | *(sem spec — lote de correção)* | Abort limpa a fila de steering (C12); `commit`/`run_gates` pelo `Operations` (C19); `Tool.dangerous` removido ou honrado (§B.6.2) | — | São defeitos contra ADRs já aceitos (0009, 0012), não features. Podem ir junto da 0004 se o controller preferir um só ciclo |
 | 3 | SPEC-0005 — Config cascade global→projeto + MCP (era 0004) | Cascata de config e servidores MCP | — | `SPEC-0001:185`; o `HANDOFF:150` declara o gatilho do MCP disparado — **não verifiquei** essa afirmação no repositório |
 | 4 | SPEC-0006 — Plugins (era 0005) | Bundle de skills+agents+hooks+mcp | 0005 | — |
-| 5 | SPEC-0007 — Memória de longo prazo (era 0006) | `.ai/memory/`, `MEMORY.md` no formato do Decode (C7/C8/C11) | 0005 | `SPEC-0001:180` "mesmo erro 3×" — **não disparou** |
+| 5 | SPEC-0007 — Memória de longo prazo (era 0006) | `<projeto>/.ai/memory/`, `MEMORY.md` no formato do Decode (C7/C8/C11) | 0005 | `SPEC-0001:180` "mesmo erro 3×" — **não disparou** |
 | — | LSP (C6) | Tool `lsp` + servidor `ty` | 0004 (o enricher barato vem antes) | `ROADMAP:30` — **não disparou** |
 | — | Retomada/`--resume` (C17) | `state.json` legível + histórico serializado | decidir dono de `messages` (§B.4) | `ROADMAP:21` — **não disparou**, mas vigiar (C17) |
 | — | Permissions ask (C22) | Modos + `Channel` bidirecional | 0004 | ADR-0009 "usado por não-dono do repo" — **não disparou** |

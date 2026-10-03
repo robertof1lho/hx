@@ -12,7 +12,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0001](adr/ADR-0001-um-unico-loop-de-agente.md) | Um único loop de agente, com perfis como dados | aceito |
 | [ADR-0002](adr/ADR-0002-skills-com-divulgacao-progressiva.md) | Skills como arquivos com divulgação progressiva | aceito |
 | [ADR-0003](adr/ADR-0003-orquestrador-deterministico.md) | O orquestrador é código determinístico | aceito |
-| [ADR-0004](adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md) | Claude por assinatura é um agente, não um modelo | aceito |
+| [ADR-0004](adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md) | Claude por assinatura é um agente, não um modelo | substituído por ADR-0013 (a premissa "a assinatura não expõe completions" deixou de valer; o CLIProxy do ADR-0010 expõe Claude como modelo) |
 | [ADR-0005](adr/ADR-0005-skills-importadas-eager-vs-lazy.md) | Skills importadas de terceiros, e a distinção eager/lazy | aceito |
 | [ADR-0006](adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md) | Modo agêntico — o orquestrador é o próprio modelo | aceito |
 | [ADR-0007](adr/ADR-0007-compactacao-de-contexto.md) | Compactação de contexto | aceito |

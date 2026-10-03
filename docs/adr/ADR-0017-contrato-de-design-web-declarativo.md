@@ -17,7 +17,7 @@ biblioteca CSS, framework ou uma camada de renderização própria a cada projet
 
 ## Decisão
 
-Projetos web podem declarar um **contrato de design** opcional em `.ai/design.md`.
+Projetos web podem declarar um **contrato de design** opcional em `<projeto>/.ai/design.md`.
 O arquivo é Markdown versionado, legível por pessoas e estruturado por seções fixas.
 Ele registra a intenção visual e os critérios verificáveis do projeto; não gera CSS,
 não substitui especificações de produto e não altera ferramentas por si só.
@@ -30,7 +30,7 @@ O contrato é carregado por divulgação progressiva:
 3. o trecho relevante é incluído no contexto de implementadores e reviewers de UI;
 4. o reviewer avalia aderência ao contrato além dos gates funcionais.
 
-A ausência de `.ai/design.md` preserva o comportamento atual do `hx`. O arquivo é
+A ausência de `<projeto>/.ai/design.md` preserva o comportamento atual do `hx`. O arquivo é
 contexto do projeto, não fronteira de segurança: permissões continuam sendo definidas
 pelas capacidades efetivas de workers e pelo sandbox.
 

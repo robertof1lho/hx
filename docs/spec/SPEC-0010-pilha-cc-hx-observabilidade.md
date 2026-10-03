@@ -508,7 +508,7 @@ acabou de ser aprendido — **não** é máquina de estados. Forçar vira burocr
 | `fix-failing-tests` | RUN_SUITE → LOCALIZE → PATCH → SUITE_SCOPED↺ → FULL_SUITE → DONE | a própria suite | Loop guiado por dado (a lista de falhas), não por contador. |
 | `agentic` | uma fase só: o loop do `manager` | `commit` tool | Expõe `runAgentic()` como workflow — dá ao Claude Code a opção de delegar trabalho aberto. Prova que o motor acomoda o caso degenerado. |
 
-**Catalogados, não construídos** — cada um é um arquivo em `.ai/workflows/` quando
+**Catalogados, não construídos** — cada um é um arquivo em `<projeto>/.ai/workflows/` quando
 fizer falta:
 
 | Workflow | Grafo | Portão que fecha cada fase |

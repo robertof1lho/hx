@@ -146,7 +146,7 @@ hx run "adicionar endpoint GET /users/{id}"
 
 ## 6. Interfaces de extensão (o que faz dele "generalista")
 
-**Novo agente** — crie `.ai/agents/dba.md`:
+**Novo agente** — crie `<projeto>/.ai/agents/dba.md`:
 ```markdown
 ---
 name: dba
@@ -158,7 +158,7 @@ Você é um DBA revisor. ...
 ```
 Já aparece em `delegate` na próxima execução. Zero linhas de Python.
 
-**Nova skill** — crie `.ai/skills/migracao/SKILL.md` com `name` e `description` no
+**Nova skill** — crie `<projeto>/.ai/skills/migracao/SKILL.md` com `name` e `description` no
 frontmatter. Entra no catálogo custando ~15 tokens; o corpo só é lido se o agente chamar
 `skill_open`. É o mecanismo de divulgação progressiva.
 
@@ -177,7 +177,7 @@ Não construa antes do gatilho disparar.
 | Construir | Só quando |
 |---|---|
 | Compactação de contexto | uma execução real estourar `max_tokens` |
-| Memória em markdown (`.ai/memory/`) | o mesmo erro for corrigido em 3 tarefas diferentes |
+| Memória em markdown (`<projeto>/.ai/memory/`; hoje `ai-memory`, ADR-0021) | o mesmo erro for corrigido em 3 tarefas diferentes |
 | PostgreSQL + pgvector | busca por texto na memória ficar insuficiente, ou >1 worker |
 | Fila SKIP LOCKED | precisar rodar tarefas em paralelo ou retomar após crash |
 | Langfuse/Phoenix | o `events.jsonl` deixar de ser suficiente para depurar custo |

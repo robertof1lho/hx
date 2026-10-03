@@ -92,7 +92,7 @@ Vão junto porque são baratos e porque deixá-los pendentes corrói a confianç
 | `harness/orchestrator/session.py:71` | `send()` drena `self.steering` depois de `cancel.clear()` | baixo — 3 linhas |
 | `harness/tui/app.py:64-68` | `_run_send` captura exceção e emite `SendResult` de erro pelo `Channel` | baixo |
 | `harness/tools/__init__.py` | `Tool.dangerous`: honrar ou remover (§5.5.3) | baixo |
-| `.ai/hooks/diagnostics.py` | **Novo.** Enricher de lint pós-escrita | baixo — desligável por `[hooks].enabled` |
+| `.ai/hooks/diagnostics.ts` (nasceu como `diagnostics.py`, tag `v0-python`) | **Novo.** Enricher de lint pós-escrita | baixo — desligável por `[hooks].enabled` |
 | `config.toml` | `[context].micro_threshold_tokens`; comentário do bloco | — |
 | `docs/adr/ADR-0014-*.md` | **Novo.** Microcompactação + enricher por hook | — |
 | `README.md`, `ROADMAP` | seção de compactação atualizada; itens fechados | — |
@@ -157,13 +157,13 @@ Ver §4. ~25 linhas em `compaction.py`, 1 config, 1 ramo no loop, 4 testes (D1-D
 atual de densidade e de "sem preâmbulo".
 
 ### 5.3 Manifesto de skill utilizável (C4)
-Hoje (`loader.py:67-69`) o manifesto lista `str(p.relative_to(s.dir))` — `scripts/x.py`
+Hoje (`loader.py:67-69`) o manifesto lista `str(p.relative_to(s.dir))` — `<skill>/scripts/x.py`
 relativo à pasta da skill, que o agente não conhece. Passa a listar o caminho relativo ao
 `project_root`, com uma linha dizendo como abrir (`read_file`) ou executar
 (`run_command`). É correção de usabilidade do ADR-0002, não feature.
 
 ### 5.4 Enricher de diagnóstico por hook (C5)
-`.ai/hooks/diagnostics.py`, com `register(hooks, cfg)`:
+`.ai/hooks/diagnostics.ts` (nasceu como `diagnostics.py`, tag `v0-python`), com `register(hooks, cfg)`:
 
 - Assina `AFTER_TOOL_CALL`.
 - Age só quando `tool in ("write_file", "edit_file")` e `args["path"]` termina em `.py`

@@ -42,7 +42,7 @@ todos os defaults preservam o comportamento headless byte a byte.
 - **Config cascade global→projeto, MCP** → SPEC-0004 (o gatilho do MCP disparou; fica
   logo depois desta).
 - **Plugins** (bundle de skills+agents+hooks+mcp) → SPEC-0005.
-- **Memória de longo prazo** (`.ai/memory/`, Akita `ai-memory` via MCP) → SPEC-0006;
+- **Memória de longo prazo** (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) → SPEC-0006;
   gatilho ("mesmo erro corrigido 3×") ainda não disparou.
 - **Layout full-screen / mouse / painéis** (Textual). A TUI é scrollback, como o
   Claude Code.
@@ -326,6 +326,6 @@ lacuna **Steering** do `ROADMAP`; dispara **Presentation layer própria**.
 | **0003** (esta) | Modo interativo TUI | — |
 | 0004 | Config cascade global→projeto + MCP | — |
 | 0005 | Plugins (bundle skills+agents+hooks+mcp) | 0004 |
-| 0006 | Memória de longo prazo (`.ai/memory/`, Akita `ai-memory` via MCP) | 0004; gatilho "mesmo erro 3×" |
+| 0006 | Memória de longo prazo (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) | 0004; gatilho "mesmo erro 3×" |
 | — | Retomada de sessão após crash (`state.json` lido) | gatilho próprio (execução longa cai) |
 | — | Consertar as 6 falhas POSIX de Windows em `gates.py`/`search.py` | spec própria |
