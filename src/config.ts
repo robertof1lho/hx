@@ -31,9 +31,11 @@ const DEFAULT_OBSERVABILITY = {
   secretKeyEnv: "LANGFUSE_SECRET_KEY",
 } as const;
 
+// `url`: porta padrão do `ai-memory serve --transport http` (127.0.0.1:49374); o cliente
+// acrescenta `/mcp` (SPEC-0013 L16).
 const DEFAULT_MEMORY = {
   enabled: false,
-  url: "http://127.0.0.1:7077",
+  url: "http://127.0.0.1:49374",
   tokenEnv: "AI_MEMORY_TOKEN",
   captureToolIo: false,
 } as const;
@@ -112,6 +114,8 @@ export interface Config {
     enabled: boolean;
     url: string;
     project: string;
+    /** `true` só quando `[memory].project` veio do TOML; senão `project` é `basename(root)` (Q43.5). */
+    projectExplicit: boolean;
     tokenEnv: string;
     captureToolIo: boolean;
     excludeKinds: string[];
@@ -387,6 +391,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       enabled: raw.memory?.enabled ?? DEFAULT_MEMORY.enabled,
       url: raw.memory?.url ?? DEFAULT_MEMORY.url,
       project: raw.memory?.project || basename(abs),
+      projectExplicit: Boolean(raw.memory?.project),
       tokenEnv: raw.memory?.token_env ?? DEFAULT_MEMORY.tokenEnv,
       captureToolIo: raw.memory?.capture_tool_io ?? DEFAULT_MEMORY.captureToolIo,
       excludeKinds: raw.memory?.exclude_kinds ?? [],

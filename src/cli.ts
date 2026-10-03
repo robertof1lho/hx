@@ -219,20 +219,34 @@ if (cmd === "init") {
     enabled: boolean;
     url: string;
     project: string;
+    projectExplicit: boolean;
     reachable: boolean | null;
     error: string | null;
     tokenEnv: string;
     tokenPresent: boolean;
+    avisos: string[];
   } = {
     enabled: cfg.memory.enabled,
     url: cfg.memory.url,
     project: cfg.memory.project,
+    projectExplicit: cfg.memory.projectExplicit,
     reachable: null,
     error: null,
     tokenEnv: cfg.memory.tokenEnv,
     tokenPresent: (process.env[cfg.memory.tokenEnv] ?? "") !== "",
+    avisos: [],
   };
   if (cfg.memory.enabled) {
+    // Q43.5: sem [memory].project o hx cai em basename(root) — num worktree, o nome do worktree.
+    if (!cfg.memory.projectExplicit) {
+      memorySummary.avisos.push(
+        `[memory].project ausente: usando o nome da pasta ("${cfg.memory.project}"), instável em worktree; o servidor ai-memory escolhe o projeto por shared_slot. Defina [memory].project`,
+      );
+    }
+    // L16: o servidor não tem API de observação (só /mcp, /hook de harness e /healthz).
+    memorySummary.avisos.push(
+      "exportação de observações indisponível: o servidor ai-memory não expõe API para elas (só /hook, de eventos de harness); cada run emite memory_export_failed. memory_search e handoff funcionam via /mcp",
+    );
     try {
       await fetch(cfg.memory.url, { signal: AbortSignal.timeout(2000) });
       memorySummary.reachable = true; // qualquer resposta HTTP: o servidor está lá
@@ -309,6 +323,9 @@ if (cmd === "init") {
             }`
       }`,
     );
+    for (const aviso of memorySummary.avisos) {
+      console.log(`  aviso: ${aviso}`);
+    }
     for (const d of designSummary.diagnostics) {
       console.log(`  ${d.code}${d.line ? `:${d.line}` : ""} — ${d.message}`);
     }

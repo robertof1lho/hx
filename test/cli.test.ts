@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const BUN = process.execPath; // o binário bun em execução — não depende do $PATH
@@ -232,6 +232,53 @@ test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async (
   const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
   expect(await p.exited).toBe(0);
   expect(await new Response(p.stdout).text()).toMatch(/ai-memory:.*inalcançável/);
+});
+
+// SPEC-0013 Q43.5: sem [memory].project o hx usa o nome da pasta — num worktree, o nome do
+// worktree; o servidor ai-memory não consegue casar isso com o projeto real.
+async function doctorMemoria(memoryToml: string) {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}${memoryToml}`,
+  );
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).toBe(0);
+  const json = JSON.parse(await new Response(pj.stdout).text());
+  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await p.exited).toBe(0);
+  return { memoria: json.memoria, texto: await new Response(p.stdout).text(), dir };
+}
+
+test("Q43.5 hx doctor avisa quando [memory] está ligado sem [memory].project", async () => {
+  const { memoria, texto, dir } = await doctorMemoria(
+    '[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\n',
+  );
+  expect(memoria.projectExplicit).toBe(false);
+  expect(memoria.avisos.join("\n")).toMatch(/\[memory\]\.project.*nome da pasta.*worktree/);
+  expect(texto).toMatch(/aviso:.*\[memory\]\.project/);
+  expect(memoria.project).toBe(basename(dir));
+});
+
+test("Q43.5 com [memory].project explícito (ou [memory] desligado) não há aviso de projeto", async () => {
+  const explicito = await doctorMemoria(
+    '[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\nproject = "hx"\n',
+  );
+  expect(explicito.memoria.projectExplicit).toBe(true);
+  expect(explicito.memoria.avisos.join("\n")).not.toMatch(/\[memory\]\.project/);
+  expect(explicito.texto).not.toMatch(/aviso:.*\[memory\]\.project/);
+  const desligado = await doctorMemoria("");
+  expect(desligado.memoria.avisos).toEqual([]);
+});
+
+// SPEC-0013 L16: o servidor ai-memory não tem API HTTP de observação; o doctor diz isso antes
+// da run, em vez de o operador descobrir pelo `memory_export_failed`.
+test("L16.5 hx doctor avisa que a exportação de observações não é suportada pelo servidor", async () => {
+  const { memoria, texto } = await doctorMemoria(
+    '[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\nproject = "hx"\n',
+  );
+  expect(memoria.avisos.join("\n")).toMatch(/observações.*\/hook.*memory_export_failed/);
+  expect(texto).toMatch(/aviso:.*observações/);
 });
 test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async () => {
   const dir = projeto("local");
