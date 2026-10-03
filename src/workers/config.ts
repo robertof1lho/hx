@@ -5,6 +5,7 @@ import { VANILLA_WORKER_PROFILES } from "./profiles.ts";
 
 interface RawWorkerPolicy {
   base?: string;
+  agent?: string;
   enabled?: boolean;
   read_paths?: string[];
   write_paths?: string[];
@@ -26,6 +27,9 @@ interface RawWorkersConfig {
 export interface WorkerPolicy {
   name: string;
   base: string;
+  /** Perfil de agente (`.ai/agents/<agent>.md`: prompt e eager_skills) que o worker usa.
+   *  Default: o perfil com o nome do worker, depois o do `base`. SPEC-0013 Q44. */
+  agent?: string;
   enabled: boolean;
   readPaths: string[];
   writePaths: string[];
@@ -97,9 +101,13 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     }
   }
 
+  if (raw.agent !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(raw.agent)) {
+    throw new Error(`agent inválido (nome de perfil esperado): ${raw.agent}`);
+  }
   return {
     name,
     base,
+    ...(raw.agent !== undefined ? { agent: raw.agent } : {}),
     enabled: raw.enabled ?? true,
     readPaths,
     writePaths,
@@ -137,4 +145,14 @@ export async function loadWorkerPolicies(root: string): Promise<Record<string, W
   return Object.fromEntries(
     Object.entries(workers).map(([name, policy]) => [name, policyFromRaw(name, policy)]),
   );
+}
+
+/**
+ * O projeto declara E habilita o worker `name`? Sem `workers.toml`, ou com o worker
+ * ausente/desabilitado, é `false` (quem chama decide o recuo). Política inválida lança,
+ * como em `loadWorkerPolicies`.
+ */
+export async function workerDeclared(root: string, name: string): Promise<boolean> {
+  if (!workersPolicyPath(root)) return false;
+  return (await loadWorkerPolicies(root))[name]?.enabled === true;
 }
