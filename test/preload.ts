@@ -9,7 +9,15 @@
 // Caminhos literais "/tmp/..." continuam apontando para o /tmp real.
 // Lixo antigo de execuções anteriores: `bun run clean:tmp`.
 import { afterAll } from "bun:test";
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,10 +54,7 @@ function unlock(dir: string): void {
   }
 }
 
-let cleaned = false;
-function cleanup(): void {
-  if (cleaned) return;
-  cleaned = true;
+function removeBase(): void {
   try {
     rmSync(base, { recursive: true, force: true });
   } catch {
@@ -62,12 +67,30 @@ function cleanup(): void {
   }
 }
 
-afterAll(cleanup);
-process.on("exit", cleanup);
+// `--rerun-each` roda o afterAll global ao fim de CADA passada, mas o preload uma vez só, e o
+// topo dos módulos de teste (mkdtemp em tmpdir()) roda antes de qualquer beforeAll da passada
+// seguinte. Nesse modo o afterAll só esvazia o base; sobra um diretório vazio, que o
+// `clean:tmp` varre. O Bun não expõe a flag em process.argv: lê a linha de comando (Linux).
+function rerunEach(): boolean {
+  try {
+    return readFileSync("/proc/self/cmdline", "utf8")
+      .split("\0")
+      .some((a) => a.startsWith("--rerun-each"));
+  } catch {
+    return false;
+  }
+}
+const rerun = rerunEach();
+
+afterAll(() => {
+  removeBase();
+  if (rerun) mkdirSync(base, { recursive: true });
+});
+process.on("exit", removeBase);
 const signals = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 for (const [sig, code] of Object.entries(signals)) {
   process.on(sig, () => {
-    cleanup();
+    removeBase();
     process.exit(code);
   });
 }

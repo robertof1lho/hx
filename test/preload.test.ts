@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -64,6 +65,40 @@ test("a",()=>{const d=mkdtempSync(join(tmpdir(),"hx-lixo-"));writeFileSync(join(
     const base = /BASE=(\S+)/.exec(out)?.[1] ?? "";
     expect(base.startsWith(real)).toBe(true);
     expect(existsSync(base)).toBe(false);
+  } finally {
+    rmSync(real, { recursive: true, force: true });
+  }
+});
+
+// S6: o afterAll global roda ao fim de CADA passada do `--rerun-each`, mas o preload roda uma
+// vez só; apagar o base ali deixava as passadas seguintes sem TMPDIR (ENOENT no mkdtemp,
+// inclusive no topo do módulo, que roda antes de qualquer beforeAll).
+test("--rerun-each: o base continua utilizável em todas as passadas e termina vazio", async () => {
+  const root = join(import.meta.dir, "..");
+  const real = mkdtempSync(join(tmpdir(), "real-"));
+  const sample = join(real, "rerun.test.ts");
+  writeFileSync(
+    sample,
+    `import {test} from "bun:test";import {mkdtempSync} from "node:fs";import {tmpdir} from "node:os";import {join} from "node:path";
+const topo=mkdtempSync(join(tmpdir(),"hx-topo-"));
+test("a",()=>{mkdtempSync(join(topo,"x-"));console.log("BASE="+process.env.HX_TEST_TMP_BASE)});`,
+  );
+  try {
+    const p = Bun.spawn(
+      ["bun", "test", "--preload", join(root, "test/preload.ts"), "--rerun-each", "3", sample],
+      {
+        cwd: root,
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { ...process.env, HX_TEST_REAL_TMPDIR: real },
+      },
+    );
+    const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
+    expect(await p.exited).toBe(0);
+    expect(out).toMatch(/\b3 pass/);
+    const base = /BASE=(\S+)/.exec(out)?.[1] ?? "";
+    expect(base.startsWith(real)).toBe(true);
+    expect(readdirSync(base)).toEqual([]);
   } finally {
     rmSync(real, { recursive: true, force: true });
   }
