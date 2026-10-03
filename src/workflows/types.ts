@@ -20,6 +20,8 @@ export interface PhaseHistoryEntry {
   phase: string;
   ok: boolean;
   reason: string;
+  /** Trilha S4: entrada herdada do run de origem numa retomada (não entra em `phases`). */
+  resumedFrom?: string;
 }
 
 export interface WorkerStateEntry {
@@ -49,6 +51,10 @@ export interface RunState {
   artifacts: Record<string, string>;
   data: Record<string, unknown>;
   workers: Record<string, WorkerStateEntry>;
+  /** Trilha S4: raiz real do projeto (realpath) gravada no início do run. */
+  root?: string;
+  /** Trilha S4: HEAD no início do run, atualizado pelos commits do próprio run; `null` sem git. */
+  head?: string | null;
 }
 
 export interface Ctx {

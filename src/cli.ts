@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id>
+// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
 // hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -421,10 +421,11 @@ if (cmd === "init") {
   }
   if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "resume") {
-  // hx resume <runId> — SPEC-0013 Q24: reabre o run no início da fase gravada.
+  // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
+  // Trilha S4: `--force` segue mesmo com o HEAD diferente do gravado no run de origem.
   const origin = positional();
   if (!origin) {
-    console.error("uso: hx resume <runId>");
+    console.error("uso: hx resume <runId> [--force]");
     process.exit(2);
   }
   const yolo = yoloOrExit();
@@ -433,7 +434,7 @@ if (cmd === "init") {
   const trap = trapInterrupt(orch);
   let summary: Awaited<ReturnType<typeof orch.resume>>;
   try {
-    summary = await orch.resume(origin);
+    summary = await orch.resume(origin, { force: rest.includes("--force") });
   } catch (e) {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     trap.dispose();

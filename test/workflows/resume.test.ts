@@ -1,6 +1,6 @@
 // SPEC-0013 Q24: retomada por fase com handoff (hx resume <runId>).
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
@@ -318,4 +318,154 @@ test("Q24 auditoria: exceção em IMPLEMENT (failed_exception) retoma na fase IM
   const report = JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"));
   expect(report.outcome).toBe("failed_exception");
   expect(loadResumeState(ctx.runDir).state.phase).toBe("IMPLEMENT");
+});
+
+// ---------- Trilha S4: origem do run (raiz real + HEAD) conferida no resume ----------
+
+function git(root: string, ...args: string[]): string {
+  const r = Bun.spawnSync(["git", "-C", root, ...args]);
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+}
+
+function repo(): string {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-git-"));
+  git(root, "init", "-q");
+  git(
+    root,
+    "-c",
+    "user.email=t@t",
+    "-c",
+    "user.name=t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "base",
+  );
+  return root;
+}
+
+function commitEmpty(root: string, message: string): void {
+  git(
+    root,
+    "-c",
+    "user.email=t@t",
+    "-c",
+    "user.name=t",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    message,
+  );
+}
+
+async function interruptedIn(root: string) {
+  const base = await baseCtx(root, "r1", [], 3);
+  const ctx: Ctx = { ...base, state: createRunState("r1", "PLAN") };
+  const summary = await runWorkflow(workflow(), ctx, { profiles: {} });
+  expect(summary.outcome).toBe("halted_llm_error");
+  return ctx;
+}
+
+function kindsOf(runDir: string): Record<string, unknown>[] {
+  return readFileSync(join(runDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+test("S4.1: state.json registra a raiz real do projeto e o HEAD no início do run", async () => {
+  const root = repo();
+  const ctx = await interruptedIn(root);
+  const state = JSON.parse(readFileSync(join(ctx.runDir, "state.json"), "utf8"));
+  expect(state.root).toBe(realpathSync(root));
+  expect(state.head).toBe(git(root, "rev-parse", "HEAD"));
+});
+
+test("S4.1: state.json de outra raiz → resume recusado com mensagem", async () => {
+  const root = repo();
+  const ctx = await interruptedIn(root);
+  const saved = loadResumeState(ctx.runDir);
+  const other = repo();
+  const base = await baseCtx(other, "r2", []);
+  await expect(resumeWorkflow(workflow(), base, saved, { profiles: {} })).rejects.toThrow(
+    /raiz.*diferente/,
+  );
+});
+
+test("S4.1: HEAD avançado → recusado sem --force; aceito com --force (resume_head_mismatch)", async () => {
+  const root = repo();
+  const ctx = await interruptedIn(root);
+  const saved = loadResumeState(ctx.runDir);
+  commitEmpty(root, "fora do run");
+
+  const refused = await baseCtx(root, "r2", []);
+  await expect(resumeWorkflow(workflow(), refused, saved, { profiles: {} })).rejects.toThrow(
+    /HEAD mudou.*--force/s,
+  );
+
+  const forced = await baseCtx(root, "r3", []);
+  const summary = await resumeWorkflow(workflow(), forced, saved, { profiles: {}, force: true });
+  expect(summary.outcome).toBe("completed");
+  const mismatch = kindsOf(forced.runDir).find((e) => e.kind === "resume_head_mismatch");
+  expect(mismatch?.forced).toBe(true);
+  expect(mismatch?.recorded).toBe(saved.origin?.head);
+  expect(mismatch?.current).toBe(git(root, "rev-parse", "HEAD"));
+});
+
+test("S4.1: commit feito pelo próprio run (commit_done) não conta como HEAD divergente", async () => {
+  const root = repo();
+  const base = await baseCtx(root, "r1", [], 3);
+  const agent = base.agent;
+  base.agent = async (profile, task, opts) => {
+    if (task === "implemente") {
+      commitEmpty(root, "commit do agente");
+      base.log.emit("commit_done", { message: "commit do agente" });
+    }
+    return agent(profile, task, opts);
+  };
+  const ctx: Ctx = { ...base, state: createRunState("r1", "PLAN") };
+  expect((await runWorkflow(workflow(), ctx, { profiles: {} })).outcome).toBe("halted_llm_error");
+  const saved = loadResumeState(ctx.runDir);
+  expect(saved.origin?.head).toBe(git(root, "rev-parse", "HEAD"));
+  const resumed = await resumeWorkflow(workflow(), await baseCtx(root, "r2", []), saved, {
+    profiles: {},
+  });
+  expect(resumed.outcome).toBe("completed");
+});
+
+test("S4.1: state.json antigo sem raiz/HEAD → segue com aviso (compatibilidade)", async () => {
+  const root = repo();
+  const ctx = await interruptedIn(root);
+  const path = join(ctx.runDir, "state.json");
+  const { root: _r, head: _h, ...legacy } = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify(legacy));
+  const saved = loadResumeState(ctx.runDir);
+  const base = await baseCtx(root, "r2", []);
+  const summary = await resumeWorkflow(workflow(), base, saved, { profiles: {} });
+  expect(summary.outcome).toBe("completed");
+  expect(summary.warnings?.join("\n")).toMatch(/sem raiz\/HEAD/);
+  expect(kindsOf(base.runDir).map((e) => e.kind)).toContain("resume_unverified");
+});
+
+test("S4.2: run retomado não duplica a fase interrompida em phases; histórico anterior marcado", async () => {
+  const root = repo();
+  const ctx = await interruptedIn(root);
+  // R8: a fase interrompida fica no histórico de origem (ok: false)
+  const raw = JSON.parse(readFileSync(join(ctx.runDir, "state.json"), "utf8"));
+  raw.history.push({ phase: "IMPLEMENT", ok: false, reason: "halted_user" });
+  writeFileSync(join(ctx.runDir, "state.json"), JSON.stringify(raw));
+  const saved = loadResumeState(ctx.runDir);
+  const base = await baseCtx(root, "r2", []);
+  const summary = await resumeWorkflow(workflow(), base, saved, { profiles: {} });
+  expect(summary.phases).toEqual(["IMPLEMENT"]);
+  expect(summary.resumedFrom).toBe("r1");
+  const state = JSON.parse(readFileSync(join(base.runDir, "state.json"), "utf8"));
+  expect(state.history).toEqual([
+    { phase: "PLAN", ok: true, reason: "completed", resumedFrom: "r1" },
+    { phase: "IMPLEMENT", ok: false, reason: "halted_user", resumedFrom: "r1" },
+    { phase: "IMPLEMENT", ok: true, reason: "completed" },
+  ]);
 });
