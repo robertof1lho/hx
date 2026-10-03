@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
@@ -49,6 +49,8 @@ function projeto(docs: { agents?: string; context?: string } = {}): string {
  *  em vez de só testar que contextBlock() montou uma string. */
 class SpyLLM {
   seen: Message[][] = [];
+  /** events.jsonl do run (preenchido por runWith). */
+  events = "";
   defaultModel = "fake/coder";
   async complete(m: Message[], _t: unknown, _model: string | null): Promise<LLMReply> {
     this.seen.push(m);
@@ -69,13 +71,14 @@ class SpyLLM {
   }
 }
 
-async function runWith(dir: string): Promise<SpyLLM> {
-  const cfg = await loadConfig(dir);
+async function runWith(dir: string, cwd?: string): Promise<SpyLLM> {
+  const cfg = await loadConfig(dir, cwd === undefined ? {} : { cwd });
   const orch = new Orchestrator(cfg, { echo: false });
   const spy = new SpyLLM();
   orch.llm = spy as never;
   orch.rebuildRegistry();
-  await orch.run("tarefa qualquer");
+  const state = await orch.run("tarefa qualquer");
+  spy.events = readFileSync(join(state.runDir, "events.jsonl"), "utf8");
   return spy;
 }
 
@@ -120,3 +123,63 @@ test("um diretório chamado CONTEXT.md é ignorado em vez de estourar", async ()
   const spy = await runWith(d);
   expect(spy.text).not.toContain("contexto_do_projeto");
 });
+
+// SPEC-0013 Q37: AGENTS.md hierárquico (raiz → cwd) com teto de 32 KiB e aviso.
+function subdir(root: string, ...parts: string[]): string {
+  const d = join(root, ...parts);
+  mkdirSync(d, { recursive: true });
+  return d;
+}
+
+test("Q37.1: AGENTS.md da raiz ao cwd são concatenados, do mais geral ao mais específico", async () => {
+  const d = projeto({ agents: "regra do .ai" });
+  writeFileSync(join(d, "AGENTS.md"), "regra da raiz");
+  const pkg = subdir(d, "packages");
+  writeFileSync(join(pkg, "AGENTS.md"), "regra do packages");
+  const web = subdir(d, "packages", "web");
+  writeFileSync(join(web, "AGENTS.md"), "regra do web");
+  // diretório intermediário sem AGENTS.md e irmão fora do caminho
+  const outro = subdir(d, "outro");
+  writeFileSync(join(outro, "AGENTS.md"), "regra do irmao");
+  const spy = await runWith(d, join(web, "src", "deep"));
+  const t = spy.text;
+  for (const r of ["regra do .ai", "regra da raiz", "regra do packages", "regra do web"]) {
+    expect(t).toContain(r);
+  }
+  expect(t).not.toContain("regra do irmao");
+  expect(t.indexOf("regra do .ai")).toBeLessThan(t.indexOf("regra da raiz"));
+  expect(t.indexOf("regra da raiz")).toBeLessThan(t.indexOf("regra do packages"));
+  expect(t.indexOf("regra do packages")).toBeLessThan(t.indexOf("regra do web"));
+  expect(spy.events).not.toContain("instructions_truncated");
+}, 15_000);
+
+test("Q37.1: cwd fora do projeto lê só a raiz (não sobe para fora)", async () => {
+  const d = projeto();
+  writeFileSync(join(d, "AGENTS.md"), "regra da raiz");
+  const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
+  writeFileSync(join(fora, "AGENTS.md"), "regra de fora");
+  const spy = await runWith(d, fora);
+  expect(spy.text).toContain("regra da raiz");
+  expect(spy.text).not.toContain("regra de fora");
+}, 15_000);
+
+test("Q37.1: > 32 KiB emite instructions_truncated e corta no teto", async () => {
+  const d = projeto({ agents: "a".repeat(30 * 1024) });
+  writeFileSync(join(d, "AGENTS.md"), `${"b".repeat(8 * 1024)}FIMDARAIZ`);
+  const spy = await runWith(d);
+  const ev = spy.events
+    .split("\n")
+    .filter((l) => l.includes('"kind":"instructions_truncated"'))
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  expect(ev.length).toBe(1);
+  expect(ev[0]?.limit).toBe(32 * 1024);
+  expect(ev[0]?.bytes as number).toBeGreaterThan(32 * 1024);
+  expect(spy.text).not.toContain("FIMDARAIZ");
+  expect(spy.text).toContain("instrucoes_do_projeto");
+}, 15_000);
+
+test("Q37.1: exatamente no teto não emite instructions_truncated", async () => {
+  const d = projeto({ agents: "c".repeat(1024) });
+  const spy = await runWith(d);
+  expect(spy.events).not.toContain("instructions_truncated");
+}, 15_000);

@@ -2,8 +2,8 @@
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { Config } from "../config.ts";
+import { join, relative } from "node:path";
+import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -326,6 +326,48 @@ export class Orchestrator {
     return `<${tag}>\n${body}\n</${tag}>`;
   }
 
+  /** SPEC-0013 Q37: AGENTS.md hierárquico (`cfg.instructionFiles`) concatenado do mais
+   *  geral ao mais específico, com teto de INSTRUCTIONS_MAX_BYTES. O excedente é
+   *  cortado e o corte vira o evento `instructions_truncated` (uma vez por
+   *  combinação de arquivos/tamanho, pois o bloco é remontado a cada fase). */
+  private instructionsDoc(): string | null {
+    const sections: { path: string; body: string }[] = [];
+    for (const path of this.cfg.instructionFiles) {
+      if (!existsSync(path) || !statSync(path).isFile()) continue;
+      const body = readFileSync(path, "utf8").trim();
+      if (body !== "") sections.push({ path, body });
+    }
+    if (sections.length === 0) return null;
+    let text = sections
+      .map((s) =>
+        sections.length === 1
+          ? s.body
+          : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
+      )
+      .join("\n\n");
+    const bytes = Buffer.byteLength(text);
+    if (bytes > INSTRUCTIONS_MAX_BYTES) {
+      const key = `${sections.map((s) => s.path).join("|")}:${bytes}`;
+      if (!this.truncationWarned.has(key)) {
+        this.truncationWarned.add(key);
+        this.log.emit("instructions_truncated", {
+          bytes,
+          limit: INSTRUCTIONS_MAX_BYTES,
+          files: sections.map((s) => relative(this.cfg.projectRoot, s.path)),
+        });
+      }
+      // Corte em bytes; `toString` descarta a sequência UTF-8 partida no fim.
+      const kept = Buffer.from(text)
+        .subarray(0, INSTRUCTIONS_MAX_BYTES)
+        .toString("utf8")
+        .replace(/\uFFFD$/, "");
+      text = `${kept}\n[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes ...]`;
+    }
+    return `<instrucoes_do_projeto>\n${text}\n</instrucoes_do_projeto>`;
+  }
+
+  private readonly truncationWarned = new Set<string>();
+
   // SPEC-0012: carrega `.ai/design.md` (opcional). Só tarefa de UI com contrato sem
   // diagnósticos aplica o corpo; o resto vê no máximo o catálogo.
   private designRun(ui: boolean): DesignRun {
@@ -390,7 +432,7 @@ export class Orchestrator {
     const parts: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
-    const inst = this.optionalDoc(this.cfg.projectInstructions, "instrucoes_do_projeto");
+    const inst = this.instructionsDoc();
     if (inst) parts.push(inst);
     const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
     if (ctx) parts.push(ctx);
