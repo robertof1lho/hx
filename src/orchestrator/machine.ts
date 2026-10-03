@@ -794,7 +794,10 @@ export class Orchestrator {
       `Tarefa original:\n${task}${uiBlock}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
-    const first = trimmed ? (trimmed.split("\n")[0] ?? "").toUpperCase() : "";
+    // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
+    const first = trimmed
+      ? (trimmed.split("\n")[0] ?? "").replace(/[*_#`>\s]/g, "").toUpperCase()
+      : "";
 
     // Revisão que não terminou de forma limpa NÃO reprovou — não concluiu.
     // Os portões determinísticos já passaram: revisão inconclusiva não barra.
