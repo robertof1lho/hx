@@ -161,3 +161,123 @@ test("fallback: não tenta se o erro não for 429", async () => {
   await expect(c.complete([{ role: "user", content: "oi" }])).rejects.toThrow(/HTTP 500/);
   s.stop();
 });
+
+// SPEC-0013 Q07 — 5xx com backoff, retry-after, sem retry em 4xx, espera abortável.
+function statusServer(plan: (number | "ok")[], headers: Record<string, string> = {}) {
+  const seen: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const body = (await req.json()) as { model: string };
+      seen.push(body.model);
+      const step = plan[seen.length - 1] ?? plan[plan.length - 1];
+      if (step === "ok")
+        return Response.json({ choices: [{ message: { content: `ok:${body.model}` } }] });
+      return new Response("indisponível", { status: step, headers });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}/v1`, seen, stop: () => server.stop(true) };
+}
+
+function fakeClock() {
+  const waits: number[] = [];
+  return {
+    waits,
+    sleep: async (ms: number) => {
+      waits.push(ms);
+    },
+  };
+}
+
+test("Q07.1: 503, 503, 200 → completa com 2 eventos llm_retry", async () => {
+  const s = statusServer([503, 503, "ok"]);
+  const clock = fakeClock();
+  const events: { type: string; data: Record<string, unknown> }[] = [];
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "a",
+    sleep: clock.sleep,
+    onEvent: (type, data) => events.push({ type, data }),
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.content).toBe("ok:a");
+  expect(events.filter((e) => e.type === "llm_retry")).toHaveLength(2);
+  expect(events[0]?.data.status).toBe(503);
+});
+
+test("Q07.2: 503 persistente no modelo A leva ao fallback B", async () => {
+  const s = statusServer([503, 503, 503, "ok"]);
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "a",
+    fallbackModels: { a: ["b"] },
+    sleep: fakeClock().sleep,
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(s.seen).toEqual(["a", "a", "a", "b"]);
+  expect(r.model).toBe("b");
+});
+
+test("Q07.3: retry-after e retry-after-ms respeitados, teto 60 s", async () => {
+  const cases: [Record<string, string>, number][] = [
+    [{ "retry-after": "7" }, 7000],
+    [{ "retry-after-ms": "1234" }, 1234],
+    [{ "retry-after": "3600" }, 60_000],
+  ];
+  for (const [headers, expected] of cases) {
+    const s = statusServer([503, "ok"], headers);
+    const clock = fakeClock();
+    const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "a", sleep: clock.sleep });
+    await c.complete([{ role: "user", content: "oi" }]);
+    s.stop();
+    expect(clock.waits).toEqual([expected]);
+  }
+  // sem cabeçalho: backoff exponencial, nunca acima do teto
+  const s = statusServer([503, 503, "ok"]);
+  const clock = fakeClock();
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "a", sleep: clock.sleep });
+  await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(clock.waits).toHaveLength(2);
+  for (const w of clock.waits) expect(w).toBeLessThanOrEqual(60_000);
+  expect(clock.waits[1] ?? 0).toBeGreaterThan((clock.waits[0] ?? 0) * 1.2);
+});
+
+test("Q07.4: 400/401/403/404 fazem exatamente 1 chamada", async () => {
+  for (const status of [400, 401, 403, 404]) {
+    const s = statusServer([status]);
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "a",
+      fallbackModels: { a: ["b"] },
+      sleep: fakeClock().sleep,
+    });
+    const err = await c.complete([{ role: "user", content: "oi" }]).catch((e: unknown) => e);
+    s.stop();
+    expect(s.seen).toEqual(["a"]);
+    expect((err as LLMError).status).toBe(status);
+    if (status === 401 || status === 403) {
+      expect((err as LLMError).message).toMatch(/CLIProxy|HX_PROXY_KEY/);
+    }
+  }
+});
+
+test("Q07.6: abort durante o backoff interrompe a espera", async () => {
+  const s = statusServer([503, "ok"], { "retry-after": "30" });
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "a" });
+  const ctl = new AbortController();
+  const t0 = Date.now();
+  setTimeout(() => ctl.abort(), 100);
+  const err = await c
+    .complete([{ role: "user", content: "oi" }], null, null, null, undefined, ctl.signal)
+    .catch((e: unknown) => e);
+  s.stop();
+  expect(err).toBeInstanceOf(LLMError);
+  expect(Date.now() - t0).toBeLessThan(2000);
+  expect(s.seen).toEqual(["a"]);
+});

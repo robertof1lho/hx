@@ -5,13 +5,12 @@
 import { type GateResult, ValidationReport } from "../validation/gates.ts";
 import { loadDocs } from "../wiki/docs.ts";
 import { checkSpecComplete } from "../wiki/spec-check.ts";
-import { implementWorkflow } from "./implement.ts";
+import { agentOutcome, implementWorkflow, reviewPhase } from "./implement.ts";
 import type { Ctx, PhaseResult, Workflow } from "./types.ts";
 import {
   changedFiles,
   prepareWikiValidation,
   wikiCloseout,
-  wikiReviewNote,
   wikiRunOf,
   withWikiGate,
 } from "./wiki.ts";
@@ -80,9 +79,8 @@ export const specWorkflow: Workflow = {
         const result = await ctx.agent("curator", instruction, {
           extraContext: ctx.state.data.context as string,
         });
-        if (!result.ok && result.reason === "budget_exceeded") {
-          return { ok: false, reason: result.reason, output: result.output };
-        }
+        const outcome = agentOutcome(result); // SPEC-0013 Q01: só `completed` avança
+        if (!outcome.ok) return outcome;
         const before = new Set(ctx.state.data.specsBefore as string[]);
         const created = specIds(root).filter((id) => !before.has(id));
         const target = existing ?? (created.length === 1 ? created[0] : undefined);
@@ -147,39 +145,13 @@ export const specWorkflow: Workflow = {
           extraContext: ctx.state.data.context as string,
           model: (ctx.state.data.model as string | null | undefined) ?? null,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return agentOutcome(result); // SPEC-0013 Q01: só `completed` avança
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
       },
     },
-    REVIEW: {
-      async run(ctx): Promise<PhaseResult> {
-        const reviewer = ctx.state.data.reviewer as
-          | ((
-              originalTask: string,
-              extra?: string,
-            ) => Promise<{ approved: boolean; notes: string }>)
-          | undefined;
-        if (!reviewer) {
-          wikiCloseout(ctx);
-          return { ok: true, reason: "skipped" };
-        }
-        const extra = [REVIEW_GUIDE(ctx.state.data.specTarget as string), wikiReviewNote(ctx)]
-          .filter(Boolean)
-          .join("\n\n");
-        const verdict = await reviewer(task(ctx), extra);
-        if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
-        else wikiCloseout(ctx);
-        return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
-      },
-      next(result) {
-        return result.ok ? "DONE" : "CORRECT_CHECK";
-      },
-    },
+    // Mesma regra de revisão do `implement` (SPEC-0013 Q02), com a orientação de revisar uma spec.
+    REVIEW: reviewPhase((ctx) => REVIEW_GUIDE(ctx.state.data.specTarget as string)),
   },
 };

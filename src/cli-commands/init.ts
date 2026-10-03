@@ -106,6 +106,12 @@ api_key_env = "HX_PROXY_KEY"
 [budget]
 max_usd = 1.0
 
+# Custo = equivalente de API (ADR-0011): o hx traz um catálogo datado de preços
+# que vale por padrão. Modelo fora do catálogo emite cost_unknown e o report
+# marca usdKnown = false. Sobrescreva por modelo (USD por 1M tokens):
+# [prices]
+# "gpt-5.5" = { input = 1.25, output = 10.0, cachedInput = 0.125 }
+
 [observability]
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.
 enabled = false

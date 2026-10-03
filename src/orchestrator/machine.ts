@@ -24,6 +24,7 @@ import { EventLog } from "../kernel/events.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
+import { type PreflightResult, preflight } from "../kernel/preflight.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter } from "../memory/exporter.ts";
@@ -46,11 +47,18 @@ import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
-import { implementWorkflow } from "../workflows/implement.ts";
+import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
 import { specWorkflow } from "../workflows/spec.ts";
-import type { Ctx, RunState as WorkflowRunState, WorkflowSummary } from "../workflows/types.ts";
+import {
+  type Ctx,
+  type FailureClass,
+  type RunState as WorkflowRunState,
+  type WorkflowSummary,
+  failureClassOf,
+  llmFailureClass,
+} from "../workflows/types.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -64,7 +72,13 @@ export interface RunSummary {
   runDir: string;
   /** SPEC-0012 F44: só presente quando há `.ai/design.md` ou a tarefa é de UI. */
   design?: DesignReport;
+  /** SPEC-0013 Q08: presente sempre que `outcome ≠ completed`. */
+  failureClass?: FailureClass;
+  /** SPEC-0013 Q02: status da revisão. */
+  review?: { status: string };
 }
+
+type ReviewVerdict = { approved: boolean; notes: string; status: string };
 
 /** SPEC-0012: estado do contrato de design num run. */
 interface DesignRun {
@@ -454,6 +468,7 @@ export class Orchestrator {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
         checkpoint: (current) => this.checkpointWorkflow(current),
+        preflight: () => this.preflight(),
       });
     } finally {
       untrack();
@@ -530,6 +545,7 @@ export class Orchestrator {
     const result = await runWorkflow(workflow, ctx, {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
+      preflight: () => this.preflight(),
     }).finally(untrack);
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
@@ -542,6 +558,8 @@ export class Orchestrator {
       spend: this.spend.toJSON(),
       runDir: this.runDir,
     };
+    if (result.failureClass) summary.failureClass = result.failureClass;
+    if (result.review) summary.review = result.review;
     if (design.report) summary.design = design.report;
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.writeWorkersReport(state);
@@ -576,8 +594,11 @@ export class Orchestrator {
         if (st.phase === "IMPLEMENT" || st.phase === "CORRECT") {
           const result = await runner.run(main, tools, instruction, { extraContext: context });
           st.history.push({ phase: st.phase, ok: result.ok, reason: result.reason });
-          if (!result.ok && result.reason === "budget_exceeded") {
-            return this.finish(st, "halted_budget", report);
+          // SPEC-0013 Q01: só `completed` avança (mesma regra do workflow implement).
+          const phase = agentOutcome(result);
+          if (!phase.ok) {
+            const outcome = phase.reason === "budget_exceeded" ? "halted_budget" : phase.reason;
+            return this.finish(st, outcome ?? "failed", report);
           }
           st.phase = "VALIDATE";
         } else if (st.phase === "VALIDATE") {
@@ -613,6 +634,10 @@ export class Orchestrator {
           }
         } else if (st.phase === "REVIEW") {
           const verdict = await this.review(task);
+          if (verdict.approved && verdict.status !== "approved") {
+            st.phase = "DONE";
+            return this.finish(st, "completed_unreviewed", report);
+          }
           if (verdict.approved) {
             st.phase = "DONE";
           } else {
@@ -629,7 +654,7 @@ export class Orchestrator {
         }
         if (e instanceof LLMError) {
           this.log.emit("llm_error", { message: e.message });
-          return this.finish(st, "halted_llm_error", report);
+          return this.finish(st, "halted_llm_error", report, llmFailureClass(e.status));
         }
         throw e;
       } finally {
@@ -792,13 +817,10 @@ export class Orchestrator {
     }
   }
 
-  private async review(
-    task: string,
-    design?: DesignRun,
-    extra?: string,
-  ): Promise<{ approved: boolean; notes: string }> {
+  private async review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict> {
     const base = this.profiles.reviewer;
-    if (!base) return { approved: true, notes: "(sem perfil de revisor configurado)" };
+    if (!base)
+      return { approved: true, notes: "(sem perfil de revisor configurado)", status: "skipped" };
     // `||` e não `??`: config.toml traz `reviewer = ""` de propósito (usar o
     // `model:` do próprio perfil, ADR-0013). `??` não cai em string vazia.
     const model = this.cfg.models.reviewer || base.model;
@@ -831,7 +853,10 @@ export class Orchestrator {
       `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
-    const first = trimmed ? (trimmed.split("\n")[0] ?? "").toUpperCase() : "";
+    // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
+    const first = trimmed
+      ? (trimmed.split("\n")[0] ?? "").replace(/[*_#`>\s]/g, "").toUpperCase()
+      : "";
 
     // Revisão que não terminou de forma limpa NÃO reprovou — não concluiu.
     // Os portões determinísticos já passaram: revisão inconclusiva não barra.
@@ -848,12 +873,17 @@ export class Orchestrator {
       return {
         approved: true,
         notes: `(revisão inconclusiva: ${res.reason}; portões determinísticos passaram)`,
+        status: "inconclusive",
       };
     }
     if (!(first.startsWith("APROVADO") || first.startsWith("REPROVADO"))) {
       this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
       if (report) report.review = { checklist: true, approved: null, status: "no_verdict" };
-      return { approved: true, notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)" };
+      return {
+        approved: true,
+        notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)",
+        status: "no_verdict",
+      };
     }
     const approved = first.startsWith("APROVADO");
     if (report) {
@@ -862,7 +892,20 @@ export class Orchestrator {
         : { checklist: true, approved: false, status: "rejected" };
     }
     this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
-    return { approved, notes: res.output };
+    return { approved, notes: res.output, status: approved ? "approved" : "rejected" };
+  }
+
+  /**
+   * SPEC-0013 Q08: preflight do proxy só quando o cliente é o LLMClient real
+   * (testes e integrações com LLM falso não têm proxy a checar).
+   */
+  private async preflight(): Promise<PreflightResult> {
+    if (!(this.llm instanceof LLMClient)) return { ok: true, skipped: true };
+    return preflight({
+      baseUrl: this.cfg.llm.baseUrl,
+      apiKey: process.env[this.cfg.llm.apiKeyEnv] ?? "",
+      apiKeyEnv: this.cfg.llm.apiKeyEnv,
+    });
   }
 
   private checkpointWorkflow(st: WorkflowRunState): void {
@@ -959,7 +1002,12 @@ export class Orchestrator {
     );
   }
 
-  private finish(st: RunState, outcome: string, report?: ValidationReport): RunSummary {
+  private finish(
+    st: RunState,
+    outcome: string,
+    report?: ValidationReport,
+    failureClass?: FailureClass,
+  ): RunSummary {
     const summary: RunSummary = {
       runId: this.runId,
       outcome,
@@ -970,6 +1018,8 @@ export class Orchestrator {
       spend: this.spend.toJSON(),
       runDir: this.runDir,
     };
+    const cls = failureClass ?? failureClassOf(outcome);
+    if (cls) summary.failureClass = cls;
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("run_end", { ...summary });
     return summary;

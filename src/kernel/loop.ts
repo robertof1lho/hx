@@ -1,5 +1,6 @@
 // paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, com hooks, sem compaction)
 // O loop do agente. É UM só: agente principal e sub-agentes usam este código.
+import { createHash } from "node:crypto";
 import {
   AFTER_LLM_REPLY,
   AFTER_TOOL_CALL,
@@ -9,7 +10,7 @@ import {
   HookRegistry,
 } from "../hooks/registry.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import type { ToolRegistry } from "../tools/registry.ts";
+import { type ToolRegistry, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
 import {
   type CompactionConfig,
@@ -290,7 +291,7 @@ export class AgentLoop {
             agent: profile.name,
             iteration: i,
             model,
-            input: messages,
+            ...payloadFields(messages),
             message: error.message,
           });
         }
@@ -339,8 +340,7 @@ export class AgentLoop {
           name: c.name,
           arguments: c.arguments,
         })),
-        input: messages,
-        output: rep.content,
+        ...payloadFields(messages, rep.content),
       });
 
       if (rep.toolCalls.length === 0) {
@@ -409,19 +409,26 @@ export class AgentLoop {
   }
 
   /**
-   * Classifica uma chamada que DE FATO executou (bloqueada por portão não conta).
-   * Escrita (`mutates`) marca `mutated` e zera a sequência de leituras — e
-   * rearma o aviso. `note_append` é neutro: é anotação de processo, não avanço
-   * no código; contar como leitura puniria a disciplina de anotar que o perfil
-   * pede, e zerar deixaria o agente driblar o limite anotando entre leituras.
-   * Qualquer outra ferramenta (mutates falso ou ausente) conta como leitura.
+   * Classifica uma chamada que DE FATO executou (bloqueada por portão não conta)
+   * pelo seu efeito (SPEC-0013 Q03): `write` marca `mutated`, zera a sequência
+   * de leituras e rearma o aviso; `read` conta; `neutral` não faz nada.
+   * `note_append` é neutro: é anotação de processo, não avanço no código;
+   * contar como leitura puniria a disciplina de anotar que o perfil pede, e
+   * zerar deixaria o agente driblar o limite anotando entre leituras.
    */
-  private countExecuted(name: string, tools: ToolRegistry): void {
-    if (tools.get(name)?.mutates) {
+  private countExecuted(
+    name: string,
+    tools: ToolRegistry,
+    args: Record<string, unknown>,
+    result: string,
+  ): void {
+    if (name === NEUTRAL_TOOL) return;
+    const effect = effectOf(tools.get(name), args, result);
+    if (effect === "write") {
       this.mutated = true;
       this.readStreak = 0;
       this.nudged = false;
-    } else if (name !== NEUTRAL_TOOL) {
+    } else if (effect === "read") {
       this.readStreak += 1;
     }
   }
@@ -480,7 +487,6 @@ export class AgentLoop {
         this.spend.bump("toolCalls");
         result = await tools.call(call.name, call.arguments);
       }
-      this.countExecuted(call.name, tools);
       if (typeof finalArgs === "string") {
         try {
           finalArgs = JSON.parse(finalArgs);
@@ -488,6 +494,8 @@ export class AgentLoop {
           finalArgs = {};
         }
       }
+      // efeito sobre o resultado cru, antes de filtros que o anotem
+      this.countExecuted(call.name, tools, asArgs(finalArgs), result);
       result = await this.hooks.runFilterAsync(AFTER_TOOL_CALL, result, {
         agent,
         tool: call.name,
@@ -503,6 +511,32 @@ export class AgentLoop {
       messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: result });
     }
   }
+}
+
+function asArgs(v: unknown): Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * Campos de payload dos eventos `llm_call`/`llm_error` (SPEC-0013 Q09/D4):
+ * por padrão só medidas e hash; o conteúdo vai apenas com `HX_LOG_PAYLOADS=1`
+ * (a redação é do `EventLog`).
+ */
+function payloadFields(messages: Message[], output?: string | null): Record<string, unknown> {
+  const serialized = JSON.stringify(messages);
+  const fields: Record<string, unknown> = {
+    inputMessages: messages.length,
+    inputSha256: createHash("sha256").update(serialized).digest("hex"),
+    inputChars: serialized.length,
+  };
+  if (output !== undefined) fields.outputChars = output?.length ?? 0;
+  if (process.env.HX_LOG_PAYLOADS === "1") {
+    fields.input = messages;
+    if (output !== undefined) fields.output = output;
+  }
+  return fields;
 }
 
 function closePartialTurn(messages: Message[], rep: LLMReply, error: unknown): void {

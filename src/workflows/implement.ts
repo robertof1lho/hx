@@ -1,5 +1,5 @@
-import { childBudget } from "../kernel/budget.ts";
-import type { Workflow } from "./types.ts";
+import type { AgentResult } from "../kernel/loop.ts";
+import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
 import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
 
 const schema = {
@@ -16,6 +16,63 @@ function task(ctx: Parameters<Workflow["phases"][string]["run"]>[0]): string {
   return value;
 }
 
+/**
+ * SPEC-0013 D2/Q01: só `completed` avança de IMPLEMENT/CORRECT. Parar sem concluir
+ * (`max_iterations`, `exploration_limit`) é falta de progresso; `interrupted` é do
+ * usuário; `budget_exceeded` segue como antes. `completed` sem escrita ("já cumpria")
+ * continua indo a VALIDATE — os portões decidem.
+ */
+export function agentOutcome(result: AgentResult): PhaseResult {
+  if (result.ok) return { ok: true, reason: result.reason, output: result.output };
+  const reason =
+    result.reason === "max_iterations" || result.reason === "exploration_limit"
+      ? "halted_no_progress"
+      : result.reason === "interrupted"
+        ? "halted_user"
+        : result.reason;
+  return { ok: false, reason, output: result.output };
+}
+
+const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
+
+type Reviewer = (
+  originalTask: string,
+  extra?: string,
+) => Promise<{ approved: boolean; notes: string; status?: string }>;
+
+/**
+ * Fase REVIEW (compartilhada com o workflow `spec`). `guide` acrescenta orientação ao
+ * revisor; a nota de impacto da wiki (ADR-0020) vai junto, sem chamada extra de LLM.
+ */
+export function reviewPhase(guide?: (ctx: Ctx) => string | undefined): Phase {
+  return {
+    async run(ctx) {
+      const reviewer = ctx.state.data.reviewer as Reviewer | undefined;
+      if (!reviewer) {
+        ctx.state.data.reviewStatus = "skipped";
+        wikiCloseout(ctx);
+        return { ok: true, reason: "skipped" };
+      }
+      const extra = [guide?.(ctx), wikiReviewNote(ctx)].filter(Boolean).join("\n\n");
+      const verdict = await reviewer(task(ctx), extra === "" ? undefined : extra);
+      const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
+      ctx.state.data.reviewStatus = status;
+      if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
+      // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui,
+      // inclusive na revisão inconclusiva, que também conclui a run.
+      if (verdict.approved) wikiCloseout(ctx);
+      // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
+      if (verdict.approved && UNREVIEWED.has(status)) {
+        return { ok: true, reason: status, outcome: "completed_unreviewed" };
+      }
+      return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
+    },
+    next(result) {
+      return result.ok ? "DONE" : "CORRECT_CHECK";
+    },
+  };
+}
+
 export const implementWorkflow: Workflow = {
   name: "implement",
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
@@ -30,11 +87,7 @@ export const implementWorkflow: Workflow = {
         const result = await ctx.agent("main", instruction, {
           extraContext: ctx.state.data.context as string,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return agentOutcome(result);
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
@@ -91,37 +144,13 @@ export const implementWorkflow: Workflow = {
           extraContext: ctx.state.data.context as string,
           model: (ctx.state.data.model as string | null | undefined) ?? null,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return agentOutcome(result);
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
       },
     },
-    REVIEW: {
-      async run(ctx) {
-        const reviewer = ctx.state.data.reviewer as
-          | ((
-              originalTask: string,
-              extra?: string,
-            ) => Promise<{ approved: boolean; notes: string }>)
-          | undefined;
-        if (!reviewer) {
-          wikiCloseout(ctx);
-          return { ok: true, reason: "skipped" };
-        }
-        const verdict = await reviewer(task(ctx), wikiReviewNote(ctx));
-        if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
-        else wikiCloseout(ctx);
-        return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
-      },
-      next(result) {
-        return result.ok ? "DONE" : "CORRECT_CHECK";
-      },
-    },
+    REVIEW: reviewPhase(),
     DONE: {
       async run() {
         return { ok: true, reason: "completed" };

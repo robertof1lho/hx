@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import { HookRegistry } from "../../src/hooks/registry.ts";
-import { Spend } from "../../src/kernel/budget.ts";
+import { BudgetExceeded, Spend } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
+import { LLMError } from "../../src/kernel/llm.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
+import { implementWorkflow } from "../../src/workflows/implement.ts";
 import { createRunState, runWorkflow, validateInput } from "../../src/workflows/runner.ts";
-import type { Ctx, Workflow } from "../../src/workflows/types.ts";
+import type { Ctx, FailureClass, Workflow } from "../../src/workflows/types.ts";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "hx-workflow-"));
@@ -111,4 +113,192 @@ test("runner falha antes de executar quando falta perfil obrigatório", async ()
   await expect(runWorkflow(workflow, ctx, { profiles: {} })).rejects.toThrow(
     "perfil 'main' exigido",
   );
+});
+
+// ---------- SPEC-0013 Q01 · Q02 · Q08 ----------
+
+type AgentReply = Awaited<ReturnType<Ctx["agent"]>>;
+type Verdict = { approved: boolean; notes: string; status?: string };
+const PROFILES = { profiles: { main: {} as never } };
+
+function fakeReport(passed: boolean) {
+  return {
+    passed,
+    summary: () => (passed ? "ok" : "falhou"),
+    feedback: () => "",
+  } as unknown as Awaited<ReturnType<Ctx["gates"]>>;
+}
+
+async function implementCtx(opts: {
+  agent?: () => Promise<AgentReply>;
+  gates?: () => Promise<Awaited<ReturnType<Ctx["gates"]>>>;
+  reviewEnabled?: boolean;
+  reviewer?: () => Promise<Verdict>;
+}) {
+  const { ctx } = await fixture();
+  ctx.state.phase = implementWorkflow.initial;
+  const gatesSeen: number[] = [];
+  const c: Ctx = {
+    ...ctx,
+    agent:
+      opts.agent ?? (async () => ({ ok: true, output: "", iterations: 1, reason: "completed" })),
+    gates:
+      opts.gates ??
+      (async () => {
+        gatesSeen.push(1);
+        return fakeReport(true);
+      }),
+  };
+  c.state.data.reviewEnabled = opts.reviewEnabled ?? false;
+  if (opts.reviewer) c.state.data.reviewer = opts.reviewer;
+  return { ctx: c, gatesSeen };
+}
+
+function events(runDir: string): Record<string, unknown>[] {
+  return readFileSync(join(runDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+}
+
+function reportOf(runDir: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(runDir, "report.json"), "utf8"));
+}
+
+const halted = (reason: string) => async (): Promise<AgentReply> => ({
+  ok: false,
+  output: "",
+  iterations: 3,
+  reason,
+});
+
+test("Q01.1: max_iterations sem escrita encerra com halted_no_progress", async () => {
+  const { ctx, gatesSeen } = await implementCtx({ agent: halted("max_iterations") });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_no_progress");
+  expect(s.failureClass).toBe("agent");
+  expect(gatesSeen).toHaveLength(0);
+});
+
+test("Q01.2: exploration_limit nunca leva a VALIDATE (phase_done IMPLEMENT next=FAIL)", async () => {
+  const { ctx, gatesSeen } = await implementCtx({ agent: halted("exploration_limit") });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_no_progress");
+  expect(gatesSeen).toHaveLength(0);
+  const done = events(ctx.runDir).find((e) => e.kind === "phase_done" && e.phase === "IMPLEMENT");
+  expect(done?.next).toBe("FAIL");
+});
+
+test("Q01.3: completed sem escrita continua chegando a VALIDATE", async () => {
+  const { ctx, gatesSeen } = await implementCtx({});
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(gatesSeen).toHaveLength(1);
+  expect(s.outcome).toBe("completed");
+  expect(s.failureClass).toBeUndefined();
+});
+
+test("Q01.4: interrupted vira halted_user", async () => {
+  const { ctx } = await implementCtx({ agent: halted("interrupted") });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_user");
+  expect(s.failureClass).toBe("user");
+});
+
+test("Q01.6: implement.ts não importa childBudget", () => {
+  const src = readFileSync(join(import.meta.dir, "../../src/workflows/implement.ts"), "utf8");
+  expect(src).not.toContain("childBudget");
+});
+
+test("Q02.3: completed só com review.status approved/skipped ou revisão desligada", async () => {
+  const cases: Array<{
+    reviewEnabled: boolean;
+    reviewer?: () => Promise<Verdict>;
+    outcome: string;
+    status: string;
+  }> = [
+    { reviewEnabled: false, outcome: "completed", status: "disabled" },
+    { reviewEnabled: true, outcome: "completed", status: "skipped" },
+    {
+      reviewEnabled: true,
+      reviewer: async () => ({ approved: true, notes: "", status: "approved" }),
+      outcome: "completed",
+      status: "approved",
+    },
+    {
+      reviewEnabled: true,
+      reviewer: async () => ({ approved: true, notes: "", status: "inconclusive" }),
+      outcome: "completed_unreviewed",
+      status: "inconclusive",
+    },
+    {
+      reviewEnabled: true,
+      reviewer: async () => ({ approved: true, notes: "", status: "no_verdict" }),
+      outcome: "completed_unreviewed",
+      status: "no_verdict",
+    },
+  ];
+  for (const c of cases) {
+    const { ctx } = await implementCtx({ reviewEnabled: c.reviewEnabled, reviewer: c.reviewer });
+    const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+    expect({ outcome: s.outcome, status: s.review?.status }).toEqual({
+      outcome: c.outcome,
+      status: c.status,
+    });
+    if (s.outcome === "completed") expect(["approved", "skipped", "disabled"]).toContain(c.status);
+    expect(reportOf(ctx.runDir).outcome).toBe(c.outcome);
+  }
+});
+
+test("Q08.1: failureClass preenchido para 503, 401, proxy inacessível, exceção de tool e budget", async () => {
+  const cases: Array<{ error: Error; failureClass: FailureClass; rethrows: boolean }> = [
+    { error: new LLMError("HTTP 503 do proxy", 503), failureClass: "provider", rethrows: false },
+    { error: new LLMError("HTTP 401 do proxy", 401), failureClass: "config", rethrows: false },
+    {
+      error: new LLMError("falha de conexão com o proxy: ECONNREFUSED"),
+      failureClass: "provider",
+      rethrows: false,
+    },
+    { error: new Error("tool explodiu"), failureClass: "agent", rethrows: true },
+    { error: new BudgetExceeded("max_usd", 2, 1), failureClass: "budget", rethrows: false },
+  ];
+  for (const c of cases) {
+    const { ctx } = await implementCtx({
+      agent: async () => {
+        throw c.error;
+      },
+    });
+    const run = runWorkflow(implementWorkflow, ctx, PROFILES);
+    if (c.rethrows) await expect(run).rejects.toThrow("tool explodiu");
+    else expect((await run).failureClass).toBe(c.failureClass);
+    expect(reportOf(ctx.runDir).failureClass).toBe(c.failureClass);
+  }
+});
+
+test("Q08.4: exceção de um gate gera report.json com failureClass antes de propagar", async () => {
+  const { ctx } = await implementCtx({
+    gates: async () => {
+      throw new Error("gate quebrou");
+    },
+  });
+  await expect(runWorkflow(implementWorkflow, ctx, PROFILES)).rejects.toThrow("gate quebrou");
+  const r = reportOf(ctx.runDir);
+  expect(r.outcome).toBe("failed_exception");
+  expect(r.failureClass).toBe("agent");
+});
+
+test("Q08: preflight reprovado encerra antes da 1ª fase com failureClass", async () => {
+  let called = 0;
+  const { ctx } = await implementCtx({
+    agent: async () => {
+      called += 1;
+      return { ok: true, output: "", iterations: 1, reason: "completed" };
+    },
+  });
+  const s = await runWorkflow(implementWorkflow, ctx, {
+    ...PROFILES,
+    preflight: async () => ({ ok: false, failureClass: "config", message: "chave rejeitada" }),
+  });
+  expect(s.outcome).toBe("halted_llm_error");
+  expect(s.failureClass).toBe("config");
+  expect(called).toBe(0);
 });

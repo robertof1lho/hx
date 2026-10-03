@@ -3,6 +3,10 @@ export interface Usage {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly costUsd: number;
+  /** Parte de `inputTokens` servida do cache do provedor (`cached_tokens`). */
+  readonly cachedInputTokens?: number;
+  /** `false` quando o modelo não tem preço: `costUsd` 0 não é custo zero. */
+  readonly costKnown?: boolean;
 }
 
 export interface Budget {
@@ -130,6 +134,10 @@ export class Spend {
   escalations = 0;
   subscriptionCalls: Record<string, number> = {};
   usdEquivalent = 0;
+  /** Tokens de entrada servidos do cache (subconjunto de `inputTokens`). */
+  cachedInputTokens = 0;
+  /** Cai para `false` na primeira chamada de modelo sem preço (SPEC-0013 Q06). */
+  usdKnown = true;
   private readonly startedAt = Date.now();
 
   get tokens(): number {
@@ -144,6 +152,8 @@ export class Spend {
     this.usd += u.costUsd;
     this.inputTokens += u.inputTokens;
     this.outputTokens += u.outputTokens;
+    this.cachedInputTokens += u.cachedInputTokens ?? 0;
+    if (u.costKnown === false) this.usdKnown = false;
     this.llmCalls += 1;
   }
 
@@ -199,7 +209,10 @@ export class Spend {
   toJSON(): Record<string, unknown> {
     return {
       usd: Math.round(this.usd * 1e6) / 1e6,
+      usdKnown: this.usdKnown,
       usdEquivalent: Math.round(this.usdEquivalent * 1e6) / 1e6,
+      tokensCached: this.cachedInputTokens,
+      tokensUncached: this.inputTokens - this.cachedInputTokens,
       inputTokens: this.inputTokens,
       outputTokens: this.outputTokens,
       tokens: this.tokens,
