@@ -34,6 +34,14 @@ describe("hx init", () => {
     expect(existsSync(join(testDir, ".hx", "lib", "agents"))).toBe(true);
   });
 
+  it("Q06: template do config diz que o catálogo de preços vale por padrão", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+    const cfg = readFileSync(join(testDir, ".hx", "config.toml"), "utf-8");
+    expect(cfg).toContain("# [prices]");
+    expect(cfg).toMatch(/catálogo/);
+    expect(cfg).toMatch(/equivalente de API/);
+  });
+
   it("cria .hx.lock com versão", async () => {
     await initProject(testDir, { version: "v1.0.0", dry: false });
 
