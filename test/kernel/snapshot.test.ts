@@ -174,3 +174,67 @@ test("R7.6: hx run --revert recusa runId com caminho (../) sem tocar a árvore",
   expect(r.stderr.toString()).toContain("runId inválido");
   expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("mexido\n");
 });
+
+const SECRETS = [
+  ".env",
+  ".env.local",
+  "sub/.env",
+  "certs/server.pem",
+  "tls.key",
+  "id_ed25519",
+  ".npmrc",
+  ".netrc",
+  ".ssh/config",
+  ".aws/credentials",
+  ".kube/config",
+];
+
+function shadowGit(d: string, shadow: string, ...args: string[]): string {
+  const r = Bun.spawnSync(["git", "--git-dir", shadow, "--work-tree", d, ...args], {
+    cwd: d,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString();
+}
+
+test("S3.3: segredos não ignorados pelo .gitignore ficam fora do git sombra; revert os preserva", () => {
+  const d = repo();
+  for (const s of SECRETS) {
+    mkdirSync(join(d, s, ".."), { recursive: true });
+    writeFileSync(join(d, s), `SEGREDO=${s}\n`);
+  }
+  writeFileSync(join(d, ".env.example"), "TOKEN=\n"); // modelo sem valor: entra
+  writeFileSync(join(d, "id_ed25519.pub"), "ssh-ed25519 AAAA\n"); // chave pública: entra
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  // o run mexe num segredo, cria outro e edita um arquivo comum
+  writeFileSync(join(d, ".env"), "SEGREDO=trocado-pelo-run\n");
+  writeFileSync(join(d, ".env.prod"), "SEGREDO=novo\n");
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n");
+  sealSnapshot(d, shadow);
+  for (const rev of ["HEAD", "refs/hx/final"]) {
+    const tree = shadowGit(d, shadow, "ls-tree", "-r", "--name-only", rev).split("\n");
+    for (const s of [...SECRETS, ".env.prod"]) expect(tree).not.toContain(s);
+    expect(tree).toContain(".env.example");
+    expect(tree).toContain("id_ed25519.pub");
+    expect(tree).toContain("a.txt");
+  }
+  // nem como objeto solto: o conteúdo do segredo nunca é gravado no repositório sombra
+  const objects = shadowGit(d, shadow, "cat-file", "--batch-all-objects", "--batch-check");
+  for (const s of [...SECRETS, ".env.prod"]) {
+    const sha = shadowGit(d, shadow, "hash-object", join(d, s)).trim();
+    expect(objects).not.toContain(sha);
+  }
+  const plan = revertSnapshot(d, shadow);
+  expect(plan).toEqual({ reverted: ["a.txt"], conflicts: [] });
+  expect(readFileSync(join(d, ".env"), "utf8")).toBe("SEGREDO=trocado-pelo-run\n");
+  expect(readFileSync(join(d, ".env.prod"), "utf8")).toBe("SEGREDO=novo\n");
+  expect(readFileSync(join(d, ".ssh", "config"), "utf8")).toBe("SEGREDO=.ssh/config\n");
+  // revert não grava o segredo (estado atual) no objeto sombra
+  const after = shadowGit(d, shadow, "cat-file", "--batch-all-objects", "--batch-check");
+  for (const s of [".env", ".env.prod"]) {
+    expect(after).not.toContain(shadowGit(d, shadow, "hash-object", join(d, s)).trim());
+  }
+});

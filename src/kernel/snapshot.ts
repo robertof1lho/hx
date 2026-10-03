@@ -5,8 +5,12 @@
 // `refs/hx/final`; o revert desfaz só os caminhos que o run mudou (snapshot → selo)
 // e cujo estado atual ainda é o deixado pelo run. Trabalho do usuário feito depois
 // do run é preservado e listado como conflito.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+// Segredos de arquivo (política de `operations/secrets.ts`) nunca entram no sombra —
+// nem como objeto solto —, mesmo que o `.gitignore` do projeto não os ignore; por isso o
+// revert também nunca os apaga nem altera.
+import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { isSecretPath } from "../operations/secrets.ts";
 
 /** Pasta do repositório sombra dentro do diretório do run. */
 export const SNAPSHOT_DIR = "snapshot.git";
@@ -16,7 +20,7 @@ export interface Snapshot {
   gitDir: string;
 }
 
-function shadowGit(root: string, gitDir: string, args: string[]): string {
+function shadowGit(root: string, gitDir: string, args: string[], input?: string): string {
   // ambiente limpo de GIT_*: um hook/terminal com GIT_DIR exportado não pode
   // redirecionar a operação para o repositório do usuário.
   const env: Record<string, string> = {};
@@ -36,12 +40,56 @@ function shadowGit(root: string, gitDir: string, args: string[]): string {
       "core.autocrlf=false",
       ...args,
     ],
-    { cwd: root, env, stdout: "pipe", stderr: "pipe" },
+    {
+      cwd: root,
+      env,
+      stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+      stdout: "pipe",
+      stderr: "pipe",
+    },
   );
   if (r.exitCode !== 0) {
     throw new Error(`snapshot: git ${args[0]} falhou: ${r.stderr.toString().trim()}`);
   }
   return r.stdout.toString();
+}
+
+/**
+ * `git add -A` sem segredos: lista o que mudou contra o índice sombra (modificados,
+ * apagados e novos não ignorados), descarta os caminhos de segredo e só então grava no
+ * índice. Filtrar ANTES do `add` é o que impede o blob do segredo de chegar ao objeto.
+ */
+function stageTree(root: string, gitDir: string): void {
+  const out = shadowGit(root, gitDir, [
+    "ls-files",
+    "-z",
+    "--modified",
+    "--deleted",
+    "--others",
+    "--exclude-standard",
+  ]);
+  const add = new Set<string>();
+  const remove = new Set<string>();
+  for (const raw of out.split("\0")) {
+    // repositório aninhado aparece como `dir/`: entra como gitlink, como no `add -A`
+    const path = raw.endsWith("/") ? raw.slice(0, -1) : raw;
+    if (!path || isSecretPath(path)) continue;
+    // apagado, ou arquivo que virou diretório comum: sai do índice (os arquivos de dentro
+    // chegam como `--others`); o resto é gravado, com `--replace` para diretório→arquivo
+    let gone: boolean;
+    try {
+      const st = lstatSync(join(root, path));
+      gone = st.isDirectory() && !existsSync(join(root, path, ".git"));
+    } catch {
+      gone = true;
+    }
+    (gone ? remove : add).add(path);
+  }
+  const feed = (set: Set<string>) => `${[...set].join("\0")}\0`;
+  if (remove.size)
+    shadowGit(root, gitDir, ["update-index", "--force-remove", "-z", "--stdin"], feed(remove));
+  if (add.size)
+    shadowGit(root, gitDir, ["update-index", "--add", "--replace", "-z", "--stdin"], feed(add));
 }
 
 /** Tira o snapshot da árvore de `root` em `gitDir` (criado se preciso). */
@@ -52,7 +100,7 @@ export function takeSnapshot(root: string, gitDir: string): Snapshot {
   const self = relative(root, gitDir).split("\\").join("/");
   mkdirSync(join(gitDir, "info"), { recursive: true });
   writeFileSync(join(gitDir, "info", "exclude"), `/${self}/\n/.ai/runs/\n/.hx/runs/\n`, "utf8");
-  shadowGit(root, gitDir, ["add", "-A"]);
+  stageTree(root, gitDir);
   shadowGit(root, gitDir, ["commit", "-q", "--allow-empty", "--no-verify", "-m", "hx snapshot"]);
   const commit = shadowGit(root, gitDir, ["rev-parse", "HEAD"]).trim();
   return { commit, gitDir };
@@ -66,7 +114,7 @@ export const FINAL_REF = "refs/hx/final";
  * `refs/hx/final`. O revert só desfaz o que o run mudou (snapshot → selo).
  */
 export function sealSnapshot(root: string, gitDir: string): string {
-  shadowGit(root, gitDir, ["add", "-A"]);
+  stageTree(root, gitDir);
   const tree = shadowGit(root, gitDir, ["write-tree"]).trim();
   const commit = shadowGit(root, gitDir, [
     "commit-tree",
@@ -143,7 +191,7 @@ export function revertSnapshot(
     runChanges.push({ status: fields[i] ?? "", path: fields[i + 1] ?? "" });
   }
   // estado atual da árvore no índice sombra
-  shadowGit(root, gitDir, ["add", "-A"]);
+  stageTree(root, gitDir);
   let plan: RevertPlan;
   try {
     const fromStart = changedSince(root, gitDir, "HEAD");
