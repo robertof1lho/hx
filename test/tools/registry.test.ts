@@ -1,6 +1,6 @@
 // paridade: reference/tests/test_tools.py
 import { expect, test } from "bun:test";
-import { type Tool, ToolRegistry } from "../../src/tools/registry.ts";
+import { type Tool, ToolRegistry, isMutating } from "../../src/tools/registry.ts";
 
 const echo: Tool = {
   name: "echo",
@@ -69,4 +69,15 @@ test("schemas e names sao ordenados", () => {
   r.add({ ...echo, name: "a" });
   expect(r.names()).toEqual(["a", "z"]);
   expect(r.schemas().map((s) => s.function.name)).toEqual(["a", "z"]);
+});
+
+test("Q28.2 tool sem mutates declarado é tratada como mutante para permissão", () => {
+  const base = { description: "d", parameters: {}, fn: () => "ok" };
+  const semDecl: Tool = { name: "x", ...base };
+  const leitura: Tool = { name: "r", ...base, mutates: false };
+  const escrita: Tool = { name: "w", ...base, mutates: true };
+  expect(isMutating(semDecl)).toBe(true);
+  expect(isMutating(leitura)).toBe(false);
+  expect(isMutating(escrita)).toBe(true);
+  expect(new ToolRegistry([semDecl, leitura, escrita]).mutating()).toEqual(["w", "x"]);
 });

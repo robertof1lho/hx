@@ -2,7 +2,7 @@
 // Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
@@ -131,6 +131,10 @@ export interface Config {
   skillsDirs: string[];
   runsDir: string;
   projectInstructions: string;
+  /** SPEC-0013 Q37: AGENTS.md em ordem geral → específico: `.ai/AGENTS.md`, depois
+   *  o `AGENTS.md` de cada diretório da raiz do projeto até o cwd (inclusive).
+   *  Candidatos: a existência é checada na leitura. */
+  instructionFiles: string[];
   /** Vocabulário/domínio do projeto (`.ai/CONTEXT.md`), mantido pela skill
    *  `modelo-de-dominio`. Opcional: ausente é o caso normal. */
   projectContext: string;
@@ -139,6 +143,8 @@ export interface Config {
   hooksDir: string;
   workflowsEnabled: boolean;
   workflowsDir: string;
+  /** SPEC-0013 Q10: `[skills].strict_eager` — eager skill ausente aborta o run antes do LLM. */
+  strictEager: boolean;
   mcp: {
     maxSessionUsd: number;
     maxSessionTokens: number;
@@ -197,6 +203,7 @@ interface RawConfig {
   };
   hooks?: { enabled?: boolean };
   workflows?: { enabled?: boolean };
+  skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
     max_session_tokens?: number;
@@ -300,6 +307,25 @@ function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
   return out;
 }
 
+/** SPEC-0013 Q37: teto, em bytes, das instruções concatenadas. Acima dele o
+ *  excedente é cortado COM o evento `instructions_truncated` (nunca em silêncio). */
+export const INSTRUCTIONS_MAX_BYTES = 32 * 1024;
+
+/** Candidatos a instruções de projeto: `.ai/AGENTS.md` e `AGENTS.md` da raiz até
+ *  o `cwd`. Um `cwd` fora da raiz não sobe para fora dela: vale só a raiz. */
+export function instructionFileCandidates(root: string, cwd: string): string[] {
+  const files = [join(root, ".ai/AGENTS.md"), join(root, "AGENTS.md")];
+  const rel = relative(root, resolve(cwd));
+  if (rel !== "" && !rel.startsWith("..") && resolve(root, rel) === resolve(cwd)) {
+    let dir = root;
+    for (const part of rel.split(/[\\/]/)) {
+      dir = join(dir, part);
+      files.push(join(dir, "AGENTS.md"));
+    }
+  }
+  return files;
+}
+
 /**
  * Carrega a config efetiva: `~/.hx/config.toml` (usuário) sob
  * `<root>/config.toml` (projeto), com o projeto vencendo chave a chave.
@@ -308,7 +334,7 @@ function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
  * preços, endpoint do proxy). O do projeto guarda o que pertence ao repo e é
  * versionado (gates, orçamento, backend de operações).
  */
-export async function loadConfig(root = "."): Promise<Config> {
+export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promise<Config> {
   const abs = resolve(root);
   const home = globalConfigDir();
   const globalSkills = join(home, "skills");
@@ -380,6 +406,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     skillsDirs: [join(abs, ".hx/lib/skills"), globalSkills, join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
+    instructionFiles: instructionFileCandidates(abs, opts.cwd ?? process.cwd()),
     projectContext: join(abs, ".ai/CONTEXT.md"),
     operations: {
       backend: (raw.operations?.backend ?? "local") as OperationsConfig["backend"],
@@ -393,6 +420,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     hooksDir: join(abs, ".ai/hooks"),
     workflowsEnabled: raw.workflows?.enabled ?? true,
     workflowsDir: join(abs, ".ai/workflows"),
+    strictEager: raw.skills?.strict_eager ?? false,
     mcp: {
       maxSessionUsd: raw.mcp?.max_session_usd ?? DEFAULT_MCP.maxSessionUsd,
       maxSessionTokens: raw.mcp?.max_session_tokens ?? DEFAULT_MCP.maxSessionTokens,

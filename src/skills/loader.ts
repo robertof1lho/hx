@@ -109,3 +109,15 @@ export function skillTools(
     },
   ];
 }
+
+/** SPEC-0013 Q10: pares perfil→skill eager que não existem no catálogo carregado. */
+export function missingEagerSkills(
+  profiles: Record<string, { name: string; eagerSkills: string[] }>,
+  skills: Record<string, Skill>,
+): { agent: string; skill: string }[] {
+  const out: { agent: string; skill: string }[] = [];
+  for (const p of Object.values(profiles).sort((a, b) => a.name.localeCompare(b.name))) {
+    for (const skill of p.eagerSkills) if (!skills[skill]) out.push({ agent: p.name, skill });
+  }
+  return out;
+}

@@ -2,8 +2,8 @@
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { Config } from "../config.ts";
+import { join, relative } from "node:path";
+import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -26,12 +26,19 @@ import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
 import { type PreflightResult, preflight } from "../kernel/preflight.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
+import { SNAPSHOT_DIR, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
-import { type Skill, catalog, loadSkills, skillTools } from "../skills/loader.ts";
+import {
+  type Skill,
+  catalog,
+  loadSkills,
+  missingEagerSkills,
+  skillTools,
+} from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -49,16 +56,24 @@ import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
-import { createRunState, runWorkflow } from "../workflows/runner.ts";
+import {
+  createRunState,
+  loadResumeState,
+  resumeHandoff,
+  runWorkflow,
+  seedSpend,
+} from "../workflows/runner.ts";
 import { specWorkflow } from "../workflows/spec.ts";
 import {
   type Ctx,
   type FailureClass,
+  type Workflow,
   type RunState as WorkflowRunState,
   type WorkflowSummary,
   failureClassOf,
   llmFailureClass,
 } from "../workflows/types.ts";
+import { diffBlock } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -76,6 +91,10 @@ export interface RunSummary {
   failureClass?: FailureClass;
   /** SPEC-0013 Q02: status da revisão. */
   review?: { status: string };
+  /** SPEC-0013 Q24: run de origem quando este é uma retomada. */
+  resumedFrom?: string;
+  /** SPEC-0013 Q28: avisos do run (ex.: `yolo`). */
+  warnings?: string[];
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -115,6 +134,9 @@ export class Orchestrator {
   readonly spend: Spend;
   readonly budget: Budget;
   readonly yolo: boolean;
+  /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
+  readonly warnings: string[];
+  private resumedFrom?: string;
   readonly hooks: HookRegistry;
   llm: AgentLike;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
@@ -150,6 +172,7 @@ export class Orchestrator {
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
+    this.warnings = this.yolo ? ["yolo"] : [];
     this.hooks = opts.hooks ?? new HookRegistry();
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
@@ -207,20 +230,28 @@ export class Orchestrator {
     const blocks: string[] = [];
     for (const name of profile.eagerSkills) {
       const skill = this.skills[name];
-      if (!skill) {
-        this.log.emit("eager_skill_missing", { agent: profile.name, skill: name });
-        continue;
-      }
+      if (!skill) continue; // SPEC-0013 Q10: avisado uma vez por run em eagerPreflight()
       blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
     }
     if (!blocks.length) return profile;
     return { ...profile, systemPrompt: `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` };
   }
 
+  /**
+   * SPEC-0013 Q10: eager skills ausentes viram UM evento por run, antes da primeira
+   * fase. Devolve true quando `[skills].strict_eager` manda abortar.
+   */
+  private eagerPreflight(): boolean {
+    const missing = missingEagerSkills(this.profiles, this.skills);
+    if (!missing.length) return false;
+    this.log.emit("eager_skill_missing", { missing, strict: this.cfg.strictEager });
+    return this.cfg.strictEager;
+  }
+
   runnerFor(
     profile: AgentProfile,
     depth = 0,
-    opts: { fraction?: number; budget?: Budget } = {},
+    opts: { fraction?: number; budget?: Budget; deadline?: number } = {},
   ): Runner {
     const budget =
       opts.budget ??
@@ -237,6 +268,8 @@ export class Orchestrator {
       depth,
       hooks: this.hooks,
       compaction: this.cfg.compaction,
+      // SPEC-0013 Q20.3: filho de delegate/spawn_team herda o prazo do pai.
+      ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
     });
   }
 
@@ -266,7 +299,7 @@ export class Orchestrator {
       profiles: this.profiles,
       toolRegistry: reg,
       skillsTools: this.skillsToolsList,
-      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
+      runnerFactory: (p, d, frac, deadline) => this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
     })) {
       reg.add(t);
@@ -279,7 +312,8 @@ export class Orchestrator {
       profiles: this.profiles,
       toolRegistry: reg,
       skillsTools: this.skillsToolsList,
-      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
+      runnerFactory: (p, d, frac, _span, deadline) =>
+        this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
     })) {
       reg.add(t);
@@ -295,6 +329,48 @@ export class Orchestrator {
     if (body === "") return null; // arquivo vazio: tag oca só gasta token
     return `<${tag}>\n${body}\n</${tag}>`;
   }
+
+  /** SPEC-0013 Q37: AGENTS.md hierárquico (`cfg.instructionFiles`) concatenado do mais
+   *  geral ao mais específico, com teto de INSTRUCTIONS_MAX_BYTES. O excedente é
+   *  cortado e o corte vira o evento `instructions_truncated` (uma vez por
+   *  combinação de arquivos/tamanho, pois o bloco é remontado a cada fase). */
+  private instructionsDoc(): string | null {
+    const sections: { path: string; body: string }[] = [];
+    for (const path of this.cfg.instructionFiles) {
+      if (!existsSync(path) || !statSync(path).isFile()) continue;
+      const body = readFileSync(path, "utf8").trim();
+      if (body !== "") sections.push({ path, body });
+    }
+    if (sections.length === 0) return null;
+    let text = sections
+      .map((s) =>
+        sections.length === 1
+          ? s.body
+          : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
+      )
+      .join("\n\n");
+    const bytes = Buffer.byteLength(text);
+    if (bytes > INSTRUCTIONS_MAX_BYTES) {
+      const key = `${sections.map((s) => s.path).join("|")}:${bytes}`;
+      if (!this.truncationWarned.has(key)) {
+        this.truncationWarned.add(key);
+        this.log.emit("instructions_truncated", {
+          bytes,
+          limit: INSTRUCTIONS_MAX_BYTES,
+          files: sections.map((s) => relative(this.cfg.projectRoot, s.path)),
+        });
+      }
+      // Corte em bytes; `toString` descarta a sequência UTF-8 partida no fim.
+      const kept = Buffer.from(text)
+        .subarray(0, INSTRUCTIONS_MAX_BYTES)
+        .toString("utf8")
+        .replace(/\uFFFD$/, "");
+      text = `${kept}\n[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes ...]`;
+    }
+    return `<instrucoes_do_projeto>\n${text}\n</instrucoes_do_projeto>`;
+  }
+
+  private readonly truncationWarned = new Set<string>();
 
   // SPEC-0012: carrega `.ai/design.md` (opcional). Só tarefa de UI com contrato sem
   // diagnósticos aplica o corpo; o resto vê no máximo o catálogo.
@@ -360,7 +436,7 @@ export class Orchestrator {
     const parts: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
-    const inst = this.optionalDoc(this.cfg.projectInstructions, "instrucoes_do_projeto");
+    const inst = this.instructionsDoc();
     if (inst) parts.push(inst);
     const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
     if (ctx) parts.push(ctx);
@@ -486,8 +562,82 @@ export class Orchestrator {
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    if (this.eagerPreflight()) {
+      const st: RunState = {
+        runId: this.runId,
+        task,
+        phase: "IMPLEMENT",
+        correctionLoops: 0,
+        escalations: 0,
+        history: [],
+      };
+      return this.finish(st, "halted_config", undefined, "config");
+    }
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     const state = createRunState(this.runId, workflow.initial);
+    return this.execute(workflow, state, task, opts);
+  }
+
+  /**
+   * SPEC-0013 Q24: `hx resume <runId>` — reabre o run interrompido no início da fase
+   * gravada, num run novo (runId próprio), com handoff e spend somado. Recusa run
+   * concluído. Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
+   */
+  async resume(originRunId: string): Promise<RunSummary> {
+    const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
+    const meta = saved.state.data.resume as
+      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown }
+      | undefined;
+    if (!meta || typeof meta.task !== "string")
+      throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
+    const opts = {
+      ui: meta.ui === true,
+      ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
+      ...(typeof meta.workflow === "string" ? { workflow: meta.workflow } : {}),
+    };
+    await this.validateWorkerPolicy();
+    this.log.emit("run_start", {
+      runId: this.runId,
+      task: meta.task,
+      budget: { ...this.budget },
+      resumedFrom: originRunId,
+    });
+    const workflow = this.workflows.get(opts.workflow ?? "implement");
+    seedSpend(this.spend, saved.spend);
+    const state: WorkflowRunState = { ...saved.state, runId: this.runId };
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const handoff = await resumeHandoff(
+      async (cmd) => {
+        const r = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+      originRunId,
+      state.phase,
+    );
+    this.log.emit("workflow_resume", {
+      runId: this.runId,
+      resumedFrom: originRunId,
+      phase: state.phase,
+    });
+    return this.execute(workflow, state, meta.task, opts, { from: originRunId, handoff });
+  }
+
+  private async execute(
+    workflow: Workflow,
+    state: WorkflowRunState,
+    task: string,
+    opts: { ui?: boolean; spec?: string; workflow?: string },
+    resume?: { from: string; handoff: string },
+  ): Promise<RunSummary> {
+    state.data.resume = {
+      task,
+      ui: opts.ui === true,
+      ...(opts.spec ? { spec: opts.spec } : {}),
+      ...(opts.workflow ? { workflow: opts.workflow } : {}),
+    };
+    if (resume) this.resumedFrom = resume.from;
+    // SPEC-0013 Q25: snapshot sombra antes de qualquer mutação do run.
+    this.takeSnapshot();
     const design = this.designRun(opts.ui === true);
     this.startWiki(state, opts.spec, workflow.closesSpec === true);
     state.data.context = this.contextBlock(design, task, opts.spec);
@@ -550,6 +700,8 @@ export class Orchestrator {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
       preflight: () => this.preflight(),
+      ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
+      ...(this.warnings.length ? { warnings: this.warnings } : {}),
     }).finally(untrack);
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
@@ -565,6 +717,7 @@ export class Orchestrator {
     if (result.failureClass) summary.failureClass = result.failureClass;
     if (result.review) summary.review = result.review;
     if (design.report) summary.design = design.report;
+    this.decorate(summary);
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.writeWorkersReport(state);
     this.log.emit("run_end", { ...summary });
@@ -685,6 +838,7 @@ export class Orchestrator {
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
     });
+    if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
 
     // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
@@ -750,6 +904,7 @@ export class Orchestrator {
           depth: 0,
           hooks: this.hooks,
           cancel,
+          signal: cancel.signal,
           onChunk,
           steering,
           compaction: this.cfg.compaction,
@@ -851,10 +1006,15 @@ export class Orchestrator {
       }
     }
     const uiBlock = ui ? `\n\n${designContext(ui)}\n\n${uiReviewChecklist()}` : "";
+    // SPEC-0013 Q23: diff e --stat calculados via Operations e injetados (com teto);
+    // sem isso o revisor gastava > 20 `run_command` procurando o diff.
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const diff = await diffBlock((cmd) => ops.run(cmd, this.cfg.operations.timeout));
+    const diffPart = diff ? `\n\n${diff}` : "";
     const res = await child.run(
       profile,
       subset,
-      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
+      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}${diffPart}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
     // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
@@ -915,7 +1075,15 @@ export class Orchestrator {
   private checkpointWorkflow(st: WorkflowRunState): void {
     writeFileSync(
       join(this.runDir, "state.json"),
-      JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
+      JSON.stringify(
+        {
+          ...st,
+          ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
+          spend: this.spend.toJSON(),
+        },
+        null,
+        2,
+      ),
       "utf8",
     );
   }
@@ -1024,8 +1192,30 @@ export class Orchestrator {
     };
     const cls = failureClass ?? failureClassOf(outcome);
     if (cls) summary.failureClass = cls;
+    this.decorate(summary);
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("run_end", { ...summary });
     return summary;
+  }
+
+  /** SPEC-0013 Q24/Q28: origem da retomada e avisos no report. */
+  private decorate(summary: RunSummary): void {
+    if (this.resumedFrom) summary.resumedFrom = this.resumedFrom;
+    if (this.warnings.length) summary.warnings = [...this.warnings];
+  }
+
+  /**
+   * SPEC-0013 Q25: snapshot com `--git-dir` separado em `<runDir>/snapshot.git`.
+   * Só com ops no mesmo sistema de arquivos; falha vira evento, não aborta o run.
+   */
+  private takeSnapshot(): void {
+    const backend = this.cfg.operations.backend;
+    if (backend !== "local" && backend !== "jail") return;
+    try {
+      const snap = takeSnapshot(this.cfg.projectRoot, join(this.runDir, SNAPSHOT_DIR));
+      this.log.emit("snapshot", { commit: snap.commit });
+    } catch (e) {
+      this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
+    }
   }
 }

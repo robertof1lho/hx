@@ -289,3 +289,46 @@ test("escalonamento de modelo: 1x, zera o contador, depois halted_max_correction
   expect(s.escalations).toBe(1);
   expect(fake.modelsUsed).toContain("fake/strong");
 });
+
+// SPEC-0013 Q10: eager skills ausentes avisam uma vez; strict_eager aborta antes do LLM.
+function projetoEager(strict: boolean): string {
+  const dir = projeto({ gateCmd: "true" });
+  writeFileSync(
+    join(dir, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\ntools: write_file, read_file\neager_skills: inexistente\n---\nprompt de main\n",
+  );
+  if (strict) {
+    const cfg = readFileSync(join(dir, "config.toml"), "utf8");
+    writeFileSync(join(dir, "config.toml"), `${cfg}[skills]\nstrict_eager = true\n`);
+  }
+  return dir;
+}
+
+test("Q10.2: eager_skill_missing sai uma vez por run, antes da primeira fase", async () => {
+  const dir = projetoEager(false);
+  const fake = new FakeLLM([
+    reply({ content: "implementei" }),
+    reply({ content: "APROVADO\nok" }),
+    reply({ content: "APROVADO\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  const kinds = readFileSync(join(s.runDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => String((JSON.parse(l) as { kind: unknown }).kind));
+  expect(kinds.filter((k) => k === "eager_skill_missing")).toHaveLength(1);
+  expect(kinds.indexOf("phase_done")).toBeGreaterThan(-1);
+  expect(kinds.indexOf("eager_skill_missing")).toBeLessThan(kinds.indexOf("workflow_start"));
+});
+
+test("Q10.3: strict_eager = true aborta com failureClass config e 0 chamadas de LLM", async () => {
+  const dir = projetoEager(true);
+  const fake = new FakeLLM([reply({ content: "nunca" })]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  expect(s.failureClass).toBe("config");
+  expect(s.outcome).not.toBe("completed");
+  expect(fake.modelsUsed).toHaveLength(0);
+  expect(existsSync(join(s.runDir, "report.json"))).toBe(true);
+});

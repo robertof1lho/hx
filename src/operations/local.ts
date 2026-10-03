@@ -9,6 +9,8 @@ export interface RunResult {
   stdout: string;
   stderr: string;
   timedOut: boolean;
+  /** SPEC-0013 Q20: o sinal do chamador abortou o comando (grupo morto). */
+  aborted?: boolean;
 }
 
 // Least-common-denominator: só as operações que as ferramentas de fato precisam.
@@ -19,7 +21,7 @@ export interface Operations {
   exists(path: string): boolean;
   isDir(path: string): boolean;
   listEntries(path: string): [string, boolean][];
-  run(cmd: string, timeoutS: number): Promise<RunResult>;
+  run(cmd: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult>;
 }
 
 // Comandos de search.ts e dos portões são POSIX (find, grep -E, test, pipes).
@@ -37,7 +39,68 @@ export function killGroup(proc: {
   }
 }
 
-export async function runShell(cmd: string, cwd: string, timeoutS: number): Promise<RunResult> {
+/** Resultado de um comando abortado antes de/ durante a execução (Q20). */
+export function abortedResult(stdout = "", stderr = ""): RunResult {
+  return {
+    exitCode: -1,
+    stdout,
+    stderr: stderr || "abortado pelo chamador",
+    timedOut: false,
+    aborted: true,
+  };
+}
+
+/**
+ * Espera um processo já criado com teto de tempo e sinal (SPEC-0013 Q05/Q20):
+ * estourar o timeout ou abortar o sinal chama `kill` (o grupo, no local).
+ */
+export async function awaitProc(
+  proc: {
+    stdout: ReadableStream<Uint8Array>;
+    stderr: ReadableStream<Uint8Array>;
+    exited: Promise<number>;
+  },
+  timeoutS: number,
+  kill: () => void,
+  signal?: AbortSignal,
+): Promise<RunResult> {
+  let timedOut = false;
+  let aborted = false;
+  const t = setTimeout(() => {
+    timedOut = true;
+    kill();
+  }, timeoutS * 1000);
+  const onAbort = () => {
+    aborted = true;
+    kill();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    if (aborted) return abortedResult(stdout, stderr);
+    return {
+      exitCode,
+      stdout,
+      stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
+      timedOut,
+    };
+  } finally {
+    clearTimeout(t);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+export async function runShell(
+  cmd: string,
+  cwd: string,
+  timeoutS: number,
+  signal?: AbortSignal,
+): Promise<RunResult> {
+  if (signal?.aborted) return abortedResult();
   const shell = Bun.which("bash") ?? Bun.which("sh");
   const argv = shell ? [shell, "-c", cmd] : ["cmd", "/c", cmd];
   const proc = Bun.spawn(argv, {
@@ -47,23 +110,7 @@ export async function runShell(cmd: string, cwd: string, timeoutS: number): Prom
     env: process.env,
     detached: true,
   });
-  let timedOut = false;
-  const t = setTimeout(() => {
-    timedOut = true;
-    killGroup(proc);
-  }, timeoutS * 1000);
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  clearTimeout(t);
-  return {
-    exitCode,
-    stdout,
-    stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
-    timedOut,
-  };
+  return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
 }
 
 export class LocalOperations {
@@ -98,7 +145,7 @@ export class LocalOperations {
     return readdirSync(path, { withFileTypes: true }).map((e) => [e.name, e.isDirectory()]);
   }
 
-  run(cmd: string, timeoutS: number): Promise<RunResult> {
-    return runShell(cmd, this.root, timeoutS);
+  run(cmd: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {
+    return runShell(cmd, this.root, timeoutS, signal);
   }
 }

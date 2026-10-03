@@ -1,23 +1,6 @@
 {
   "name": "hx",
   "version": "0.1.0",
-  "type": "module",
-  "private": true,
-  "bin": {
-    "hx": "src/cli.ts"
-  },
-  "scripts": {
-    "check": "bun test && tsc --noEmit && biome check src test && bun src/cli.ts wiki lint",
-    "wiki": "bun src/cli.ts wiki",
-    "lint": "biome check src test",
-    "fmt": "biome format --write src test",
-    "build": "bun build:bundle && bun build:sign",
-    "build:bundle": "bun scripts/build.mjs",
-    "build:dev": "bun build --target=bun --outdir=dist --root=src src/cli.ts",
-    "build:prod": "bun build --minify --target=bun --outdir=dist --root=src src/cli.ts",
-    "build:sign": "node scripts/sign.mjs",
-    "ci:build-matrix": "node scripts/ci-build-matrix.mjs"
-  },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
     "@types/bun": "^1.4.0",
@@ -32,7 +15,21 @@
     "ink": "^5.0.1",
     "react": "^18.3.1"
   },
-  "dependencies": {
-    "minimatch": "^10.2.6"
-  }
+  "bin": {
+    "hx": "src/cli.ts"
+  },
+  "private": true,
+  "scripts": {
+    "check": "bun test && tsc --noEmit && biome check src test .ai/hooks && bun src/cli.ts wiki lint",
+    "wiki": "bun src/cli.ts wiki",
+    "lint": "biome check src test .ai/hooks",
+    "fmt": "biome format --write src test .ai/hooks",
+    "build": "bun build:bundle && bun build:sign",
+    "build:bundle": "bun scripts/build.mjs",
+    "build:dev": "bun build --target=bun --outdir=dist --root=src src/cli.ts",
+    "build:prod": "bun build --minify --target=bun --outdir=dist --root=src src/cli.ts",
+    "build:sign": "node scripts/sign.mjs",
+    "ci:build-matrix": "node scripts/ci-build-matrix.mjs"
+  },
+  "type": "module"
 }

@@ -3,7 +3,7 @@
 // lógica de string pura — independe de onde o comando roda.
 import { posix } from "node:path";
 import type { Sandbox } from "./fs.ts";
-import type { Tool } from "./registry.ts";
+import { ABORTED_PREFIX, type Tool, type ToolContext, secondsLeft } from "./registry.ts";
 
 const MAX_OUTPUT = 8_000;
 
@@ -109,6 +109,24 @@ function startsWithTokens(tokens: string[], prefix: string[]): boolean {
   return prefix.length > 0 && prefix.every((p, k) => tokens[k] === p);
 }
 
+/** Aviso gravado no report quando o run libera o shell sem allowlist (Q28). */
+export const YOLO_WARNING = "yolo";
+
+/**
+ * SPEC-0013 Q28: `yolo` só com confirmação explícita (`--unsafe-yolo`).
+ * Lança se `yolo` vier sem ela.
+ */
+export function assertYolo(yolo: boolean, unsafeYolo: boolean): void {
+  if (yolo && !unsafeYolo) {
+    throw new Error("yolo desliga a allowlist do shell; confirme com --unsafe-yolo");
+  }
+}
+
+/** Avisos que as opções do shell deixam no report (`warnings`). */
+export function shellWarnings(opts: { yolo?: boolean }): string[] {
+  return opts.yolo ? [YOLO_WARNING] : [];
+}
+
 export function shellTools(
   sandbox: Sandbox,
   allowPrefixes: string[],
@@ -148,7 +166,7 @@ export function shellTools(
   };
 
   let lastEffect: "read" | "write" = "read";
-  const runCommand = async (args: Record<string, unknown>): Promise<string> => {
+  const runCommand = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const command = String(args.command ?? "");
     lastEffect = "read";
     const motivo = blocked(command);
@@ -160,8 +178,20 @@ export function shellTools(
     }
     // Q03.3: o efeito vem do que mudou de fato (hash do `git status`), não do
     // fato de ser shell. Fora de repo git: lista de comandos de leitura.
-    const before = await sandbox.ops.run("git status --porcelain", 10);
-    const r = await sandbox.ops.run(command, timeoutS);
+    // Q20: o timeout efetivo é min(timeoutS, deadline restante do run).
+    const left = secondsLeft(ctx);
+    if (left !== undefined && left <= 0) {
+      return "ERRO: tempo do run esgotado (max_wall_seconds); comando não executado.";
+    }
+    const effTimeout =
+      left === undefined ? timeoutS : Math.max(1, Math.min(timeoutS, Math.ceil(left)));
+    const signal = ctx?.signal;
+    const before = await sandbox.ops.run("git status --porcelain", 10, signal);
+    const r = await sandbox.ops.run(command, effTimeout, signal);
+    if (r.aborted) {
+      lastEffect = "write"; // pode ter mudado algo antes de morrer
+      return `${ABORTED_PREFIX} comando cancelado (grupo encerrado): '${command}'`;
+    }
     if (before.exitCode === 0) {
       const after = await sandbox.ops.run("git status --porcelain", 10);
       lastEffect = after.stdout !== before.stdout ? "write" : "read";

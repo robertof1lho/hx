@@ -5,12 +5,24 @@
 // compreensão semântica). O corte só acontece em fronteira de turno completo
 // (mensagem do assistente + todos os tool_result dela) — nunca no meio de um
 // par, ou a próxima chamada à API quebra com tool_call órfão.
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Spend } from "./budget.ts";
 import type { EventLog } from "./events.ts";
 import type { LLMReply, Message } from "./llm.ts";
+import { redactDeep } from "./redact.ts";
 
 const MAX_RENDER_CHARS_PER_MSG = 500;
 const MAX_SUMMARY_CHARS = 4_000;
+
+// Q35.1: resultados que a microcompactação nunca elide — o corpo de uma skill é
+// o procedimento que o agente precisa seguir, e reabri-lo custa uma iteração.
+const MICRO_KEEP_TOOLS = new Set(["skill_open"]);
+// Q35.2: ferramentas cujo argumento `path` conta como arquivo tocado.
+const WRITE_TOOLS = new Set(["write_file", "edit_file"]);
+const TOUCHED_LABEL = "Arquivos tocados";
+const MAX_TOUCHED_FILES = 50;
+const SUMMARY_PREFIX = "[resumo de ";
 
 export interface CompactionConfig {
   enabled: boolean;
@@ -103,6 +115,7 @@ export function microcompact(messages: Message[], cfg: CompactionConfig): Messag
     if (i < 2 || i >= tailStart || m.role !== "tool" || m.content === cfg.microPlaceholder) {
       return m;
     }
+    if (MICRO_KEEP_TOOLS.has(String((m as { name?: string }).name ?? ""))) return m;
     elided += 1;
     return { ...m, content: cfg.microPlaceholder };
   });
@@ -122,6 +135,78 @@ export const SUMMARIZER_SYSTEM =
   "fatos necessários para não repetir trabalho). Descarte: saídas de ferramenta " +
   "que já cumpriram seu papel, exploração que não levou a nada. Seja denso. " +
   "Responda só com o resumo, sem preâmbulo.";
+
+function callPath(args: unknown): string | null {
+  let parsed: unknown = args;
+  if (typeof args === "string") {
+    try {
+      parsed = JSON.parse(args);
+    } catch {
+      return null;
+    }
+  }
+  const path = (parsed as { path?: unknown } | null)?.path;
+  return typeof path === "string" && path !== "" ? path : null;
+}
+
+// Q35.2: arquivos escritos/editados no trecho a resumir, em ordem de primeira
+// aparição, sem duplicar. Determinístico (não depende do resumidor lembrar) e
+// herda a lista de resumos anteriores, que a re-compactação traz no meio.
+export function touchedFiles(messages: Message[]): string[] {
+  const seen = new Set<string>();
+  const labelRe = new RegExp(`^${TOUCHED_LABEL}: (.*)$`, "m");
+  for (const m of messages) {
+    if (
+      m.role === "user" &&
+      typeof m.content === "string" &&
+      m.content.startsWith(SUMMARY_PREFIX)
+    ) {
+      const found = labelRe.exec(m.content)?.[1];
+      if (found) {
+        for (const f of found.replace(/ \(\+\d+\)$/, "").split(", ")) if (f) seen.add(f);
+      }
+    }
+    const calls = m.tool_calls as
+      | { function?: { name?: string; arguments?: unknown } }[]
+      | undefined;
+    if (m.role !== "assistant" || !calls) continue;
+    for (const c of calls) {
+      if (!WRITE_TOOLS.has(c.function?.name ?? "")) continue;
+      const path = callPath(c.function?.arguments);
+      if (path) seen.add(path);
+    }
+  }
+  return [...seen];
+}
+
+function touchedSection(files: string[]): string {
+  if (files.length === 0) return "";
+  const shown = files.slice(0, MAX_TOUCHED_FILES).join(", ");
+  const extra = files.length > MAX_TOUCHED_FILES ? ` (+${files.length - MAX_TOUCHED_FILES})` : "";
+  return `\n\n${TOUCHED_LABEL}: ${shown}${extra}`;
+}
+
+// Q35.3: grava o transcript PRÉ-resumo (redigido) em `history-<n>.jsonl` na pasta
+// do run, para que o que o resumo descartou seja auditável. n = maior existente + 1
+// (vale também após retomada). Falha de disco não derruba a compactação.
+function saveHistory(messages: Message[], runDir: string): string | null {
+  try {
+    mkdirSync(runDir, { recursive: true });
+    let max = 0;
+    for (const f of readdirSync(runDir)) {
+      const n = /^history-(\d+)\.jsonl$/.exec(f)?.[1];
+      if (n) max = Math.max(max, Number(n));
+    }
+    const name = `history-${max + 1}.jsonl`;
+    const body = redactDeep(messages)
+      .map((m) => JSON.stringify(m))
+      .join("\n");
+    writeFileSync(join(runDir, name), `${body}\n`, "utf8");
+    return name;
+  } catch {
+    return null;
+  }
+}
 
 // Substitui o meio do histórico por um resumo, preservando cabeça (system +
 // tarefa original) e cauda (os keepLastTurns turnos mais recentes) intactos. Se
@@ -149,6 +234,9 @@ export async function compact(
   const tail = rest.slice(cut);
   if (middle.length === 0) return messages;
 
+  const historyFile = saveHistory(messages, log.runDir);
+  const files = touchedFiles(middle);
+
   const reply = await llm.complete(
     [
       { role: "system", content: SUMMARIZER_SYSTEM },
@@ -161,12 +249,14 @@ export async function compact(
   const summaryText = (reply.content ?? "").trim().slice(0, MAX_SUMMARY_CHARS);
   const summaryMsg: Message = {
     role: "user",
-    content: `[resumo de ${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}`,
+    content: `${SUMMARY_PREFIX}${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}${touchedSection(files)}`,
   };
   log.emit("compaction", {
     droppedMessages: middle.length,
     keptTurns: keep,
     summaryTokens: reply.usage.outputTokens,
+    historyFile,
+    touchedFiles: files.length,
   });
   return [...head, summaryMsg, ...tail];
 }

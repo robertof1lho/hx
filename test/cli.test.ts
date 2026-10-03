@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -233,3 +233,67 @@ test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async (
   expect(await p.exited).toBe(0);
   expect(await new Response(p.stdout).text()).toMatch(/ai-memory:.*inalcançável/);
 });
+test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async () => {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\neager_skills: inexistente\n---\np\n",
+  );
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).not.toBe(0);
+  const out = await new Response(proc.stdout).text();
+  expect(out).toMatch(/eager ausentes:.*main → inexistente/);
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).not.toBe(0);
+  const json = JSON.parse(await new Response(pj.stdout).text());
+  expect(json.eagerAusentes).toEqual([{ agent: "main", skill: "inexistente" }]);
+}, 15_000);
+
+test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
+  const dir = projeto("local");
+  mkdirSync(join(dir, ".ai", "runs", "r1"), { recursive: true });
+  writeFileSync(join(dir, ".ai", "runs", "r1", "report.json"), "{}");
+  const git = (...a: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
+  git("init", "-q");
+  const before = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  await before.exited;
+  expect(await new Response(before.stdout).text()).not.toContain(".ai/runs rastreado");
+  git("add", ".ai/runs");
+  git("commit", "-qm", "runs");
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  await proc.exited;
+  expect(await new Response(proc.stdout).text()).toContain(".ai/runs rastreado pelo git");
+}, 15_000);
+
+// SPEC-0013 Q28.1: `yolo` exige `--unsafe-yolo` e deixa aviso no report.
+function projetoSemProxy(): string {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[llm]\nbase_url = "http://127.0.0.1:9/v1"\n`,
+  );
+  return dir;
+}
+
+test("Q28.1: yolo sem --unsafe-yolo é recusado; com a flag, o report tem warnings: [yolo]", async () => {
+  const dir = projetoSemProxy();
+  const refused = Bun.spawn([BUN, "run", CLI, "run", "tarefa", "--yolo", "--root", dir], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await refused.exited).toBe(2);
+  expect(await new Response(refused.stderr).text()).toContain("--unsafe-yolo");
+
+  const ok = Bun.spawn(
+    [BUN, "run", CLI, "run", "tarefa", "--yolo", "--unsafe-yolo", "--root", dir],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  await ok.exited; // proxy inexistente → halted, mas com report.json
+  const runs = readdirSync(join(dir, ".ai", "runs"));
+  expect(runs.length).toBe(1);
+  const report = JSON.parse(
+    readFileSync(join(dir, ".ai", "runs", runs[0] ?? "", "report.json"), "utf8"),
+  );
+  expect(report.warnings).toEqual(["yolo"]);
+}, 30_000);

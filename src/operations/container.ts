@@ -2,7 +2,7 @@
 // Backend em container via `docker exec` — mesmo princípio do SSH, sem biblioteca
 // nova. `root` é um caminho DENTRO do container. Peça de baixo nível para o gatilho
 // de sandbox previsto na SPEC-0001 §7; só precisa existir, não precisa ser o padrão.
-import { type Operations, type RunResult, killGroup } from "./local.ts";
+import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
 import { listEntriesCmd, parseEntries, remoteWatchdogCmd, shQuote } from "./ssh.ts";
 
 export class ContainerOperations implements Operations {
@@ -93,7 +93,8 @@ export class ContainerOperations implements Operations {
     return parseEntries(this.execSync(listEntriesCmd(path)).stdout);
   }
 
-  async run(command: string, timeoutS: number): Promise<RunResult> {
+  async run(command: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {
+    if (signal?.aborted) return abortedResult();
     // SPEC-0013 Q05: matar o `docker exec` não mata o que roda no container; o
     // watchdog remoto (o mesmo do SSH) mata o grupo lá dentro.
     const remote = remoteWatchdogCmd(this.runRemoteCmd(command), timeoutS);
@@ -104,22 +105,6 @@ export class ContainerOperations implements Operations {
       env: process.env,
       detached: true,
     });
-    let timedOut = false;
-    const t = setTimeout(() => {
-      timedOut = true;
-      killGroup(proc);
-    }, timeoutS * 1000);
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(t);
-    return {
-      exitCode,
-      stdout,
-      stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
-      timedOut,
-    };
+    return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
   }
 }

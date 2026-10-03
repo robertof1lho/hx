@@ -1,0 +1,101 @@
+// SPEC-0013 Q11: roda `hx run` como subprocesso na cópia do repo e extrai a medição
+// do resumo impresso (report.json) e do events.jsonl do run.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { AgentResult, AgentRunner, ToolStat } from "./types.ts";
+
+interface HxSummary {
+  runId?: string;
+  outcome?: string;
+  failureClass?: string;
+  runDir?: string;
+  spend?: Record<string, unknown>;
+}
+
+/** O `hx run` imprime logs e, no fim, o resumo JSON indentado a partir de uma linha "{". */
+export function parseHxSummary(stdout: string): HxSummary | null {
+  const start = stdout.lastIndexOf("\n{\n");
+  const text = start >= 0 ? stdout.slice(start + 1) : stdout.trimStart();
+  try {
+    const v: unknown = JSON.parse(text.trim());
+    return typeof v === "object" && v !== null ? (v as HxSummary) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Conta chamadas por ferramenta e resultados que começam com ERRO / BLOQUEADO. */
+export function toolStatsFromEvents(jsonl: string): Record<string, ToolStat> {
+  const out: Record<string, ToolStat> = {};
+  for (const line of jsonl.split("\n")) {
+    if (!line.trim()) continue;
+    let ev: Record<string, unknown>;
+    try {
+      ev = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    if (ev.kind !== "tool_call" || typeof ev.tool !== "string") continue;
+    const s = out[ev.tool] ?? { calls: 0, erro: 0, bloqueado: 0 };
+    const result = typeof ev.result === "string" ? ev.result : "";
+    s.calls += 1;
+    if (result.startsWith("ERRO")) s.erro += 1;
+    if (result.startsWith("BLOQUEADO")) s.bloqueado += 1;
+    out[ev.tool] = s;
+  }
+  return out;
+}
+
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+export function agentResultFrom(summary: HxSummary | null, eventsJsonl: string): AgentResult {
+  if (!summary) {
+    return {
+      outcome: "error",
+      failureClass: "env",
+      usdEquivalent: 0,
+      tokens: 0,
+      tokensCached: 0,
+      inputTokens: 0,
+      iterations: 0,
+      tools: toolStatsFromEvents(eventsJsonl),
+      runId: null,
+    };
+  }
+  const sp = summary.spend ?? {};
+  const outcome = summary.outcome ?? "error";
+  return {
+    outcome,
+    failureClass: summary.failureClass ?? (outcome === "completed" ? null : "agent"),
+    usdEquivalent: num(sp.usdEquivalent),
+    tokens: num(sp.tokens),
+    tokensCached: num(sp.tokensCached),
+    inputTokens: num(sp.inputTokens),
+    iterations: num(sp.llmCalls),
+    tools: toolStatsFromEvents(eventsJsonl),
+    runId: summary.runId ?? null,
+  };
+}
+
+/** Runner real: `bun <hx>/src/cli.ts run [--ui] <tarefa> --root <workdir>`. */
+export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): AgentRunner {
+  return async (task, workdir, { ui }) => {
+    const args = ["bun", hxCli, "run", task, "--root", workdir];
+    if (ui) args.push("--ui");
+    if (opts.budgetUsd) args.push("--budget-usd", opts.budgetUsd);
+    const proc = Bun.spawn(args, { cwd: workdir, stdout: "pipe", stderr: "pipe" });
+    const [stdout] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    const summary = parseHxSummary(stdout);
+    const events =
+      summary?.runDir && existsSync(join(summary.runDir, "events.jsonl"))
+        ? readFileSync(join(summary.runDir, "events.jsonl"), "utf8")
+        : "";
+    return agentResultFrom(summary, events);
+  };
+}

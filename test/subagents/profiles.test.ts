@@ -40,3 +40,33 @@ test("loadProfiles em camadas: o último root a definir um nome vence (ADR-0018)
   expect(p.main!.description).toBe("local");
   expect(p.reviewer!.description).toBe("vanilla");
 });
+
+test("Q17.3/Q16: require_completion e limiares de repetição vêm do frontmatter", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-q17-"));
+  writeFileSync(
+    join(d, "rev.md"),
+    "---\nname: rev\nrequire_completion: true\nrepetition_warn: 4\nrepetition_stop: 8\n---\nx\n",
+  );
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.rev!.requireCompletion).toBe(true);
+  expect(p.rev!.repetition).toEqual({ warnAfter: 4, stopAfter: 8 });
+  expect(p.plain!.requireCompletion).toBe(false);
+  expect(p.plain!.repetition).toBeUndefined();
+});
+
+test("Q34.1: output_schema do frontmatter vira outputSchema; JSON inválido falha alto", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-"));
+  writeFileSync(
+    join(d, "rev.md"),
+    '---\nname: rev\noutput_schema: {"type":"object","required":["a"]}\n---\nx\n',
+  );
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\nx\n");
+  const p = loadProfiles(d);
+  expect(p.rev!.outputSchema).toEqual({ type: "object", required: ["a"] });
+  expect(p.plain!.outputSchema).toBeUndefined();
+
+  const bad = mkdtempSync(join(tmpdir(), "hx-ag-"));
+  writeFileSync(join(bad, "x.md"), "---\nname: x\noutput_schema: {nope\n---\nx\n");
+  expect(() => loadProfiles(bad)).toThrow(/output_schema/);
+});

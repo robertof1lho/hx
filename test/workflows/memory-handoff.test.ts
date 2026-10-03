@@ -8,6 +8,7 @@ import { loadConfig } from "../../src/config.ts";
 import { HookRegistry } from "../../src/hooks/registry.ts";
 import { Spend } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
+import { LLMError } from "../../src/kernel/llm.ts";
 import type {
   MemoryClient,
   MemoryHandoff,
@@ -16,7 +17,12 @@ import type {
 } from "../../src/memory/client.ts";
 import { memoryTools } from "../../src/memory/tools.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
-import { createRunState, runWorkflow } from "../../src/workflows/runner.ts";
+import {
+  createRunState,
+  loadResumeState,
+  resumeWorkflow,
+  runWorkflow,
+} from "../../src/workflows/runner.ts";
 import type { Ctx, Workflow } from "../../src/workflows/types.ts";
 
 class FakeClient implements MemoryClient {
@@ -195,4 +201,97 @@ test("F27: workflow sem handoff pendente ainda cria o de retorno na última fase
       tags: undefined,
     },
   ]);
+});
+
+// ---------- SPEC-0013 Q24.4/Q24.5: fronteira entre o handoff de retomada e o do ai-memory ----------
+
+function roundtrip(failLast: { value: boolean }): Workflow {
+  return {
+    name: "handoff-resume",
+    describe: "Q24.4/Q24.5",
+    input: schema,
+    initial: "FIRST",
+    phases: {
+      FIRST: {
+        async run(ctx) {
+          const raw = await ctx.registry.call("memory_handoff_claim", {});
+          ctx.state.data.claimedHandoff = JSON.parse(raw);
+          return { ok: true };
+        },
+        next: () => "LAST",
+      },
+      LAST: {
+        async run(ctx) {
+          await ctx.agent("main", "conclua");
+          if (failLast.value) throw new LLMError("503 do proxy", 503);
+          const claimed = ctx.state.data.claimedHandoff as MemoryHandoff | null;
+          await ctx.registry.call("memory_handoff_create", {
+            title: "retorno",
+            body: `a partir de: ${claimed?.title ?? "nada"}`,
+          });
+          return { ok: true };
+        },
+        next: () => "DONE",
+      },
+    },
+  };
+}
+
+async function interruptAndResume() {
+  const client = new FakeClient();
+  let claims = 0;
+  const claim = client.handoffClaim.bind(client);
+  client.handoffClaim = async () => {
+    claims += 1;
+    return claim();
+  };
+  const { root, ctx } = await fixture(client);
+  const fail = { value: true };
+  const first = await runWorkflow(roundtrip(fail), ctx, { profiles: {} });
+  const createdOnInterrupt = [...client.created];
+  fail.value = false;
+  const runDir = join(root, ".hx", "runs", "r2");
+  mkdirSync(runDir, { recursive: true });
+  const extras: (string | undefined)[] = [];
+  const base: Omit<Ctx, "state"> = {
+    cfg: ctx.cfg,
+    input: ctx.input,
+    hooks: ctx.hooks,
+    registry: ctx.registry,
+    budget: ctx.budget,
+    worker: ctx.worker,
+    gates: ctx.gates,
+    sh: ctx.sh,
+    runDir,
+    log: new EventLog(runDir),
+    spend: new Spend(),
+    agent: async (_p, _t, opts = {}) => {
+      extras.push(opts.extraContext);
+      return { ok: true, output: "", iterations: 1, reason: "completed" };
+    },
+  };
+  const resumed = await resumeWorkflow(roundtrip(fail), base, loadResumeState(ctx.runDir), {
+    profiles: {},
+  });
+  return { client, claims: () => claims, first, resumed, createdOnInterrupt, extras };
+}
+
+test("Q24.4: resume não reivindica de novo o handoff do ai-memory (single-use preservado no state)", async () => {
+  const r = await interruptAndResume();
+  expect(r.first.outcome).toBe("halted_llm_error");
+  expect(r.resumed.outcome).toBe("completed");
+  expect(r.claims()).toBe(1);
+  expect(r.client.created).toEqual([
+    { project: "hx", title: "retorno", body: "a partir de: handoff anterior", tags: undefined },
+  ]);
+});
+
+test("Q24.5: interrupção não cria handoff no ai-memory; o de retomada fica só no extraContext", async () => {
+  const r = await interruptAndResume();
+  expect(r.createdOnInterrupt).toEqual([]);
+  expect(r.extras[0]).toContain("Retomada do run r1");
+  for (const created of r.client.created) expect(created.body).not.toContain("Retomada do run");
+  expect(r.client.observations.some((o) => JSON.stringify(o).includes("Retomada do run"))).toBe(
+    false,
+  );
 });

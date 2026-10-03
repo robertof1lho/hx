@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
 import { type ModelPrice, costFor, priceFor } from "./models.ts";
 import { providerFor } from "./quota.ts";
+import { TapeMismatch, type Transport, transportFromEnv } from "./tape.ts";
 export { providerFor };
 
 /**
@@ -53,6 +54,9 @@ export interface LLMReply {
   provider: string | null;
   /** Modelo que respondeu de fato — difere do pedido quando houve fallback. */
   model?: string;
+  /** `finish_reason` do provedor (`stop`, `length`, `tool_calls`…); null se ausente (Q17).
+   * Opcional para não quebrar fakes; o LLMClient sempre preenche. */
+  finishReason?: string | null;
 }
 
 export interface TraceContext {
@@ -84,11 +88,14 @@ export interface LLMClientOpts {
   onEvent?: LLMEventSink;
   /** Espera do backoff — injetável para relógio falso nos testes. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Seam de transporte (SPEC-0013 Q13). Padrão: fita de `HX_REPLAY`/`HX_RECORD`, senão `fetch`. */
+  transport?: Transport;
 }
 
 interface RawChoice {
   message?: { content?: string | null; tool_calls?: RawToolCall[] };
   delta?: { content?: string | null; tool_calls?: RawToolCall[] };
+  finish_reason?: string | null;
 }
 interface RawToolCall {
   index?: number;
@@ -157,6 +164,7 @@ export class LLMClient {
   readonly retries: number;
   onEvent: LLMEventSink | null;
   readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  readonly #transport: Transport;
   /** Modelos sem preço já avisados — `cost_unknown` sai uma vez por cliente (run). */
   readonly #unpricedWarned = new Set<string>();
 
@@ -174,6 +182,7 @@ export class LLMClient {
     this.retries = Math.max(1, opts.retries ?? 3);
     this.onEvent = opts.onEvent ?? null;
     this.#sleep = opts.sleep ?? abortableSleep;
+    this.#transport = opts.transport ?? transportFromEnv() ?? fetch;
   }
 
   /**
@@ -244,7 +253,7 @@ export class LLMClient {
 
       let resp: Response;
       try {
-        resp = await fetch(`${this.baseUrl}/chat/completions`, {
+        resp = await this.#transport(`${this.baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -266,6 +275,8 @@ export class LLMClient {
         });
       } catch (e) {
         disarm();
+        // fita divergente/esgotada: determinística, sem retry nem fallback
+        if (e instanceof TapeMismatch) throw new LLMError(e.message);
         this.#checkAbort(signal);
         if (!connRetried) {
           connRetried = true;
@@ -322,7 +333,17 @@ export class LLMClient {
     const inTok = payload.usage?.prompt_tokens ?? 0;
     const outTok = payload.usage?.completion_tokens ?? 0;
     const cached = payload.usage?.prompt_tokens_details?.cached_tokens ?? 0;
-    return this.#buildReply(msg.content ?? null, calls, inTok, outTok, cached, payload, model);
+    const finish = payload.choices?.[0]?.finish_reason ?? null;
+    return this.#buildReply(
+      msg.content ?? null,
+      calls,
+      inTok,
+      outTok,
+      cached,
+      payload,
+      model,
+      finish,
+    );
   }
 
   /** `rearm` reinicia o timeout a cada chunk: inatividade, não duração total. */
@@ -335,6 +356,7 @@ export class LLMClient {
     const parts: string[] = [];
     const frags = new Map<number, { id: string | null; name: string | null; arguments: string }>();
     let usage: RawUsage | undefined;
+    let finish: string | null = null;
 
     const reader = resp.body?.getReader();
     if (!reader) throw new LLMError("resposta de streaming sem corpo");
@@ -364,6 +386,8 @@ export class LLMClient {
         }
         // objeto `usage` vazio não conta como "veio usage" (em JS `{}` é truthy)
         if (chunk.usage && Object.keys(chunk.usage).length > 0) usage = chunk.usage;
+        const fr = chunk.choices?.[0]?.finish_reason;
+        if (fr) finish = fr;
         const delta = chunk.choices?.[0]?.delta ?? {};
         if (delta.content) {
           parts.push(delta.content);
@@ -397,7 +421,7 @@ export class LLMClient {
     const outTok = usage?.completion_tokens ?? (estimated ? Math.floor(text.length / 4) : 0);
     const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
     const raw = estimated ? { usageEstimated: true } : { streamed: true };
-    return this.#buildReply(text || null, calls, inTok, outTok, cached, raw, model);
+    return this.#buildReply(text || null, calls, inTok, outTok, cached, raw, model, finish);
   }
 
   #buildReply(
@@ -408,6 +432,7 @@ export class LLMClient {
     cachedIn: number,
     raw: unknown,
     model: string,
+    finishReason: string | null,
   ): LLMReply {
     // Custo = equivalente de API (ADR-0011, emenda 2026-10-03). Sem preço: 0 marcado
     // como desconhecido, nunca 0 silencioso.
@@ -430,6 +455,7 @@ export class LLMClient {
       },
       provider: providerFor(model, this.quotaMap),
       model,
+      finishReason,
     };
   }
 }

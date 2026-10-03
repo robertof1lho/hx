@@ -1,14 +1,25 @@
 // paridade: reference/harness/tools/subagent.py
 // Delegação. O sub-agente roda o mesmo loop, com contexto isolado, ferramentas
 // reduzidas e uma fatia do orçamento. Só o texto final volta ao pai.
-import { type Budget, type Spend, childBudget } from "../kernel/budget.ts";
+import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
+import type { Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import type { Tool, ToolRegistry } from "./registry.ts";
+import { runStructured } from "../subagents/structured.ts";
+import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
 interface ChildRunner {
-  run(profile: AgentProfile, tools: ToolRegistry, task: string): Promise<AgentResult>;
+  /** Teto efetivo do runner — o que `delegate.childBudgetUsd` registra (Q15.1). */
+  readonly budget?: Budget;
+  /** Histórico do filho (AgentLoop): permite o nudge de schema na mesma conversa (Q34). */
+  readonly messages?: Message[];
+  run(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    task: string,
+    opts?: { extraContext?: string; continueFrom?: Message[] },
+  ): Promise<AgentResult>;
 }
 
 export interface SubagentDeps {
@@ -20,8 +31,25 @@ export interface SubagentDeps {
   profiles: Record<string, AgentProfile>;
   toolRegistry: ToolRegistry;
   skillsTools: Tool[];
-  runnerFactory?: (profile: AgentProfile, depth: number, fraction: number) => ChildRunner;
+  /** `deadline` (epoch ms, Q20.3): fim do wall-clock que o filho herda. */
+  runnerFactory?: (
+    profile: AgentProfile,
+    depth: number,
+    fraction: number,
+    deadline?: number,
+  ) => ChildRunner;
   withEagerSkills?: (profile: AgentProfile) => AgentProfile;
+}
+
+/**
+ * SPEC-0013 Q20.3: o filho herda o deadline restante do pai — `maxWallSeconds`
+ * (absoluto no eixo do `Spend` compartilhado) vira no máximo decorrido + restante.
+ */
+export function budgetWithDeadline(b: Budget, spend: Spend, deadline?: number): Budget {
+  if (deadline === undefined) return b;
+  const left = Math.max(1, Math.ceil((deadline - Date.now()) / 1000));
+  const cap = Math.floor(spend.elapsedSeconds) + left;
+  return { ...b, maxWallSeconds: b.maxWallSeconds > 0 ? Math.min(b.maxWallSeconds, cap) : cap };
 }
 
 export function subagentTools(deps: SubagentDeps): Tool[] {
@@ -29,7 +57,7 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
   const delegable: Record<string, AgentProfile> = {};
   for (const [n, p] of Object.entries(profiles)) if (n !== "main") delegable[n] = p;
 
-  const delegate = async (args: Record<string, unknown>): Promise<string> => {
+  const delegate = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const agent = String(args.agent ?? "");
     const task = String(args.task ?? "");
     if (depth >= budget.maxSubagentDepth) {
@@ -40,9 +68,11 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       return `ERRO: agente '${agent}' não existe. Disponíveis: ${JSON.stringify(Object.keys(delegable).sort())}`;
     }
     if (deps.withEagerSkills) profile = deps.withEagerSkills(profile);
-    const childBud = childBudget(budget, 0.3);
+    // Mesmo cálculo do runner real (`machine.runnerFor` → childBudgetFrom): o
+    // evento registra o teto do filho efetivo, não uma estimativa (Q15.1).
+    const childBud = budgetWithDeadline(childBudgetFrom(budget, spend, 0.3), spend, ctx?.deadline);
     const child: ChildRunner = deps.runnerFactory
-      ? deps.runnerFactory(profile, depth + 1, 0.3)
+      ? deps.runnerFactory(profile, depth + 1, 0.3, ctx?.deadline)
       : new AgentLoop(llm, log, spend, childBud, { depth: depth + 1 });
 
     let subset: ToolRegistry;
@@ -56,9 +86,10 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       parentDepth: depth,
       agent,
       task: task.slice(0, 200),
-      childBudgetUsd: childBud.maxUsd,
+      childBudgetUsd: (child.budget ?? childBud).maxUsd,
+      childWallSeconds: (child.budget ?? childBud).maxWallSeconds,
     });
-    const result = await child.run(profile, subset, task);
+    const result = await runStructured(child, profile, subset, task, log);
     return `[relatório de ${agent} | ok=${result.ok} | iterações=${result.iterations}]\n${result.output}`;
   };
 
