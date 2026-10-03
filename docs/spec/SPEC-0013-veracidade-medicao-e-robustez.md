@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** em implementação (2026-10-03) — ondas 1–5 mescladas no `main` (`957c720`); pendentes: Q31 (decisão do operador), Q36 e Q41/Q44–Q46 (gatilhos), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição final da onda 3; Q40, Q42, Q43 (1–4) e Q47 implementados na branch `feat/spec-0013-q40-q47` (ainda não mesclada)
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição pós-auditoria (§8.1)
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -106,7 +106,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | D4 | Payload de LLM fora do `events.jsonl` por padrão (contagem, sha256, tamanho); `HX_LOG_PAYLOADS=1` reativa, sempre redigido | H04; RC-P1-12. O "só delta" da RC-P1-12 é descartado: sem payload o log já cresce linearmente |
 | D5 | Veredito de eval = oráculo da tarefa **e** gates; nenhum LLM no veredito | Arbitra H05 c2 ("só gates") × RC-P1-7 ("oráculo"): os gates da demo passam num no-op (run `20261003T135347`) |
 | D6 | Toda edição de `src/kernel/loop.ts` numa onda fica numa única trilha ("dona do loop") | Pedido do operador; reduz conflito |
-| D7 | Backend padrão do `hx run` continua `local` até o operador decidir (Q31); enquanto isso o report avisa `unsandboxed_run` | Muda comportamento de segurança → decisão do operador |
+| D7 | **Decidido pelo operador (2026-10-03): backend padrão é `jail`**, com falha fechada sem `ai-jail` no PATH; `local` só por opt-out explícito (`[operations].backend = "local"`), e aí o report avisa `unsandboxed_run`. Detalhe e modelo de montagem do git no adendo de 2026-10-03 do ADR-0009 | Muda comportamento de segurança → decisão do operador; `3944a88`, `af6d887` (merge `e328ec1`) |
 
 ### 4.1 Arbitragens entre os relatórios (verificadas nesta base)
 
@@ -124,11 +124,13 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A10 | Exceção num gate: "indeterminada" (Júri lacuna 11) | **Parcialmente fechada:** a exceção sobe do loop, `runWorkflow` relança (`runner.ts:155`) sem chamar `finish`; só o `state.json` é gravado no `finally`. Não há `report.json`. Q08/Q19 cobrem | `hooks/registry.ts:68-80`; `runner.ts:155-158` |
 | A11 | Fase PLAN: H26 (P3) × RC "não fazer" | **P3 condicionado** (Q36) com gatilho na §11 | — |
 | A12 | Q40: "git dentro do ai-jail com worktree falha" | **Confirmado, com nuance.** Teste real (ai-jail em `~/.local/bin`): num worktree cujo repositório principal está fora do que o jail monta, `git status` sai 128 (`not a git repository`) tanto no modo do orquestrador (sem capacidades) quanto no `--lockdown` dos workers; no lockdown falha mesmo com `--map` do repositório principal. No modo padrão o worktree funciona se o principal estiver montado (é o caso de worktrees sob `$HOME`, que o modo padrão expõe). O ai-jail também cria `.ai-jail` na raiz montada, que aparece como `??` no `git status` | `test/workflows/wiki-git.test.ts` "Q40.4"; `src/operations/jail.ts:37-48` |
+| A12b | Revisão de A12 após Q31 (`af6d887`) | **Resolvida.** O `hx` descobre o `.git` comum no host e o monta por entrada (escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree; `hooks/` e `config` só-leitura); `--no-save-config` evita o `.ai-jail` na raiz. O worktree passa a responder ao git nos dois modos (orquestrador: status/add/commit/diff; worker: status/diff, add/commit falham fechado); Q40.4 foi reescrito para provar isso | `test/workflows/wiki-git.test.ts` "Q40.4"; `test/operations/jail-git.test.ts` "Q31.6"–"Q31.9" |
 | A13 | Q41: "o CLIProxy pode não repassar `cached_tokens`" (L6) | **Fechada positivamente.** Duas chamadas reais idênticas (system de ~7,3k tokens, `claude-haiku-4-5-20251001`): 1ª `prompt_tokens_details = {cached_tokens: 0, cached_creation_tokens: 7313}`, 2ª `{cached_tokens: 7313, cached_creation_tokens: 0}`. Q12 e Q41 podem medir `cacheHitRate` | sonda de 2026-10-03, `usage` da resposta OpenAI-compatível |
 | A14 | Q43: "o exportador do ai-memory falha em silêncio" | **Confirmado.** `MemoryExporter.subscriber` fazia `void client.observe(...).catch(() => undefined)` (`main` @ `885d11a`, `src/memory/exporter.ts:42`): erro de rede ou HTTP ≠ 2xx some. Agravante medido nesta máquina: o padrão `[memory].url = http://127.0.0.1:7077` (`src/config.ts:36`) não escuta; o servidor ai-memory local escuta em outra porta e responde 404 a `POST /observe` — o contrato HTTP de `src/memory/client.ts` não é o que este servidor expõe | `curl` em 2026-10-03; `src/memory/client.ts:93-110` |
 | A15 | Q43: escopo de projeto do ai-memory | **Divergente.** O hx usa `[memory].project` ou `basename(projectRoot)` (`src/config.ts:363`) — num worktree isso vira o nome do worktree (ex.: `agent-a6e59a…`), não `hx`. O servidor MCP resolve o projeto por `shared_slot` (último ativo): nesta sessão resolveu `hx`; na sessão de origem resolveu `robertof1lho`. Nenhum dos dois é estável; Q43.5 exige `project` explícito quando `[memory]` está ligado | `memory_status` em 2026-10-03 (`resolved_by: shared_slot`) |
 | A16 | Q45: "handoff do ai-memory só no fim da run" | **Impreciso.** Não há handoff automático: são as ferramentas `memory_handoff_create`/`_claim` (`src/memory/tools.ts:37,57`), que o agente chama; a convenção (SPEC-0010 F27) é reivindicar na 1ª fase e criar na última. A fronteira com Q24 continua valendo | `test/workflows/memory-handoff.test.ts` |
 | A17 | Q43: premissa "o jail precisa liberar loopback para o ai-memory", revalidada contra a Q38 (rede por domínio) | **Vale só para o jail inteiro; não para workers.** O gateway SOCKS5 da Q38 só se aplica a workers (com `capabilities`: `--lockdown --no-network`, saída só por socket unix, só domínio na porta 443 com IP público; `loopback:<porta>` segue falhando fechado). O exportador roda no processo do orquestrador, fora do jail dos workers, então não é afetado por ele. Para o `.mcp.json` (`ai-jail -- hx mcp`, jail inteiro sem `capabilities`) a premissa original continua valendo: o loopback de `[memory].url` e `token_env` precisam estar liberados. **Verificado por leitura de código, SEM teste de runtime** | leitura de `src/operations/jail.ts` (`parseNetworkAllowlist`, `jailArgv`) e `.mcp.json` |
+| A18 | Workers em `--lockdown` (premissa de A12, A17, Q44 e do adendo do ADR-0009) | **Refutada pela medição; substitui a parte de lockdown de A12/A17.** O `--lockdown` do ai-jail 1.21 monta o projeto inteiro **só-leitura** e **descarta** `--map`/`--rw-map` (medido com `--dry-run -v`): nenhum worker gravava, nem nos `write_paths`, e o `.env` era legível. Por isso o worker roda em **modo não-lockdown com flags explícitas** (`--no-network`, `--no-inherit-env`, sem GPU/docker/display/ssh, máscaras de `/sys`) e montagem por caminho: `read_paths` ro, `write_paths` rw (o ro fatiado para nunca conter um rw), segredos com `--mask`, HOME vazio e cwd descartável. As ferramentas de arquivo do worker rodam no processo do hx sob a política `scoped-fs` (escopo por glob, realpath, segredos); a **escrita** passa por essa política e é executada no jail, onde só os `write_paths` são graváveis, com conferência de que persistiu; só o `run_command` roda inteiro no jail. A A17 continua valendo quanto ao exportador (fora do jail) e ao gateway SOCKS5 (única saída de rede do worker) | `1ee4127`; `src/operations/jail.ts` (`scopedMountPlan`, `HARDEN_FLAGS`, `jailArgv`); `src/workers/scoped-fs.ts`; `test/workers/scoped.test.ts` "Q44.14"; `test/workers/wiki-curator.test.ts` "Q44.13" |
 
 ## 5. Rastreabilidade
 
@@ -182,7 +184,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | RC-P1-9 resiliência 503/timeout | Q07 | A3 |
 | RC-P1-10 feedback dos portões perde a cauda | Q21 | — |
 | RC-P1-11 CORRECT recomeça do zero | Q22 | — |
-| RC-P1-12 `events.jsonl` quadrático/sem redação/versionado | Q09 (+ aviso de `.ai/runs` rastreado em Q10) | "gravar só delta" descartado por D4 |
+| RC-P1-12 `events.jsonl` quadrático/sem redação/versionado | Q09 (+ aviso de `<projeto>/.ai/runs` rastreado em Q10) | "gravar só delta" descartado por D4 |
 | RC-P1-13 eager skills em silêncio | Q10 | — |
 | RC-P2-14 hook `security_monitor` morto | Q32 | — |
 | RC-P2-15 symlink | Q27 | — |
@@ -340,8 +342,8 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 ### Onda 2 — medir
 
 #### Q10 · Higiene das eager skills e do diretório de runs
-- **Origem:** H14; RC-P1-13; RC-P1-12 (aviso de `.ai/runs` versionado). **Problema:** `withEagerSkills` emite `eager_skill_missing` a cada fase (`machine.ts:184-190`); todo run da demo o emite; o perfil `main` afirma "a skill `tdd` está carregada".
-- **Proposta:** `hx doctor` lista eager skills ausentes por perfil (exit ≠ 0) e avisa quando `.ai/runs` é rastreado pelo git; o run avisa uma vez antes da primeira fase; `[skills].strict_eager = true` aborta antes do LLM; perfis vanilla referenciam skills de forma condicional.
+- **Origem:** H14; RC-P1-13; RC-P1-12 (aviso de `<projeto>/.ai/runs` versionado). **Problema:** `withEagerSkills` emite `eager_skill_missing` a cada fase (`machine.ts:184-190`); todo run da demo o emite; o perfil `main` afirma "a skill `tdd` está carregada".
+- **Proposta:** `hx doctor` lista eager skills ausentes por perfil (exit ≠ 0) e avisa quando `<projeto>/.ai/runs` é rastreado pelo git; o run avisa uma vez antes da primeira fase; `[skills].strict_eager = true` aborta antes do LLM; perfis vanilla referenciam skills de forma condicional.
 - **Arquivos:** `src/cli.ts` (`doctor`), `src/orchestrator/machine.ts`, `src/skills/*`, `src/config.ts` (chave `strict_eager`), `.ai/agents/*.md`.
 - **Esforço** P · **Risco** nenhum · **P1**
 
@@ -350,7 +352,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 | Q10.1 | `doctor` lista eager skills ausentes por perfil, exit ≠ 0 | `test/cli.test.ts` "Q10.1" com fixture |
 | Q10.2 | `eager_skill_missing` sai uma vez por run, antes da primeira fase | `test/orchestrator/e2e-fake-llm.test.ts` "Q10.2" |
 | Q10.3 | `strict_eager = true` aborta com `failureClass = config` e 0 chamadas de LLM | mesmo arquivo "Q10.3" |
-| Q10.4 | `doctor` avisa se `.ai/runs` está rastreado | `cli.test.ts` "Q10.4" em repo temporário |
+| Q10.4 | `doctor` avisa se `<projeto>/.ai/runs` está rastreado | `cli.test.ts` "Q10.4" em repo temporário |
 | Q10.5 | Nenhum perfil em `.ai/agents/` afirma skill "carregada" incondicionalmente | `grep -n "está carregada" .ai/agents/*.md` vazio |
 
 #### Q11 · `hx eval`: suíte de regressão com oráculo e baseline
@@ -597,13 +599,18 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 #### Q31 · Backend padrão do `hx run` (decisão do operador)
 - **Origem:** H23; RC-P2-18. **Problema:** padrão `local` (`config.ts:367`); jail só para workers (`jail.ts:40`).
 - **Proposta:** D7 — já: report registra o backend e emite `unsandboxed_run` em `local`. **Se o operador escolher jail:** `hx init` grava `backend = "jail"` quando `ai-jail` existe e cai para `local` com aviso quando não.
-- **Arquivos:** `src/config.ts`, `src/cli-commands/init.ts`.
-- **Esforço** P · **Risco** portões que precisam de rede (`bun install`) · **P2**
+- **Decisão (2026-10-03):** jail como padrão, com falha fechada (D7). `[operations].backend` ausente vale `jail`; sem `ai-jail` no PATH o `buildOperations` lança erro acionável (instalar ou declarar `backend = "local"`), nunca cai em `local` em silêncio. O git de worktree passou a funcionar dentro do jail (A12b).
+- **Arquivos:** `src/config.ts`, `src/cli-commands/init.ts`, `src/operations/factory.ts`, `src/operations/jail.ts`.
+- **Esforço** P · **Risco** portões que precisam de rede (`bun install`): ver §12.2 · **P2** · **Implementado** (`3944a88`, `af6d887`, merge `e328ec1`; `68c7b5d` no doctor)
 
 | # | Critério | Como se verifica |
 |---|---|---|
-| Q31.1 | Report registra o backend; `local` emite `unsandboxed_run` | `test/config.test.ts` "Q31.1" |
-| Q31.2 | (se aprovado) `hx init` com `ai-jail` no PATH gera `backend = "jail"`; sem ele, `local` com aviso | `test/cli-commands/init.test.ts` "Q31.2" |
+| Q31.1 | Report registra o backend; `local` emite `unsandboxed_run` | `test/orchestrator/unsandboxed-warning.test.ts` "Q31.1" |
+| Q31.2 | `hx init` com `ai-jail` no PATH gera `backend = "jail"`; sem ele, `local` com aviso | `test/cli-commands/init.test.ts` "Q31.2" |
+| Q31.3 | `[operations].backend` ausente vale `jail`, marcado como não declarado | `test/config.test.ts` "Q31.3" |
+| Q31.4 | Backend `jail` sem `ai-jail` falha fechado com mensagem acionável; `local` declarado nunca consulta o ai-jail | `test/operations/factory.test.ts` "Q31.4" |
+| Q31.6–Q31.9 | Plano de montagem do git por entrada; ai-jail real: orquestrador faz status/add/commit/diff num worktree, worker só status/diff | `test/operations/jail-git.test.ts` "Q31.6"–"Q31.9" |
+| Q31.10–Q31.11 | `.ai-jail` não é gravado (`--no-save-config`), é ignorado no `.gitignore` do `hx init` e não conta como mudança do agente | `test/cli-commands/init.test.ts` "Q31.10"; `test/operations/jail-git.test.ts` e `test/workflows/wiki-git.test.ts` "Q31.11" |
 
 #### Q32 · Hooks do projeto sob o `check` e dependência T1
 - **Origem:** RC-P2-14; H30 (A5). **Problema:** `.ai/hooks/security_monitor.ts:5,14` vigia `bash`, que não existe (a tool é `run_command`), e usa `any` (`:7`); `biome check src test` (`package.json:10`) não cobre `.ai/`; `minimatch` (`package.json:35`) é dependência de runtime usada só por `.ai/hooks/protected_paths.ts:2`.
@@ -643,7 +650,9 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 
 Itens vindos da sessão da wiki (ADR-0019/0020), validados no código em 2026-10-03 sobre
 `main` @ `885d11a`. A fronteira entre as camadas está no ADR-0021. Q40, Q42, Q43 e Q47 foram
-implementados na branch `feat/spec-0013-q40-q47`; os demais ficam condicionados.
+mesclados no `main` em `a56a373`; Q43.5 em `7fb49bf`; Q44 em `c0e6335`/`79cd937` e, com o jail
+por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 seguem condicionados
+(G3, G5).
 
 #### Q40 · Falha fechada no `changedFiles` (git indisponível)
 - **Origem:** sessão da wiki. **Problema:** `changedFiles` devolvia `[]` quando `git status --porcelain -uall` falhava (`main` @ `885d11a`, `src/workflows/wiki.ts:19`): no workflow `spec` o portão `escopo-docs` passava sem ver nada (`spec.ts:102`), e no `implement` o impacto na wiki ficava vazio como se nada tivesse mudado. Caso real (A12): worktree sob ai-jail sem o repositório principal montado.
@@ -656,7 +665,7 @@ implementados na branch `feat/spec-0013-q40-q47`; os demais ficam condicionados.
 | Q40.1 | Git falhando: `changedFiles` devolve `null` e `wiki_git_unavailable` aparece 1× por run | `test/workflows/wiki-git.test.ts` "Q40.1" |
 | Q40.2 | Workflow `spec`: sem git no início ou no fim, `escopo-docs` reprova com mensagem "git indisponível" | mesmo arquivo "Q40.2" |
 | Q40.3 | Workflow `implement`: sem git, impacto "desconhecido" no `wikiReviewNote` | mesmo arquivo "Q40.3" |
-| Q40.4 | ai-jail real: worktree com o principal fora do jail falha fechado nos dois modos; repo comum responde | mesmo arquivo "Q40.4" (pulado se não houver `ai-jail`) |
+| Q40.4 | ai-jail real: o worktree responde ao git nos dois modos (orquestrador e worker), com o `.git` comum montado por entrada (A12b); repo comum segue respondendo. *Mudou de sentido em `af6d887`: antes provava a falha fechada, que Q40.1–Q40.3 continuam cobrindo quando o git de fato falta* | mesmo arquivo "Q40.4" (pulado se não houver `ai-jail`) |
 
 #### Q41 · Ordem estável → volátil do contexto (condicionado a Q12)
 - **Origem:** sessão da wiki; depende de Q12. **Problema:** `contextBlock()` empurra o bloco `<wiki>` (que varia com a tarefa e com o catálogo) antes de `<skills_disponiveis>` e `<portoes_de_validacao>` (`src/orchestrator/machine.ts:377,386-390`); tudo vira o prefixo de messages[1] (`src/kernel/loop.ts:178`). Uma página nova na wiki invalida o cache da parte estável que vem depois. O proxy repassa `cached_tokens` (A13), então o efeito é mensurável.
@@ -685,7 +694,7 @@ implementados na branch `feat/spec-0013-q40-q47`; os demais ficam condicionados.
 - **Origem:** sessão da wiki. **Problema:** A14 — `.catch(() => undefined)` em `src/memory/exporter.ts:42` (`main` @ `885d11a`); sob `ai-jail -- hx mcp` (jail inteiro; o `--no-network` dos workers não afeta o exportador, A17) sem loopback, sem o token ou com a URL padrão errada, nenhuma observação chega e nada avisa. Escopo de projeto instável (A15).
 - **Proposta:** `MemoryExporter.onFailure(sink)`; na 1ª falha de uma run emite `memory_export_failed` (`project`, `firstKind`, `error`) no `EventLog` da run (`src/orchestrator/machine.ts`, fiação de 2 linhas); `hx doctor` (texto e `--json`, chave `memoria`) mostra URL, projeto, alcançabilidade e presença de `$tokenEnv`, e lembra que sob jail é preciso liberar loopback e repassar a variável. A exportação continua sem derrubar a run.
 - **Arquivos:** `src/memory/exporter.ts`, `src/orchestrator/machine.ts`, `src/cli.ts`; testes `test/memory/exporter.test.ts`, `test/cli.test.ts`.
-- **Esforço** P · **Risco** baixo · **P1** · **Implementado** (Q43.1–Q43.4); Q43.5 pendente
+- **Esforço** P · **Risco** baixo · **P1** · **Implementado** (Q43.1–Q43.5; Q43.5 e o cliente pelo contrato real do ai-memory em `7fb49bf`, exportador pelo `/hook` em `43ac01d`)
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -693,28 +702,34 @@ implementados na branch `feat/spec-0013-q40-q47`; os demais ficam condicionados.
 | Q43.2 | O evento de falha não é reexportado (sem laço) | mesmo arquivo "Q43.2" |
 | Q43.3 | `hx doctor` mostra ai-memory inalcançável e token ausente (texto e JSON) | `test/cli.test.ts` "Q43.3" |
 | Q43.4 | O orquestrador liga o sink ao `EventLog` da run | inspeção de `Orchestrator.create` em `src/orchestrator/machine.ts` |
-| Q43.5 | Com `[memory].enabled = true` e sem `[memory].project`, o doctor avisa que o projeto vem do nome da pasta (instável em worktree, A15) | `test/cli.test.ts` "Q43.5" (pendente) |
+| Q43.5 | Com `[memory].enabled = true` e sem `[memory].project`, o doctor avisa que o projeto vem do nome da pasta (instável em worktree, A15) | `test/cli.test.ts` e `test/config.test.ts` "Q43.5" |
 
-#### Q44 · Worker `wiki-curator` sob jail (condicionado a Q31/D7)
+#### Q44 · Worker `wiki-curator` sob jail
 - **Origem:** sessão da wiki. **Problema:** o curador do workflow `spec` roda com as permissões do perfil `curator`, e o escopo é conferido só depois, pelo portão `escopo-docs` (`src/workflows/spec.ts`, `scopeGate`). Um worker com `write_paths = ["docs/**"]` (ADR-0016) impediria a escrita fora em vez de reprová-la. Mas A12 mostra que, em `--lockdown`, o git de um worktree não responde — com Q40 isso reprova o escopo sempre.
 - **Proposta:** perfil de worker `wiki-curator` em `.ai/workers.toml` com `write_paths = ["docs/**"]`; o portão `escopo-docs` continua como defesa em profundidade, rodando fora do jail.
-- **Arquivos:** `.ai/workers.toml`, `src/workflows/spec.ts`.
-- **Esforço** M · **Risco** git em lockdown (A12) · **P2** · **Condicionado:** decisão de Q31 (D7) e montagem do `.git` comum no lockdown resolvida
+- **Entregue:** DRAFT e CORRECT do workflow `spec` rodam como `ctx.worker("wiki-curator")` (perfil vanilla `curator`, sem rede, sem `run_command`, skill `wiki`); sem o worker na política, recuam ao agente `curator` com `wiki_curator_fallback`. Como o `hx` não existe dentro do jail, o harness reserva o número e entrega o esqueleto do template; índice, log e lint seguem do harness. A ferramenta host-side `wiki_ingest` grava só em `docs/raw/`. O bloqueio de A12 caiu com Q31 (A12b) e o de escrita em lockdown com o jail por caminho (A18). Jail indisponível falha antes do modelo (`WorkerSetupError`, classe `env`/`config`); `jail = false` só é aceito em worker sem `run_command`.
+- **Arquivos:** `.ai/workers.toml`, `src/workflows/spec.ts`, `src/workers/runner.ts`, `src/workers/scoped-fs.ts`, `src/operations/jail.ts`, `src/operations/secrets.ts`.
+- **Esforço** M · **Risco** git em lockdown (A12, resolvido por A12b/A18) · **P2** · **Implementado** (`c0e6335`, `79cd937`, `1ee4127`)
 
 | # | Critério | Como se verifica |
 |---|---|---|
-| Q44.1 | Escrita do curador fora de `docs/` é negada pelo jail (não só reprovada no portão) | `test/workers/runner.test.ts` "Q44.1" (integração com ai-jail) |
-| Q44.2 | `escopo-docs` continua verde num worktree real | run real do workflow `spec` num worktree |
+| Q44.1 | Escrita do curador fora de `docs/` é negada na origem (não só reprovada no portão) | `test/workflows/spec-worker.test.ts` e `test/workers/wiki-curator.test.ts` "Q44.1" |
+| Q44.2 | `escopo-docs` continua verde num worktree real | run real do workflow `spec` num worktree — **não exercitado**; entra na validação real (§8.1) |
+| Q44.7, Q44.13 | ai-jail real, ponta a ponta: grava em `docs/`, é negado em `src/`, raiz, `.env` e symlink para fora; escrita que não persiste vira erro, não "ok" | `test/workers/wiki-curator.test.ts` "Q44.7", "Q44.13" (pulados sem `ai-jail`) |
+| Q44.8–Q44.11 | DRAFT e CORRECT rodam como worker; política ampliada por engano ainda reprova no `escopo-docs`; sem worker, recua ao `curator` e avisa | `test/workflows/spec-worker.test.ts` "Q44.8"–"Q44.11" |
+| Q44.12, Q44.15 | Sem ai-jail o worker falha antes do modelo, com `failureClass` `env`/`config`; `jail = false` recusado com `run_command` | `test/workflows/spec-worker.test.ts` "Q44.12"; `test/workers/scoped.test.ts` e `test/workflows/worker-failure.test.ts` "Q44.15" |
+| Q44.14, Q44.18 | Leitura, listagem e busca rodam no processo do hx (zero chamadas ao jail), respeitando escopo, segredos e symlinks; escrita e shell vão ao jail | `test/workers/scoped.test.ts` "Q44.14", "Q44.18" |
+| Q44.17 | `wiki_ingest` só para perfis que a declaram, só de `read_paths` para `write_paths` | `test/workers/scoped.test.ts` "Q44.17" |
 
 #### Q45 · Fronteira de handoff (acréscimo a Q24)
 - **Origem:** sessão da wiki. **Problema:** Q24 retoma pelo `state.json` local; o handoff do ai-memory é outra coisa (ferramenta do agente, A16). Sem fronteira, `hx resume` poderia depender de um servidor opcional.
 - **Proposta:** critérios novos em Q24 (abaixo). Nenhum código novo além de Q24.
-- **Arquivos:** os de Q24. **Esforço** P · **Risco** nenhum · **P2**
+- **Arquivos:** os de Q24. **Esforço** P · **Risco** nenhum · **P2** · **Entregue com ressalva:** o código de resume não toca o ai-memory (confirmado pela auditoria por busca), mas os testes ficaram em `test/workflows/memory-handoff.test.ts` e provam pouco (§12, BAIXA); R3 não os reforçou
 
 | # | Critério | Como se verifica |
 |---|---|---|
-| Q24.4 | `hx resume` funciona com `[memory].enabled = false` (só `state.json`) | `test/workflows/runner.test.ts` "Q24.4" |
-| Q24.5 | O resume não reivindica handoff do ai-memory; isso fica com o agente (F27) | mesmo arquivo "Q24.5": `MemoryClient` falso sem chamada a `handoffClaim` |
+| Q24.4 | `hx resume` funciona com `[memory].enabled = false` (só `state.json`) | `test/workflows/memory-handoff.test.ts` "Q24.4" (fraco: não liga `enabled = false`) |
+| Q24.5 | O resume não reivindica handoff do ai-memory; isso fica com o agente (F27) | `test/workflows/memory-handoff.test.ts` "Q24.5" (fraco: não injeta `MemoryClient` no resume) |
 
 #### Q46 · Promoção ai-memory → wiki (condicionado a dado de uso)
 - **Origem:** sessão da wiki; ADR-0021 item 4. **Problema:** conhecimento descoberto e só registrado no ai-memory não chega à wiki, que é o que o revisor e o CI leem.
@@ -828,18 +843,19 @@ gatilho registrado; nenhum regride a suíte.
 | Trilha | Itens | Arquivos exclusivos |
 |---|---|---|
 | W6-T1 wiki/git | Q40 (feito) | `src/workflows/wiki.ts`, `src/workflows/spec.ts`; `test/workflows/wiki-git.test.ts` |
-| W6-T2 memória | Q43 (feito; Q43.5 pendente) | `src/memory/exporter.ts`, `src/cli.ts` (só `doctor`), `src/orchestrator/machine.ts` (só a fiação do exportador); `test/memory/exporter.test.ts`, `test/cli.test.ts` |
+| W6-T2 memória | Q43 (feito, com Q43.5) | `src/memory/exporter.ts`, `src/cli.ts` (só `doctor`), `src/orchestrator/machine.ts` (só a fiação do exportador); `test/memory/exporter.test.ts`, `test/cli.test.ts` |
 | W6-T3 guarda | Q42 (feito) | `test/kernel/compaction-wiki.test.ts` |
 | W6-T4 docs | Q47 (feito) | `docs/adr/ADR-0021-*.md`, `.ai/AGENTS.md` |
 | W6-T5 cache | Q41 (após Q12) | `src/wiki/briefing.ts`, `src/orchestrator/machine.ts` (`contextBlock`) |
-| — | Q44 (após Q31), Q45 (com Q24, W4-T3), Q46 (com dado) | ver cada item |
+| — | Q44 (feito, após Q31), Q45 (com Q24, W4-T3), Q46 (com dado) | ver cada item |
 
 W6-T1 a W6-T4 não tocam `src/kernel/loop.ts`, `llm.ts`, `budget.ts`, `src/tools/` nem
 `src/eval/`, então rodam em paralelo à onda 2. W6-T5 compartilha `machine.ts` com a W2-T3 e
 só começa depois dela.
 
-**Critério de saída da onda 6:** Q40.1–Q40.4, Q42.1–Q42.3, Q43.1–Q43.4, Q47.1–Q47.2 verdes;
-`bun run check` verde; Q41, Q44–Q46 com gatilho registrado na §11.
+**Critério de saída da onda 6:** Q40.1–Q40.4, Q42.1–Q42.3, Q43.1–Q43.5, Q44 (menos Q44.2, run
+real), Q47.1–Q47.2 verdes; `bun run check` verde; Q41 e Q46 com gatilho registrado na §11.
+**Cumprido** em `7896c4d`.
 
 ### 7.1 Matriz trilha × arquivo (fontes compartilhadas entre ondas)
 
@@ -894,6 +910,19 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | 4 | Q26 cascata, Q28 escalonamento, Q29, Q33 só entram com dado | Q11.6 (ERRO ≥ 5%, BLOQUEADO frequente), tokens/tarefa, `wall_s` |
 | 5 | Q35/Q36 | só com compactação disparando ou gatilho §11 |
 
+### 8.1 Medição pós-auditoria
+
+> **Pendente — preenchida após o baseline 01–08 e a validação real.** Os números entram aqui
+> depois da rodada da suíte `evals/smoke` (casos 01–08, k=3) sobre o `main` @ `7896c4d` ou
+> posterior, comparada a `docs/evals/baseline-f05ae73.json`, e de um `hx run` real com backend
+> `jail` (CLIProxy autenticado — operação do operador).
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| M1 | Baseline 01–08 com k=3 gravado em `docs/evals/` e comparado ao `baseline-f05ae73` pelas regras desta §8 | `hx eval` (resumo e comparador) |
+| M2 | Nenhuma tentativa com `outcome = completed` e oráculo falhando | resumo do `hx eval` |
+| M3 | Um `hx run` real no backend `jail` padrão conclui com portões verdes, e um workflow `spec` real num worktree mantém `escopo-docs` verde (Q44.2) | `report.json` das runs reais |
+
 ## 9. Riscos
 
 | Risco | Mitigação |
@@ -913,7 +942,9 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | S2 | Cada item incluído tem evidência arquivo:linha e critérios com "Como se verifica" | §6 |
 | S3 | Trilhas de uma mesma onda com arquivos disjuntos | §7 e §7.1 |
 | S4 | `bun run check` verde (só docs mudam) | comando |
-| S5 | Q40–Q47 com evidência conferida; o que não se confirmou está em §4.1 (A12–A16) | §6 Onda 6 e §4.1 |
+| S5 | Q40–Q47 com evidência conferida; o que não se confirmou está em §4.1 (A12–A18) | §6 Onda 6 e §4.1 |
+| S6 | Todo achado da auditoria das ondas 1–5 tem destino: corrigido numa trilha R1–R7 com teste que falha sem a correção, ou registrado como risco residual | §12 |
+| S7 | Medição pós-auditoria preenchida com o baseline 01–08 e a validação real | §8.1 (pendente) |
 
 ## 11. Lacunas de evidência e gatilhos
 
@@ -935,8 +966,42 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | L14 | Compactação nunca exercitada em produção (máx. 48k tokens/chamada) | Q35 só quando `compaction` aparecer em ≥ 1 run da Q11 ou do `hx stats` |
 | G1 | Gatilho de Q36 (PLAN) | Q11 mostra ≥ 2 de 5 tarefas falhando por plano errado (critérios lidos e não cobertos) com custo medido |
 | L15 | Escopo de projeto do ai-memory (A15): `basename` no hx × `shared_slot` no servidor | Q43.5; `project` explícito em `[memory]` de cada projeto |
-| L16 | O servidor ai-memory local não expõe `POST /observe` (404) nem escuta na porta padrão 7077 (A14) | Antes de ligar `[memory]`: confirmar o contrato HTTP do servidor ou ajustar `src/memory/client.ts` (fora desta onda) |
+| L16 | O servidor ai-memory local não expõe `POST /observe` (404) nem escuta na porta padrão 7077 (A14) | **Fechada** em `7fb49bf` e `43ac01d`: busca/handoff via MCP Streamable HTTP em `{url}/mcp`, porta padrão 49374, exportação pelo `POST /hook` real |
 | G3 | Gatilho de Q41 | Q12.1 mergeado + `cacheHitRate` de ≥ 3 runs reais com wiki ativa |
-| G4 | Gatilho de Q44 | Decisão de Q31 e git funcionando em `--lockdown` num worktree (A12) |
+| G4 | Gatilho de Q44 | **Disparado e cumprido:** Q31 decidido (D7) e git num worktree resolvido (A12b); o lockdown foi abandonado para workers (A18) |
 | G5 | Gatilho de Q46 | ≥ 5 casos reais de informação que só existia no ai-memory |
 | G2 | Gatilho de MCP cliente / LSP | Primeira tarefa real que exija ferramenta de terceiro / erro de navegação que `grep`+`tsc` não resolvam |
+
+## 12. Resultados da auditoria das ondas 1–5
+
+Auditoria cética de 2026-10-03 sobre `main` @ `64eb5b5` (`pesquisas/reports/Auditoria SPEC-0013
+ondas 1-5.md`, fora deste repositório). Verde não provava correção: os achados abaixo passavam
+em todos os testes. Cada trilha de correção provou o vermelho (teste falha sem a correção)
+antes do verde e foi mesclada no `main` com `--no-ff`.
+
+### 12.1 Achados e onde foram corrigidos
+
+| Trilha | Sev. | Item | Achado | Correção (commit · merge) |
+|---|---|---|---|---|
+| R1 | ALTA | Q25 | `hx run --revert` restaurava todo caminho diferente do snapshot: revertia edição do usuário e apagava arquivo novo não commitado | `sealSnapshot` grava o estado final no fim do run; o revert só toca caminhos que o run mudou e que continuam como o run deixou; o resto vira conflito; sem selo, recusa; `--dry-run` (`9792fee` · `691b93e`) |
+| R2 | ALTA | Q30 | Isolamento por worktree do `spawn_team` não ligado em produção; `isolation:"worktree"` sem suporte rodava no root sem erro; filho que commitava perdia o trabalho; filho partia do HEAD | Ligado no `Orchestrator` (backend local), recusa explícita sem suporte, patch contra o commit base, worktree a partir do working tree do pai, ferramentas do filho num `Sandbox` enraizado no worktree (`87289c4` · `59aaf08`) |
+| R3 | ALTA | Q24 | `hx resume` quebrava em CORRECT (`report?.feedback is not a function`); `halted_user`/`time_limit`/`halted_no_progress` recusados como "já concluído" | `loadResumeState` reconstrói o relatório; esses desfechos (e `halted_llm_error`, `failed_exception`, `halted_budget`) voltam à última fase; testes e2e com `Orchestrator` real e CLI (`83f0384` · `6ae3b9e`) |
+| R4 | MÉDIA | Q21, Q22, Q23 | `condenseOutput` podia devolver mais que a entrada (`slice(-0)`); diff do handoff/revisor ignorava arquivo novo e repo sem commit; falha do git virava diff vazio silencioso | Teto rígido (falhas ≤ metade do orçamento); `git add -N` num índice temporário; árvore vazia sem HEAD; aviso "diff indisponível" e `review_diff_unavailable`; `.ai/runs/**` e `.hx/runs/**` fora do diff (`f7d66ca` · `677f93d`) |
+| R5 | MÉDIA | Q32 | `security_monitor` bloqueava `bun test 2>&1 \| tail -50` e deixava passar `rm --recursive --force`, `rm -R`, `find -delete`; `protected_paths` casava o texto cru (`docs/../config.toml`, absoluto, `.git/hooks/`, `sub/.env`) | Mesmo parser do `shell.ts`; destrutivos reconhecidos atrás de `sudo`/`env`/`xargs`; caminhos resolvidos a partir da raiz, seguindo symlink, fora da raiz negado (`f8025a2` · `35d99ef`) |
+| R6 | BAIXA | Q35, Q37 | `history-<n>.jsonl` gravava o transcript completo sem `HX_LOG_PAYLOADS` (tensão com D4); acima de 32 KiB o corte removia o AGENTS.md mais específico | Só metadados por padrão (conteúdo redigido só com `HX_LOG_PAYLOADS=1`); `fitSpecificFirst` preserva o mais específico e corta os gerais (`b1185bc` · `7a9bdb5`) |
+| R7 | resíduos | Q24, Q25, Q30, Q32, Q37 | `runId` do resume não validado (`../../fora`); `bash -c "rm -rf x"` e `sudo -u root rm -rf` passavam; `run_command` do filho escrevia no `node_modules` do pai; AGENTS.md symlink para fora entrava no prompt; `--revert` sem validação de `runId` | `assertRunId` no resume e no revert; wrappers e `sh -c` examinados recursivamente; `node_modules` do filho é cópia (`cp -a --reflink=auto`) e os worktrees vão para `<git-common-dir>/hx-worktrees`; symlink fora da raiz vira `instructions_skipped`; teste documental do glob `docs/adr/**` (`f77ab06`, `eae7b2b` · `7896c4d`) |
+
+Q02, Q35.1–3, Q37.1 e Q43 saíram **OK** na auditoria (ressalvas baixas); Q36 não é verificável
+por desenho (G1).
+
+### 12.2 Riscos residuais (registrados pelas trilhas, sem correção)
+
+| Origem | Risco |
+|---|---|
+| R1 | Edição do usuário **durante** o run entra no estado final e é revertida com o run; runs antigos ou mortos por SIGKILL não têm selo e não são reversíveis; revert sem `--dry-run` aplica direto; o snapshot copia segredos não ignorados pelo `.gitignore` |
+| R2/R7 | Isolamento por worktree só no backend local (ssh/container/jail recusam com erro); worktree órfão após SIGKILL até `git worktree prune`; cópia do `node_modules` custa disco em ext4 e não existe no macOS (o filho roda sem `node_modules`) |
+| R3 | A fase retomada recomeça do zero (conversa perdida, custo pago de novo, sem dedupe de efeitos); nada confere se o repositório/HEAD é o mesmo; `phases` duplica a fase que falhou; Q24.4/Q24.5 sem teste forte |
+| R4 | `feedback()` ainda não imprime o comando do portão; `--path-format=absolute` exige git ≥ 2.31; uma falha intermitente não identificada na 1ª execução do check |
+| R5/R7 | Wrapper com opção fora da lista e `su -c` ainda enganam o `security_monitor`; comparação de caminho diferencia maiúsculas; `tsc` não tipa `.ai/hooks/diagnostics.ts`; `.ai/workers.toml` não é caminho protegido; ADR criado por `hx wiki new adr` não é editável por `edit_file` (`docs/adr/**`) |
+| R6 | Nota de truncamento pode passar 32 KiB em ~100 bytes; compactação completa ainda resume o `skill_open`; escrita por `run_command` não entra em "arquivos tocados" |
+| Jail | Rede de domínio cobre só clientes SOCKS (ex.: `curl` via `ALL_PROXY`) por socket unix: o ai-jail nega TCP em loopback, então `bun install`/`npm`/`pip`/`git` por rede dentro do jail não são suportados; túnel TLS opaco (sem inspeção de SNI) |

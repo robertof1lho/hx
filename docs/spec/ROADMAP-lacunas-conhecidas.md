@@ -53,11 +53,16 @@ já disparado: runs perdidos por timeout/503 do proxy). Custo = equivalente de A
 
 | Onda | Entrega | Depende de | Estado |
 |---|---|---|---|
-| **1** | P0 de verdade/segurança/custo/falhas: desfecho honesto, revisão não aprova por omissão, exploração por efeito, allowlist por token, kill de grupo, custo, retry 5xx, `failureClass`, redação (Q01–Q09) | — | proposta |
-| **2** | Medir: `hx eval` com as 5 salas e baseline k=3, cache, record/replay, `hx stats`, eager skills (Q10–Q15) | onda 1 | proposta |
-| **3** | Robustez do loop medida contra o baseline (Q16–Q23) | onda 2 | proposta |
-| **4** | Retomada por fase, snapshot e P2 condicionados a dado (Q24–Q33) | onda 3 | proposta |
-| **5** | Backlog P3 (Q34–Q39) | — | proposta |
+| **1** | P0 de verdade/segurança/custo/falhas: desfecho honesto, revisão não aprova por omissão, exploração por efeito, allowlist por token, kill de grupo, custo, retry 5xx, `failureClass`, redação (Q01–Q09) | — | ✅ mesclada |
+| **2** | Medir: `hx eval` com as 5 salas e baseline k=3, cache, record/replay, `hx stats`, eager skills (Q10–Q15) | onda 1 | ✅ mesclada |
+| **3** | Robustez do loop medida contra o baseline (Q16–Q23) | onda 2 | ✅ mesclada; medição final pendente |
+| **4** | Retomada por fase, snapshot e P2 condicionados a dado (Q24–Q33) | onda 3 | ✅ mesclada (Q31: jail padrão); Q26 cascata/Q29/Q33 sem dado |
+| **5** | Backlog P3 (Q34–Q39) | — | ✅ mesclada; Q36 com gatilho |
+| **6** | wiki × ai-memory × compactação × jail (Q40–Q47) | — | ✅ mesclada; Q41/Q46 com gatilho |
+| auditoria | correções R1–R7 dos achados nas ondas 1–5 | ondas 1–5 | ✅ 2026-10-03 (`7896c4d`) |
+
+Estado detalhado, auditoria e riscos residuais: SPEC-0013 §12. Release estável `v0.1.0`:
+passo a passo do operador em [Publicar uma release estável](../concepts/publicar-uma-release-estavel.md).
 
 ## Fase 8a — contrato de design web declarativo
 

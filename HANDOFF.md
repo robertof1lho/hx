@@ -114,10 +114,10 @@ apontando para o Python do tag `v0-python`.
   `researcher`, `code-writer`, `test-runner`, `reviewer`), política por projeto em
   `workers.toml`, capacidade efetiva = `vanilla ∩ projeto ∩ grant`. 7a mergeada; o
   PR #10 (`36e6e88`, "enforce worker capabilities and MCP limits") trouxe código de
-  7b–7d. **A SPEC-0011 continua marcada "proposta"** — conferir os critérios de
-  aceite de 7b–7d antes de marcá-la implementada.
+  7b–7d. SPEC-0011 implementada em 2026-10-01 (critérios F28–F37 em
+  `test/workers/acceptance.test.ts`).
 
-**10. Fase 8 — hx como executável portátil** (ADR-0018, ainda "proposto"):
+**10. Fase 8 — hx como executável portátil** (ADR-0018, aceito):
 - **8a:** contrato de design web declarativo (ADR-0017, SPEC-0012) — só documento.
 - **8b:** build portátil (`bun build`, `scripts/build.mjs`, matriz de CI), CLI dual
   (repo local ou executável), `hx init`/`hx upgrade`/`hx version`.
@@ -141,6 +141,19 @@ apontando para o Python do tag `v0-python`.
   alternativas em ordem, sem ciclo; o `llm_call` registra o modelo que respondeu.
   `ModelRouter` + `[model_catalog]`/`[model_pools]` é opt-in: só age com
   `[model_pools].executor`; sem ele vale `models.main`.
+- **Ondas paralelas 1–3** (cada frente num subagente em worktree): download real em
+  `init`/`upgrade`, sandbox por worker (SPEC-0011 F28–F37), microcompactação, contrato de
+  design 8a.1–8a.3 (SPEC-0012 implementada; 8a.4 pendente), `v0.1.0-rc1` publicada e instalada
+  por `hx init` real, `hx run --agentic` real e backend `container` validado em Docker. Bugs que
+  só a infra real mostrou: `ai-jail` sem `cwd = root` deixava o projeto fora do sandbox; `find
+  -printf` não existe no busybox; repo privado exige baixar o asset pela URL de API.
+
+**12. Fase 9 — veracidade, medição e robustez (SPEC-0013, 2026-10-03).** Ondas 1–6 mescladas:
+desfecho honesto, custo equivalente de API, redação central, shell por token, `hx eval` com
+baseline, `hx resume`, snapshot/revert, rede por domínio no jail, wiki × ai-memory. Decisão do
+operador na Q31: **`jail` é o backend padrão** (adendo de 2026-10-03 ao ADR-0009). Uma
+auditoria cética das ondas 1–5 achou bugs que passavam em todos os testes; as trilhas R1–R7
+corrigiram cada um com teste que falha sem a correção (SPEC-0013 §12).
 
 ## Trilha de decisões (índice dos ADRs)
 
@@ -154,7 +167,7 @@ apontando para o Python do tag `v0-python`.
 | 0006 | Modo agêntico (`manager`+`spawn_team`) somado ao determinístico, não substituindo |
 | 0007 | Compactação: gatilho determinístico, resumo por LLM, corte só em fronteira de turno |
 | 0008 | Hooks: filtro + portão; ferramenta vetada nunca executa |
-| 0009 | `Operations` plugável (local/ssh/container); sandbox ≠ segurança forte por padrão |
+| 0009 | `Operations` plugável (local/ssh/container/jail); adendo 2026-10-03: `jail` é o padrão, com falha fechada |
 | 0010 | CLIProxyAPI no lugar do litellm — núcleo sem dependência; emenda ao 0004 |
 | 0011 | Observabilidade via Langfuse self-hosted — plugin do `EventLog`, opcional (emenda 2026-10-01: SDK v5 + correlação com o shim) |
 | 0012 | Modo interativo / TUI (SPEC-0003) |
@@ -164,34 +177,52 @@ apontando para o Python do tag `v0-python`.
 | 0016 | Workers com capacidades declarativas: `vanilla ∩ projeto ∩ grant`, projeto e grant só restringem |
 | 0017 | Contrato de design web declarativo (`.ai/design.md`, SPEC-0012) — 8a.1–8a.3 implementadas |
 | 0018 | hx como executável portátil com harness versionado por projeto (`.hx/`) — aceito; `v0.1.0-rc1` publicada e instalada |
+| 0019 | `docs/` é uma LLM wiki mantida por agentes (`hx wiki`, esquema em `docs/WIKI.md`) |
+| 0020 | A wiki integrada ao fluxo autônomo: contexto, portão de regressão, `--spec`, workflow `spec` |
+| 0021 | Fronteira entre as camadas de memória: wiki × ai-memory × auto-memória × scratchpad |
 
-## Estado atual (verificável, não apenas declarado — 2026-10-01, após as ondas paralelas 1–3)
+## Estado atual (verificável, não apenas declarado — 2026-10-03, `main` @ `7896c4d`)
 
 ```bash
-bun run check                 # bun test && tsc --noEmit && biome check → 450 testes, 0 falhas
-bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIProxy
+bun run check                 # bun test && tsc --noEmit && biome check && wiki lint → 1034 pass, 4 skip, 0 falhas
+bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-memory, ping no CLIProxy
 ```
 
-- **Ondas paralelas (2026-10-01)**, cada frente num subagente em worktree, mergeadas:
-  - *Onda 1:* download real em `init`/`upgrade`; SPEC-0011 F28–F37 (sandbox por worker,
-    env filtrado, eventos redigidos); microcompactação e resumo em 6 seções; manifesto
-    de skill, lint pós-escrita por hook, portões pelo `Operations` (D11 em todos os
-    chamadores); sessão interativa vira trace Langfuse; TUI robusta (Ctrl+C aguarda o
-    turno, terminal restaurado). Débitos #5–#8, #10 fechados.
-  - *Onda 2:* release publica `hx-harness-<tag>.tar.gz`; fase 8a.1–8a.3 (contrato de
-    design: parser, `--ui`, review, `report.json`); workers no `state.json`/`report.json`
-    (`EventLog.subscribe`); correlação do shim por sessão (`X-Hx-Session-Id`). Débitos
-    #9 (App removido) e #11 (steering no ControlCenter) fechados.
-  - *Onda 3 (validação real):* `v0.1.0-rc1` publicada e instalada por `hx init` real;
-    `hx run --agentic` real (manager → implementer → portões → commit); backend
-    `container` validado em Docker alpine e debian.
-- **Bugs que só a infra real mostrou (todos corrigidos com teste):** `ai-jail` sem
-  `cwd = root` deixava o projeto fora do sandbox; `find -printf` não existe no busybox
-  (listEntries vazio em alpine); repo privado → `browser_download_url` 404 (agora baixa
-  pela URL de API do asset). O pipeline de build portátil nunca tinha passado (5
-  bloqueios). O `ai-jail` grava `.ai-jail` no diretório em que roda.
-- **Specs:** 0004, 0010, 0011 implementadas; 0012 com 8a.1–8a.3 (8a.4: primeiro `hx run --ui` real feito na sala 01 da demo).
-  ADR-0018 aceito.
+- **Backend padrão é `jail`, com falha fechada** (SPEC-0013 Q31, `3944a88`). `[operations].backend`
+  ausente vale `jail`; sem `ai-jail` no PATH o `hx` recusa montar as operações e diz como sair
+  (instalar ou declarar `backend = "local"`). `local` é opt-out explícito e o report avisa
+  `unsandboxed_run`. `hx init` grava a decisão no `.hx/config.toml`; `hx doctor` sem ai-jail
+  avisa e segue (`68c7b5d`). Comandos que não executam ferramentas não dependem do ai-jail.
+- **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
+  por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
+  `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.
+- **Arquitetura dos workers** (`1ee4127`, `src/operations/jail.ts`, `src/workers/scoped-fs.ts`):
+  o `--lockdown` do ai-jail 1.21 monta o projeto só-leitura e descarta `--map`/`--rw-map`, então o
+  worker roda fora dele, com endurecimento explícito (sem rede, env filtrado, sem
+  GPU/docker/display/ssh, HOME vazio, cwd descartável) e montagem por caminho (`read_paths` ro,
+  `write_paths` rw, segredos mascarados). `read_file`/`list_dir`/`grep`/`find_files` rodam **no
+  processo do hx** sob a política `scoped-fs` (escopo por glob, realpath, segredos); a escrita
+  passa pela política e é **executada no jail**, onde só os `write_paths` são graváveis, com
+  conferência de que persistiu; `run_command` roda inteiro no jail. Jail indisponível falha antes
+  do modelo (`WorkerSetupError`); `jail = false` só vale para worker sem `run_command`
+  (SPEC-0013 A18).
+- **Curador da wiki como worker** (Q44, `c0e6335`, `79cd937`): DRAFT e CORRECT do workflow `spec`
+  rodam como worker `wiki-curator` (perfil `curator`, `write_paths = ["docs/**"]`, sem rede, sem
+  shell, `wiki_ingest` host-side só para `docs/raw/`); o portão `escopo-docs` segue como defesa
+  em profundidade. Sem o worker na política, recua ao agente `curator` e avisa.
+- **ai-memory** (`7fb49bf`, `43ac01d`): cliente pelo contrato real (MCP em `{url}/mcp`, porta
+  49374), exportador pelo `POST /hook`; `hx doctor` avisa `[memory].project` ausente (Q43.5).
+- **Correções da auditoria das ondas 1–5** (detalhe e riscos residuais em SPEC-0013 §12):
+  - *R1 Q25:* `--revert` só desfaz o que o run mudou e preserva edição posterior; `--dry-run` (`9792fee`).
+  - *R2 Q30:* isolamento por worktree do `spawn_team` ligado de verdade e com falha explícita (`87289c4`).
+  - *R3 Q24:* `hx resume` retoma em CORRECT e após `halted_user`/`time_limit`/`halted_no_progress` (`83f0384`).
+  - *R4 Q21–Q23:* teto rígido no `condenseOutput`; diff do handoff/revisor inclui arquivo novo e avisa falha do git (`f7d66ca`).
+  - *R5 Q32:* `security_monitor` usa o parser do shell; `protected_paths` normaliza e segue symlink (`f8025a2`).
+  - *R6 Q35/Q37:* `history-*.jsonl` só com metadados por padrão; corte de AGENTS.md preserva o mais específico (`b1185bc`).
+  - *R7:* `runId` validado no resume e no revert; `sh -c` e wrappers examinados; `node_modules` do filho é cópia; AGENTS.md symlink para fora é ignorado (`f77ab06`, `eae7b2b`).
+- **Eval:** `evals/smoke` tem 8 casos (01–05 salas da demo com oráculos endurecidos; 06–08 de
+  código, `931274a`); resumo e comparador medem tokens e `wall_s` quando o USD é 0 (`e00351a`).
+  Baseline gravado: `docs/evals/baseline-f05ae73.json` (anterior às correções).
 - **Modelos:** todos pelo **CLIProxyAPI local** (`127.0.0.1:8317/v1`, dialeto
   OpenAI). No `config.toml` do repo: `main = claude-haiku-4-5-20251001` (default de
   desenvolvimento desde a reescrita), reviewer pelo perfil (`claude-sonnet-5`).
@@ -200,31 +231,45 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
   `~/.local/bin/cliproxy/` — subir com
   `~/.local/bin/cliproxy/cli-proxy-api -config ~/.local/bin/cliproxy/config.yaml`.
 - **Observabilidade:** Langfuse **4.36** self-hosted em `localhost:3000` (compose
-  `langfuse-local`; chaves `LANGFUSE_*` no `.env` do hx). Runs e sessões interativas
-  validados. Para rodar sem expor a chave: `bun --env-file=.env run ...`.
+  `langfuse-local`; chaves `LANGFUSE_*` no `.env` do hx). Para rodar sem expor a chave:
+  `bun --env-file=.env run ...`. `usdEquivalent` é o equivalente de API total (`usd` +
+  estimativa de assinatura, `591354b`).
 - **Distribuição:** o repo `robertof1lho/hx` é **privado** — `hx init`/`upgrade` exigem
   `GITHUB_TOKEN` (ex.: `gh auth token`). `/releases/latest` ignora prereleases, então
   com só a rc publicada use `--version v0.1.0-rc1`.
-- **Workers exigem `ai-jail`** com backend local (falham fechado sem ele); só
-  `runtime = "model"`.
-- **Nunca testado contra infra real:** 429 vindo de provedor real (só simulado por
-  interposer). `backend=ssh` validado em 2026-10-01 contra sshd em Docker (alpine/busybox
-  e debian/glibc): todas as operações + `runGates` OK; achado e corrigido o comando remoto
-  órfão após timeout (`remoteWatchdogCmd`). E2E opcional: `HX_SSH_E2E=1` em
-  `test/operations/ssh.e2e.test.ts`. Host SSH "de verdade" (fora de Docker) segue não exercitado.
+
+### Limitações conhecidas
+
+- **Release estável `v0.1.0`** exige o secret `NPM_TOKEN` e permissão de push no tap Homebrew;
+  sem eles os jobs de NPM/Homebrew pulam (`a7f7783`). Passo a passo do operador:
+  `docs/concepts/publicar-uma-release-estavel.md`.
+- **`backend=ssh`** só foi testado contra sshd em Docker (alpine e debian); host SSH real nunca.
+  429 de provedor real também nunca (só simulado).
+- **Rede no jail:** a allowlist de domínio (Q38) passa por um gateway SOCKS5 num socket unix e
+  só atende clientes SOCKS (ex.: `curl` via `ALL_PROXY`); o ai-jail nega TCP em loopback, então
+  `npm`/`bun install`/`pip`/`git` por rede dentro do jail não funcionam. Portões que precisam de
+  rede pedem `backend = "local"` explícito.
+- **Isolamento por worktree do `spawn_team`** só no backend local; worktree órfão após SIGKILL;
+  cópia do `node_modules` cara em ext4 e ausente no macOS.
+- **Retomada** recomeça a fase do zero (sem dedupe de efeitos, sem conferir o HEAD de origem);
+  **revert** não protege edição feita durante o run e recusa runs sem selo.
+- **Hooks:** `su -c` e wrappers fora da lista ainda enganam o `security_monitor`;
+  `.ai/workers.toml` não é caminho protegido.
+- Workers só com `runtime = "model"` (`claude_agent`/`claude_api` recusados por desenho, ROADMAP).
 
 ## Fila — o que falta
 
 | Item | Estado |
 |---|---|
 | 8a.4: rodar `hx run --ui` na sala 05 (Simulados) do `os-study-planner` — tarefa pronta no formato `docs/templates/TAREFA.md` | salas 01, 03, 04 alinhadas e mescladas na demo; 02 já cumpria; 05 bloqueada pelo CLIProxy sem auth |
-| Fase 9 — SPEC-0013 (`docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md`): ondas 1–5 **mescladas** em 2026-10-03 (desfecho honesto, custo equivalente de API, redação, shell por token, `hx eval` + baseline 5/5, `hx resume`, repetição/prazo/cancelamento, rede por domínio no jail). Pendentes: Q31 (backend padrão — decisão do operador), merge da branch `feat/spec-0013-q40-q47`, Q36/Q41/Q44–Q46 (gatilhos), medição final da onda 3 | em andamento |
+| **Medição pós-auditoria** (SPEC-0013 §8.1): rodar o baseline 01–08 (k=3) sobre `7896c4d`, comparar ao `baseline-f05ae73` e fazer a validação real com backend `jail` (inclui Q44.2: workflow `spec` num worktree) | próximo passo; exige CLIProxy autenticado |
+| SPEC-0013 restante: Q36, Q41, Q46 (gatilhos G1, G3, G5); Q26 cascata/Q29/Q33 (sem dado A×B); riscos residuais da §12.2 | só com gatilho |
 | Exploração sem fim: a sala 02 gastou 30 iterações só lendo; o perfil `main` agora tem critério de saída, mas falta confirmar em run real — se não bastar, impor o limite no orquestrador (código) | a validar |
 | CLIProxy: em 2026-10-03 todos os provedores davam `503 auth_unavailable` (Claude, Gemini) e `gpt-5.5` 404 — refazer login no proxy | operação do operador |
-| Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew | o rc exercitou tudo menos NPM/Homebrew |
-| Workers: rede só-loopback inviável no `ai-jail`; runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas, registradas na SPEC-0011 |
+| Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew (`docs/concepts/publicar-uma-release-estavel.md`) | o rc exercitou tudo menos NPM/Homebrew |
+| Workers: rede só por gateway SOCKS (sem loopback, sem npm/pip/git); runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas (SPEC-0011, SPEC-0013 §12.2) |
 | Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão de produto |
-| Execução durável / retomada após crash; suite de regressão; replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho (princípio do projeto) |
+| Replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho (princípio do projeto) |
 
 ## Por onde começar
 
@@ -244,6 +289,11 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
 - **Hooks executam código arbitrário** (`.ai/hooks/*.ts`), com privilégio total do
   processo. Multiplica o risco de apontar o harness para um repositório não
   confiável. `[hooks].enabled = false` desliga tudo.
+- **`backend = "local"` desliga o sandbox do orquestrador** — é opt-out consciente (o report
+  avisa `unsandboxed_run`); testes e projetos que precisam de rede nos portões o declaram.
+- **AGENTS.md hierárquico (Q37):** entram o `.ai/AGENTS.md` e os `AGENTS.md` da raiz até o cwd,
+  com teto de 32 KiB; acima dele perde-se o mais **geral**, nunca o mais específico, e um
+  symlink que sai da raiz é ignorado (`instructions_skipped`).
 - **`ContainerOperations` (via `docker exec`) não é isolamento forte** — kernel
   compartilhado. Protege contra acidente, não contra agente adversarial (ADR-0009).
 - **`[budget_agentic]` é rede de segurança, não governança** — no `--agentic` o

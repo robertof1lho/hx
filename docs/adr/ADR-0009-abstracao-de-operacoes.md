@@ -154,6 +154,10 @@ operação do operador:
 | `config`, `hooks/`, `HEAD`, `info/`, `packed-refs`, `refs/tags/`, demais entradas | só leitura | executam ou definem comportamento no host |
 | `worktrees/<outro>/` (outros worktrees) | não montado | não é preciso |
 
+*(Nota posterior, `1ee4127`: o worker deixou de usar `--lockdown`; roda fora dele com flags de
+endurecimento explícitas e montagem por caminho — SPEC-0013 A18. O `.git` comum segue só-leitura
+para o worker, com `status`/`diff` funcionando e `add`/`commit` falhando fechado.)*
+
 Worker em `--lockdown`: o ai-jail 1.21 **ignora `--map`/`--rw-map` sob lockdown** (e descarta
 `--rw-map` aninhado num `--map` ro), então o worker recebe `--worktree` do próprio ai-jail, que
 monta o `.git` comum **só-leitura** (`status`, `diff`, `log`; `add`/`commit` falham fechado —
