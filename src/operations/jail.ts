@@ -1,7 +1,7 @@
 // Backend local isolado via `ai-jail`. Diferente do container/SSH, `root` continua
 // sendo caminho no host: cada operação abre um processo separado dentro do jail.
 import { resolve } from "node:path";
-import type { Operations, RunResult } from "./local.ts";
+import { type Operations, type RunResult, killGroup } from "./local.ts";
 import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
 export interface JailCapabilities {
@@ -143,11 +143,12 @@ export class JailOperations implements Operations {
       stderr: "pipe",
       env: this.spawnEnv(),
       cwd: this.spawnCwd(),
+      detached: true,
     });
     let timedOut = false;
     const t = setTimeout(() => {
       timedOut = true;
-      proc.kill();
+      killGroup(proc);
     }, timeoutS * 1000);
     const [stdout, stderr, exitCode] = await Promise.all([
       new Response(proc.stdout).text(),
