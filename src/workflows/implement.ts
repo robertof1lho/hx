@@ -1,10 +1,12 @@
 import { childBudget } from "../kernel/budget.ts";
 import type { Workflow } from "./types.ts";
+import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
 
 const schema = {
   type: "object",
   required: ["task"],
-  properties: { task: { type: "string" } },
+  // `spec`: SPEC-NNNN a fechar ao implementar (ADR-0020). Opcional.
+  properties: { task: { type: "string" }, spec: { type: "string" } },
   additionalProperties: false,
 };
 
@@ -19,6 +21,7 @@ export const implementWorkflow: Workflow = {
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
   input: schema,
   profiles: ["main"],
+  closesSpec: true,
   initial: "IMPLEMENT",
   phases: {
     IMPLEMENT: {
@@ -39,9 +42,13 @@ export const implementWorkflow: Workflow = {
     },
     VALIDATE: {
       async run(ctx) {
-        const report = await ctx.gates();
+        prepareWikiValidation(ctx);
+        const report = await withWikiGate(ctx, await ctx.gates());
         ctx.state.data.validation = report;
         ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        // O runner trata "DONE" como terminal e não executa a fase: o fechamento da wiki
+        // roda na última fase antes dele (aqui, quando a revisão está desligada).
+        if (report.passed && ctx.state.data.reviewEnabled === false) wikiCloseout(ctx);
         return { ok: report.passed, reason: report.passed ? "passed" : "failed" };
       },
       next(result, state) {
@@ -97,11 +104,18 @@ export const implementWorkflow: Workflow = {
     REVIEW: {
       async run(ctx) {
         const reviewer = ctx.state.data.reviewer as
-          | ((originalTask: string) => Promise<{ approved: boolean; notes: string }>)
+          | ((
+              originalTask: string,
+              extra?: string,
+            ) => Promise<{ approved: boolean; notes: string }>)
           | undefined;
-        if (!reviewer) return { ok: true, reason: "skipped" };
-        const verdict = await reviewer(task(ctx));
+        if (!reviewer) {
+          wikiCloseout(ctx);
+          return { ok: true, reason: "skipped" };
+        }
+        const verdict = await reviewer(task(ctx), wikiReviewNote(ctx));
         if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
+        else wikiCloseout(ctx);
         return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
       },
       next(result) {

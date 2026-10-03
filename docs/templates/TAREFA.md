@@ -31,6 +31,10 @@ Uma frase: o resultado observável que a tarefa entrega.
 Herde os IDs da spec quando a tarefa implementa uma (F28, D11…); crie IDs locais só
 para critérios que a spec não tem.
 
+Tarefa que implementa uma spec: passe `hx run --spec SPEC-NNNN` e inclua um critério
+`| W1 | A SPEC-NNNN sai de 'proposta' com evidência | portão wiki-regressao verde |`; o harness
+exige o fechamento da spec e as páginas que citam o código alterado vão ao revisor.
+
 ## Pronto quando
 - Cada critério tem estado: **feito** (arquivo:linha + como verificou) ou **já
   cumpria** (arquivo:linha que mostra).

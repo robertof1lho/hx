@@ -80,6 +80,25 @@ hx run "adicione a ferramenta glob ao registry, com teste" --budget-usd 0.20
 
 `hx doctor` não gasta um token. Use-o sempre que mexer em `config.toml`, agentes ou skills.
 
+## Wiki de conhecimento (ADR-0019, ADR-0020)
+
+`docs/` é uma wiki mantida por agentes: fontes brutas imutáveis, páginas compiladas (ADRs,
+SPECs, pesquisas, conceitos), índice e log gerados, e um lint determinístico. Esquema em
+[`docs/WIKI.md`](docs/WIKI.md).
+
+```bash
+hx wiki orient                         # resumo: páginas, propostas em aberto, lint, log
+hx wiki new spec "<título>"            # nova página numerada, a partir do template
+hx wiki ingest <arquivo> --url <URL>   # fonte bruta imutável com sha256
+hx wiki lint                           # saúde da wiki (portão do `bun run check`)
+
+hx run --workflow spec "<pedido>"      # o curador desenvolve uma SPEC; o harness valida
+hx run --spec SPEC-0014 "<tarefa>"     # implementa e exige fechar a spec ao terminar
+```
+
+Num `hx run`, a integração é automática: catálogo da wiki no contexto, portão de regressão no
+VALIDATE (só o que a run piorou), impacto no revisor e log. `hx doctor` mostra se está ativa.
+
 ## Estrutura
 
 ```

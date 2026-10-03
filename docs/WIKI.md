@@ -71,6 +71,22 @@ commit ou PR como evidência → `hx wiki log spec "<ID> implementada"`.
 8. **Registre no log** toda ingestão, decisão e spec: `hx wiki log <operação> "<mensagem>"`
    (operações: ingest, query, lint, edit, decision, spec).
 
+## No fluxo autônomo (`hx run`)
+
+Quando o projeto tem `docs/index.md`, o harness integra a wiki sozinho; o agente não precisa
+lembrar de nada disso, só obedecer ao que o portão cobrar (ADR-0020):
+
+| Etapa | O que o harness faz |
+|---|---|
+| Contexto | Injeta o catálogo da wiki, as propostas em aberto e as páginas que a tarefa nomeia por ID (ou `--spec`), inteiras. |
+| VALIDATE | Regenera `docs/index.md` e reprova só o que **esta run** piorou: link ou caminho quebrado, referência a ID inexistente, supersessão sem marca. O backlog antigo não bloqueia. |
+| `--spec SPEC-NNNN` | A spec alvo não pode terminar `proposta`: marque `implementada` (ou `parcial`) com a evidência no status. |
+| REVIEW | O revisor recebe as páginas que citam arquivos alterados e que você não editou. |
+| Fim | `docs/log.md` ganha as entradas da run (spec fechada, páginas editadas). |
+
+`hx run --workflow spec "<pedido>"` desenvolve uma spec de ponta a ponta com o curador: ele
+escreve só em `docs/`, o harness confere completude, escopo e regressão, e um revisor julga o mérito.
+
 ## Comandos
 
 ```

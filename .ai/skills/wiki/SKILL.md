@@ -19,8 +19,12 @@ esta skill é o procedimento. Você nunca edita `docs/index.md` nem `docs/log.md
    **Critérios** na tabela `| # | Critério | Como se verifica |`. Critério sem "Como se
    verifica" não é critério.
 3. Decisão cara de reverter vira ADR (`hx wiki new adr`) e a spec a cita.
-4. Status `proposta` até existir código. Ao implementar: `implementada`, com commit ou PR
-   como evidência, e `hx wiki log spec "SPEC-NNNN implementada"`.
+4. Status `proposta` até existir código. Ao implementar: `implementada` (ou `parcial`, se faltou
+   critério), com a evidência no próprio texto do status.
+
+Autônomo: `hx run --workflow spec "<pedido>"` desenvolve a spec (curador); `hx run --spec SPEC-NNNN
+"<tarefa>"` implementa e **exige** fechar a spec. Nas duas, o harness regenera o índice e escreve
+o log: não rode `hx wiki index` nem `hx wiki log` dentro de uma run.
 
 ## Ingerir uma fonte
 1. Obtenha o texto (fetch, paste) num arquivo temporário.
@@ -34,8 +38,10 @@ esta skill é o procedimento. Você nunca edita `docs/index.md` nem `docs/log.md
 Página nova: `- **Supersede:** ID`. Página antiga: status `substituído por ID`. A antiga fica.
 
 ## Fechar o trabalho
-1. `hx wiki index` e `hx wiki lint`. Erro reprova; aviso orienta.
-2. Mudou código que alguma página cita? O lint acusa `caminho-quebrado`; atualize a página.
+1. Fora de uma run: `hx wiki index` e `hx wiki lint`. Erro reprova; aviso orienta. Dentro de
+   uma run, o portão `wiki-regressao` reprova o que **a run** piorou (o backlog antigo não conta).
+2. Mudou código que alguma página cita? O lint acusa `caminho-quebrado`, e o revisor recebe a
+   lista de páginas afetadas; atualize a página.
 3. Exceção consciente: `<!-- wiki-lint-ignore: regra -->` na própria página, com o motivo ao lado.
 
 ## O que não vai na wiki

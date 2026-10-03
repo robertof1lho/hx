@@ -59,6 +59,29 @@ const LINK_RE = /\[[^\]]*\]\(([^)\s]+)\)/g;
 const CODE_PATH_RE = /`((?:src|test|scripts|\.ai|docs)\/[^`\s*<>{}$]+)`/g;
 const PLACEHOLDER_PATH = /N{3,}|\.\.\.|000x|xxxx/i;
 
+/** Caminhos de código entre crases (`src/x.ts:10` → `src/x.ts`), únicos e sem exemplos. */
+export function citedCodePaths(prose: string): string[] {
+  const seen = new Set<string>();
+  for (const m of stripFences(prose).matchAll(CODE_PATH_RE)) {
+    const p = (m[1] ?? "").split(":")[0]?.replace(/[.,;)]+$/, "") ?? "";
+    if (p !== "" && !PLACEHOLDER_PATH.test(p)) seen.add(p);
+  }
+  return [...seen];
+}
+
+/** Proposta descreve o futuro e documento histórico descreve o passado: nenhum dos dois é
+ *  cobrado por caminhos de código, nem entra na análise de impacto. */
+export function checksCodePaths(d: WikiDoc): boolean {
+  if (HISTORICAL.has(d.statusKey ?? "") || STALE_STATUS.has(d.statusKey ?? "")) return false;
+  return (
+    d.kind === "adr" ||
+    d.kind === "spec" ||
+    d.kind === "research" ||
+    d.kind === "concept" ||
+    d.kind === "other"
+  );
+}
+
 function stripFences(body: string): string {
   return body.replace(/^```[\s\S]*?^```/gm, "");
 }
@@ -261,13 +284,8 @@ export function lintWiki(opts: LintOptions): Finding[] {
 
     // --- caminhos de código citados: sinal de página que envelheceu. Proposta descreve o
     // futuro e documento histórico descreve o passado: nenhum dos dois é cobrado. ---
-    const skipPaths = HISTORICAL.has(d.statusKey ?? "") || STALE_STATUS.has(d.statusKey ?? "");
-    if (!skipPaths && (idKinds || d.kind === "concept" || d.kind === "other")) {
-      const seen = new Set<string>();
-      for (const m of prose.matchAll(CODE_PATH_RE)) {
-        const p = (m[1] ?? "").split(":")[0]?.replace(/[.,;)]+$/, "") ?? "";
-        if (p === "" || seen.has(p) || PLACEHOLDER_PATH.test(p)) continue;
-        seen.add(p);
+    if (checksCodePaths(d)) {
+      for (const p of citedCodePaths(prose)) {
         if (!existsSync(join(root, p)))
           add("caminho-quebrado", "warning", d.path, `caminho \`${p}\` não existe`);
       }

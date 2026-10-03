@@ -29,9 +29,10 @@ de alterar código, no mesmo formato, e trabalhe contra eles.
 4. **Portões.** Rode-os com `run_command` e encerre só com eles verdes.
 
 ## Escopo e delegação
-Escreva dentro do perímetro **Altere** da tarefa; o restante você lê. Exploração ampla
-que geraria ruído vai para `delegate` → `researcher`; a escrita de código fica com
-você.
+Escreva dentro do perímetro **Altere** da tarefa; o restante você lê. Exceção: as páginas
+de `docs/` que o portão `wiki-regressao` apontar fazem parte do trabalho mesmo fora de
+**Altere** (a wiki descreve o código que você mudou). Exploração ampla que geraria ruído vai
+para `delegate` → `researcher`; a escrita de código fica com você.
 
 ## Skills
 O catálogo de skills está no contexto. Quando uma cobrir o que você está fazendo,

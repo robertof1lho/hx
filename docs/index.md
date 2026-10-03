@@ -28,6 +28,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0017](adr/ADR-0017-contrato-de-design-web-declarativo.md) | Contrato de design web declarativo | aceito |
 | [ADR-0018](adr/ADR-0018-hx-como-executavel-portatil.md) | HX como executável portável com auto-atualização | aceito — 2026-10-01: `v0.1.0-rc1` publicada pelo `release.yml` (4 binários + `hx-harness-v0.1.0-rc1.tar.gz` + CHECKSUMS) e instalada de verdade por `hx init`. Pendente: publicar NPM/Homebrew (só em release estável; exige o secret `NPM_TOKEN` e push no tap) |
 | [ADR-0019](adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md) | LLM wiki como camada de conhecimento do projeto | aceito |
+| [ADR-0020](adr/ADR-0020-integracao-da-wiki-ao-fluxo-autonomo-de-implementacao-e-de-specs.md) | Integração da wiki ao fluxo autônomo de implementação e de specs | aceito |
 
 ## SPECs
 
