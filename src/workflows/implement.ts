@@ -25,14 +25,24 @@ function task(ctx: Parameters<Workflow["phases"][string]["run"]>[0]): string {
  * usuário; `budget_exceeded` segue como antes. `completed` sem escrita ("já cumpria")
  * continua indo a VALIDATE — os portões decidem.
  */
+/**
+ * Parar sem concluir. SPEC-0013 Q16.2 (`repetition_limit`) e Q17.2 (`truncated`)
+ * entram aqui; `time_limit` (Q20.2) passa adiante como outcome próprio, classe `budget`.
+ */
+const NO_PROGRESS = new Set([
+  "max_iterations",
+  "exploration_limit",
+  "repetition_limit",
+  "truncated",
+]);
+
 export function agentOutcome(result: AgentResult): PhaseResult {
   if (result.ok) return { ok: true, reason: result.reason, output: result.output };
-  const reason =
-    result.reason === "max_iterations" || result.reason === "exploration_limit"
-      ? "halted_no_progress"
-      : result.reason === "interrupted"
-        ? "halted_user"
-        : result.reason;
+  const reason = NO_PROGRESS.has(result.reason)
+    ? "halted_no_progress"
+    : result.reason === "interrupted"
+      ? "halted_user"
+      : result.reason;
   return { ok: false, reason, output: result.output };
 }
 

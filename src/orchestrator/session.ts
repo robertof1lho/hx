@@ -6,13 +6,24 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type GateSpec, runGates } from "../validation/gates.ts";
 
+/**
+ * Cancelamento do turno. SPEC-0013 Q20.1: apoiado num AbortController para que
+ * o `signal` chegue às ferramentas (o comando em curso morre com o grupo).
+ * `reset` troca o controller — um sinal abortado não "desaborta".
+ */
 export class Cancel {
-  aborted = false;
+  private ctl = new AbortController();
+  get aborted(): boolean {
+    return this.ctl.signal.aborted;
+  }
+  get signal(): AbortSignal {
+    return this.ctl.signal;
+  }
   abort(): void {
-    this.aborted = true;
+    this.ctl.abort();
   }
   reset(): void {
-    this.aborted = false;
+    if (this.ctl.signal.aborted) this.ctl = new AbortController();
   }
 }
 
