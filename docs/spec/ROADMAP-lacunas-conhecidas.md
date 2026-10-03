@@ -42,6 +42,23 @@
 | **LSP como ferramenta TypeScript somente leitura** — `hover`, definição, referências e símbolos, além de grep | Lições 4/5 do curso Decode | Requer cliente JSON-RPC/stdio, processo estruturado (`argv`, não shell), opt-in por projeto e preservação de sandbox; primeira entrega exclui rename, code actions e `workspace/executeCommand` |
 | **Isolamento mais forte que container** (gVisor/microVM) para o backend `operations` | ADR-0009, artigo "Run Coding Agents Safely" | Só se `container` (docker exec) se mostrar insuficiente contra uso adversarial real |
 
+## Fase 9 — SPEC-0013
+
+Proposta em 2026-10-03: **`docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md`**.
+Consolida o júri de harnesses (H01–H30) e a revisão cética (18 melhorias) em 39 itens
+(Q01–Q39), verificados no código @ `3389b02`. Absorve duas lacunas desta página: a
+**suíte de regressão** (Q11, sobe para curto prazo) e a **execução durável** (Q24, gatilho
+já disparado: runs perdidos por timeout/503 do proxy). Custo = equivalente de API
+(emenda planejada ao ADR-0011).
+
+| Onda | Entrega | Depende de | Estado |
+|---|---|---|---|
+| **1** | P0 de verdade/segurança/custo/falhas: desfecho honesto, revisão não aprova por omissão, exploração por efeito, allowlist por token, kill de grupo, custo, retry 5xx, `failureClass`, redação (Q01–Q09) | — | proposta |
+| **2** | Medir: `hx eval` com as 5 salas e baseline k=3, cache, record/replay, `hx stats`, eager skills (Q10–Q15) | onda 1 | proposta |
+| **3** | Robustez do loop medida contra o baseline (Q16–Q23) | onda 2 | proposta |
+| **4** | Retomada por fase, snapshot e P2 condicionados a dado (Q24–Q33) | onda 3 | proposta |
+| **5** | Backlog P3 (Q34–Q39) | — | proposta |
+
 ## Fase 8a — contrato de design web declarativo
 
 A próxima proposta de produto é a **`docs/spec/SPEC-0012-contrato-de-design-web.md`**,
