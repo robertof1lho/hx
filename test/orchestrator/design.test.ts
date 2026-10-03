@@ -370,3 +370,22 @@ test("F42: worker de UI sem read_paths para .ai/design.md falha no spawn, antes 
   expect(error).toContain(".ai/design.md");
   expect(spy.seen).toHaveLength(0);
 }, 15_000);
+
+// ---------- SPEC-0013 Q23 ----------
+
+test("Q23.1: o prompt do reviewer contém o diff calculado", async () => {
+  const dir = projeto();
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir });
+  writeFileSync(join(dir, "soma.ts"), "export const soma = 1;\n");
+  git("init", "-q");
+  git("add", "soma.ts");
+  git("commit", "-qm", "base");
+  writeFileSync(join(dir, "soma.ts"), "export const soma = 2; // marcador-q23\n");
+  const { orch, spy } = await orchFor(dir);
+  await orch.run("tarefa");
+  const rev = spy.seen.find((s) => s.model === "fake/reviewer");
+  const prompt = JSON.stringify(rev?.messages[1] ?? "");
+  expect(prompt).toContain("soma.ts | 2 +-");
+  expect(prompt).toContain("marcador-q23");
+}, 15_000);

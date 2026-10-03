@@ -1,4 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
+import { correctionHandoff } from "../orchestrator/handoff.ts";
 import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
 import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
 
@@ -31,6 +34,15 @@ export function agentOutcome(result: AgentResult): PhaseResult {
         ? "halted_user"
         : result.reason;
   return { ok: false, reason, output: result.output };
+}
+
+function readNotes(runDir: string): string | undefined {
+  const path = join(runDir, "NOTES.md");
+  try {
+    return existsSync(path) ? readFileSync(path, "utf8") : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
@@ -135,9 +147,14 @@ export const implementWorkflow: Workflow = {
       async run(ctx) {
         const report = ctx.state.data.validation as { feedback(): string } | undefined;
         const reviewNotes = ctx.state.data.reviewNotes as string | undefined;
-        const instruction = reviewNotes
+        const feedback = reviewNotes
           ? `Um revisor independente reprovou a mudança:\n\n${reviewNotes}\n\nCorrija os pontos apontados.`
           : `A implementação falhou na validação determinística.\n\n${report?.feedback() ?? ""}\n\nCorrija e reexecute os portões.`;
+        // SPEC-0013 Q22: o CORRECT parte do estado atual (diff + notas), sem reexplorar.
+        const instruction = await correctionHandoff(ctx.sh, {
+          feedback,
+          notes: readNotes(ctx.runDir),
+        });
         ctx.state.data.instruction = instruction;
         ctx.state.data.reviewNotes = undefined;
         const result = await ctx.agent("main", instruction, {
