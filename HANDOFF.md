@@ -218,6 +218,7 @@ bun run src/cli.ts doctor     # fiação, workers, skills, design, ping no CLIPr
 | Item | Estado |
 |---|---|
 | 8a.4: rodar `hx run --ui` na sala 05 (Simulados) do `os-study-planner` — tarefa pronta no formato `docs/templates/TAREFA.md` | salas 01, 03, 04 alinhadas e mescladas na demo; 02 já cumpria; 05 bloqueada pelo CLIProxy sem auth |
+| Fase 9 — SPEC-0013 (`docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md`): 39 itens Q01–Q39 em 5 ondas; onda 1 = P0 (desfecho honesto, exploração por efeito, allowlist por token, kill de grupo, custo equivalente de API, retry 5xx, `failureClass`, redação) | proposta; próxima a executar |
 | Exploração sem fim: a sala 02 gastou 30 iterações só lendo; o perfil `main` agora tem critério de saída, mas falta confirmar em run real — se não bastar, impor o limite no orquestrador (código) | a validar |
 | CLIProxy: em 2026-10-03 todos os provedores davam `503 auth_unavailable` (Claude, Gemini) e `gpt-5.5` 404 — refazer login no proxy | operação do operador |
 | Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew | o rc exercitou tudo menos NPM/Homebrew |
