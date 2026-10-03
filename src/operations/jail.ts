@@ -322,7 +322,8 @@ export class JailOperations implements Operations {
 
   // argv do processo local (`ai-jail -- sh -c <cmd>`). `gateway` (só `run()` com
   // allowlist de rede) mapeia o socket do gateway e exporta o proxy SOCKS5 — o jail
-  // continua `--lockdown --no-network`: a única saída é esse socket unix.
+  // continua sem rede (`--no-network` em HARDEN_FLAGS; não-lockdown, A18): a única saída
+  // é esse socket unix.
   jailArgv(shellCommand: string, gateway?: JailGateway): string[] {
     let command = shellCommand;
     // `--no-save-config`: sem isso o ai-jail grava `.ai-jail` na raiz montada — arquivo que

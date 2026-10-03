@@ -153,7 +153,11 @@ desfecho honesto, custo equivalente de API, redação central, shell por token, 
 baseline, `hx resume`, snapshot/revert, rede por domínio no jail, wiki × ai-memory. Decisão do
 operador na Q31: **`jail` é o backend padrão** (adendo de 2026-10-03 ao ADR-0009). Uma
 auditoria cética das ondas 1–5 achou bugs que passavam em todos os testes; as trilhas R1–R7
-corrigiram cada um com teste que falha sem a correção (SPEC-0013 §12).
+corrigiram cada um com teste que falha sem a correção (SPEC-0013 §12). A validação real com
+proxy e jail achou mais dois defeitos que os testes não viam (sala do eval sem `node_modules`
+no jail; run morto na primeira fase não retomável), corrigidos com R8; S1–S6 fecharam os
+riscos residuais da auditoria. Medição pós-auditoria: 21 de 24 tentativas, 7 de 8 tarefas,
+sem regressão contra o baseline anterior (SPEC-0013 §8.1).
 
 ## Trilha de decisões (índice dos ADRs)
 
@@ -181,7 +185,7 @@ corrigiram cada um com teste que falha sem a correção (SPEC-0013 §12).
 | 0020 | A wiki integrada ao fluxo autônomo: contexto, portão de regressão, `--spec`, workflow `spec` |
 | 0021 | Fronteira entre as camadas de memória: wiki × ai-memory × auto-memória × scratchpad |
 
-## Estado atual (verificável, não apenas declarado — 2026-10-03, `main` @ `7896c4d`)
+## Estado atual (verificável, não apenas declarado — 2026-10-03, `main` @ `26e5645`+)
 
 ```bash
 bun run check                 # bun test && tsc --noEmit && biome check && wiki lint → 1034 pass, 4 skip, 0 falhas
@@ -220,9 +224,21 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   - *R5 Q32:* `security_monitor` usa o parser do shell; `protected_paths` normaliza e segue symlink (`f8025a2`).
   - *R6 Q35/Q37:* `history-*.jsonl` só com metadados por padrão; corte de AGENTS.md preserva o mais específico (`b1185bc`).
   - *R7:* `runId` validado no resume e no revert; `sh -c` e wrappers examinados; `node_modules` do filho é cópia; AGENTS.md symlink para fora é ignorado (`f77ab06`, `eae7b2b`).
+- **Depois da validação real** (SPEC-0013 §8.1 e §12.1):
+  - *R8:* `state.json` gravado no início do workflow (run morto na 1ª fase é retomável); `hx run`/`hx resume` headless tratam SIGINT/SIGTERM → `halted_user`, report, selo, saída 130/143; 2º sinal força (`c94a8d9`).
+  - *S1:* o sinal cancela o `fetch` do LLM em curso e mata o grupo dos runners `claude_agent`/`claude_api`; `--agentic` sai `halted_user` (`3b9fcf8`).
+  - *S2:* `security_monitor` examina `su -c`, fica conservador com opção de wrapper desconhecida; `.ai/*.toml` protegidos; `.ai/hooks` tipados pelo `tsc` (`cbbee5f`).
+  - *S3:* segredos fora do snapshot e intocados pelo revert; cópia do `node_modules` por plataforma (`9d0d7e4`).
+  - *S4:* `hx resume` confere raiz e HEAD (`--force` para HEAD avançado) e não duplica fase (`2593e29`).
+  - *S5:* comando do portão no feedback; AGENTS.md ≤ 32 KiB com a nota; skill aberta sobrevive à compactação; `run_command` registra arquivos tocados (`fbef312`).
+  - *S6:* preload de `TMPDIR` funciona com `--rerun-each` (`58da592`).
 - **Eval:** `evals/smoke` tem 8 casos (01–05 salas da demo com oráculos endurecidos; 06–08 de
   código, `931274a`); resumo e comparador medem tokens e `wall_s` quando o USD é 0 (`e00351a`).
-  Baseline gravado: `docs/evals/baseline-f05ae73.json` (anterior às correções).
+  Baselines: `docs/evals/baseline-df34c2d.json` (01–08, k=3, backend jail: pass@1 87,5%,
+  21/24, USD 11,47, 90% de cache; caso 08 reprovado 3/3 com `completed`) e o anterior
+  `baseline-f05ae73.json` (01–05). Salas em `~/.cache/hx/eval` (`HX_EVAL_DIR`), `node_modules`
+  por reflink; a tentativa reprovada grava `oracleFailures` (`26e5645`). **`--baseline` é o
+  arquivo de SAÍDA**: apontá-lo para um baseline versionado o sobrescreve.
 - **Modelos:** todos pelo **CLIProxyAPI local** (`127.0.0.1:8317/v1`, dialeto
   OpenAI). No `config.toml` do repo: `main = claude-haiku-4-5-20251001` (default de
   desenvolvimento desde a reescrita), reviewer pelo perfil (`claude-sonnet-5`).
@@ -250,22 +266,23 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   `npm`/`bun install`/`pip`/`git` por rede dentro do jail não funcionam. Portões que precisam de
   rede pedem `backend = "local"` explícito.
 - **Isolamento por worktree do `spawn_team`** só no backend local; worktree órfão após SIGKILL;
-  cópia do `node_modules` cara em ext4 e ausente no macOS.
-- **Retomada** recomeça a fase do zero (sem dedupe de efeitos, sem conferir o HEAD de origem);
-  **revert** não protege edição feita durante o run e recusa runs sem selo.
-- **Hooks:** `su -c` e wrappers fora da lista ainda enganam o `security_monitor`;
-  `.ai/workers.toml` não é caminho protegido.
+  em ext4 a cópia do `node_modules` é cópia real; o caminho do macOS só foi testado pelo argv.
+- **Retomada** recomeça a fase do zero (sem dedupe de efeitos); **revert** não protege edição
+  feita durante o run e recusa runs sem selo.
+- **Hooks:** wrappers fora da lista (`setsid`, `taskset`, `ssh host cmd`, `python -c`) ainda
+  passam pelo `security_monitor`; opção de wrapper desconhecida gera falso positivo.
 - Workers só com `runtime = "model"` (`claude_agent`/`claude_api` recusados por desenho, ROADMAP).
 
 ## Fila — o que falta
 
 | Item | Estado |
 |---|---|
-| 8a.4: rodar `hx run --ui` na sala 05 (Simulados) do `os-study-planner` — tarefa pronta no formato `docs/templates/TAREFA.md` | salas 01, 03, 04 alinhadas e mescladas na demo; 02 já cumpria; 05 bloqueada pelo CLIProxy sem auth |
-| **Medição pós-auditoria** (SPEC-0013 §8.1): rodar o baseline 01–08 (k=3) sobre `7896c4d`, comparar ao `baseline-f05ae73` e fazer a validação real com backend `jail` (inclui Q44.2: workflow `spec` num worktree) | próximo passo; exige CLIProxy autenticado |
+| **Caso 08 viola M2** (SPEC-0013 §8.1): 3 tentativas `completed`, revisor aprovou, oráculo reprovou. Rodar `hx eval smoke --only 08-fila-resumo` para ler `oracleFailures` e decidir entre endurecer o revisor ou a tarefa | próximo passo |
+| **Q44.2 / M3:** workflow `spec` real num worktree mantendo `escopo-docs` verde | não exercitado |
+| `run_command` BLOQUEADO em 24,3% das chamadas na medição: é o dado que Q26 (cascata) e Q28 pediam | avaliar |
 | SPEC-0013 restante: Q36, Q41, Q46 (gatilhos G1, G3, G5); Q26 cascata/Q29/Q33 (sem dado A×B); riscos residuais da §12.2 | só com gatilho |
 | Exploração sem fim: a sala 02 gastou 30 iterações só lendo; o perfil `main` agora tem critério de saída, mas falta confirmar em run real — se não bastar, impor o limite no orquestrador (código) | a validar |
-| CLIProxy: em 2026-10-03 todos os provedores davam `503 auth_unavailable` (Claude, Gemini) e `gpt-5.5` 404 — refazer login no proxy | operação do operador |
+| CLIProxy: login refeito em 2026-10-03 (Claude e Gemini respondem; `gpt-5.5` dá 404) | ok; refazer login quando voltar `503 auth_unavailable` |
 | Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew (`docs/concepts/publicar-uma-release-estavel.md`) | o rc exercitou tudo menos NPM/Homebrew |
 | Workers: rede só por gateway SOCKS (sem loopback, sem npm/pip/git); runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas (SPEC-0011, SPEC-0013 §12.2) |
 | Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão de produto |

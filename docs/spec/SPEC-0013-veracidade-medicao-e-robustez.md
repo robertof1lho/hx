@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B) e a medição pós-auditoria (§8.1)
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -912,16 +912,59 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 
 ### 8.1 Medição pós-auditoria
 
-> **Pendente — preenchida após o baseline 01–08 e a validação real.** Os números entram aqui
-> depois da rodada da suíte `evals/smoke` (casos 01–08, k=3) sobre o `main` @ `7896c4d` ou
-> posterior, comparada a `docs/evals/baseline-f05ae73.json`, e de um `hx run` real com backend
-> `jail` (CLIProxy autenticado — operação do operador).
+Rodada de 2026-10-03 sobre o `main` @ `df34c2d`, backend `jail` padrão (o overlay da suíte
+não declara backend), CLIProxy real, `claude-sonnet-5`, k=3, casos 01–08. Baseline versionado
+em `docs/evals/baseline-df34c2d.json`; o anterior (`baseline-f05ae73.json`, casos 01–05) fica
+como está para comparação. Custo em USD equivalente de API.
 
-| # | Critério | Como se verifica |
-|---|---|---|
-| M1 | Baseline 01–08 com k=3 gravado em `docs/evals/` e comparado ao `baseline-f05ae73` pelas regras desta §8 | `hx eval` (resumo e comparador) |
-| M2 | Nenhuma tentativa com `outcome = completed` e oráculo falhando | resumo do `hx eval` |
-| M3 | Um `hx run` real no backend `jail` padrão conclui com portões verdes, e um workflow `spec` real num worktree mantém `escopo-docs` verde (Q44.2) | `report.json` das runs reais |
+| Métrica | `df34c2d` (01–08) |
+|---|---|
+| Tentativas válidas | 24 de 24 (0 excluídas por provider/config) |
+| pass@1 / pass^k | 87,5% (7 de 8 tarefas) / 7 de 8 |
+| Tentativas aprovadas pelo oráculo | 21 de 24; limpas 19 de 21 (03 #1 e 05 #1 passaram com `completed_unreviewed`/agent) |
+| Custo | USD 11,47 no total; USD 0,55 por tarefa resolvida |
+| Tokens | 9,74 M (0,91 M não cacheados); `cacheHitRate` 90,2% |
+| Médias por tentativa | 22,5 iterações; 231 s |
+| Ferramentas | `edit_file` ERRO 1 de 124 (0,8%); `run_command` BLOQUEADO 42 de 173 (24,3%) |
+| Por caso | 01–07: 3 de 3 cada; **08: 0 de 3** |
+
+**Comparação com `baseline-f05ae73`** (`hx eval --compare`, só os 5 casos em comum): tarefas
+resolvidas 5 → 5; tokens por tentativa −4,2% (IC95 [−22,9%, +17,2%], dentro do ruído);
+`wall_s` 174 → 226 s. O aumento de tempo não é atribuível: a rodada dividiu a máquina com
+seis trilhas de correção em paralelo e é a primeira com o jail. Veredito do comparador:
+dentro do ruído, sem regressão.
+
+**Achados da rodada**
+
+- **M2 violado no caso 08.** As três tentativas terminaram `completed`, com portões verdes e
+  revisor aprovando, e o oráculo reprovou. É o desfecho que a onda 1 queria eliminar
+  ("completed" com o contrato não cumprido): o revisor não pegou o que os testes ocultos
+  pegam. O JSONL não dizia qual critério falhou; desde `26e5645` a tentativa grava
+  `oracleFailures` e o `hx eval` imprime as linhas `FALHA`. Próximo passo: rodar o caso 08
+  de novo para ver o critério e decidir entre endurecer o revisor ou a tarefa.
+- **`run_command` BLOQUEADO 24,3%** (42 de 173) passa do limiar de "BLOQUEADO frequente" da
+  Q11.6: é o dado que a Q26 (cascata) e a Q28 pediam. Exemplos vistos nas runs reais: o
+  revisor tentando `cd /tmp 2>/dev/null; true` e `git log` fora da allowlist.
+- **Jail sem dependências na sala.** A primeira tentativa da rodada (em `7896c4d`) mostrou o
+  agente sem `node_modules` dentro do jail: a sala recebia um symlink para fora da raiz, que
+  o jail não monta (`jail.ts` `mountPath`). Corrigido em `df34c2d` (cópia reflink em disco,
+  `HX_EVAL_DIR`); os testes da suíte voltaram ao symlink em `26e5645`.
+
+**Validação real** (clones do `os-study-planner`, backend `jail`, proxy real):
+
+| Cenário | Resultado |
+|---|---|
+| `hx run` completo, tarefa A (`calculateRisk` recusa entrada inválida) | `completed`, revisor aprovou, USD 0,12 |
+| `hx run` completo, tarefa B (`riskLabel`) | `completed`, revisor aprovou, USD 0,14 |
+| `hx run --revert <id> --dry-run` | lista os 3 arquivos do run e não toca a árvore |
+| Run morto (SIGTERM) depois do IMPLEMENT → `hx resume` | retoma no VALIDATE e conclui `completed` |
+| Run morto na **primeira** fase → `hx resume` | antes de R8: recusado ("run sem state.json"); `hx run` headless sem tratamento de sinal, sem report e sem selo. Depois de R8 (`8627d94`): SIGINT → saída 130, `halted_user`, report e selo; `hx resume` conclui `completed` (USD 0,11) |
+
+| # | Critério | Como se verifica | Estado |
+|---|---|---|---|
+| M1 | Baseline 01–08 com k=3 gravado em `docs/evals/` e comparado ao `baseline-f05ae73` pelas regras desta §8 | `hx eval` (resumo e comparador) | feito: `baseline-df34c2d.json`, comparação acima |
+| M2 | Nenhuma tentativa com `outcome = completed` e oráculo falhando | resumo do `hx eval` | **falhou**: 3 tentativas do caso 08 (achado acima) |
+| M3 | Um `hx run` real no backend `jail` padrão conclui com portões verdes, e um workflow `spec` real num worktree mantém `escopo-docs` verde (Q44.2) | `report.json` das runs reais | parcial: `hx run` real feito (tabela acima); workflow `spec` real num worktree ainda não rodado |
 
 ## 9. Riscos
 
@@ -944,7 +987,7 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 | S4 | `bun run check` verde (só docs mudam) | comando |
 | S5 | Q40–Q47 com evidência conferida; o que não se confirmou está em §4.1 (A12–A18) | §6 Onda 6 e §4.1 |
 | S6 | Todo achado da auditoria das ondas 1–5 tem destino: corrigido numa trilha R1–R7 com teste que falha sem a correção, ou registrado como risco residual | §12 |
-| S7 | Medição pós-auditoria preenchida com o baseline 01–08 e a validação real | §8.1 (pendente) |
+| S7 | Medição pós-auditoria preenchida com o baseline 01–08 e a validação real | §8.1 (preenchida; M2 falhou no caso 08, M3 parcial) |
 
 ## 11. Lacunas de evidência e gatilhos
 
@@ -991,17 +1034,37 @@ antes do verde e foi mesclada no `main` com `--no-ff`.
 | R6 | BAIXA | Q35, Q37 | `history-<n>.jsonl` gravava o transcript completo sem `HX_LOG_PAYLOADS` (tensão com D4); acima de 32 KiB o corte removia o AGENTS.md mais específico | Só metadados por padrão (conteúdo redigido só com `HX_LOG_PAYLOADS=1`); `fitSpecificFirst` preserva o mais específico e corta os gerais (`b1185bc` · `7a9bdb5`) |
 | R7 | resíduos | Q24, Q25, Q30, Q32, Q37 | `runId` do resume não validado (`../../fora`); `bash -c "rm -rf x"` e `sudo -u root rm -rf` passavam; `run_command` do filho escrevia no `node_modules` do pai; AGENTS.md symlink para fora entrava no prompt; `--revert` sem validação de `runId` | `assertRunId` no resume e no revert; wrappers e `sh -c` examinados recursivamente; `node_modules` do filho é cópia (`cp -a --reflink=auto`) e os worktrees vão para `<git-common-dir>/hx-worktrees`; symlink fora da raiz vira `instructions_skipped`; teste documental do glob `docs/adr/**` (`f77ab06`, `eae7b2b` · `7896c4d`) |
 
+
+Depois da R7, a validação real (§8.1) e os riscos residuais da §12.2 viraram mais trilhas, com
+a mesma regra (vermelho provado antes do verde):
+
+| Trilha | Origem | Achado | Correção (commit · merge) |
+|---|---|---|---|
+| eval | validação real | No jail, a sala do eval recebia `node_modules` por symlink para fora da raiz, que o jail não monta: o agente ficava sem dependências | Sala em disco (`HX_EVAL_DIR`, padrão `~/.cache/hx/eval`) e `node_modules` copiado com reflink (`a54f582` · `df34c2d`) |
+| R8 | validação real | Run morto na primeira fase não tinha `state.json` (não retomável); `hx run` headless sem tratamento de SIGINT/SIGTERM (sem report, sem selo) | `state.json` gravado no início do workflow; `Orchestrator.interrupt` → `halted_user`, report, selo, saída 130/143; 2º sinal força (`c94a8d9` · `8627d94`) |
+| S1 | R8 | 1º sinal esperava a chamada ao LLM em curso; runners `claude_agent`/`claude_api` sem abort; `--agentic` saía `interrupted` | `AbortSignal` até o `fetch` do LLM; abort mata o grupo do processo dos runners; `--agentic` sai `halted_user`; handlers de sinal removidos ao fim (`3b9fcf8` · `a630f23`) |
+| S2 | R5/R7 | `su -c` e opção de wrapper desconhecida enganavam o `security_monitor`; `.ai/workers.toml` desprotegido; `tsc` não tipava `.ai/hooks/` | `su -c` examinado; opção desconhecida torna o hook conservador; `timeout`/`nice`/`nohup`/`stdbuf`/`ionice`; `.ai/*.toml` protegidos; `.ai/hooks` no `tsconfig` (`cbbee5f` · `4897bec`) |
+| S3 | R1/R2/R7 | Snapshot gravava segredos não ignorados; filho sem `node_modules` no macOS | Segredos (`isSecretPath`) fora do git sombra e intocados pelo revert; cópia por plataforma (`cp -cR` no macOS, `cpSync` de reserva) com aviso de cópia lenta (`9d0d7e4` · `1868462`) |
+| S4 | R3 | Resume não conferia raiz/HEAD; `phases` duplicava a fase interrompida | Raiz e HEAD no `state.json`; outra raiz recusada; HEAD avançado recusado salvo `--force` (`resume_head_mismatch`); commit do próprio run não conta; sem duplicata (`2593e29` · `e7d8efe`) |
+| S5 | R4/R6 | `feedback()` sem o comando do portão; bloco de AGENTS.md passava 32 KiB com a nota; compactação resumia `skill_open`; escrita por `run_command` fora dos arquivos tocados | Comando no feedback; bloco ≤ 32 KiB; skill aberta re-injetada; `run_command` registra o que mudou no `git status` (`fbef312` · `2c3662a`) |
+| S6 | R4 | Caça ao teste intermitente: `--rerun-each` quebrava o preload de `TMPDIR` (ENOENT a partir da 2ª passada) | Preload mantém o base com `--rerun-each` (`58da592` · `c5bd8bf`) |
+| eval | §8.1 | O JSONL do eval guardava só o exit do oráculo (caso 08 reprovado 3/3 sem saber por quê); os testes da suíte copiavam `node_modules` a cada sala (picos de CPU) | `oracleFailures` na tentativa e impresso pelo `hx eval`; testes da suíte ligam o `node_modules` (`718b8eb` · `26e5645`) |
+
 Q02, Q35.1–3, Q37.1 e Q43 saíram **OK** na auditoria (ressalvas baixas); Q36 não é verificável
 por desenho (G1).
 
 ### 12.2 Riscos residuais (registrados pelas trilhas, sem correção)
 
+Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
+
 | Origem | Risco |
 |---|---|
-| R1 | Edição do usuário **durante** o run entra no estado final e é revertida com o run; runs antigos ou mortos por SIGKILL não têm selo e não são reversíveis; revert sem `--dry-run` aplica direto; o snapshot copia segredos não ignorados pelo `.gitignore` |
-| R2/R7 | Isolamento por worktree só no backend local (ssh/container/jail recusam com erro); worktree órfão após SIGKILL até `git worktree prune`; cópia do `node_modules` custa disco em ext4 e não existe no macOS (o filho roda sem `node_modules`) |
-| R3 | A fase retomada recomeça do zero (conversa perdida, custo pago de novo, sem dedupe de efeitos); nada confere se o repositório/HEAD é o mesmo; `phases` duplica a fase que falhou; Q24.4/Q24.5 sem teste forte |
-| R4 | `feedback()` ainda não imprime o comando do portão; `--path-format=absolute` exige git ≥ 2.31; uma falha intermitente não identificada na 1ª execução do check |
-| R5/R7 | Wrapper com opção fora da lista e `su -c` ainda enganam o `security_monitor`; comparação de caminho diferencia maiúsculas; `tsc` não tipa `.ai/hooks/diagnostics.ts`; `.ai/workers.toml` não é caminho protegido; ADR criado por `hx wiki new adr` não é editável por `edit_file` (`docs/adr/**`) |
-| R6 | Nota de truncamento pode passar 32 KiB em ~100 bytes; compactação completa ainda resume o `skill_open`; escrita por `run_command` não entra em "arquivos tocados" |
+| R1 | Edição do usuário **durante** o run entra no estado final e é revertida com o run; runs anteriores ao selo não são reversíveis; revert sem `--dry-run` aplica direto |
+| R2/R7/S3 | Isolamento por worktree só no backend local (ssh/container/jail recusam com erro); worktree órfão após SIGKILL até `git worktree prune`; em ext4 a cópia do `node_modules` é cópia real em disco; o caminho do macOS só foi testado pelo argv |
+| R3 | A fase retomada recomeça do zero (conversa perdida, custo pago de novo, sem dedupe de efeitos); Q24.4/Q24.5 sem teste forte |
+| R4 | `--path-format=absolute` exige git ≥ 2.31 |
+| S2 | Wrappers fora da lista (`setsid`, `taskset`, `unshare`, `ssh host cmd`, `python -c`, `busybox sh`) ainda passam; opção desconhecida gera falso positivo (`sudo --nova grep -r kill src` bloqueado); comparação de caminho diferencia maiúsculas; ADR criado por `hx wiki new adr` não é editável por `edit_file` |
+| S3 | Filtro de segredos também deixa `credentials`, `*.p12`, `.gnupg/` fora do snapshot, e o revert não os desfaz; o aviso de cópia lenta dispara com a máquina carregada mesmo com reflink |
+| S5 | `run_command` não detecta reedição de arquivo que já estava sujo (o porcelain não muda) |
+| Testes | Uma falha intermitente sob carga, não reproduzida isolada: o `vite build` do caso 07 morto por SIGKILL em `test/eval/cases.test.ts` (três oráculos `it.concurrent`); sem OOM no log do kernel |
 | Jail | Rede de domínio cobre só clientes SOCKS (ex.: `curl` via `ALL_PROXY`) por socket unix: o ai-jail nega TCP em loopback, então `bun install`/`npm`/`pip`/`git` por rede dentro do jail não são suportados; túnel TLS opaco (sem inspeção de SNI) |
