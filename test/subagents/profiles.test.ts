@@ -40,3 +40,17 @@ test("loadProfiles em camadas: o último root a definir um nome vence (ADR-0018)
   expect(p.main!.description).toBe("local");
   expect(p.reviewer!.description).toBe("vanilla");
 });
+
+test("Q17.3/Q16: require_completion e limiares de repetição vêm do frontmatter", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-q17-"));
+  writeFileSync(
+    join(d, "rev.md"),
+    "---\nname: rev\nrequire_completion: true\nrepetition_warn: 4\nrepetition_stop: 8\n---\nx\n",
+  );
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.rev!.requireCompletion).toBe(true);
+  expect(p.rev!.repetition).toEqual({ warnAfter: 4, stopAfter: 8 });
+  expect(p.plain!.requireCompletion).toBe(false);
+  expect(p.plain!.repetition).toBeUndefined();
+});

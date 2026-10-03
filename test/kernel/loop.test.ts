@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_loop_steering.py (parcial), test_loop_budget.py
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
-import { AgentLoop } from "../../src/kernel/loop.ts";
+import { type AgentLike, AgentLoop, type ToolCallContext } from "../../src/kernel/loop.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-"));
@@ -732,7 +732,8 @@ function explorationReg(withWrite = true): ToolRegistry {
   }
   return reg;
 }
-const call = (name: string, id: string) => reply({ toolCalls: [{ id, name, arguments: "{}" }] });
+const call = (name: string, id: string) =>
+  reply({ toolCalls: [{ id, name, arguments: JSON.stringify({ k: id }) }] });
 const reads = (n: number, prefix = "r") =>
   Array.from({ length: n }, (_, k) => call("read_file", `${prefix}${k}`));
 function explorationLoop(llm: FakeLLM, nudge: number, stop: number) {
@@ -989,4 +990,289 @@ test("Q09.7: events.jsonl cresce linearmente com histórico crescente", async ()
     if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
     else process.env.HX_LOG_PAYLOADS = prev;
   }
+});
+
+// --- SPEC-0013 Onda 3 (W3-T1) ---
+function eventsLoop(llm: AgentLike, opts: ConstructorParameters<typeof AgentLoop>[4] = {}) {
+  const events: Record<string, unknown>[] = [];
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(e) => events.push(e)] }),
+    new Spend(),
+    defaultBudget(),
+    opts,
+  );
+  return { loop, events };
+}
+const same = (name: string, id: string, args = '{"cmd":"make"}') =>
+  reply({ toolCalls: [{ id, name, arguments: args }] });
+function countingReg(): { reg: ToolRegistry; ran: string[] } {
+  const ran: string[] = [];
+  const reg = new ToolRegistry();
+  for (const name of ["run_command", "write_file"]) {
+    reg.add({
+      name,
+      description: "d",
+      parameters: { type: "object", properties: {} },
+      mutates: name === "write_file",
+      fn: (a) => {
+        ran.push(name);
+        return name === "write_file" ? `ok: ${JSON.stringify(a)}` : "ERRO: falhou";
+      },
+    });
+  }
+  return { reg, ran };
+}
+
+test("Q16.1: 3 repetições → aviso; 5ª → repetition_limit (no loop)", async () => {
+  const llm = new FakeLLM(Array.from({ length: 8 }, (_, k) => same("run_command", `c${k}`)));
+  const { loop, events } = eventsLoop(llm);
+  const { reg, ran } = countingReg();
+  const r = await loop.run(profile(20), reg, "faça");
+  expect(r.reason).toBe("repetition_limit");
+  expect(r.ok).toBe(false);
+  expect(r.iterations).toBe(5);
+  expect(kinds(events, "repetition_warning")).toHaveLength(1);
+  expect(kinds(events, "repetition_warning")[0]).toMatchObject({ tool: "run_command", count: 3 });
+  // a 5ª não executa; o turno fica fechado (sem tool_call órfão)
+  expect(ran).toHaveLength(4);
+  const warn = loop.messages.filter(
+    (m) => m.role === "user" && String(m.content).startsWith("[repetição]"),
+  );
+  expect(warn).toHaveLength(1);
+  const last = loop.messages.at(-1);
+  expect(last?.role).toBe("tool");
+});
+
+test("Q16.1: limiar por perfil (0 desliga)", async () => {
+  const llm = new FakeLLM([
+    ...Array.from({ length: 6 }, (_, k) => same("run_command", `c${k}`)),
+    reply({ content: "fim" }),
+  ]);
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(
+    { ...profile(20), repetition: { warnAfter: 0, stopAfter: 0 } },
+    countingReg().reg,
+    "faça",
+  );
+  expect(r.reason).toBe("completed");
+  expect(kinds(events, "repetition_warning")).toHaveLength(0);
+});
+
+test("Q16.2: corte aparece como evento repetition_limit (e reason para o report)", async () => {
+  const llm = new FakeLLM(Array.from({ length: 6 }, (_, k) => same("run_command", `c${k}`)));
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(profile(20), countingReg().reg, "faça");
+  expect(kinds(events, "repetition_limit")[0]).toMatchObject({
+    agent: "t",
+    tool: "run_command",
+    count: 5,
+  });
+  expect(r.reason).toBe("repetition_limit");
+});
+
+test("Q19.2: com gates, JSON inválido devolve o ERRO padrão e o gate não é chamado", async () => {
+  const { HookRegistry, BEFORE_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const hooks = new HookRegistry();
+  let gateCalls = 0;
+  hooks.on(BEFORE_TOOL_CALL, () => {
+    gateCalls += 1;
+    return null;
+  });
+  const { reg, ran } = countingReg();
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "write_file", arguments: '{"path": "a"' }] }),
+    reply({ content: "fim" }),
+  ]);
+  const { loop } = eventsLoop(llm, { hooks });
+  await loop.run(profile(), reg, "faça");
+  expect(gateCalls).toBe(0);
+  expect(ran).toHaveLength(0);
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toMatch(/^ERRO: argumentos não são JSON válido/);
+  // mesmo texto que o caminho sem gates
+  const ungated = await reg.call("write_file", '{"path": "a"');
+  expect(String(toolMsg?.content)).toBe(ungated);
+});
+
+test("Q17.2: finishReason=length não executa tools, emite tool_call_truncated e o FS não muda", async () => {
+  const dir = tmp();
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "write_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: (a) => {
+      writeFileSync(join(dir, "f.txt"), String(a.content));
+      return "ok";
+    },
+  });
+  const truncated = {
+    ...reply({
+      toolCalls: [{ id: "1", name: "write_file", arguments: '{"path":"f.txt","content":"x' }],
+    }),
+    finishReason: "length",
+  };
+  const llm = new FakeLLM([truncated, reply({ content: "fim" })]);
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(profile(), reg, "faça");
+  expect(r.reason).toBe("completed");
+  expect(existsSync(join(dir, "f.txt"))).toBe(false);
+  expect(kinds(events, "tool_call_truncated")[0]).toMatchObject({
+    agent: "t",
+    tools: ["write_file"],
+  });
+  const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
+  expect(String(toolMsg?.content)).toMatch(/^ERRO: resposta cortada/);
+  expect(loop.mutated).toBe(false);
+});
+
+test("Q17.2: K truncamentos seguidos encerram com reason truncated", async () => {
+  const cut = () => ({
+    ...reply({ toolCalls: [{ id: "1", name: "write_file", arguments: '{"a' }] }),
+    finishReason: "length",
+  });
+  const llm = new FakeLLM([cut(), cut(), cut(), cut(), reply({ content: "nunca" })]);
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(profile(10), countingReg().reg, "faça");
+  expect(r.reason).toBe("truncated");
+  expect(kinds(events, "tool_call_truncated")).toHaveLength(3);
+});
+
+test("Q17.3: require_completion não encerra sem complete_task (evento completion_nudge)", async () => {
+  const schemasSeen: unknown[] = [];
+  const script = [
+    reply({ content: "acho que terminei" }),
+    reply({
+      toolCalls: [{ id: "c", name: "complete_task", arguments: '{"summary":"feito X"}' }],
+    }),
+  ];
+  const llm = {
+    async complete(_m: Message[], tools?: unknown) {
+      schemasSeen.push(tools);
+      return script.shift()!;
+    },
+  };
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run({ ...profile(), requireCompletion: true }, new ToolRegistry(), "faça");
+  expect(kinds(events, "completion_nudge")).toHaveLength(1);
+  expect(r).toMatchObject({ ok: true, output: "feito X", reason: "completed", iterations: 2 });
+  expect(JSON.stringify(schemasSeen[0])).toContain("complete_task");
+});
+
+test("Q17.3: sem require_completion, texto sem tool encerra (comportamento antigo)", async () => {
+  const { loop, events } = eventsLoop(new FakeLLM([reply({ content: "ok" })]));
+  const r = await loop.run(profile(), new ToolRegistry(), "faça");
+  expect(r.reason).toBe("completed");
+  expect(kinds(events, "completion_nudge")).toHaveLength(0);
+});
+
+test("Q18.1: turnos ≥ 50% recebem o bloco <budget>", async () => {
+  const llm = new FakeLLM([...reads(3), reply({ content: "fim" })]);
+  const { loop } = eventsLoop(llm);
+  await loop.run(profile(4), explorationReg(), "faça");
+  const budgetIn = (msgs: Message[]) =>
+    msgs.filter(
+      (m) => m.role === "user" && /^<budget>\d+\/\d+ iterações<\/budget>$/.test(String(m.content)),
+    );
+  expect(budgetIn(llm.seen[0]!)).toHaveLength(0); // 1/4
+  expect(String(llm.seen[1]!.at(-1)?.content)).toBe("<budget>2/4 iterações</budget>");
+  expect(String(llm.seen[3]!.at(-1)?.content)).toBe("<budget>4/4 iterações</budget>");
+  expect(budgetIn(llm.seen[3]!)).toHaveLength(3);
+});
+
+test("Q12.2: com <budget> (Q18), mensagens da iteração i são prefixo das de i+1", async () => {
+  const llm = new FakeLLM([...reads(5), reply({ content: "fim" })]);
+  const { loop } = eventsLoop(llm);
+  await loop.run(profile(6), explorationReg(), "faça");
+  for (let k = 0; k + 1 < llm.seen.length; k++) {
+    const a = llm.seen[k]!.map((m) => JSON.stringify(m));
+    const b = llm.seen[k + 1]!.map((m) => JSON.stringify(m));
+    expect(b.slice(0, a.length)).toEqual(a);
+  }
+});
+
+// Duplo do ToolRegistry de W3-T4: recebe o contexto {signal, deadline}.
+class CtxRegistry extends ToolRegistry {
+  ctxs: (ToolCallContext | undefined)[] = [];
+  constructor(private impl: (ctx: ToolCallContext | undefined) => Promise<string>) {
+    super();
+  }
+  override async call(
+    _name: string,
+    _args: string | Record<string, unknown>,
+    ctx?: ToolCallContext,
+  ): Promise<string> {
+    this.ctxs.push(ctx);
+    return this.impl(ctx);
+  }
+}
+
+test("Q20.1: cancelar durante a tool aborta via sinal e emite tool_aborted", async () => {
+  const ac = new AbortController();
+  const reg = new CtxRegistry(
+    (ctx) =>
+      new Promise((resolve) => {
+        const t = setTimeout(() => resolve("exit=0"), 60_000);
+        ctx?.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          resolve("ERRO: abortado");
+        });
+      }),
+  );
+  const llm = new FakeLLM([
+    reply({
+      toolCalls: [
+        { id: "1", name: "run_command", arguments: '{"cmd":"sleep 60"}' },
+        { id: "2", name: "run_command", arguments: '{"cmd":"echo"}' },
+      ],
+    }),
+    reply({ content: "nunca" }),
+  ]);
+  const { loop, events } = eventsLoop(llm, { cancel: ac.signal });
+  setTimeout(() => ac.abort(), 50);
+  const t0 = Date.now();
+  const r = await loop.run(profile(), reg, "faça");
+  expect(Date.now() - t0).toBeLessThan(2000);
+  expect(r.reason).toBe("interrupted");
+  expect(kinds(events, "tool_aborted")[0]).toMatchObject({ agent: "t", tool: "run_command" });
+  expect(reg.ctxs[0]?.signal).toBe(ac.signal);
+  expect(reg.ctxs).toHaveLength(1); // a 2ª não roda
+  expect(loop.messages.filter((m) => m.role === "tool")).toHaveLength(2); // sem órfão
+});
+
+test("Q20.2 (parte do loop): deadline estourado durante a tool encerra com time_limit", async () => {
+  const deadline = Date.now() + 30;
+  const reg = new CtxRegistry(async () => {
+    await Bun.sleep(80);
+    return "exit=0";
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "run_command", arguments: "{}" }] }),
+    reply({ content: "nunca" }),
+  ]);
+  const { loop, events } = eventsLoop(llm, { deadline });
+  const r = await loop.run(profile(), reg, "faça");
+  expect(r.reason).toBe("time_limit");
+  expect(r.ok).toBe(false);
+  expect(reg.ctxs[0]?.deadline).toBe(deadline);
+  expect(kinds(events, "time_limit")).toHaveLength(1);
+});
+
+test("Q20.3 (parte do loop): deadline vem de max_wall_seconds quando não é dado", async () => {
+  const reg = new CtxRegistry(async () => "ok");
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "1", name: "run_command", arguments: "{}" }] }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(llm, new EventLog(tmp(), { echo: false }), new Spend(), {
+    ...defaultBudget(),
+    maxWallSeconds: 100,
+  });
+  const before = Date.now();
+  await loop.run(profile(), reg, "faça");
+  const d = reg.ctxs[0]?.deadline ?? 0;
+  expect(d).toBeGreaterThan(before + 90_000);
+  expect(d).toBeLessThanOrEqual(Date.now() + 100_000);
 });
