@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("preload aponta TMPDIR/os.tmpdir() para o diretório base único", () => {
+  const base = process.env.HX_TEST_TMP_BASE ?? "";
+  expect(base).toContain("hx-bun-test-");
+  expect(tmpdir()).toBe(base);
+  expect(mkdtempSync(join(tmpdir(), "x-")).startsWith(base)).toBe(true);
+});
+
+test("clean:tmp remove antigos (inclusive modo 000) e preserva recentes/alheios", async () => {
+  const d = mkdtempSync(join(tmpdir(), "clean-"));
+  const velho = join(d, "ai-jail-deny-dir.1.2.0");
+  mkdirSync(join(velho, "x"), { recursive: true });
+  chmodSync(velho, 0o000);
+  const old = new Date(Date.now() - 3 * 3600_000);
+  utimesSync(velho, old, old);
+  mkdirSync(join(d, "hx-recente"));
+  mkdirSync(join(d, "outro"));
+  const p = Bun.spawn(["node", "scripts/clean-tmp.mjs"], {
+    cwd: join(import.meta.dir, ".."),
+    stdout: "pipe",
+    env: { ...process.env, HX_CLEAN_TMP_DIR: d },
+  });
+  await p.exited;
+  expect(existsSync(velho)).toBe(false);
+  expect(existsSync(join(d, "hx-recente"))).toBe(true);
+  expect(existsSync(join(d, "outro"))).toBe(true);
+});
+
+test("subprocesso herda TMPDIR", async () => {
+  const p = Bun.spawn(["sh", "-c", "echo $TMPDIR"], { stdout: "pipe" });
+  expect((await new Response(p.stdout).text()).trim()).toBe(process.env.HX_TEST_TMP_BASE ?? "");
+});
+
+test("após uma amostra de testes com mkdtemp o base é removido ao final", async () => {
+  const root = join(import.meta.dir, "..");
+  const real = mkdtempSync(join(tmpdir(), "real-"));
+  const sample = join(real, "amostra.test.ts");
+  writeFileSync(
+    sample,
+    `import {test,expect} from "bun:test";import {mkdtempSync,writeFileSync} from "node:fs";import {tmpdir} from "node:os";import {join} from "node:path";
+test("a",()=>{const d=mkdtempSync(join(tmpdir(),"hx-lixo-"));writeFileSync(join(d,"f"),"1");console.log("BASE="+process.env.HX_TEST_TMP_BASE);expect(1).toBe(1)});`,
+  );
+  try {
+    const p = Bun.spawn(["bun", "test", "--preload", join(root, "test/preload.ts"), sample], {
+      cwd: root,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, HX_TEST_REAL_TMPDIR: real },
+    });
+    const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
+    await p.exited;
+    const base = /BASE=(\S+)/.exec(out)?.[1] ?? "";
+    expect(base.startsWith(real)).toBe(true);
+    expect(existsSync(base)).toBe(false);
+  } finally {
+    rmSync(real, { recursive: true, force: true });
+  }
+});

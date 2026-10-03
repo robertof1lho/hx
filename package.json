@@ -22,6 +22,7 @@
   "scripts": {
     "check": "bun test && tsc --noEmit && biome check src test .ai/hooks && bun src/cli.ts wiki lint",
     "wiki": "bun src/cli.ts wiki",
+    "clean:tmp": "node scripts/clean-tmp.mjs",
     "lint": "biome check src test .ai/hooks",
     "fmt": "biome format --write src test .ai/hooks",
     "build": "bun build:bundle && bun build:sign",
