@@ -231,7 +231,7 @@ export class Orchestrator {
   runnerFor(
     profile: AgentProfile,
     depth = 0,
-    opts: { fraction?: number; budget?: Budget } = {},
+    opts: { fraction?: number; budget?: Budget; deadline?: number } = {},
   ): Runner {
     const budget =
       opts.budget ??
@@ -248,6 +248,8 @@ export class Orchestrator {
       depth,
       hooks: this.hooks,
       compaction: this.cfg.compaction,
+      // SPEC-0013 Q20.3: filho de delegate/spawn_team herda o prazo do pai.
+      ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
     });
   }
 
@@ -277,7 +279,7 @@ export class Orchestrator {
       profiles: this.profiles,
       toolRegistry: reg,
       skillsTools: this.skillsToolsList,
-      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
+      runnerFactory: (p, d, frac, deadline) => this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
     })) {
       reg.add(t);
@@ -290,7 +292,8 @@ export class Orchestrator {
       profiles: this.profiles,
       toolRegistry: reg,
       skillsTools: this.skillsToolsList,
-      runnerFactory: (p, d, frac) => this.runnerFor(p, d, { fraction: frac }),
+      runnerFactory: (p, d, frac, _span, deadline) =>
+        this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
     })) {
       reg.add(t);
@@ -773,6 +776,7 @@ export class Orchestrator {
           depth: 0,
           hooks: this.hooks,
           cancel,
+          signal: cancel.signal,
           onChunk,
           steering,
           compaction: this.cfg.compaction,

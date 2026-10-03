@@ -7,7 +7,8 @@ import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
-import { type AgentLike, AgentLoop, type ToolCallContext } from "../../src/kernel/loop.ts";
+import { type AgentLike, AgentLoop } from "../../src/kernel/loop.ts";
+import type { ToolContext } from "../../src/tools/registry.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-"));
@@ -1195,14 +1196,14 @@ test("Q12.2: com <budget> (Q18), mensagens da iteração i são prefixo das de i
 
 // Duplo do ToolRegistry de W3-T4: recebe o contexto {signal, deadline}.
 class CtxRegistry extends ToolRegistry {
-  ctxs: (ToolCallContext | undefined)[] = [];
-  constructor(private impl: (ctx: ToolCallContext | undefined) => Promise<string>) {
+  ctxs: (ToolContext | undefined)[] = [];
+  constructor(private impl: (ctx: ToolContext | undefined) => Promise<string>) {
     super();
   }
   override async call(
     _name: string,
     _args: string | Record<string, unknown>,
-    ctx?: ToolCallContext,
+    ctx?: ToolContext,
   ): Promise<string> {
     this.ctxs.push(ctx);
     return this.impl(ctx);

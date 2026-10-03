@@ -10,7 +10,7 @@ import {
   HookRegistry,
 } from "../hooks/registry.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import { type ToolRegistry, effectOf } from "../tools/registry.ts";
+import { type ToolContext, type ToolRegistry, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
 import {
   type CompactionConfig,
@@ -25,23 +25,6 @@ import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.
 import { DEFAULT_REPETITION, RepetitionDetector, repetitionWarning } from "./repetition.ts";
 
 export type CancelLike = { readonly aborted: boolean };
-
-/**
- * SPEC-0013 Q20: contexto que o loop repassa a `ToolRegistry.call` (terceiro
- * argumento, contrato de W3-T4). `deadline` em epoch ms.
- */
-export interface ToolCallContext {
-  signal?: AbortSignal;
-  deadline?: number;
-}
-type CallWithContext = (
-  name: string,
-  args: string | Record<string, unknown>,
-  ctx?: ToolCallContext,
-) => Promise<string>;
-
-/** SPEC-0013 Q17: `finishReason` vem de W3-T2 (`LLMReply`); lido aqui como opcional. */
-type ReplyWithFinish = LLMReply & { finishReason?: string | null };
 
 /** Q17.2: truncamentos seguidos tolerados antes de encerrar com `truncated`. */
 const MAX_TRUNCATIONS = 3;
@@ -423,7 +406,7 @@ export class AgentLoop {
         ...payloadFields(messages, rep.content),
       });
 
-      const finishReason = (rep as ReplyWithFinish).finishReason ?? null;
+      const finishReason = rep.finishReason ?? null;
       if (finishReason === "length") {
         // Q17.2: turno cortado — nenhuma tool executa; cada uma recebe erro sintético.
         truncations += 1;
@@ -561,7 +544,6 @@ export class AgentLoop {
     agent: string,
     requireCompletion = false,
   ): Promise<TurnStop | null> {
-    const callTool = tools.call.bind(tools) as CallWithContext;
     let warn: { tool: string; count: number } | null = null;
     let completed: string | null = null;
     for (const call of rep.toolCalls) {
@@ -591,7 +573,7 @@ export class AgentLoop {
         });
         continue;
       }
-      const ctx: ToolCallContext = {};
+      const ctx: ToolContext = {};
       if (this.signal) ctx.signal = this.signal;
       const deadline = this.effectiveDeadline();
       if (deadline !== undefined) ctx.deadline = deadline;
@@ -645,10 +627,10 @@ export class AgentLoop {
         // paridade loop.py:175 — só conta a chamada que de fato executa
         this.spend.bump("toolCalls");
         finalArgs = decision.arguments ?? parsed;
-        result = await callTool(call.name, decision.arguments ?? parsed, ctx);
+        result = await tools.call(call.name, decision.arguments ?? parsed, ctx);
       } else {
         this.spend.bump("toolCalls");
-        result = await callTool(call.name, call.arguments, ctx);
+        result = await tools.call(call.name, call.arguments, ctx);
       }
       // Q20: cancelamento ou prazo durante a tool encerram o agente; o turno é
       // fechado pelo chamador (closePartialTurn) para não deixar órfão.
