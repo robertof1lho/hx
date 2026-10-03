@@ -1,12 +1,13 @@
 // SPEC-0013 Q32: hooks do projeto (.ai/hooks) testados e sem dependência T1.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register as registerProtected } from "../../.ai/hooks/protected_paths.ts";
 import { register as registerSecurity } from "../../.ai/hooks/security_monitor.ts";
 import pkg from "../../package.json";
 import { HookRegistry } from "../../src/hooks/registry.ts";
+import { createDoc } from "../../src/wiki/scaffold.ts";
 
 const allowsCommand = (command: string): boolean => {
   const h = new HookRegistry();
@@ -41,6 +42,35 @@ describe("Q32 security_monitor alinhado ao parser de src/tools/shell.ts (Q04.2)"
     expect(allowsCommand("sudo rm -rf /")).toBe(false);
     expect(allowsCommand("kill -9 1234")).toBe(false);
     expect(allowsCommand("echo $(rm -rf x)")).toBe(false);
+  });
+});
+
+describe("R7.2 security_monitor: shell -c e opções de wrapper com valor", () => {
+  test("comando interno de bash/sh/zsh -c é examinado", () => {
+    expect(allowsCommand('bash -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand("sh -c 'rm -rf x'")).toBe(false);
+    expect(allowsCommand('zsh -c "ls && kill 1"')).toBe(false);
+    expect(allowsCommand('bash -lc "rm -rf x"')).toBe(false);
+    expect(allowsCommand('sudo bash -c "rm -rf x"')).toBe(false);
+    expect(allowsCommand("bash -c \"sh -c 'rm -rf x'\"")).toBe(false);
+    expect(allowsCommand('bash -c "bun test"')).toBe(true);
+    expect(allowsCommand('sh -c "git status"')).toBe(true);
+  });
+
+  test("valor de opção do wrapper não vira nome de comando", () => {
+    expect(allowsCommand("sudo -u root rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo -E rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo -Eu root rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo --user root rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo -- rm -rf x")).toBe(false);
+    expect(allowsCommand("env VAR=x rm -rf x")).toBe(false);
+    expect(allowsCommand("env -u HOME rm -rf x")).toBe(false);
+    expect(allowsCommand('env -S "rm -rf x"')).toBe(false);
+    expect(allowsCommand("doas -u root rm -rf x")).toBe(false);
+    expect(allowsCommand("xargs -n 1 rm -rf")).toBe(false);
+    expect(allowsCommand("/usr/bin/sudo -u root rm -rf x")).toBe(false);
+    expect(allowsCommand("sudo -u root ls")).toBe(true);
+    expect(allowsCommand("env VAR=x bun test")).toBe(true);
   });
 });
 
@@ -100,5 +130,31 @@ describe("Q32.3 protected_paths normaliza o caminho antes de casar", () => {
 
   test("symlink que aponta para área protegida é resolvido (realpath)", () => {
     expect(deny("atalho/hooks/pre-commit")).toBe(true);
+  });
+});
+
+// R7.5: docs/adr não tem subpastas e `hx wiki new adr` grava no nível de topo pela CLI
+// (fora do hook de escrita, que só guarda write_file/edit_file). Estender a proteção a
+// docs/adr/** (R5) não quebra fluxo: documenta a regra e o caminho real de criação.
+describe("R7.5 protected_paths: docs/adr/** e a criação de ADR pela CLI", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-adr-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  const decision = (tool: string, args: Record<string, unknown>): boolean => {
+    const h = new HookRegistry();
+    registerProtected(h, { projectRoot: root });
+    return h.checkToolCall(tool, args).allow;
+  };
+
+  test("hx wiki new adr cria no topo de docs/adr, sem subpasta", () => {
+    const out = createDoc(root, "adr", "Decisão de teste", new Date("2026-10-03"));
+    expect(out).toContain("docs/adr/ADR-0001-decisao-de-teste.md");
+    expect(existsSync(join(root, "docs", "adr", "ADR-0001-decisao-de-teste.md"))).toBe(true);
+  });
+
+  test("escrita direta do agente em docs/adr (topo e subpasta) é negada; a CLI via shell não é guardada", () => {
+    expect(decision("write_file", { path: "docs/adr/ADR-0002-x.md" })).toBe(false);
+    expect(decision("edit_file", { path: "docs/adr/sub/x.md" })).toBe(false);
+    expect(decision("write_file", { path: "docs/spec/SPEC-0001-x.md" })).toBe(true);
+    expect(decision("run_command", { command: 'hx wiki new adr "x"' })).toBe(true);
   });
 });
