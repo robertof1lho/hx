@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BudgetExceeded, type Spend } from "../kernel/budget.ts";
 import { LLMError } from "../kernel/llm.ts";
@@ -107,12 +107,35 @@ export interface RunWorkflowOptions {
    * encerra em `halted_user` na fronteira de fase, com a fase em curso retomável.
    */
   signal?: AbortSignal;
+  /** Trilha S4 (só retomada): segue mesmo com HEAD diferente do gravado (`hx resume --force`). */
+  force?: boolean;
 }
 
 /** SPEC-0013 Q24/Q28: o summary carrega a origem da retomada e os avisos do run. */
 export interface RunWorkflowSummary extends WorkflowSummary {
   resumedFrom?: string;
   warnings?: string[];
+}
+
+/** Trilha S4: raiz real e HEAD do projeto — a origem que o resume confere. */
+export interface RunOrigin {
+  root: string;
+  head: string | null;
+}
+
+/** HEAD (sha) do repositório em `root`; `null` fora de git ou sem commit. */
+function gitHead(root: string): string | null {
+  const r = Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "HEAD"], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const sha = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  return sha || null;
+}
+
+export function runOrigin(projectRoot: string): RunOrigin {
+  const root = existsSync(projectRoot) ? realpathSync(projectRoot) : projectRoot;
+  return { root, head: gitHead(root) };
 }
 
 export async function runWorkflow(
@@ -158,7 +181,8 @@ export async function runWorkflow(
       runId: ctx.state.runId,
       workflow: workflow.name,
       outcome,
-      phases: ctx.state.history.map((entry) => entry.phase),
+      // Trilha S4: só as fases deste run; o histórico herdado fica marcado em state.history.
+      phases: ctx.state.history.filter((entry) => !entry.resumedFrom).map((entry) => entry.phase),
       spend: ctx.spend.toJSON(),
       runDir: ctx.runDir,
       artifacts: { ...ctx.state.artifacts },
@@ -167,6 +191,7 @@ export async function runWorkflow(
       ...(options.resumedFrom ? { resumedFrom: options.resumedFrom } : {}),
       ...(options.warnings?.length ? { warnings: [...options.warnings] } : {}),
     };
+    untrackHead();
     writeFileSync(join(ctx.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     ctx.log.emit("workflow_end", { ...summary });
     options.onFinish?.(summary);
@@ -201,6 +226,13 @@ export async function runWorkflow(
       },
     };
   }
+
+  // Trilha S4: origem do run. O HEAD acompanha os commits do próprio run (`commit_done`), para
+  // o resume só acusar mudança feita fora dele.
+  Object.assign(ctx.state, runOrigin(ctx.cfg.projectRoot));
+  const untrackHead = ctx.log.subscribe((rec) => {
+    if (rec.kind === "commit_done" && ctx.state.root) ctx.state.head = gitHead(ctx.state.root);
+  });
 
   options.onStart?.();
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
@@ -300,6 +332,8 @@ const RESUMABLE = new Set([
 export interface ResumeState {
   state: RunState;
   spend: Record<string, unknown>;
+  /** Trilha S4: origem gravada; ausente em state.json anterior à S4. */
+  origin?: RunOrigin;
 }
 
 /**
@@ -350,7 +384,7 @@ export function loadResumeState(runDir: string): ResumeState {
       `run ${raw.runId} já concluído (desfecho ${outcome ?? "completed"}); resume recusado`,
     );
   }
-  const { spend, resumedFrom: _origin, ...state } = raw;
+  const { spend, resumedFrom: _origin, root, head, ...state } = raw;
   let phase = state.phase;
   if (phase === "FAIL") {
     const last = state.history?.at(-1)?.phase;
@@ -363,7 +397,58 @@ export function loadResumeState(runDir: string): ResumeState {
   }
   const data = { ...(state.data ?? {}) };
   rehydrateValidation(data);
-  return { state: { ...state, phase, data }, spend: spend ?? {} };
+  return {
+    state: { ...state, phase, data },
+    spend: spend ?? {},
+    ...(typeof root === "string" ? { origin: { root, head: head ?? null } } : {}),
+  };
+}
+
+/**
+ * Trilha S4: confere a origem gravada contra o projeto atual. Raiz diferente recusa sempre;
+ * HEAD diferente recusa sem `force` (e emite `resume_head_mismatch` nos dois casos). Devolve o
+ * aviso de compatibilidade quando o state.json não gravou a origem (run anterior à S4).
+ */
+export function checkResumeOrigin(
+  saved: ResumeState,
+  current: RunOrigin,
+  log: Ctx["log"],
+  force = false,
+): string | undefined {
+  const id = saved.state.runId;
+  const recorded = saved.origin;
+  if (!recorded) {
+    const warning = `run ${id}: state.json sem raiz/HEAD (anterior à verificação de origem); retomado sem conferir o repositório`;
+    log.emit("resume_unverified", { resumedFrom: id });
+    return warning;
+  }
+  if (recorded.root !== current.root) {
+    throw new Error(
+      `run ${id} é de outra raiz de projeto: gravada ${recorded.root}, atual ${current.root} (raiz diferente); resume recusado — rode o resume na raiz gravada`,
+    );
+  }
+  if (recorded.head === current.head) return undefined;
+  log.emit("resume_head_mismatch", {
+    resumedFrom: id,
+    recorded: recorded.head,
+    current: current.head,
+    forced: force,
+  });
+  if (force) return undefined;
+  const short = (sha: string | null) => (sha ? sha.slice(0, 12) : "(sem commit)");
+  throw new Error(
+    `HEAD mudou desde o run ${id}: gravado ${short(recorded.head)}, atual ${short(current.head)}. Houve commit, checkout ou reset fora do run; a fase recomeçaria sobre um repositório diferente do que o run deixou. Confira o estado e use \`hx resume ${id} --force\` para seguir assim mesmo.`,
+  );
+}
+
+/** Trilha S4: marca o histórico herdado com a origem (entrada já marcada mantém a sua). */
+export function markPriorHistory(state: RunState, origin: string): RunState {
+  return {
+    ...state,
+    history: (state.history ?? []).map((entry) =>
+      entry.resumedFrom ? entry : { ...entry, resumedFrom: origin },
+    ),
+  };
 }
 
 function num(value: unknown): number {
@@ -414,13 +499,20 @@ export async function resumeWorkflow(
   runId = basename(ctx.runDir),
 ): Promise<RunWorkflowSummary> {
   const origin = saved.state.runId;
-  const state: RunState = { ...saved.state, runId };
+  const warning = checkResumeOrigin(saved, runOrigin(ctx.cfg.projectRoot), ctx.log, options.force);
+  const state: RunState = { ...markPriorHistory(saved.state, origin), runId };
   seedSpend(ctx.spend, saved.spend);
   const handoff = await resumeHandoff(ctx.sh, origin, state.phase);
   ctx.log.emit("workflow_resume", { runId, resumedFrom: origin, phase: state.phase });
+  const warnings = [...(options.warnings ?? []), ...(warning ? [warning] : [])];
   return runWorkflow(
     workflow,
     { ...ctx, state },
-    { ...options, resumedFrom: origin, resumeHandoff: handoff },
+    {
+      ...options,
+      resumedFrom: origin,
+      resumeHandoff: handoff,
+      ...(warnings.length ? { warnings } : {}),
+    },
   );
 }

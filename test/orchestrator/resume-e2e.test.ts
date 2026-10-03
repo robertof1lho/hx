@@ -279,3 +279,118 @@ test("R7.1: resume recusa runId com travessia (`../../fora`, `..`) sem ler fora 
   expect(r.stderr).toContain("runId inválido");
   expect(r.stderr).not.toContain("já concluído");
 }, 30_000);
+
+// ---------- Trilha S4: fases sem duplicata e origem (raiz/HEAD) conferida ----------
+
+function eventsOf(runDir: string): Record<string, unknown>[] {
+  return readFileSync(join(runDir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+function git(root: string, ...args: string[]): string {
+  const r = Bun.spawnSync([
+    "git",
+    "-C",
+    root,
+    "-c",
+    "user.email=t@t",
+    "-c",
+    "user.name=t",
+    ...args,
+  ]);
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+}
+
+function projetoGit(o: { llmUrl?: string } = {}): string {
+  const dir = projeto(o);
+  writeFileSync(join(dir, ".gitignore"), ".ai/runs/\n.hx-home/\n");
+  git(dir, "init", "-q");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  return dir;
+}
+
+/** Run interrompido (SIGINT, trilha R8) no meio do IMPLEMENT pelo Orchestrator real. */
+async function interruptedInImplement(dir: string) {
+  const fake = new FakeLLM([
+    reply({ toolCalls: [tc("1", "write_file", { path: "parcial.txt", content: "x" })] }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const complete = fake.complete.bind(fake);
+  fake.complete = async (...args) => {
+    orch.interrupt("SIGINT");
+    return complete(...args);
+  };
+  const s = await orch.run("crie feito.txt");
+  expect(s.outcome).toBe("halted_user");
+  return s;
+}
+
+const concluiResume = () =>
+  new FakeLLM([
+    reply({ toolCalls: [tc("2", "write_file", { path: "feito.txt", content: "ok" })] }),
+    reply({ content: "implementei" }),
+    reply({ content: "APROVADO\nok" }),
+  ]);
+
+test("S4.2-e2e: interrupção em IMPLEMENT + resume → phases sem duplicata; report mostra resumedFrom", async () => {
+  const dir = projetoGit();
+  const s1 = await interruptedInImplement(dir);
+  const s2 = await (await orchWith(dir, concluiResume())).resume(s1.runId);
+  expect(s2.outcome).toBe("completed");
+  const end = eventsOf(s2.runDir).find((e) => e.kind === "workflow_end");
+  expect(end?.phases).toEqual(["IMPLEMENT", "VALIDATE", "REVIEW"]);
+  const report = reportOf(s2.runDir);
+  expect(report.phases).toEqual(["IMPLEMENT", "VALIDATE", "REVIEW"]);
+  expect(report.resumedFrom).toBe(s1.runId);
+  const history = (stateOf(s2.runDir) as { history: Record<string, unknown>[] }).history;
+  expect(history[0]).toEqual({
+    phase: "IMPLEMENT",
+    ok: false,
+    reason: "halted_user",
+    resumedFrom: s1.runId,
+  });
+}, 20_000);
+
+test("S4.1-e2e: HEAD avançado fora do run → resume recusado; com force segue (resume_head_mismatch)", async () => {
+  const dir = projetoGit();
+  const s1 = await interruptedInImplement(dir);
+  git(dir, "commit", "-q", "--allow-empty", "-m", "fora do run");
+  const refused = await orchWith(dir, new FakeLLM([]));
+  await expect(refused.resume(s1.runId)).rejects.toThrow(/HEAD mudou.*--force/s);
+  const s2 = await (await orchWith(dir, concluiResume())).resume(s1.runId, { force: true });
+  expect(s2.outcome).toBe("completed");
+  expect(eventsOf(s2.runDir).map((e) => e.kind)).toContain("resume_head_mismatch");
+}, 20_000);
+
+test("S4.1-cli: hx resume recusa HEAD avançado (exit 1) e aceita --force", async () => {
+  const url = fakeProxy([
+    {
+      tool_calls: [
+        {
+          id: "c1",
+          type: "function",
+          function: {
+            name: "write_file",
+            arguments: JSON.stringify({ path: "feito.txt", content: "ok" }),
+          },
+        },
+      ],
+    },
+    { content: "implementei" },
+    { content: "APROVADO\nok" },
+  ]);
+  const dir = projetoGit({ llmUrl: url });
+  const s1 = await interruptedInImplement(dir);
+  git(dir, "commit", "-q", "--allow-empty", "-m", "fora do run");
+  const refused = await cli(dir, ["resume", s1.runId]);
+  expect(refused.code).toBe(1);
+  expect(refused.stderr).toContain("HEAD mudou");
+  expect(refused.stderr).toContain("--force");
+  const forced = await cli(dir, ["resume", s1.runId, "--force"]);
+  expect(forced.stderr).not.toContain("HEAD mudou");
+  expect(forced.code).toBe(0);
+}, 30_000);

@@ -58,9 +58,12 @@ import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
   assertRunId,
+  checkResumeOrigin,
   createRunState,
   loadResumeState,
+  markPriorHistory,
   resumeHandoff,
+  runOrigin,
   runWorkflow,
   seedSpend,
 } from "../workflows/runner.ts";
@@ -96,6 +99,8 @@ export interface RunSummary {
   resumedFrom?: string;
   /** SPEC-0013 Q28: avisos do run (ex.: `yolo`). */
   warnings?: string[];
+  /** Trilha S4: fases percorridas por este run (sem o histórico herdado na retomada). */
+  phases?: string[];
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -669,8 +674,9 @@ export class Orchestrator {
    * concluído e desfecho não retomável; run em `FAIL` por desfecho retomável (`halted_user`,
    * `time_limit`, `halted_no_progress`…) volta à última fase não concluída (`loadResumeState`).
    * Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
+   * Trilha S4: confere raiz e HEAD gravados (`checkResumeOrigin`); `force` aceita HEAD diferente.
    */
-  async resume(originRunId: string): Promise<RunSummary> {
+  async resume(originRunId: string, resumeOpts: { force?: boolean } = {}): Promise<RunSummary> {
     assertRunId(originRunId);
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
     const meta = saved.state.data.resume as
@@ -678,6 +684,13 @@ export class Orchestrator {
       | undefined;
     if (!meta || typeof meta.task !== "string")
       throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
+    const unverified = checkResumeOrigin(
+      saved,
+      runOrigin(this.cfg.projectRoot),
+      this.log,
+      resumeOpts.force === true,
+    );
+    if (unverified) this.warnings.push(unverified);
     const opts = {
       ui: meta.ui === true,
       ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
@@ -692,7 +705,10 @@ export class Orchestrator {
     });
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     seedSpend(this.spend, saved.spend);
-    const state: WorkflowRunState = { ...saved.state, runId: this.runId };
+    const state: WorkflowRunState = {
+      ...markPriorHistory(saved.state, originRunId),
+      runId: this.runId,
+    };
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const handoff = await resumeHandoff(
       async (cmd) => {
@@ -807,6 +823,7 @@ export class Orchestrator {
       validation: report ? report.summary() : null,
       spend: this.spend.toJSON(),
       runDir: this.runDir,
+      phases: result.phases,
     };
     if (result.failureClass) summary.failureClass = result.failureClass;
     if (result.review) summary.review = result.review;
