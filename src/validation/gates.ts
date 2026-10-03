@@ -6,23 +6,51 @@ const MAX_OUTPUT = 6_000;
 const MAX_FAILURE_LINES = 40;
 const FAILURE_LINE = /fail|error|✗/i;
 
+const TRUNC_MARK = "\n…[truncado]…\n";
+const FAIL_HEADER = "[linhas de falha]\n";
+const FAIL_FOOTER = "\n\n";
+
+/** Últimos `n` chars; `n <= 0` → "" (`slice(-0)` devolveria o texto inteiro). */
+function lastChars(text: string, n: number): string {
+  return n > 0 ? text.slice(text.length - n) : "";
+}
+
+/** Bloco de linhas de falha com no máximo `cap` chars; corta do início (mantém as últimas). */
+function failureBlock(lines: string[], cap: number): string {
+  const kept: string[] = [];
+  let size = FAIL_HEADER.length + FAIL_FOOTER.length;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
+    const add = line.length + (kept.length ? 1 : 0);
+    if (size + add > cap) break;
+    kept.unshift(line);
+    size += add;
+  }
+  return kept.length ? `${FAIL_HEADER}${kept.join("\n")}${FAIL_FOOTER}` : "";
+}
+
 /**
  * SPEC-0013 Q21: a falha costuma estar no fim da saída. Saída curta passa inteira;
- * longa vira linhas de falha (até N) + cabeça e cauda, sempre dentro de MAX_OUTPUT.
+ * longa vira linhas de falha (até N, no máximo metade do orçamento) + cabeça e cauda.
+ * Teto rígido: o resultado nunca passa de `max` chars.
  */
 export function condenseOutput(raw: string, max = MAX_OUTPUT): string {
   const text = raw.trim();
-  if (text.length <= max) return text;
+  const budget = Math.max(0, Math.floor(max));
+  if (text.length <= budget) return text;
   const failures = text
     .split("\n")
     .filter((l) => FAILURE_LINE.test(l))
     .slice(-MAX_FAILURE_LINES)
     .map((l) => l.slice(0, 300));
-  const failBlock = failures.length ? `[linhas de falha]\n${failures.join("\n")}\n\n` : "";
-  const rest = Math.max(0, max - failBlock.length);
-  const head = text.slice(0, Math.floor(rest / 3));
-  const tail = text.slice(-Math.floor((rest * 2) / 3));
-  return `${failBlock}${head}\n…[truncado]…\n${tail}`;
+  const failBlock = failureBlock(failures, Math.floor(budget / 2));
+  const rest = budget - failBlock.length - TRUNC_MARK.length;
+  // Orçamento pequeno demais para bloco + marcador: só a cauda, que é onde a falha costuma estar.
+  if (rest <= 0) return lastChars(text, budget);
+  const headLen = Math.floor(rest / 3);
+  const head = text.slice(0, headLen);
+  const tail = lastChars(text, rest - headLen);
+  return `${failBlock}${head}${TRUNC_MARK}${tail}`;
 }
 
 export interface GateResult {

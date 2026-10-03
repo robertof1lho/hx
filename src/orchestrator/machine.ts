@@ -73,7 +73,7 @@ import {
   failureClassOf,
   llmFailureClass,
 } from "../workflows/types.ts";
-import { diffBlock } from "./handoff.ts";
+import { formatDiff, repoDiff } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -1064,7 +1064,10 @@ export class Orchestrator {
     // SPEC-0013 Q23: diff e --stat calculados via Operations e injetados (com teto);
     // sem isso o revisor gastava > 20 `run_command` procurando o diff.
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const diff = await diffBlock((cmd) => ops.run(cmd, this.cfg.operations.timeout));
+    // Auditoria Q23: arquivos novos entram no diff; git com falha vira aviso + evento.
+    const repo = await repoDiff((cmd) => ops.run(cmd, this.cfg.operations.timeout));
+    if (repo.error) this.log.emit("review_diff_unavailable", { error: repo.error });
+    const diff = formatDiff(repo);
     const diffPart = diff ? `\n\n${diff}` : "";
     const res = await child.run(
       profile,

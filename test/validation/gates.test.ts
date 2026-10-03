@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runGates } from "../../src/validation/gates.ts";
+import { condenseOutput, runGates } from "../../src/validation/gates.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-g-"));
 
@@ -35,4 +35,37 @@ test("portão desabilitado conta como skip", async () => {
   const rep = await runGates([{ name: "tipos", cmd: "false", enabled: false }], tmp());
   expect(rep.passed).toBe(true);
   expect(rep.summary()).toContain("tipos=skip");
+});
+
+// SPEC-0013 Q21 (auditoria ondas 1-5): entrada do auditor — 300 linhas de erro do tsc
+// com ~200 chars (61 879 chars) saíam com 70 192 chars, acima da entrada e do teto.
+function tscFlood(n = 300): string {
+  return Array.from(
+    { length: n },
+    (_, i) =>
+      `src/mod${i}.ts(${i},5): error TS2322: Type 'string' is not assignable to type 'number'. ${"d".repeat(120)}`,
+  ).join("\n");
+}
+
+test("Q21.2 condenseOutput respeita o teto com linhas de falha longas (entrada do auditor)", () => {
+  const raw = tscFlood();
+  const out = condenseOutput(raw);
+  expect(out.length).toBeLessThanOrEqual(6_000);
+  expect(out.length).toBeLessThan(raw.length);
+  // A falha mais recente (fim da saída) continua presente.
+  expect(out).toContain("src/mod299.ts(299,5)");
+});
+
+test("Q21.3 condenseOutput nunca passa de max, para qualquer max", () => {
+  const raw = tscFlood();
+  for (const max of [0, 1, 10, 50, 100, 500, 1_000, 3_000, 12_000]) {
+    expect(condenseOutput(raw, max).length).toBeLessThanOrEqual(max);
+  }
+});
+
+test("Q21.4 bloco de falha que esgota o orçamento não vira slice(-0) (texto inteiro)", () => {
+  const raw = `${"x".repeat(20_000)}\n${"error: y\n".repeat(40)}`;
+  const out = condenseOutput(raw, 200);
+  expect(out.length).toBeLessThanOrEqual(200);
+  expect(out).toContain("error: y");
 });
