@@ -23,6 +23,7 @@ import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { langfuseTraceId } from "../kernel/llm.ts";
+import { logPayloadsEnabled } from "../kernel/redact.ts";
 
 export interface LangfuseObservationAttributes {
   input?: unknown;
@@ -113,9 +114,22 @@ export class LangfuseExporter {
   private readonly activeSession = new Map<string, string>();
   private pendingFlushes: Promise<void>[] = [];
 
-  constructor(client: LangfuseClient, runName = "hx") {
+  /** Payload de LLM (input/output) só com opt-in (Q09.4, D4). */
+  private readonly logPayloads: boolean;
+
+  constructor(client: LangfuseClient, runName = "hx", opts: { logPayloads?: boolean } = {}) {
     this.client = client;
     this.runName = runName;
+    this.logPayloads = opts.logPayloads ?? logPayloadsEnabled();
+  }
+
+  /** Metadados de tamanho/hash que substituem o payload quando ausente. */
+  private static payloadMeta(rec: Record<string, unknown>): Record<string, unknown> {
+    const meta: Record<string, unknown> = {};
+    for (const k of ["inputMessages", "inputSha256", "inputChars", "outputChars"]) {
+      if (rec[k] !== undefined) meta[k] = rec[k];
+    }
+    return meta;
   }
 
   /** Aguarda todas as operações de flush em andamento antes de retornar */
@@ -165,10 +179,9 @@ export class LangfuseExporter {
         `${String(rec.agent)}#${String(rec.iteration)}`,
         {
           model: String(rec.model ?? ""),
-          input: rec.input,
-          output: assistantOutput(rec),
+          ...(this.logPayloads ? { input: rec.input, output: assistantOutput(rec) } : {}),
           usageDetails: { input: num(rec.inTokens), output: num(rec.outTokens) },
-          metadata: { usdEstimado: num(rec.usd) },
+          metadata: { usdEstimado: num(rec.usd), ...LangfuseExporter.payloadMeta(rec) },
         },
         { asType: "generation" },
       );
@@ -182,7 +195,7 @@ export class LangfuseExporter {
         `${String(rec.agent ?? "llm")}#${String(rec.iteration ?? "error")}`,
         {
           model: String(rec.model ?? ""),
-          input: rec.input,
+          ...(this.logPayloads ? { input: rec.input } : {}),
           output: { error: rec.message },
           usageDetails: { input: 0, output: 0 },
           metadata: { error: true, usdEstimado: 0 },
