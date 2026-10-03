@@ -13,6 +13,21 @@ export interface ToolCallDecision {
   allow: boolean;
   arguments?: Record<string, unknown> | null;
   reason?: string;
+  /** Q19: o gate lançou e a tool foi negada por falha fechada. */
+  failedClosed?: boolean;
+}
+
+export const HOOK_FAILED_CLOSED = "hook_failed_closed";
+
+/** Opções de registro de um hook. `failOpen` só vale para gates (Q19). */
+export interface HookOptions {
+  failOpen?: boolean;
+}
+
+export interface FailedClosedInfo {
+  event: typeof HOOK_FAILED_CLOSED;
+  tool: string;
+  error: string;
 }
 
 export type HookCtx = Record<string, unknown>;
@@ -35,7 +50,9 @@ export function makeTraceparent(traceId: string = hex(16), spanId: string = hex(
 
 export class HookRegistry {
   private readonly filters = new Map<string, FilterFn[]>();
-  private readonly gates: GateFn[] = [];
+  private readonly gates: { fn: GateFn; failOpen: boolean }[] = [];
+  /** Q19: observador da falha fechada (o loop emite `hook_failed_closed`). */
+  onFailedClosed: ((info: FailedClosedInfo) => void) | null = null;
   /** Vai no `ctx` de todo hook (Q15.4); `ctx.traceparent` explícito vence. */
   traceparent: string | null;
 
@@ -48,9 +65,9 @@ export class HookRegistry {
     return { traceparent: this.traceparent, ...ctx };
   }
 
-  on(event: string, fn: FilterFn | GateFn): void {
+  on(event: string, fn: FilterFn | GateFn, opts: HookOptions = {}): void {
     if (event === BEFORE_TOOL_CALL) {
-      this.gates.push(fn as GateFn);
+      this.gates.push({ fn: fn as GateFn, failOpen: opts.failOpen === true });
     } else {
       const list = this.filters.get(event) ?? [];
       list.push(fn as FilterFn);
@@ -96,8 +113,18 @@ export class HookRegistry {
   ): ToolCallDecision {
     const ctx = this.withTrace(rawCtx);
     let current = args;
-    for (const fn of this.gates) {
-      const out = fn(name, current, ctx);
+    for (const { fn, failOpen } of this.gates) {
+      let out: ToolCallDecision | null | undefined;
+      try {
+        out = fn(name, current, ctx);
+      } catch (e) {
+        // Q19: gate que abre ao falhar não é gate — exceção nega a tool, salvo
+        // `failOpen` declarado pelo próprio hook.
+        if (failOpen) continue;
+        const error = e instanceof Error ? e.message : String(e);
+        this.onFailedClosed?.({ event: HOOK_FAILED_CLOSED, tool: name, error });
+        return { allow: false, failedClosed: true, reason: `${HOOK_FAILED_CLOSED}: ${error}` };
+      }
       if (out === null || out === undefined) continue;
       if (!out.allow) return out;
       // `!= null` (frouxo): um hook devolvendo `{ allow: true }` (sem `arguments`)

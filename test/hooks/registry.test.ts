@@ -121,3 +121,33 @@ test("Q15.4: hooks recebem traceparent no contexto", async () => {
   h2.notify(AGENT_DONE, {});
   expect(has).toBe(false);
 });
+
+test("Q19.1 gate que lança → tool negada, hook_failed_closed, run continua", () => {
+  const h = new HookRegistry();
+  const vistos: string[] = [];
+  h.onFailedClosed = (info) => vistos.push(`${info.event}:${info.tool}:${info.error}`);
+  h.on(BEFORE_TOOL_CALL, () => {
+    throw new Error("explodiu");
+  });
+  const d = h.checkToolCall("bash", { cmd: "ls" });
+  expect(d.allow).toBe(false);
+  expect(d.failedClosed).toBe(true);
+  expect(d.reason).toContain("hook_failed_closed");
+  expect(vistos).toEqual(["hook_failed_closed:bash:explodiu"]);
+  // run continua: a próxima chamada segue sendo avaliada sem lançar
+  expect(() => h.checkToolCall("read", {})).not.toThrow();
+});
+
+test("Q19.1 gate com failOpen ignora a exceção e segue para o próximo gate", () => {
+  const h = new HookRegistry();
+  h.on(
+    BEFORE_TOOL_CALL,
+    () => {
+      throw new Error("x");
+    },
+    { failOpen: true },
+  );
+  const d = h.checkToolCall("bash", { a: 1 });
+  expect(d.allow).toBe(true);
+  expect(d.arguments).toEqual({ a: 1 });
+});

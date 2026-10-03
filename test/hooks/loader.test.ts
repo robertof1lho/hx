@@ -41,3 +41,25 @@ test("dir inexistente → registry vazio", async () => {
   const h = await loadHooks(join(tmpdir(), "nao-existe-hx-xyz"), fakeCfg, true);
   expect(h.runFilter(BEFORE_LLM_CALL, "oi")).toBe("oi");
 });
+
+function gateDir(declara: boolean): string {
+  const d = mkdtempSync(join(tmpdir(), "hx-hooks-q19-"));
+  const registryPath = pathToFileURL(
+    join(import.meta.dir, "..", "..", "src", "hooks", "registry.ts"),
+  ).href;
+  writeFileSync(
+    join(d, "gate.ts"),
+    `import { BEFORE_TOOL_CALL } from "${registryPath}";\n${declara ? "export const failOpen = true;\n" : ""}export function register(hooks) { hooks.on(BEFORE_TOOL_CALL, () => { throw new Error("boom"); }, { failOpen: true }); }\n`,
+  );
+  return d;
+}
+
+test("Q19.3 failOpen: true só aceito em hook declarado", async () => {
+  const semDeclarar = await loadHooks(gateDir(false), fakeCfg);
+  const negado = semDeclarar.checkToolCall("bash", {});
+  expect(negado.allow).toBe(false);
+  expect(negado.failedClosed).toBe(true);
+
+  const declarado = await loadHooks(gateDir(true), fakeCfg);
+  expect(declarado.checkToolCall("bash", {}).allow).toBe(true);
+});
