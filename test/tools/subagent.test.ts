@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
+import { Spend, childBudgetFrom, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
@@ -71,4 +71,37 @@ test("delegate: main não é delegável", async () => {
 test("delegate: profundidade máxima bloqueia", async () => {
   const [delegate] = subagentTools(deps({ depth: 2 }));
   expect(await delegate!.fn({ agent: "researcher", task: "x" })).toMatch(/^BLOQUEADO/);
+});
+
+const delegateEvent = async (log: EventLog) =>
+  (await Bun.file(log.path).text())
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .find((e) => e.kind === "delegate");
+
+test("Q15.1: delegate.childBudgetUsd = maxUsd do runner filho", async () => {
+  const log = new EventLog(tmp(), { echo: false });
+  const spend = new Spend();
+  spend.usd = 1; // com gasto prévio, childBudgetFrom difere de childBudget
+  const budget = defaultBudget({ maxUsd: 10 });
+  const [delegate] = subagentTools(deps({ log, spend, budget }));
+  await delegate!.fn({ agent: "researcher", task: "x" });
+  expect((await delegateEvent(log))?.childBudgetUsd).toBe(
+    childBudgetFrom(budget, spend, 0.3).maxUsd,
+  );
+
+  // com runnerFactory, vale o teto que o runner devolvido carrega
+  const log2 = new EventLog(tmp(), { echo: false });
+  const [d2] = subagentTools(
+    deps({
+      log: log2,
+      runnerFactory: () => ({
+        budget: { ...budget, maxUsd: 0.42 },
+        run: async () => ({ ok: true, output: "o", iterations: 1, reason: "" }),
+      }),
+    }),
+  );
+  await d2!.fn({ agent: "researcher", task: "x" });
+  expect((await delegateEvent(log2))?.childBudgetUsd).toBe(0.42);
 });

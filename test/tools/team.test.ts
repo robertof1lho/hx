@@ -148,3 +148,73 @@ test("spawn_team: 'manager' não é delegável", async () => {
   const out = await spawn!.fn({ assignments: JSON.stringify([{ agent: "manager", task: "x" }]) });
   expect(out).toContain("ERRO: agente 'manager' não existe");
 });
+
+const readEvents = async (log: EventLog) =>
+  (await Bun.file(log.path).text())
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+
+test("Q15.2: eventos de filho têm runId, parentSpanId, agentPath", async () => {
+  const d = deps({ parentSpanId: "aaaabbbbccccdddd", agentPath: "manager" });
+  const [spawn] = teamTools(d);
+  await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "A" },
+      { agent: "b", task: "B" },
+    ]),
+  });
+  const evs = (await readEvents(d.log)).filter(
+    (e) => e.kind === "child_start" || e.kind === "child_done",
+  );
+  expect(evs.length).toBe(4);
+  for (const e of evs) {
+    expect(e.runId).toBe(d.log.runId);
+    expect(e.parentSpanId).toBe("aaaabbbbccccdddd");
+    expect(String(e.agentPath)).toMatch(/^manager\/(a|b)#\d+$/);
+    expect(String(e.spanId)).toMatch(/^[0-9a-f]{16}$/);
+  }
+});
+
+test("Q15.3: spend dos filhos + pai = report.spend", async () => {
+  const log = new EventLog(tmp(), { echo: false });
+  const spend = new Spend();
+  const budget = defaultBudget();
+  const costly: Record<string, number> = { a: 0.01, b: 0.02 };
+  const llm = {
+    defaultModel: "m",
+    async complete(m: Message[]): Promise<LLMReply> {
+      const sys = String(m[0]?.content ?? "");
+      return {
+        content: "ok",
+        toolCalls: [],
+        raw: null,
+        usage: { inputTokens: 1, outputTokens: 1, costUsd: costly[sys] ?? 0 },
+        provider: null,
+      };
+    },
+  };
+  // gasto do pai fora do time
+  spend.addLlm({ inputTokens: 1, outputTokens: 1, costUsd: 0.005 });
+  const [spawn] = teamTools(
+    deps({
+      log,
+      runnerFactory: (_p: AgentProfile, d: number) =>
+        new AgentLoop(llm as never, log, spend, budget, { depth: d }),
+    }),
+  );
+  await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "A" },
+      { agent: "b", task: "B" },
+    ]),
+  });
+  const evs = await readEvents(log);
+  const children = evs
+    .filter((e) => e.kind === "child_done")
+    .reduce((s, e) => s + Number(e.spendUsd), 0);
+  expect(children).toBeCloseTo(0.03, 9);
+  expect(children + 0.005).toBeCloseTo(spend.usd, 9);
+  const team = evs.find((e) => e.kind === "team_spend");
+  expect(Number(team?.childrenUsd)).toBeCloseTo(0.03, 9);
+});
