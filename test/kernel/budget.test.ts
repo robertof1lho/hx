@@ -162,3 +162,13 @@ test("Q06.3/Q06.4: spend registra usdKnown e tokens em cache", () => {
   s.addLlm({ inputTokens: 1, outputTokens: 1, costUsd: 0, costKnown: false });
   expect(s.toJSON().usdKnown).toBe(false);
 });
+
+test("Q12.1: report.spend.cacheHitRate = tokensCached / inputTokens", () => {
+  const s = new Spend();
+  expect(s.toJSON().cacheHitRate).toBe(0); // sem entrada: 0, nunca NaN
+  s.addLlm({ inputTokens: 1000, outputTokens: 10, costUsd: 0, cachedInputTokens: 600 });
+  s.addLlm({ inputTokens: 1000, outputTokens: 10, costUsd: 0, cachedInputTokens: 200 });
+  const j = s.toJSON();
+  expect(j.cacheHitRate).toBe(Number(j.tokensCached) / Number(j.inputTokens));
+  expect(j.cacheHitRate).toBe(0.4);
+});

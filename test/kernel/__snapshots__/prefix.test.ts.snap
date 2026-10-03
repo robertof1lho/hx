@@ -1,0 +1,15 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`Q12.2: sem compactação, mensagens da iteração i são prefixo byte a byte das de i+1 1`] = `
+[
+  "{"role":"system","content":"s"}",
+  "{"role":"user","content":"faça"}",
+  "{"role":"user","content":"[steering] mais uma coisa"}",
+  "{"role":"assistant","content":null,"tool_calls":[{"id":"a","type":"function","function":{"name":"noop","arguments":"{}"}}]}",
+  "{"role":"tool","tool_call_id":"a","name":"noop","content":"ok"}",
+  "{"role":"assistant","content":"pensando","tool_calls":[{"id":"b","type":"function","function":{"name":"noop","arguments":"{\\"x\\":1}"}}]}",
+  "{"role":"tool","tool_call_id":"b","name":"noop","content":"ok"}",
+  "{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"noop","arguments":"{}"}}]}",
+  "{"role":"tool","tool_call_id":"c","name":"noop","content":"ok"}",
+]
+`;
