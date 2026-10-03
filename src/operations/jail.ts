@@ -1,7 +1,7 @@
 // Backend local isolado via `ai-jail`. Diferente do container/SSH, `root` continua
 // sendo caminho no host: cada operação abre um processo separado dentro do jail.
 import { resolve } from "node:path";
-import { type Operations, type RunResult, killGroup } from "./local.ts";
+import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
 import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
 export interface JailCapabilities {
@@ -137,7 +137,8 @@ export class JailOperations implements Operations {
     return parseEntries(this.jailSync(listEntriesCmd(path)).stdout);
   }
 
-  async run(command: string, timeoutS: number): Promise<RunResult> {
+  async run(command: string, timeoutS: number, signal?: AbortSignal): Promise<RunResult> {
+    if (signal?.aborted) return abortedResult();
     const proc = Bun.spawn(this.jailArgv(this.runJailedCmd(command)), {
       stdout: "pipe",
       stderr: "pipe",
@@ -145,22 +146,6 @@ export class JailOperations implements Operations {
       cwd: this.spawnCwd(),
       detached: true,
     });
-    let timedOut = false;
-    const t = setTimeout(() => {
-      timedOut = true;
-      killGroup(proc);
-    }, timeoutS * 1000);
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    clearTimeout(t);
-    return {
-      exitCode,
-      stdout,
-      stderr: timedOut ? `timeout de ${timeoutS}s excedido` : stderr,
-      timedOut,
-    };
+    return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
   }
 }

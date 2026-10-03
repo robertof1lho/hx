@@ -7,7 +7,7 @@ import type { Budget } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import type { Tool, ToolRegistry } from "./registry.ts";
+import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
 export function newSpanId(): string {
@@ -38,6 +38,8 @@ export interface TeamDeps {
     depth: number,
     fraction: number,
     span?: ChildSpan,
+    /** Fim do wall-clock do run (epoch ms) que o filho herda (Q20.3). */
+    deadline?: number,
   ) => ChildRunner;
   withEagerSkills: (p: AgentProfile) => AgentProfile;
   /** Span do gerente; filhos o carregam como `parentSpanId` (Q15.2). */
@@ -56,7 +58,12 @@ export function teamTools(deps: TeamDeps): Tool[] {
   const delegable: Record<string, AgentProfile> = {};
   for (const [n, p] of Object.entries(profiles)) if (n !== "manager") delegable[n] = p;
 
-  const runOne = async (agent: string, task: string, idx: number): Promise<RunResult> => {
+  const runOne = async (
+    agent: string,
+    task: string,
+    idx: number,
+    deadline?: number,
+  ): Promise<RunResult> => {
     let profile = delegable[agent];
     if (!profile) {
       return [
@@ -74,7 +81,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
       spanId: newSpanId(),
       agentPath: `${basePath}/${agent}#${idx}`,
     };
-    const child = deps.runnerFactory(profile, depth + 1, fraction, span);
+    const child = deps.runnerFactory(profile, depth + 1, fraction, span, deadline);
     let subset: ToolRegistry;
     if (profile.runtime === "model") {
       subset = profile.tools.length ? toolRegistry.subset(profile.tools) : toolRegistry;
@@ -87,7 +94,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     return [agent, task, res.ok, res.output, span];
   };
 
-  const spawnTeam = async (args: Record<string, unknown>): Promise<string> => {
+  const spawnTeam = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const assignments = String(args.assignments ?? "");
     let parsed: unknown;
     try {
@@ -116,7 +123,9 @@ export function teamTools(deps: TeamDeps): Tool[] {
     let results: RunResult[];
     try {
       results = await Promise.all(
-        items.map((i, idx) => runOne(String(i.agent ?? ""), String(i.task ?? ""), idx)),
+        items.map((i, idx) =>
+          runOne(String(i.agent ?? ""), String(i.task ?? ""), idx, ctx?.deadline),
+        ),
       );
     } finally {
       unsubscribe();
