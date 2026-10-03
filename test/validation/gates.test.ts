@@ -69,3 +69,11 @@ test("Q21.4 bloco de falha que esgota o orçamento não vira slice(-0) (texto in
   expect(out.length).toBeLessThanOrEqual(200);
   expect(out).toContain("error: y");
 });
+
+test("S5.1 feedback de portão reprovado mostra o comando real do portão", async () => {
+  const cmd = "echo 'bun test src server' >/dev/null; false";
+  const rep = await runGates([{ name: "testes", cmd }], tmp());
+  const fb = rep.feedback();
+  expect(fb).toContain(`Comando: ${cmd}\n`);
+  expect(fb).not.toMatch(/Comando: corrija/);
+});

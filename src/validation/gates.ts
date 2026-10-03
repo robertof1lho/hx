@@ -59,6 +59,8 @@ export interface GateResult {
   exitCode: number;
   output: string;
   skipped: boolean;
+  /** Comando que o portão rodou; ausente em portões sintéticos (escopo, wiki). */
+  cmd?: string;
 }
 
 export interface GateSpec {
@@ -85,7 +87,8 @@ export class ValidationReport {
   feedback(): string {
     const f = this.firstFailure;
     if (!f) return "todas as validações passaram";
-    return `O portão '${f.name}' falhou (exit=${f.exitCode}).\nComando: corrija a causa raiz, não o sintoma.\n\n${f.output}`;
+    const cmd = f.cmd ? `Comando: ${f.cmd}\n` : "";
+    return `O portão '${f.name}' falhou (exit=${f.exitCode}).\n${cmd}Corrija a causa raiz, não o sintoma.\n\n${f.output}`;
   }
 
   summary(): string {
@@ -107,7 +110,14 @@ export async function runGates(
   const results: GateResult[] = [];
   for (const gate of gates) {
     if (gate.enabled === false) {
-      results.push({ name: gate.name, passed: true, exitCode: 0, output: "", skipped: true });
+      results.push({
+        name: gate.name,
+        passed: true,
+        exitCode: 0,
+        output: "",
+        skipped: true,
+        cmd: gate.cmd,
+      });
       continue;
     }
     const r = opts.ops
@@ -120,6 +130,7 @@ export async function runGates(
         exitCode: -1,
         output: `timeout de ${timeout}s`,
         skipped: false,
+        cmd: gate.cmd,
       });
     } else {
       const out = condenseOutput(r.stdout + r.stderr);
@@ -129,6 +140,7 @@ export async function runGates(
         exitCode: r.exitCode,
         output: out,
         skipped: false,
+        cmd: gate.cmd,
       });
     }
     const last = results[results.length - 1]!;

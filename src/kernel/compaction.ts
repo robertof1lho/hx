@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { RUN_CHANGED_LABEL } from "../tools/shell.ts";
 import type { Spend } from "./budget.ts";
 import type { EventLog } from "./events.ts";
 import type { LLMReply, Message } from "./llm.ts";
@@ -24,6 +25,10 @@ const WRITE_TOOLS = new Set(["write_file", "edit_file"]);
 const TOUCHED_LABEL = "Arquivos tocados";
 const MAX_TOUCHED_FILES = 50;
 const SUMMARY_PREFIX = "[resumo de ";
+// Trilha S5: a compactação completa não pode resumir o procedimento de uma skill
+// aberta — o corpo volta inteiro dentro da mensagem de resumo.
+const SKILLS_LABEL = "Skills abertas (procedimento integral, preservado da compactação):";
+const SKILL_BLOCK_RE = /<skill_aberta chave="([^"]*)">\n([\s\S]*?)\n<\/skill_aberta>/g;
 
 export interface CompactionConfig {
   enabled: boolean;
@@ -150,7 +155,8 @@ function callPath(args: unknown): string | null {
   return typeof path === "string" && path !== "" ? path : null;
 }
 
-// Q35.2: arquivos escritos/editados no trecho a resumir, em ordem de primeira
+// Q35.2: arquivos escritos/editados no trecho a resumir (write_file/edit_file e, desde
+// a trilha S5, o que o run_command alterou), em ordem de primeira
 // aparição, sem duplicar. Determinístico (não depende do resumidor lembrar) e
 // herda a lista de resumos anteriores, que a re-compactação traz no meio.
 export function touchedFiles(messages: Message[]): string[] {
@@ -162,9 +168,22 @@ export function touchedFiles(messages: Message[]): string[] {
       typeof m.content === "string" &&
       m.content.startsWith(SUMMARY_PREFIX)
     ) {
-      const found = labelRe.exec(m.content)?.[1];
+      // Só antes das skills preservadas: o corpo de uma skill não vira arquivo tocado.
+      const found = labelRe.exec(m.content.split(SKILLS_LABEL)[0] ?? "")?.[1];
       if (found) {
         for (const f of found.replace(/ \(\+\d+\)$/, "").split(", ")) if (f) seen.add(f);
+      }
+    }
+    // Trilha S5: o run_command anota no resultado os arquivos que o comando alterou.
+    if (
+      m.role === "tool" &&
+      (m as { name?: unknown }).name === "run_command" &&
+      typeof m.content === "string"
+    ) {
+      const line = m.content.split("\n").findLast((l) => l.startsWith(RUN_CHANGED_LABEL));
+      if (line) {
+        const list = line.slice(RUN_CHANGED_LABEL.length, -1).replace(/ \(\+\d+\)$/, "");
+        for (const f of list.split(", ")) if (f) seen.add(f);
       }
     }
     const calls = m.tool_calls as
@@ -178,6 +197,61 @@ export function touchedFiles(messages: Message[]): string[] {
     }
   }
   return [...seen];
+}
+
+function skillKey(args: unknown): string | null {
+  let parsed: unknown = args;
+  if (typeof args === "string") {
+    try {
+      parsed = JSON.parse(args);
+    } catch {
+      return null;
+    }
+  }
+  const a = parsed as { name?: unknown; file?: unknown } | null;
+  if (typeof a?.name !== "string" || a.name === "") return null;
+  return typeof a.file === "string" && a.file !== "" ? `${a.name}/${a.file}` : a.name;
+}
+
+// Trilha S5: skills abertas (resultado de `skill_open`) em `messages`, chave → corpo,
+// incluindo as que um resumo anterior já carregava. Reabertura da mesma chave
+// substitui (fica o corpo mais recente); resultado de erro não conta.
+export function openedSkills(messages: Message[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const keyById = new Map<string, string>();
+  for (const m of messages) {
+    if (
+      m.role === "user" &&
+      typeof m.content === "string" &&
+      m.content.startsWith(SUMMARY_PREFIX)
+    ) {
+      for (const [, key, body] of m.content.matchAll(SKILL_BLOCK_RE)) {
+        if (key && body !== undefined) out.set(key, body);
+      }
+    }
+    const calls = m.tool_calls as
+      | { id?: string; function?: { name?: string; arguments?: unknown } }[]
+      | undefined;
+    if (m.role === "assistant" && calls) {
+      for (const c of calls) {
+        if (c.function?.name !== "skill_open" || !c.id) continue;
+        const key = skillKey(c.function.arguments);
+        if (key) keyById.set(c.id, key);
+      }
+    }
+    if (m.role !== "tool" || typeof m.content !== "string") continue;
+    const key = keyById.get(String((m as { tool_call_id?: unknown }).tool_call_id ?? ""));
+    if (key && !m.content.startsWith("ERRO:")) out.set(key, m.content);
+  }
+  return out;
+}
+
+function skillsSection(skills: Map<string, string>): string {
+  if (skills.size === 0) return "";
+  const blocks = [...skills].map(
+    ([key, body]) => `<skill_aberta chave="${key}">\n${body}\n</skill_aberta>`,
+  );
+  return `\n\n${SKILLS_LABEL}\n${blocks.join("\n")}`;
 }
 
 function touchedSection(files: string[]): string {
@@ -269,6 +343,9 @@ export async function compact(
   const historyPayloads = logPayloadsEnabled();
   const historyFile = saveHistory(messages, log.runDir, historyPayloads);
   const files = touchedFiles(middle);
+  // Skill que a cauda já traz verbatim não precisa voltar no resumo.
+  const skills = openedSkills(middle);
+  for (const key of openedSkills(tail).keys()) skills.delete(key);
 
   const reply = await llm.complete(
     [
@@ -282,7 +359,7 @@ export async function compact(
   const summaryText = (reply.content ?? "").trim().slice(0, MAX_SUMMARY_CHARS);
   const summaryMsg: Message = {
     role: "user",
-    content: `${SUMMARY_PREFIX}${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}${touchedSection(files)}`,
+    content: `${SUMMARY_PREFIX}${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}${touchedSection(files)}${skillsSection(skills)}`,
   };
   log.emit("compaction", {
     droppedMessages: middle.length,
@@ -291,6 +368,7 @@ export async function compact(
     historyFile,
     historyPayloads,
     touchedFiles: files.length,
+    keptSkills: [...skills.keys()],
   });
   return [...head, summaryMsg, ...tail];
 }

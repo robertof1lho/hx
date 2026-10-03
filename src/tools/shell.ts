@@ -109,6 +109,33 @@ function startsWithTokens(tokens: string[], prefix: string[]): boolean {
   return prefix.length > 0 && prefix.every((p, k) => tokens[k] === p);
 }
 
+/** Trilha S5: rótulo da linha que o run_command acrescenta ao resultado com os
+ *  arquivos que o comando alterou; a compactação lê essa linha (arquivos tocados). */
+export const RUN_CHANGED_LABEL = "[arquivos alterados pelo comando: ";
+const MAX_CHANGED_SHOWN = 50;
+// -uall: arquivo novo dentro de diretório novo aparece pelo caminho, não pelo diretório.
+const GIT_STATUS = "git status --porcelain -uall";
+
+/** Caminho de uma linha do `git status --porcelain` ("XY caminho", "R  velho -> novo"). */
+function porcelainPath(line: string): string {
+  const raw = line.slice(3);
+  const arrow = raw.indexOf(" -> ");
+  const path = arrow >= 0 ? raw.slice(arrow + 4) : raw;
+  return path.startsWith('"') && path.endsWith('"') ? path.slice(1, -1) : path;
+}
+
+/** Trilha S5: caminhos cuja linha no `git status --porcelain` mudou entre antes e depois
+ *  (entrou, saiu ou trocou de estado). Arquivo já sujo antes e editado de novo sem
+ *  mudar de estado não aparece — o porcelain não distingue conteúdo. */
+export function changedPaths(before: string, after: string): string[] {
+  const a = new Set(before.split("\n").filter(Boolean));
+  const b = new Set(after.split("\n").filter(Boolean));
+  const out = new Set<string>();
+  for (const l of b) if (!a.has(l)) out.add(porcelainPath(l));
+  for (const l of a) if (!b.has(l)) out.add(porcelainPath(l));
+  return [...out];
+}
+
 /** Aviso gravado no report quando o run libera o shell sem allowlist (Q28). */
 export const YOLO_WARNING = "yolo";
 
@@ -186,15 +213,17 @@ export function shellTools(
     const effTimeout =
       left === undefined ? timeoutS : Math.max(1, Math.min(timeoutS, Math.ceil(left)));
     const signal = ctx?.signal;
-    const before = await sandbox.ops.run("git status --porcelain", 10, signal);
+    const before = await sandbox.ops.run(GIT_STATUS, 10, signal);
     const r = await sandbox.ops.run(command, effTimeout, signal);
     if (r.aborted) {
       lastEffect = "write"; // pode ter mudado algo antes de morrer
       return `${ABORTED_PREFIX} comando cancelado (grupo encerrado): '${command}'`;
     }
+    let changed: string[] = [];
     if (before.exitCode === 0) {
-      const after = await sandbox.ops.run("git status --porcelain", 10);
+      const after = await sandbox.ops.run(GIT_STATUS, 10);
       lastEffect = after.stdout !== before.stdout ? "write" : "read";
+      if (after.exitCode === 0) changed = changedPaths(before.stdout, after.stdout);
     } else {
       const head = command.trim().split(/\s+/).slice(0, 2).join(" ");
       const leitura = READ_COMMANDS.some((c) => head === c || head.startsWith(`${c} `));
@@ -205,7 +234,12 @@ export function shellTools(
     if (out.length > MAX_OUTPUT) {
       out = `${out.slice(0, MAX_OUTPUT / 2)}\n…[truncado]…\n${out.slice(-MAX_OUTPUT / 2)}`;
     }
-    return `exit=${r.exitCode}\n${out.trim() || "(sem saída)"}`;
+    const extra =
+      changed.length > MAX_CHANGED_SHOWN ? ` (+${changed.length - MAX_CHANGED_SHOWN})` : "";
+    const changedLine = changed.length
+      ? `\n${RUN_CHANGED_LABEL}${changed.slice(0, MAX_CHANGED_SHOWN).join(", ")}${extra}]`
+      : "";
+    return `exit=${r.exitCode}\n${out.trim() || "(sem saída)"}${changedLine}`;
   };
 
   return [

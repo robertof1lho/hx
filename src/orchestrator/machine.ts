@@ -425,10 +425,17 @@ export class Orchestrator {
         : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
     );
     const SEP = "\n\n";
+    const OPEN = "<instrucoes_do_projeto>\n";
+    const CLOSE = "\n</instrucoes_do_projeto>";
+    const wrap = (body: string): string => `${OPEN}${body}${CLOSE}`;
     let text = parts.join(SEP);
-    const bytes = Buffer.byteLength(text);
+    // Trilha S5: o teto vale para o bloco inteiro (tags + nota de truncamento), não só
+    // para os AGENTS.md concatenados — senão o prompt passa do teto que promete.
+    const bytes = Buffer.byteLength(wrap(text));
     if (bytes > INSTRUCTIONS_MAX_BYTES) {
-      const fit = fitSpecificFirst(parts, INSTRUCTIONS_MAX_BYTES, Buffer.byteLength(SEP));
+      const note = `\n[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes; prioridade ao AGENTS.md mais específico ...]`;
+      const room = INSTRUCTIONS_MAX_BYTES - Buffer.byteLength(wrap(note));
+      const fit = fitSpecificFirst(parts, room, Buffer.byteLength(SEP));
       const files = sections.map((s) => relative(this.cfg.projectRoot, s.path));
       const key = `${sections.map((s) => s.path).join("|")}:${bytes}`;
       if (!this.truncationWarned.has(key)) {
@@ -441,10 +448,9 @@ export class Orchestrator {
           omitted: files.slice(0, fit.omitted),
         });
       }
-      const note = `[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes; prioridade ao AGENTS.md mais específico ...]`;
-      text = `${fit.kept.join(SEP)}\n${note}`;
+      text = `${fit.kept.join(SEP)}${note}`;
     }
-    return `<instrucoes_do_projeto>\n${text}\n</instrucoes_do_projeto>`;
+    return wrap(text);
   }
 
   private readonly truncationWarned = new Set<string>();

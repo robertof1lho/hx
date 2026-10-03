@@ -221,6 +221,41 @@ test("Q37.2: mais específico sozinho acima do teto é mantido no teto (os gerai
   expect(ev[0]?.omitted).toEqual([join(".ai", "AGENTS.md")]);
 }, 15_000);
 
+/** Blocos <instrucoes_do_projeto> que chegaram ao modelo, como texto cru (sem escape JSON). */
+function instructionBlocks(spy: SpyLLM): string[] {
+  const out: string[] = [];
+  for (const m of spy.seen.flat()) {
+    const found = (m.content ?? "").match(
+      /<instrucoes_do_projeto>[\s\S]*?<\/instrucoes_do_projeto>/g,
+    );
+    if (found) out.push(...found);
+  }
+  return out;
+}
+
+test("S5.2: bloco de instruções truncado, com a nota e as tags, fica ≤ 32 KiB no total", async () => {
+  // multibyte de propósito: o teto é em bytes, não em chars.
+  const d = projeto({ agents: "ação ".repeat(10 * 1024) });
+  writeFileSync(join(d, "AGENTS.md"), "regra ".repeat(8 * 1024));
+  const web = subdir(d, "packages", "web");
+  writeFileSync(join(web, "AGENTS.md"), "específico ".repeat(2 * 1024));
+  const spy = await runWith(d, web);
+  const blocks = instructionBlocks(spy);
+  expect(blocks.length).toBeGreaterThan(0);
+  for (const b of blocks) {
+    expect(b).toContain("truncadas");
+    expect(Buffer.byteLength(b)).toBeLessThanOrEqual(32 * 1024);
+  }
+}, 15_000);
+
+test("S5.2: um único AGENTS.md acima do teto também respeita os 32 KiB com a nota", async () => {
+  const d = projeto({ agents: "x".repeat(64 * 1024) });
+  const spy = await runWith(d);
+  const blocks = instructionBlocks(spy);
+  expect(blocks.length).toBeGreaterThan(0);
+  for (const b of blocks) expect(Buffer.byteLength(b)).toBeLessThanOrEqual(32 * 1024);
+}, 15_000);
+
 test("Q37.1: exatamente no teto não emite instructions_truncated", async () => {
   const d = projeto({ agents: "c".repeat(1024) });
   const spy = await runWith(d);
