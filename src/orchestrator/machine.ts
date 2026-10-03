@@ -26,7 +26,7 @@ import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
 import { type PreflightResult, preflight } from "../kernel/preflight.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
-import { SNAPSHOT_DIR, takeSnapshot } from "../kernel/snapshot.ts";
+import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
@@ -137,6 +137,8 @@ export class Orchestrator {
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
   private resumedFrom?: string;
+  /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
+  private snapshotGitDir?: string;
   readonly hooks: HookRegistry;
   llm: AgentLike;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
@@ -722,7 +724,10 @@ export class Orchestrator {
       preflight: () => this.preflight(),
       ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
       ...(this.warnings.length ? { warnings: this.warnings } : {}),
-    }).finally(untrack);
+    }).finally(() => {
+      untrack();
+      this.sealSnapshot();
+    });
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
       runId: this.runId,
@@ -1234,7 +1239,19 @@ export class Orchestrator {
     if (backend !== "local" && backend !== "jail") return;
     try {
       const snap = takeSnapshot(this.cfg.projectRoot, join(this.runDir, SNAPSHOT_DIR));
+      this.snapshotGitDir = snap.gitDir;
       this.log.emit("snapshot", { commit: snap.commit });
+    } catch (e) {
+      this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** SPEC-0013 Q25: sela o estado do fim do run; o revert só desfaz snapshot → selo. */
+  private sealSnapshot(): void {
+    if (!this.snapshotGitDir) return;
+    try {
+      const commit = sealSnapshot(this.cfg.projectRoot, this.snapshotGitDir);
+      this.log.emit("snapshot_sealed", { commit });
     } catch (e) {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
