@@ -1,6 +1,7 @@
 // paridade: reference/harness/tools/fs.py
 // Ferramentas de arquivo, com backend abstraído via Operations (local/SSH/container).
 // Sandbox faz a contenção de caminho com string pura (posix), sem tocar o disco.
+import { existsSync, realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import type { Tool } from "./registry.ts";
@@ -74,11 +75,26 @@ export class Sandbox {
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {
       throw new Error(`caminho fora do sandbox: ${rel}`);
     }
+    this.checkRealPath(candidate, rootNorm, rel);
     const relative = this.relative(candidate);
     if (!this.allows(relative, access === "read" ? this.readPaths : this.writePaths)) {
       throw new Error(`caminho não concedido para ${access}: ${rel}`);
     }
     return candidate;
+  }
+
+  // SPEC-0013 Q27: a checagem de string não vê symlink; no backend local, resolve
+  // o ancestral existente com realpath e exige que continue dentro da raiz real.
+  // Backends remotos (SSH/container) seguem só com a checagem de string.
+  private checkRealPath(candidate: string, rootNorm: string, rel: string): void {
+    if (!(this.ops instanceof LocalOperations) || !existsSync(rootNorm)) return;
+    const realRoot = realpathSync(rootNorm);
+    let probe = candidate;
+    while (!existsSync(probe) && probe !== rootNorm) probe = posix.dirname(probe);
+    const real = realpathSync(probe);
+    if (real !== realRoot && !real.startsWith(`${realRoot}/`)) {
+      throw new Error(`caminho fora do sandbox: ${rel} (symlink para ${real})`);
+    }
   }
 
   relative(absolute: string): string {
@@ -88,6 +104,8 @@ export class Sandbox {
 
 export function fsTools(sandbox: Sandbox): Tool[] {
   const ops = sandbox.ops;
+  // SPEC-0013 Q26.1: conteúdo visto na última leitura/escrita do agente, por caminho.
+  const seen = new Map<string, string>();
 
   const readFile = (args: Record<string, unknown>): string => {
     const path = String(args.path ?? "");
@@ -95,7 +113,9 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const limit = typeof args.limit === "number" ? args.limit : 400;
     const p = sandbox.resolve(path);
     if (!ops.exists(p) || ops.isDir(p)) return `ERRO: arquivo não encontrado: ${path}`;
-    const lines = splitLines(ops.readText(p));
+    const text = ops.readText(p);
+    seen.set(p, text);
+    const lines = splitLines(text);
     const from = Math.max(0, start - 1);
     const chunk = lines.slice(from, from + limit);
     const body = chunk.map((l, idx) => `${start + idx}\t${l}`).join("\n");
@@ -106,7 +126,9 @@ export function fsTools(sandbox: Sandbox): Tool[] {
   const writeFile = (args: Record<string, unknown>): string => {
     const path = String(args.path ?? "");
     const content = String(args.content ?? "");
-    ops.writeText(sandbox.resolve(path, "write"), content);
+    const p = sandbox.resolve(path, "write");
+    ops.writeText(p, content);
+    seen.set(p, content);
     const lineCount = content.split("\n").length;
     return `ok: ${path} gravado (${content.length} chars, ${lineCount} linhas)`;
   };
@@ -118,12 +140,25 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const p = sandbox.resolve(path, "write");
     if (!ops.exists(p)) return `ERRO: arquivo não encontrado: ${path}`;
     const src = ops.readText(p);
+    const last = seen.get(p);
+    if (last !== undefined && last !== src) {
+      return `ERRO: ${path} foi modificado depois da sua última leitura; releia o arquivo antes de editar.`;
+    }
     const n = oldText === "" ? 0 : src.split(oldText).length - 1;
     if (n === 0) return "ERRO: 'old' não encontrado. Leia o arquivo antes de editar.";
-    if (n > 1) return `ERRO: 'old' aparece ${n} vezes; inclua mais contexto para torná-lo único.`;
+    if (n > 1) {
+      const where: number[] = [];
+      for (let i = src.indexOf(oldText); i !== -1; i = src.indexOf(oldText, i + oldText.length)) {
+        where.push(src.slice(0, i).split("\n").length);
+      }
+      const list = where.map((l) => `linha ${l}`).join(", ");
+      return `ERRO: 'old' aparece ${n} vezes (${list}); inclua mais contexto para torná-lo único.`;
+    }
     // splice por índice: substituição literal (String.replace interpreta `$&`, `$1`…).
     const at = src.indexOf(oldText);
-    ops.writeText(p, src.slice(0, at) + newText + src.slice(at + oldText.length));
+    const next = src.slice(0, at) + newText + src.slice(at + oldText.length);
+    ops.writeText(p, next);
+    seen.set(p, next);
     return `ok: ${path} editado`;
   };
 
