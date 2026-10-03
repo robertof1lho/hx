@@ -52,7 +52,8 @@ export function nextNumber(root: string, kind: NewKind): string {
   return String(max + 1).padStart(4, "0");
 }
 
-function loadTemplate(root: string, name: TemplateName): string {
+/** Template da página: `docs/templates/<NOME>.md` do projeto, senão o embutido. */
+export function loadTemplate(root: string, name: TemplateName): string {
   const custom = join(root, "docs/templates", `${name}.md`);
   return existsSync(custom) ? readFileSync(custom, "utf-8") : TEMPLATES[name];
 }

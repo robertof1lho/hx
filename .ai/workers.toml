@@ -52,3 +52,18 @@ read_paths = [".ai/**"]
 write_paths = [".ai/**"]
 tools = ["read_file", "write_file", "edit_file"]
 max_iterations = 5
+
+# SPEC-0013 Q44: o curador do workflow `spec` (fases DRAFT e CORRECT). Escreve só em docs/;
+# sem run_command (o `hx` não existe dentro do jail: o harness regenera índice e log, e
+# reserva o número da spec), sem rede além do loop do modelo, que roda fora do jail.
+# `agent` reaproveita o prompt de `.ai/agents/curator.md`. O portão `escopo-docs` do
+# workflow continua como defesa em profundidade.
+[workers.wiki-curator]
+base = "code-writer"
+agent = "curator"
+enabled = true
+read_paths = ["docs/**", "src/**", "test/**", ".ai/**", "README.md", "HANDOFF.md"]
+write_paths = ["docs/**"]
+tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open"]
+skills = ["wiki"]
+max_iterations = 25

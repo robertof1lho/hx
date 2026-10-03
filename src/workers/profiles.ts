@@ -79,7 +79,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
     name: "code-writer",
     capabilities: {
       tools: CODE_TOOLS,
-      skills: ["tdd", "implementacao"],
+      skills: ["tdd", "implementacao", "wiki"],
       allowCommands: ["bun test", "bun run tsc --noEmit", "bun run lint"],
       allowReadPaths: true,
       allowWritePaths: true,

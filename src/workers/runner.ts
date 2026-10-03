@@ -111,6 +111,26 @@ function scopedSkillTool(skills: Record<string, Skill>, allowed: string[]): Tool
   };
 }
 
+/**
+ * `eager_skills` do perfil entram no prompt do worker (como `Orchestrator.withEagerSkills`
+ * faz para os agentes em processo), mas só as que a capacidade efetiva concede: uma skill
+ * fora de `skills` continua inalcançável, também pela via do perfil (SPEC-0013 Q44).
+ */
+function withEagerSkills(
+  profile: AgentProfile,
+  skills: Record<string, Skill>,
+  granted: string[],
+): string {
+  const blocks: string[] = [];
+  for (const name of profile.eagerSkills) {
+    const skill = skills[name];
+    if (skill && granted.includes(name)) {
+      blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
+    }
+  }
+  return blocks.length ? `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` : profile.systemPrompt;
+}
+
 function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: EventLog): Tool {
   return {
     name: "request_orchestrator",
@@ -232,7 +252,8 @@ export async function runWorker(
   if (!policy) throw new Error(`worker '${name}' não encontrado na política do projeto`);
   const capability = resolveWorkerCapabilities(policy, options.grant);
   const workerId = crypto.randomUUID();
-  const profileBase = deps.profiles[name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
+  const profileBase =
+    deps.profiles[policy.agent ?? name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
   if (!profileBase) throw new Error(`perfil de agente ausente para worker '${name}'`);
   // Só o loop do hx usa o ToolRegistry/jail do worker; claude_agent/claude_api trariam
   // ferramentas próprias fora do sandbox efetivo (F31) — falha fechado.
@@ -241,7 +262,12 @@ export async function runWorker(
       `runtime '${profileBase.runtime}' não suportado para worker '${name}': sem sandbox efetivo`,
     );
   }
-  const profile = { ...profileBase, name, maxIterations: capability.maxIterations };
+  const profile = {
+    ...profileBase,
+    name,
+    maxIterations: capability.maxIterations,
+    systemPrompt: withEagerSkills(profileBase, deps.skills, capability.skills),
+  };
   const workerOps = (deps.sandboxFor ?? workerOperations)(
     deps.ops,
     {
