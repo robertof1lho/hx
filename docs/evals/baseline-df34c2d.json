@@ -1,0 +1,1228 @@
+{
+  "hx": "df34c2d",
+  "suite": "smoke",
+  "repeat": 3,
+  "ts": "2026-10-03T22:26:54.800Z",
+  "summary": {
+    "attempts": 24,
+    "excluded": {
+      "provider": 0,
+      "config": 0,
+      "total": 0
+    },
+    "valid": 24,
+    "invalid": false,
+    "pass1": 0.875,
+    "expectedSolved": 7,
+    "passK": 7,
+    "passes": 21,
+    "cleanPasses": 19,
+    "usdTotal": 11.473377,
+    "usdPerResolved": 0.546351,
+    "costMetric": "usd",
+    "tokensTotal": 9742351,
+    "tokensMean": 405931.2916666667,
+    "tokensPerResolved": 463921,
+    "tokensUncached": 911146,
+    "cacheHitRate": 0.9023216702011766,
+    "iterationsMean": 22.541666666666668,
+    "wallMean": 231.2433333333333,
+    "failureClasses": {
+      "agent": 2
+    },
+    "editFileError": {
+      "calls": 124,
+      "count": 1,
+      "rate": 0.008064516129032258
+    },
+    "runCommandBlocked": {
+      "calls": 173,
+      "count": 42,
+      "rate": 0.24277456647398843
+    },
+    "cases": [
+      {
+        "case": "01-visao-geral",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.35634499999999997,
+        "tokensMean": 381618.6666666667,
+        "wallMean": 140.51333333333335
+      },
+      {
+        "case": "02-programa",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.22243033333333337,
+        "tokensMean": 228415,
+        "wallMean": 89.61666666666667
+      },
+      {
+        "case": "03-sessoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 2,
+        "usdMean": 0.5674783333333333,
+        "tokensMean": 541413.3333333334,
+        "wallMean": 255.75333333333333
+      },
+      {
+        "case": "04-revisoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.7109556666666667,
+        "tokensMean": 572219.6666666666,
+        "wallMean": 374.14000000000004
+      },
+      {
+        "case": "05-simulados",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 2,
+        "usdMean": 0.6544113333333333,
+        "tokensMean": 766891.3333333334,
+        "wallMean": 268.75333333333333
+      },
+      {
+        "case": "06-plano-diario",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.5758740000000001,
+        "tokensMean": 261381.66666666666,
+        "wallMean": 355.39000000000004
+      },
+      {
+        "case": "07-fila-desempate",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.23061166666666666,
+        "tokensMean": 160825.33333333334,
+        "wallMean": 108.56333333333333
+      },
+      {
+        "case": "08-fila-resumo",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 0,
+        "pass1": 0,
+        "passK": false,
+        "cleanPasses": 0,
+        "usdMean": 0.5063526666666667,
+        "tokensMean": 334685.3333333333,
+        "wallMean": 257.21666666666664
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "suite": "smoke",
+      "case": "01-visao-geral",
+      "attempt": 1,
+      "ts": "2026-10-03T20:53:42.672Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.485092,
+      "tokens": 481286,
+      "tokensCached": 425423,
+      "inputTokens": 465463,
+      "iterations": 29,
+      "tools": {
+        "read_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 3
+        },
+        "skill_open": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T205013-2d331a",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 207.17
+    },
+    {
+      "suite": "smoke",
+      "case": "01-visao-geral",
+      "attempt": 2,
+      "ts": "2026-10-03T20:55:30.896Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.257655,
+      "tokens": 270351,
+      "tokensCached": 240820,
+      "inputTokens": 262283,
+      "iterations": 14,
+      "tools": {
+        "read_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T205343-f7bd01",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 105.68
+    },
+    {
+      "suite": "smoke",
+      "case": "01-visao-geral",
+      "attempt": 3,
+      "ts": "2026-10-03T20:57:22.129Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.326288,
+      "tokens": 393219,
+      "tokensCached": 347538,
+      "inputTokens": 386137,
+      "iterations": 21,
+      "tools": {
+        "read_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 2
+        }
+      },
+      "runId": "20261003T205531-6dea03",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 108.69
+    },
+    {
+      "suite": "smoke",
+      "case": "02-programa",
+      "attempt": 1,
+      "ts": "2026-10-03T20:59:05.236Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.260734,
+      "tokens": 212236,
+      "tokensCached": 170983,
+      "inputTokens": 205096,
+      "iterations": 14,
+      "tools": {
+        "read_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T205722-a80aeb",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 100.79
+    },
+    {
+      "suite": "smoke",
+      "case": "02-programa",
+      "attempt": 2,
+      "ts": "2026-10-03T21:00:29.717Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.200797,
+      "tokens": 268799,
+      "tokensCached": 245603,
+      "inputTokens": 264005,
+      "iterations": 17,
+      "tools": {
+        "read_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T205905-d63d3a",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 81.02
+    },
+    {
+      "suite": "smoke",
+      "case": "02-programa",
+      "attempt": 3,
+      "ts": "2026-10-03T21:02:00.440Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.20576,
+      "tokens": 204210,
+      "tokensCached": 177426,
+      "inputTokens": 198195,
+      "iterations": 13,
+      "tools": {
+        "read_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T210030-3dd047",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 87.04
+    },
+    {
+      "suite": "smoke",
+      "case": "03-sessoes",
+      "attempt": 1,
+      "ts": "2026-10-03T21:07:15.915Z",
+      "outcome": "completed_unreviewed",
+      "failureClass": "agent",
+      "usdEquivalent": 0.688212,
+      "tokens": 547890,
+      "tokensCached": 472371,
+      "inputTokens": 521228,
+      "iterations": 29,
+      "tools": {
+        "read_file": {
+          "calls": 11,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 19,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T210201-35baf7",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 312.49
+    },
+    {
+      "suite": "smoke",
+      "case": "03-sessoes",
+      "attempt": 2,
+      "ts": "2026-10-03T21:10:52.170Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.537412,
+      "tokens": 538106,
+      "tokensCached": 469454,
+      "inputTokens": 522221,
+      "iterations": 23,
+      "tools": {
+        "read_file": {
+          "calls": 11,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T210716-6c57de",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 212.07
+    },
+    {
+      "suite": "smoke",
+      "case": "03-sessoes",
+      "attempt": 3,
+      "ts": "2026-10-03T21:15:08.114Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.476811,
+      "tokens": 538244,
+      "tokensCached": 485590,
+      "inputTokens": 523813,
+      "iterations": 21,
+      "tools": {
+        "read_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 11,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T211052-1e2c50",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 242.7
+    },
+    {
+      "suite": "smoke",
+      "case": "04-revisoes",
+      "attempt": 1,
+      "ts": "2026-10-03T21:21:05.022Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.614601,
+      "tokens": 469117,
+      "tokensCached": 404100,
+      "inputTokens": 444257,
+      "iterations": 25,
+      "tools": {
+        "read_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 15,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T211519-6aac99",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 333.89
+    },
+    {
+      "suite": "smoke",
+      "case": "04-revisoes",
+      "attempt": 2,
+      "ts": "2026-10-03T21:25:25.906Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.455704,
+      "tokens": 389961,
+      "tokensCached": 333124,
+      "inputTokens": 374523,
+      "iterations": 21,
+      "tools": {
+        "read_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T212122-6eae21",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 225.09
+    },
+    {
+      "suite": "smoke",
+      "case": "04-revisoes",
+      "attempt": 3,
+      "ts": "2026-10-03T21:35:07.735Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.062562,
+      "tokens": 857581,
+      "tokensCached": 734304,
+      "inputTokens": 818211,
+      "iterations": 42,
+      "tools": {
+        "read_file": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 23,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T212532-e4cd89",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 563.44
+    },
+    {
+      "suite": "smoke",
+      "case": "05-simulados",
+      "attempt": 1,
+      "ts": "2026-10-03T21:38:57.426Z",
+      "outcome": "completed_unreviewed",
+      "failureClass": "agent",
+      "usdEquivalent": 0.658474,
+      "tokens": 985310,
+      "tokensCached": 912634,
+      "inputTokens": 971422,
+      "iterations": 40,
+      "tools": {
+        "read_file": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 21,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T213510-297ff5",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 218.21
+    },
+    {
+      "suite": "smoke",
+      "case": "05-simulados",
+      "attempt": 2,
+      "ts": "2026-10-03T21:43:55.840Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.573365,
+      "tokens": 428738,
+      "tokensCached": 360796,
+      "inputTokens": 406963,
+      "iterations": 22,
+      "tools": {
+        "read_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T213900-06c9ca",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 288.24
+    },
+    {
+      "suite": "smoke",
+      "case": "05-simulados",
+      "attempt": 3,
+      "ts": "2026-10-03T21:49:21.905Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.731395,
+      "tokens": 886626,
+      "tokensCached": 809853,
+      "inputTokens": 865116,
+      "iterations": 37,
+      "tools": {
+        "read_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 18,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T214357-055d66",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 299.81
+    },
+    {
+      "suite": "smoke",
+      "case": "06-plano-diario",
+      "attempt": 1,
+      "ts": "2026-10-03T21:53:41.521Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.401748,
+      "tokens": 179709,
+      "tokensCached": 129659,
+      "inputTokens": 161984,
+      "iterations": 13,
+      "tools": {
+        "read_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "edit_file": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T214929-320ec7",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 239.97
+    },
+    {
+      "suite": "smoke",
+      "case": "06-plano-diario",
+      "attempt": 2,
+      "ts": "2026-10-03T22:03:42.623Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.91346,
+      "tokens": 434204,
+      "tokensCached": 341077,
+      "inputTokens": 389891,
+      "iterations": 33,
+      "tools": {
+        "read_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 3,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 2,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 25,
+          "erro": 0,
+          "bloqueado": 9
+        },
+        "grep": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T215348-5aed64",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 584
+    },
+    {
+      "suite": "smoke",
+      "case": "06-plano-diario",
+      "attempt": 3,
+      "ts": "2026-10-03T22:07:50.517Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.412414,
+      "tokens": 170232,
+      "tokensCached": 127854,
+      "inputTokens": 149655,
+      "iterations": 13,
+      "tools": {
+        "read_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 3
+        }
+      },
+      "runId": "20261003T220344-dc9fe3",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 242.2
+    },
+    {
+      "suite": "smoke",
+      "case": "07-fila-desempate",
+      "attempt": 1,
+      "ts": "2026-10-03T22:09:43.514Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.222425,
+      "tokens": 112193,
+      "tokensCached": 80635,
+      "inputTokens": 103563,
+      "iterations": 11,
+      "tools": {
+        "read_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 1
+        }
+      },
+      "runId": "20261003T220751-d77233",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 107.78
+    },
+    {
+      "suite": "smoke",
+      "case": "07-fila-desempate",
+      "attempt": 2,
+      "ts": "2026-10-03T22:11:26.100Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.19351,
+      "tokens": 125882,
+      "tokensCached": 101012,
+      "inputTokens": 118499,
+      "iterations": 12,
+      "tools": {
+        "read_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 2
+        }
+      },
+      "runId": "20261003T220944-7cd69a",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 95.68
+    },
+    {
+      "suite": "smoke",
+      "case": "07-fila-desempate",
+      "attempt": 3,
+      "ts": "2026-10-03T22:13:41.577Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.2759,
+      "tokens": 244401,
+      "tokensCached": 213527,
+      "inputTokens": 234466,
+      "iterations": 20,
+      "tools": {
+        "read_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 14,
+          "erro": 0,
+          "bloqueado": 4
+        }
+      },
+      "runId": "20261003T221127-94bb5f",
+      "pass": true,
+      "oracleExit": 0,
+      "wall_s": 122.23
+    },
+    {
+      "suite": "smoke",
+      "case": "08-fila-resumo",
+      "attempt": 1,
+      "ts": "2026-10-03T22:17:54.352Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.472593,
+      "tokens": 280332,
+      "tokensCached": 226970,
+      "inputTokens": 259964,
+      "iterations": 20,
+      "tools": {
+        "read_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 2
+        }
+      },
+      "runId": "20261003T221343-ac7ba6",
+      "pass": false,
+      "oracleExit": 1,
+      "wall_s": 242.12
+    },
+    {
+      "suite": "smoke",
+      "case": "08-fila-resumo",
+      "attempt": 2,
+      "ts": "2026-10-03T22:23:40.899Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.652539,
+      "tokens": 445045,
+      "tokensCached": 370431,
+      "inputTokens": 418581,
+      "iterations": 31,
+      "tools": {
+        "read_file": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 4
+        },
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "skill_open": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261003T221756-9a0aee",
+      "pass": false,
+      "oracleExit": 1,
+      "wall_s": 340.43
+    },
+    {
+      "suite": "smoke",
+      "case": "08-fila-resumo",
+      "attempt": 3,
+      "ts": "2026-10-03T22:26:54.558Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.393926,
+      "tokens": 278679,
+      "tokensCached": 235696,
+      "inputTokens": 262490,
+      "iterations": 20,
+      "tools": {
+        "read_file": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 3
+        }
+      },
+      "runId": "20261003T222341-be4554",
+      "pass": false,
+      "oracleExit": 1,
+      "wall_s": 189.1
+    }
+  ]
+}

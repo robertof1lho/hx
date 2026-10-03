@@ -26,12 +26,13 @@
 | Sem observabilidade externa de custo/uso | Exportador Langfuse opcional, plugin do `EventLog` | ADR-0011 |
 | Sem steering (humano não intervém numa execução rodando) | Ctrl+C limpo + fila de steering na TUI | ADR-0012 |
 | Memória servida via MCP | Fase 6d: exportador opt-in para `ai-memory` e tools de busca/handoff, com allowlist de eventos e I/O de tools desabilitado por padrão | SPEC-0010 §4.4, F20–F27 |
+| Execução durável / retomada após crash (`state.json` escrito e nunca lido) | `hx resume <runId>` retoma na fronteira de fase; estado gravado no início do workflow; SIGINT/SIGTERM headless encerram `halted_user` com report e selo; resume confere raiz e HEAD. Validado com proxy real (run morto e retomado) | SPEC-0013 Q24, §12.1 (R3, R8, S4), §8.1 |
 
 ## Abertas — curto prazo (próximo gatilho razoável)
 
 | Lacuna | Fonte | Gatilho para atacar |
 |---|---|---|
-| **Execução durável / retomada após crash** — `state.json` é escrito mas nunca lido para resumir uma execução interrompida | Lição 6 do curso Decode ("Remote Headless Mode & Durability"); Pi tem histórico em árvore navegável | Quando uma execução longa (agêntica, várias horas) cair por instabilidade de rede/energia pela primeira vez |
+| (nenhuma no momento) | — | — |
 
 ## Abertas — longo prazo (mudança de escopo real)
 
