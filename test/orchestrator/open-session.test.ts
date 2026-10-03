@@ -16,7 +16,10 @@ function projetoManager(): string {
     join(d, ".ai", "agents", "manager.md"),
     "---\nname: manager\ndescription: gerente\ntools: read_file\n---\nvoce e o gerente\n",
   );
-  writeFileSync(join(d, "config.toml"), '[models]\nmain = "fake/m"\n');
+  writeFileSync(
+    join(d, "config.toml"),
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/m"\n',
+  );
   return d;
 }
 
@@ -79,7 +82,7 @@ test("S4: send() emite turnos; unsubscribe emite session_close uma vez; sessões
 test("openSession sem manager.md → erro claro", async () => {
   const d = mkdtempSync(join(tmpdir(), "hx-os2-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
-  writeFileSync(join(d, "config.toml"), '[models]\nmain = "m"\n');
+  writeFileSync(join(d, "config.toml"), '[operations]\nbackend = "local"\n[models]\nmain = "m"\n');
   const orch = await Orchestrator.create(await loadConfig(d), { echo: false });
   expect(() => orch.openSession()).toThrow(/perfil 'manager' não encontrado/);
 });

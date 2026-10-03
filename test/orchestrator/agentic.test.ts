@@ -16,7 +16,7 @@ function projetoManager(): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "fake/m"\n[budget_agentic]\nmax_llm_calls = 3\n',
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/m"\n[budget_agentic]\nmax_llm_calls = 3\n',
   );
   return d;
 }
@@ -69,7 +69,7 @@ test("runAgentic: LLMError vira halted_llm_error (não estoura stack) — parida
 test("runAgentic: manager ausente → erro claro", async () => {
   const d = mkdtempSync(join(tmpdir(), "hx-ag2-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
-  writeFileSync(join(d, "config.toml"), '[models]\nmain = "m"\n');
+  writeFileSync(join(d, "config.toml"), '[operations]\nbackend = "local"\n[models]\nmain = "m"\n');
   const orch = await Orchestrator.create(await loadConfig(d), { echo: false });
   await expect(orch.runAgentic("x")).rejects.toThrow(/perfil 'manager' não encontrado/);
 });

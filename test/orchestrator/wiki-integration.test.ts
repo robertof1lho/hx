@@ -65,7 +65,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
   function config(extra = ""): void {
     fx.write(
       "config.toml",
-      `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\nmax_correction_loops = 2\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "true"\n${extra}`,
+      `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\nmax_correction_loops = 2\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "testes"\ncmd = "true"\n${extra}`,
     );
   }
 
@@ -197,7 +197,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
   });
 
   test("--spec sem wiki no projeto é erro explícito, não silêncio", async () => {
-    fx.write("config.toml", '[models]\nmain = "fake/coder"\n');
+    fx.write("config.toml", '[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\n');
     Bun.spawnSync(["rm", "-rf", join(fx.root, "docs")]);
     const o = await orch(new FakeLLM([]));
     await expect(o.run("x", { spec: "SPEC-0001" })).rejects.toThrow(/wiki/);

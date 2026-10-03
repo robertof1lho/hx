@@ -13,7 +13,7 @@ function projeto(): string {
     join(d, ".ai", "agents", "manager.md"),
     "---\nname: manager\ndescription: d\n---\np\n",
   );
-  writeFileSync(join(d, "config.toml"), '[models]\nmain = "m"\n');
+  writeFileSync(join(d, "config.toml"), '[operations]\nbackend = "local"\n[models]\nmain = "m"\n');
   return d;
 }
 

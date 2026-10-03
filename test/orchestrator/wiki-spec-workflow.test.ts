@@ -98,7 +98,7 @@ describe("workflow spec (ADR-0020)", () => {
   function configure(extra = "", budget = "max_correction_loops = 2"): void {
     fx.write(
       "config.toml",
-      `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n${extra}`,
+      `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\n${budget}\n[validation]\nreview_enabled = true\n${extra}`,
     );
   }
 

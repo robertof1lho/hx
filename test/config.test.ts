@@ -199,10 +199,11 @@ host_env = "LF_HOST"
   expect(cfg.budget.warnTokens).toBe(180000);
 });
 
-test("[operations] default = local; lido do toml com snake_case", async () => {
+test("[operations] default = jail (Q31); lido do toml com snake_case", async () => {
   const d1 = await loadConfig(withToml('[models]\nmain = "m"\n'));
   expect(d1.operations).toEqual({
-    backend: "local",
+    backend: "jail",
+    backendDefaulted: true,
     root: "",
     sshHost: "",
     sshOpts: [],
@@ -421,4 +422,24 @@ test("[context] microcompactação: snake_case do TOML e defaults conservadores"
   expect(padrao.compaction.microPlaceholder).toBe(
     "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
   );
+});
+
+test("Q31.3 [operations].backend ausente → jail (padrão), marcado como não declarado; declarado vale", async () => {
+  const prev = process.env.HX_HOME;
+  process.env.HX_HOME = mkdtempSync(join(tmpdir(), "hx-home-q31-")); // ~/.hx real não interfere
+  try {
+    const padrao = (await loadConfig(withToml(""))).operations;
+    expect(padrao.backend).toBe("jail");
+    expect(padrao.backendDefaulted).toBe(true);
+    const local = (await loadConfig(withToml('[operations]\nbackend = "local"\n'))).operations;
+    expect(local.backend).toBe("local");
+    expect(local.backendDefaulted).toBe(false);
+    const jail = (await loadConfig(withToml('[operations]\nbackend = "jail"\n'))).operations;
+    expect(jail.backend).toBe("jail");
+    expect(jail.backendDefaulted).toBe(false);
+  } finally {
+    // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+    if (prev === undefined) delete process.env.HX_HOME;
+    else process.env.HX_HOME = prev;
+  }
 });

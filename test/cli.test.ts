@@ -7,7 +7,7 @@ import { join } from "node:path";
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const BUN = process.execPath; // o binário bun em execução — não depende do $PATH
 
-function projeto(backend = "jail"): string {
+function projeto(backend = "local"): string {
   const d = mkdtempSync(join(tmpdir(), "hx-cli-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   writeFileSync(join(d, ".ai", "agents", "main.md"), "---\nname: main\ndescription: d\n---\np\n");
@@ -33,7 +33,7 @@ test("exemplo MCP encapsula hx mcp em ai-jail", () => {
 
 test("hx check roda os portões e devolve 0 se verdes", async () => {
   // backend local: o teste é dos portões; com jail, o check exige ai-jail (D11).
-  const dir = projeto("local");
+  const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "check", "--root", dir], { stdout: "pipe" });
   expect(await proc.exited).toBe(0);
   expect(await new Response(proc.stdout).text()).toContain("ok=ok");
@@ -48,7 +48,7 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("llm:");
   expect(out).toContain("workflows:");
   expect(out).toContain("mcp:");
-  expect(out).toContain("operations: backend=jail");
+  expect(out).toContain("operations: backend=local");
   expect(out).toContain("mcp sandbox: use .mcp.json with ai-jail -- hx mcp");
   expect(out).toContain("mcp mounts:");
   expect(out).toContain("mcp network:");
@@ -171,7 +171,7 @@ test("hx doctor --json contém todos os campos esperados", async () => {
   expect(data).toHaveProperty("workflows");
   expect(data).toHaveProperty("mcp");
   expect(data).toHaveProperty("operations");
-  expect(data.operations.backend).toBe("jail");
+  expect(data.operations.backend).toBe("local");
   expect(data.mcp).toEqual({ maxSessionUsd: 1.5, maxSessionTokens: 2000, maxWorkflowCalls: 3 });
   expect(data).toHaveProperty("observabilidade");
   expect(data).toHaveProperty("cota");
@@ -214,7 +214,7 @@ test("F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o 
 
 // SPEC-0013 Q43.3: doctor checa o ai-memory quando [memory] está ligado.
 test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async () => {
-  const dir = projeto("local");
+  const dir = projeto();
   writeFileSync(
     join(dir, "config.toml"),
     `${readFileSync(join(dir, "config.toml"), "utf8")}[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\ntoken_env = "HX_Q43_TOKEN_AUSENTE"\n`,
@@ -234,7 +234,7 @@ test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async (
   expect(await new Response(p.stdout).text()).toMatch(/ai-memory:.*inalcançável/);
 });
 test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async () => {
-  const dir = projeto("local");
+  const dir = projeto();
   writeFileSync(
     join(dir, ".ai", "agents", "main.md"),
     "---\nname: main\ndescription: d\neager_skills: inexistente\n---\np\n",
@@ -250,7 +250,7 @@ test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async (
 }, 15_000);
 
 test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
-  const dir = projeto("local");
+  const dir = projeto();
   mkdirSync(join(dir, ".ai", "runs", "r1"), { recursive: true });
   writeFileSync(join(dir, ".ai", "runs", "r1", "report.json"), "{}");
   const git = (...a: string[]) =>
@@ -268,7 +268,7 @@ test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
 
 // SPEC-0013 Q28.1: `yolo` exige `--unsafe-yolo` e deixa aviso no report.
 function projetoSemProxy(): string {
-  const dir = projeto("local");
+  const dir = projeto();
   writeFileSync(
     join(dir, "config.toml"),
     `${readFileSync(join(dir, "config.toml"), "utf8")}[llm]\nbase_url = "http://127.0.0.1:9/v1"\n`,

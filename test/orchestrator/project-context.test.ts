@@ -38,7 +38,7 @@ function projeto(docs: { agents?: string; context?: string } = {}): string {
   if (docs.context !== undefined) writeFileSync(join(d, ".ai", "CONTEXT.md"), docs.context);
   writeFileSync(
     join(d, "config.toml"),
-    '[models]\nmain = "fake/coder"\n' +
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\n' +
       "[validation]\nreview_enabled = false\n" +
       '[[validation.gates]]\nname = "trivial"\ncmd = "true"\n',
   );

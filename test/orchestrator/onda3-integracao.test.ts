@@ -29,7 +29,7 @@ function projeto(o: { mainExtra?: string; budget?: string } = {}): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    `[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\n${o.budget ?? "max_correction_loops = 1"}\n[tools]\nallow_commands = ["sleep", "test"]\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "t"\ncmd = "test -f feito.txt"\n`,
+    `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\nreviewer = "fake/reviewer"\n[budget]\n${o.budget ?? "max_correction_loops = 1"}\n[tools]\nallow_commands = ["sleep", "test"]\n[validation]\nreview_enabled = true\n[[validation.gates]]\nname = "t"\ncmd = "test -f feito.txt"\n`,
   );
   return d;
 }

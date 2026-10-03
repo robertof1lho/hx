@@ -13,9 +13,28 @@ export interface OperationsConfig {
   sshOpts: string[];
   containerName: string;
   timeout: number;
+  /** `true` quando `[operations].backend` não foi declarado e o padrão (jail) foi aplicado. */
+  backendDefaulted?: boolean;
 }
 
-export function buildOperations(projectRoot: string, cfg: OperationsConfig): Operations {
+/** Resolve um binário no PATH (injetável nos testes). */
+export type FindBinary = (name: string) => string | null;
+
+function jailUnavailable(cfg: OperationsConfig): Error {
+  const fix =
+    'Instale o ai-jail (https://github.com/akitaonrails/ai-jail) e ponha-o no PATH, ou declare explicitamente [operations] backend = "local" em .hx/config.toml (execução SEM sandbox).';
+  return new Error(
+    cfg.backendDefaulted
+      ? `[operations] backend não declarado: o padrão é "jail", mas o ai-jail não está no PATH. ${fix}`
+      : `[operations] backend="jail" exige o ai-jail no PATH. ${fix}`,
+  );
+}
+
+export function buildOperations(
+  projectRoot: string,
+  cfg: OperationsConfig,
+  findBinary: FindBinary = Bun.which,
+): Operations {
   if (cfg.backend === "local") return new LocalOperations(projectRoot);
   if (cfg.backend === "ssh") {
     if (!cfg.sshHost) throw new Error("[operations] backend='ssh' exige ssh_host");
@@ -31,6 +50,8 @@ export function buildOperations(projectRoot: string, cfg: OperationsConfig): Ope
     return new ContainerOperations(cfg.root, cfg.containerName, cfg.timeout);
   }
   if (cfg.backend === "jail") {
+    // Falha FECHADO (Q31): sem ai-jail nunca cai para `local` em silêncio.
+    if (findBinary("ai-jail") === null) throw jailUnavailable(cfg);
     return new JailOperations(cfg.root || projectRoot, cfg.timeout);
   }
   throw new Error(`[operations] backend desconhecido: '${cfg.backend}'`);
