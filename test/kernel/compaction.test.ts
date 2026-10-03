@@ -26,6 +26,8 @@ const cfg = (o: Partial<CompactionConfig> = {}): CompactionConfig => ({
   summarizerModel: null,
   microThresholdTokens: 150_000,
   microPlaceholder: DEFAULT_COMPACTION.microPlaceholder,
+  explorationNudgeAfter: 0,
+  explorationStopAfter: 0,
   ...o,
 });
 

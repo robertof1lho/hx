@@ -708,3 +708,126 @@ test("SPEC-0004 §4: AFTER_TOOL_CALL recebe args resolvidos e filtro assíncrono
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
   expect(String(toolMsg?.content)).toBe("ok [write_file:a.ts]");
 });
+
+// --- limite de exploração (leituras seguidas sem escrita) ---
+function explorationReg(withWrite = true): ToolRegistry {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "read_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "conteúdo",
+  });
+  reg.add({
+    name: "note_append",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  if (withWrite) {
+    reg.add({
+      name: "write_file",
+      description: "d",
+      parameters: { type: "object", properties: {} },
+      mutates: true,
+      fn: () => "escrito",
+    });
+  }
+  return reg;
+}
+const call = (name: string, id: string) => reply({ toolCalls: [{ id, name, arguments: "{}" }] });
+const reads = (n: number, prefix = "r") =>
+  Array.from({ length: n }, (_, k) => call("read_file", `${prefix}${k}`));
+function explorationLoop(llm: FakeLLM, nudge: number, stop: number) {
+  const events: Record<string, unknown>[] = [];
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(e) => events.push(e)] }),
+    new Spend(),
+    defaultBudget(),
+    {
+      compaction: {
+        ...DEFAULT_COMPACTION,
+        explorationNudgeAfter: nudge,
+        explorationStopAfter: stop,
+      },
+    },
+  );
+  return { loop, events };
+}
+const nudges = (msgs: Message[]) =>
+  msgs.filter((m) => m.role === "user" && String(m.content).startsWith("[exploração]"));
+const kinds = (events: Record<string, unknown>[], kind: string) =>
+  events.filter((e) => e.kind === kind);
+
+test("exploração: defaults nudge 12, stop 20", () => {
+  expect(DEFAULT_COMPACTION.explorationNudgeAfter).toBe(12);
+  expect(DEFAULT_COMPACTION.explorationStopAfter).toBe(20);
+});
+
+test("E1 — após N leituras seguidas injeta UM aviso e emite exploration_nudge", async () => {
+  const llm = new FakeLLM([...reads(5), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 3, 0);
+  const r = await loop.run(profile(20), explorationReg(), "faça");
+  expect(r.reason).toBe("completed");
+  expect(nudges(loop.messages)).toHaveLength(1);
+  // o aviso entra logo após a 3ª leitura: a 4ª chamada ao LLM já o vê
+  expect(nudges(llm.seen[2] ?? [])).toHaveLength(0);
+  expect(nudges(llm.seen[3] ?? [])).toHaveLength(1);
+  const ev = kinds(events, "exploration_nudge");
+  expect(ev).toHaveLength(1);
+  expect(ev[0]).toMatchObject({ agent: "t", reads: 3 });
+});
+
+test("E2 — escrita zera o contador; novo aviso só após nova sequência completa", async () => {
+  const llm = new FakeLLM([
+    ...reads(3, "a"),
+    call("write_file", "w1"),
+    ...reads(2, "b"),
+    call("note_append", "n1"), // neutro: não zera nem conta
+    reply({ content: "fim" }),
+  ]);
+  const first = explorationLoop(llm, 3, 0);
+  await first.loop.run(profile(20), explorationReg(), "faça");
+  expect(kinds(first.events, "exploration_nudge")).toHaveLength(1);
+
+  const llm2 = new FakeLLM([
+    ...reads(3, "a"),
+    call("write_file", "w1"),
+    ...reads(3, "b"),
+    reply({ content: "fim" }),
+  ]);
+  const second = explorationLoop(llm2, 3, 0);
+  await second.loop.run(profile(20), explorationReg(), "faça");
+  expect(kinds(second.events, "exploration_nudge")).toHaveLength(2);
+});
+
+test("E3 — após stop leituras seguidas encerra com reason exploration_limit, sem lançar", async () => {
+  const llm = new FakeLLM([...reads(10), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 2, 4);
+  const r = await loop.run(profile(20), explorationReg(), "faça");
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("exploration_limit");
+  expect(r.iterations).toBe(4);
+  expect(llm.seen).toHaveLength(4);
+  expect(kinds(events, "exploration_limit")).toHaveLength(1);
+  // histórico consistente: o último turno fechou com seu role:"tool"
+  expect(loop.messages.at(-1)?.role).toBe("tool");
+});
+
+test("E4 — 0 desliga cada limite", async () => {
+  const llm = new FakeLLM([...reads(6), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 0, 0);
+  const r = await loop.run(profile(20), explorationReg(), "faça");
+  expect(r.reason).toBe("completed");
+  expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});
+
+test("E4 — agente sem ferramenta de escrita (reviewer) nunca é afetado", async () => {
+  const llm = new FakeLLM([...reads(6), reply({ content: "APROVADO" })]);
+  const { loop, events } = explorationLoop(llm, 2, 3);
+  const r = await loop.run(profile(20), explorationReg(false), "revise");
+  expect(r.reason).toBe("completed");
+  expect(nudges(loop.messages)).toHaveLength(0);
+  expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});

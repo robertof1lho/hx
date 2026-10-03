@@ -195,6 +195,8 @@ interface RawConfig {
     threshold_tokens?: number;
     keep_last_turns?: number;
     summarizer_model?: string;
+    exploration_nudge_after?: number;
+    exploration_stop_after?: number;
   };
 }
 
@@ -272,6 +274,8 @@ const COMPACTION_KEYS: (keyof CompactionConfig)[] = [
   "summarizerModel",
   "microThresholdTokens",
   "microPlaceholder",
+  "explorationNudgeAfter",
+  "explorationStopAfter",
 ];
 
 function compactionFromToml(table: Record<string, unknown>): CompactionConfig {

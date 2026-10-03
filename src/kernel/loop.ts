@@ -64,6 +64,19 @@ function capToolResult(result: string): string {
   return `${kept}\n…(resultado truncado: ${result.length} chars originais, cortado em ${MAX_TOOL_RESULT_CHARS} para não estourar o contexto)`;
 }
 
+// Limite de exploração: ferramenta que não conta nem como leitura nem como escrita.
+const NEUTRAL_TOOL = "note_append";
+
+function explorationNudge(reads: number): string {
+  return [
+    `[exploração] Você fez ${reads} chamadas de leitura seguidas sem nenhuma escrita.`,
+    "Pare de explorar: faça agora a alteração (write_file/edit_file) com o que já sabe,",
+    "ou, se o código já cumpria a tarefa, responda sem chamar ferramentas declarando",
+    '"já cumpria" com arquivo:linha como evidência. Se a exploração continuar, o run',
+    "deste agente será encerrado.",
+  ].join(" ");
+}
+
 /**
  * Remove tool_calls órfãs de mensagens assistant quando não há role:"tool"
  * correspondente. Previne erro 400 "unexpected tool_use_id" da API.
@@ -120,6 +133,9 @@ export class AgentLoop {
   readonly sessionId?: string;
   messages: Message[] = [];
   mutated = false;
+  /** Leituras executadas seguidas desde a última escrita (limite de exploração). */
+  readStreak = 0;
+  private nudged = false;
 
   constructor(
     llm: AgentLike,
@@ -162,6 +178,11 @@ export class AgentLoop {
     ];
     this.messages = messages;
     this.mutated = false;
+    this.readStreak = 0;
+    this.nudged = false;
+    // Agente sem nenhuma ferramenta de escrita (reviewer, researcher) só lê por
+    // definição — o limite de exploração não se aplica a ele.
+    const canWrite = tools.names().some((n) => tools.get(n)?.mutates === true);
     let lastInputTokens = 0;
     const schemas = tools.schemas();
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
@@ -354,6 +375,27 @@ export class AgentLoop {
         closePartialTurn(messages, rep, error);
         throw error;
       }
+      // Limite de exploração (emenda ADR-0007). Checado depois do turno fechar
+      // (todos os role:"tool" no histórico), então encerrar aqui não deixa órfão.
+      if (canWrite) {
+        const { explorationNudgeAfter: nudgeAt, explorationStopAfter: stopAt } = this.compaction;
+        if (stopAt > 0 && this.readStreak >= stopAt) {
+          this.log.emit("exploration_limit", { agent: profile.name, reads: this.readStreak });
+          const res: AgentResult = {
+            ok: false,
+            output: `limite de exploração: ${this.readStreak} leituras seguidas sem escrita`,
+            iterations: i,
+            reason: "exploration_limit",
+          };
+          this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+          return res;
+        }
+        if (nudgeAt > 0 && this.readStreak >= nudgeAt && !this.nudged) {
+          this.nudged = true;
+          messages.push({ role: "user", content: explorationNudge(this.readStreak) });
+          this.log.emit("exploration_nudge", { agent: profile.name, reads: this.readStreak });
+        }
+      }
     }
     this.log.emit("agent_max_iterations", { agent: profile.name });
     const res: AgentResult = {
@@ -364,6 +406,24 @@ export class AgentLoop {
     };
     this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
     return res;
+  }
+
+  /**
+   * Classifica uma chamada que DE FATO executou (bloqueada por portão não conta).
+   * Escrita (`mutates`) marca `mutated` e zera a sequência de leituras — e
+   * rearma o aviso. `note_append` é neutro: é anotação de processo, não avanço
+   * no código; contar como leitura puniria a disciplina de anotar que o perfil
+   * pede, e zerar deixaria o agente driblar o limite anotando entre leituras.
+   * Qualquer outra ferramenta (mutates falso ou ausente) conta como leitura.
+   */
+  private countExecuted(name: string, tools: ToolRegistry): void {
+    if (tools.get(name)?.mutates) {
+      this.mutated = true;
+      this.readStreak = 0;
+      this.nudged = false;
+    } else if (name !== NEUTRAL_TOOL) {
+      this.readStreak += 1;
+    }
   }
 
   private async runToolCalls(
@@ -416,12 +476,11 @@ export class AgentLoop {
         this.spend.bump("toolCalls");
         finalArgs = decision.arguments ?? parsed;
         result = await tools.call(call.name, decision.arguments ?? parsed);
-        if (tools.get(call.name)?.mutates) this.mutated = true;
       } else {
         this.spend.bump("toolCalls");
         result = await tools.call(call.name, call.arguments);
-        if (tools.get(call.name)?.mutates) this.mutated = true;
       }
+      this.countExecuted(call.name, tools);
       if (typeof finalArgs === "string") {
         try {
           finalArgs = JSON.parse(finalArgs);
