@@ -38,6 +38,10 @@ const DEFAULT_MEMORY = {
   captureToolIo: false,
 } as const;
 
+// Wiki de conhecimento (ADR-0020). Ligada por padrão, mas só atua quando o projeto tem
+// `docs/index.md`: sem wiki, nada muda.
+const DEFAULT_WIKI = { enabled: true, maxPreloadBytes: 24 * 1024, maxCatalog: 60 } as const;
+
 // Tetos rígidos desligados por padrão (0 = off). A proteção contra runaway no
 // modo agêntico é SUAVE: warn_usd/warn_tokens em [budget_agentic] emitem
 // budget_warning e seguem. maxSubagentDepth continua ligado (guarda estrutural).
@@ -112,6 +116,14 @@ export interface Config {
     captureToolIo: boolean;
     excludeKinds: string[];
   };
+  /** Wiki de conhecimento em `docs/` (ADR-0020): briefing no contexto e portão no VALIDATE. */
+  wiki: {
+    enabled: boolean;
+    /** Teto de bytes de páginas que o harness lê para o agente por ID citado. */
+    maxPreloadBytes: number;
+    /** Teto de linhas do catálogo no contexto. */
+    maxCatalog: number;
+  };
   /** Diretório de perfis do projeto — usado nas mensagens de erro. */
   agentsDir: string;
   /** Roots de perfis em camadas (o último vence), ADR-0018 Fase 8c. */
@@ -166,6 +178,7 @@ interface RawConfig {
     public_key_env?: string;
     secret_key_env?: string;
   };
+  wiki?: { enabled?: boolean; max_preload_bytes?: number; max_catalog?: number };
   memory?: {
     enabled?: boolean;
     url?: string;
@@ -338,6 +351,11 @@ export async function loadConfig(root = "."): Promise<Config> {
       hostEnv: raw.observability?.host_env ?? DEFAULT_OBSERVABILITY.hostEnv,
       publicKeyEnv: raw.observability?.public_key_env ?? DEFAULT_OBSERVABILITY.publicKeyEnv,
       secretKeyEnv: raw.observability?.secret_key_env ?? DEFAULT_OBSERVABILITY.secretKeyEnv,
+    },
+    wiki: {
+      enabled: raw.wiki?.enabled ?? DEFAULT_WIKI.enabled,
+      maxPreloadBytes: raw.wiki?.max_preload_bytes ?? DEFAULT_WIKI.maxPreloadBytes,
+      maxCatalog: raw.wiki?.max_catalog ?? DEFAULT_WIKI.maxCatalog,
     },
     memory: {
       enabled: raw.memory?.enabled ?? DEFAULT_MEMORY.enabled,

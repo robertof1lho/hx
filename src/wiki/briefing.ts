@@ -1,0 +1,155 @@
+// Briefing da wiki no contexto de cada run (ADR-0020). Divulgação progressiva, como o
+// contrato de design (ADR-0017): catálogo barato sempre; corpo só das páginas que a tarefa
+// nomeia por ID. Determinístico: nenhuma chamada de LLM decide o que entra.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { type WikiDoc, loadDocs } from "./docs.ts";
+import { INDEX_PATH } from "./index-gen.ts";
+
+export const DEFAULT_MAX_PRELOAD_BYTES = 24 * 1024;
+export const DEFAULT_MAX_CATALOG = 60;
+const MAX_PAGE_BYTES = 12 * 1024;
+const MAX_HINTS = 3;
+const HISTORICAL = new Set(["substituido", "superado", "obsoleto", "rejeitado"]);
+const OPEN = new Set(["proposta", "rascunho"]);
+const STOP = new Set([
+  "sobre",
+  "ajustar",
+  "criar",
+  "fazer",
+  "implementar",
+  "implemente",
+  "adicionar",
+  "corrigir",
+  "mudar",
+  "novo",
+  "nova",
+  "para",
+  "como",
+  "esta",
+  "este",
+  "deve",
+  "pode",
+  "todo",
+  "toda",
+  "projeto",
+  "tarefa",
+]);
+
+export interface BriefingOptions {
+  task: string;
+  /** Spec alvo explícita (`--spec`): entra inteira mesmo que a tarefa não a cite. */
+  spec?: string;
+  maxPreloadBytes?: number;
+  maxCatalog?: number;
+}
+
+export interface Briefing {
+  block: string;
+  /** Caminhos das páginas que o harness leu para o agente. */
+  preloaded: string[];
+}
+
+const ID_RE = /\b(?:ADR|SPEC|RESEARCH)-\d{4}\b/g;
+
+function words(text: string): Set<string> {
+  return new Set(
+    text
+      .normalize("NFD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 5 && !STOP.has(w)),
+  );
+}
+
+function label(d: WikiDoc): string {
+  return d.id ?? d.meta.title ?? d.path;
+}
+
+function shortTitle(d: WikiDoc): string {
+  return (d.title ?? d.meta.title ?? d.path).replace(
+    /^(?:ADR|SPEC|RESEARCH)-\d{4}\s*[:—–-]\s*/,
+    "",
+  );
+}
+
+function clip(text: string, maxBytes: number): { text: string; truncated: boolean } {
+  const buf = Buffer.from(text, "utf-8");
+  if (buf.length <= maxBytes) return { text, truncated: false };
+  // corta em fronteira de caractere: decodificar bytes soltos geraria U+FFFD no meio.
+  let end = maxBytes;
+  while (end > 0 && ((buf[end] ?? 0) & 0xc0) === 0x80) end -= 1;
+  return { text: buf.subarray(0, end).toString("utf-8"), truncated: true };
+}
+
+export function buildBriefing(root: string, opts: BriefingOptions): Briefing | null {
+  if (!existsSync(join(root, INDEX_PATH))) return null;
+  const docs = loadDocs(root);
+  if (docs.length === 0) return null;
+
+  const knowledge = docs.filter((d) => d.kind !== "raw" && d.kind !== "plan" && d.kind !== "debt");
+  const live = knowledge.filter((d) => !HISTORICAL.has(d.statusKey ?? "") && d.kind !== "other");
+  const omitted = knowledge.filter((d) => HISTORICAL.has(d.statusKey ?? "")).length;
+  const catalogable = live.slice(0, opts.maxCatalog ?? DEFAULT_MAX_CATALOG);
+  const cut = live.length - catalogable.length;
+
+  // --- páginas nomeadas por ID (na tarefa ou na flag --spec), lidas pelo harness ---
+  const wanted = new Set([...(opts.task.match(ID_RE) ?? []), ...(opts.spec ? [opts.spec] : [])]);
+  let budget = opts.maxPreloadBytes ?? DEFAULT_MAX_PRELOAD_BYTES;
+  const preloaded: WikiDoc[] = [];
+  const pages: string[] = [];
+  for (const d of docs) {
+    if (!d.id || !wanted.has(d.id) || budget <= 0) continue;
+    const { text, truncated } = clip(d.body.trim(), Math.min(MAX_PAGE_BYTES, budget));
+    budget -= Buffer.byteLength(text);
+    preloaded.push(d);
+    pages.push(
+      `<pagina caminho="${d.path}" status="${d.status ?? "?"}">\n${text}${
+        truncated
+          ? `\n[truncado em ${Buffer.byteLength(text)} bytes: leia o arquivo para o resto]`
+          : ""
+      }\n</pagina>`,
+    );
+  }
+
+  // --- dicas por palavra do título, só caminho (nada de corpo) ---
+  const taskWords = words(opts.task);
+  const loaded = new Set(preloaded.map((d) => d.path));
+  const hints = live
+    .filter((d) => !loaded.has(d.path))
+    .map((d) => {
+      const own = words(`${shortTitle(d)} ${d.meta.summary ?? ""}`);
+      let score = 0;
+      for (const w of own) if (taskWords.has(w)) score += 1;
+      return { d, score };
+    })
+    .filter((h) => h.score >= 2)
+    .sort((a, b) => b.score - a.score || a.d.path.localeCompare(b.d.path))
+    .slice(0, MAX_HINTS);
+
+  const open = live.filter((d) => OPEN.has(d.statusKey ?? "") && d.id);
+  const lines = [
+    "<wiki>",
+    "Base de conhecimento do projeto em docs/ (esquema: docs/WIKI.md). O harness confere a wiki no",
+    "portão `wiki` ao validar: citação de caminho que não existe, link quebrado ou spec alvo ainda",
+    "'proposta' reprovam a validação.",
+    '- Procure no catálogo antes de criar página. Novas: `hx wiki new <adr|spec|research|concept> "<título>"`.',
+    "- Mudou código que uma página cita? Atualize a página. Não edite docs/index.md, docs/log.md nem",
+    "  docs/raw/ (o harness regenera o índice).",
+    "- Substituir, não apagar: `- **Supersede:** ID` na nova e `substituído por ID` na antiga.",
+  ];
+  if (open.length > 0) lines.push(`Propostas em aberto: ${open.map((d) => d.id).join(", ")}`);
+  if (hints.length > 0) {
+    lines.push(`Possivelmente relevantes: ${hints.map((h) => h.d.path).join(", ")}`);
+  }
+  lines.push("Catálogo:");
+  for (const d of catalogable) {
+    lines.push(`- ${label(d)} [${d.statusKey ?? "?"}] ${shortTitle(d)} → ${d.path}`);
+  }
+  if (cut > 0) lines.push(`(+${cut} página(s) em docs/index.md)`);
+  if (omitted > 0) lines.push(`(${omitted} substituída(s)/obsoleta(s) omitida(s) do catálogo)`);
+  for (const p of pages) lines.push("", p);
+  lines.push("</wiki>");
+  return { block: lines.join("\n"), preloaded: preloaded.map((d) => d.path) };
+}

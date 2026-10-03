@@ -23,12 +23,22 @@ O `main` só recebe merge, nunca commit direto de trabalho em andamento.
 - **T2 — TS estrito, sem `any`.** `noImplicitAny`, `noUncheckedIndexedAccess`.
 - **T3 — comentários `// paridade:`** apontam para o Python congelado no tag
   `v0-python` (breadcrumbs históricos; `reference/` foi removido).
-- **`bun run check`** antes de qualquer commit — `bun test && tsc --noEmit && biome check src test`.
+- **`bun run check`** antes de qualquer commit — `bun test && tsc --noEmit && biome check src test && bun src/cli.ts wiki lint`.
 - ADRs são a autoridade; specs (`docs/spec/`) argumentam a partir deles.
 - **Tarefa para agente** (prompt de subagente, `hx run`, `hx run --ui`): escreva no
   formato de `docs/templates/TAREFA.md` — critérios `| # | Critério | Como se verifica |`
   herdados da spec, escopo em positivo e critério de pronto.
 - **Critérios de aceite de spec** sempre com a coluna `Como se verifica`.
+
+## Wiki de conhecimento (ADR-0019)
+
+`docs/` é uma wiki mantida por agentes; esquema em `docs/WIKI.md`, procedimento na skill `wiki`.
+
+- **Comece** por `hx wiki orient` e `docs/index.md`; procure antes de criar página.
+- **Crie** com `hx wiki new <adr|spec|research|concept> "<título>"` e fontes com
+  `hx wiki ingest`. Nunca edite `docs/index.md`, `docs/log.md` nem `docs/raw/` à mão.
+- **Feche** com `hx wiki index` e `hx wiki lint` (erro reprova o `hx check`; aviso é fila).
+- Substituir, não apagar: `Supersede:` na nova, `substituído por ID` na antiga.
 
 ## Proxy / chaves
 

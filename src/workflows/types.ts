@@ -83,6 +83,8 @@ export interface Workflow {
   profiles?: string[];
   /** SPEC-0012: tarefa de UI — recebe o contrato de design inteiro (`.ai/design.md`). */
   ui?: boolean;
+  /** ADR-0020: `input.spec` é a spec a FECHAR (status sai de `proposta`) ao concluir. */
+  closesSpec?: boolean;
   initial: string;
   phases: Record<string, Phase>;
 }

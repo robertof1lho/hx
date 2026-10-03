@@ -70,7 +70,7 @@ warn_tokens = 180000
 max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }
 
 [tools]
-allow_commands = ["bun test", "bun x tsc", "bun x biome",
+allow_commands = ["bun test", "bun x tsc", "bun x biome", "bun src/cli.ts wiki", "hx wiki",
                   "git status", "git diff", "git add", "ls", "cat"]
 
 [validation]
@@ -89,6 +89,13 @@ cmd  = "bun x biome check src test"
 [[validation.gates]]
 name = "testes"
 cmd  = "bun test"
+
+# Wiki de conhecimento (ADR-0019): só erros reprovam; avisos são a fila de manutenção.
+# Dentro de `hx run` há ainda o portão `wiki-regressao` (ADR-0020), feito em código e comparado
+# ao baseline da run; este aqui é o absoluto, do `hx check`.
+[[validation.gates]]
+name = "wiki"
+cmd  = "bun src/cli.ts wiki lint"
 
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
 # input_tokens da última chamada ultrapassa o teto abaixo.
@@ -112,6 +119,13 @@ keep_last_turns      = 6
 # privilégio total do processo — só ligue para repositórios em que você confia.
 [hooks]
 enabled = true
+
+# Wiki no fluxo autônomo (ADR-0020): briefing no contexto + portão no VALIDATE. Só atua com
+# `docs/index.md` e ops locais/jail. Desligue com enabled = false.
+[wiki]
+enabled           = true
+max_preload_bytes = 24576   # páginas nomeadas por ID que o harness lê para o agente
+max_catalog       = 60      # linhas do catálogo no contexto
 
 # Onde as ferramentas de arquivo/busca/shell realmente executam (ADR-0009).
 [operations]

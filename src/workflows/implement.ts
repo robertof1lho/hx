@@ -1,10 +1,12 @@
 import type { AgentResult } from "../kernel/loop.ts";
-import type { PhaseResult, Workflow } from "./types.ts";
+import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
+import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
 
 const schema = {
   type: "object",
   required: ["task"],
-  properties: { task: { type: "string" } },
+  // `spec`: SPEC-NNNN a fechar ao implementar (ADR-0020). Opcional.
+  properties: { task: { type: "string" }, spec: { type: "string" } },
   additionalProperties: false,
 };
 
@@ -33,11 +35,50 @@ export function agentOutcome(result: AgentResult): PhaseResult {
 
 const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
 
+type Reviewer = (
+  originalTask: string,
+  extra?: string,
+) => Promise<{ approved: boolean; notes: string; status?: string }>;
+
+/**
+ * Fase REVIEW (compartilhada com o workflow `spec`). `guide` acrescenta orientação ao
+ * revisor; a nota de impacto da wiki (ADR-0020) vai junto, sem chamada extra de LLM.
+ */
+export function reviewPhase(guide?: (ctx: Ctx) => string | undefined): Phase {
+  return {
+    async run(ctx) {
+      const reviewer = ctx.state.data.reviewer as Reviewer | undefined;
+      if (!reviewer) {
+        ctx.state.data.reviewStatus = "skipped";
+        wikiCloseout(ctx);
+        return { ok: true, reason: "skipped" };
+      }
+      const extra = [guide?.(ctx), wikiReviewNote(ctx)].filter(Boolean).join("\n\n");
+      const verdict = await reviewer(task(ctx), extra === "" ? undefined : extra);
+      const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
+      ctx.state.data.reviewStatus = status;
+      if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
+      // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui,
+      // inclusive na revisão inconclusiva, que também conclui a run.
+      if (verdict.approved) wikiCloseout(ctx);
+      // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
+      if (verdict.approved && UNREVIEWED.has(status)) {
+        return { ok: true, reason: status, outcome: "completed_unreviewed" };
+      }
+      return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
+    },
+    next(result) {
+      return result.ok ? "DONE" : "CORRECT_CHECK";
+    },
+  };
+}
+
 export const implementWorkflow: Workflow = {
   name: "implement",
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
   input: schema,
   profiles: ["main"],
+  closesSpec: true,
   initial: "IMPLEMENT",
   phases: {
     IMPLEMENT: {
@@ -54,9 +95,13 @@ export const implementWorkflow: Workflow = {
     },
     VALIDATE: {
       async run(ctx) {
-        const report = await ctx.gates();
+        prepareWikiValidation(ctx);
+        const report = await withWikiGate(ctx, await ctx.gates());
         ctx.state.data.validation = report;
         ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        // O runner trata "DONE" como terminal e não executa a fase: o fechamento da wiki
+        // roda na última fase antes dele (aqui, quando a revisão está desligada).
+        if (report.passed && ctx.state.data.reviewEnabled === false) wikiCloseout(ctx);
         return { ok: report.passed, reason: report.passed ? "passed" : "failed" };
       },
       next(result, state) {
@@ -105,31 +150,7 @@ export const implementWorkflow: Workflow = {
         return result.ok ? "VALIDATE" : "FAIL";
       },
     },
-    REVIEW: {
-      async run(ctx) {
-        const reviewer = ctx.state.data.reviewer as
-          | ((
-              originalTask: string,
-            ) => Promise<{ approved: boolean; notes: string; status?: string }>)
-          | undefined;
-        if (!reviewer) {
-          ctx.state.data.reviewStatus = "skipped";
-          return { ok: true, reason: "skipped" };
-        }
-        const verdict = await reviewer(task(ctx));
-        const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
-        ctx.state.data.reviewStatus = status;
-        if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
-        // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
-        if (verdict.approved && UNREVIEWED.has(status)) {
-          return { ok: true, reason: status, outcome: "completed_unreviewed" };
-        }
-        return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
-      },
-      next(result) {
-        return result.ok ? "DONE" : "CORRECT_CHECK";
-      },
-    },
+    REVIEW: reviewPhase(),
     DONE: {
       async run() {
         return { ok: true, reason: "completed" };

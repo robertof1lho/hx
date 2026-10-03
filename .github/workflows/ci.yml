@@ -1,0 +1,66 @@
+name: CI
+
+# Portão de qualidade de cada branch: um job só, rápido, que roda `bun run check`
+# (testes, tsc, biome e `hx wiki lint`). O build portátil (build-portable.yml) e a release
+# (release.yml) são o CD e continuam como estão; este é o status `check` a exigir antes de
+# integrar na main.
+#
+# Dispara em QUALQUER push de branch, e não só em PR: o fluxo do projeto integra por merge
+# direto (ADR-0014), então uma branch sem PR também precisa ser verificada. Tags v* não
+# disparam aqui (o filtro de `branches` as exclui): são do release.yml.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+# Push e PR da mesma branch compartilham o grupo: o mais novo cancela o anterior, em vez de
+# gastar runner verificando um commit que já foi superado.
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    # Fixo, não `ubuntu-latest`: o rótulo migra para o Ubuntu 26 em 2026-10-19 e o ambiente do
+    # CI mudaria sem nenhum commit. Subir de versão é uma decisão, testada numa branch.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # A versão vem de .bun-version, a mesma que o desenvolvimento local usa: `latest`
+      # faria o CI quebrar por uma versão do Bun que ninguém testou.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Cache dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check (testes, tsc, biome, wiki lint)
+        run: bun run check
+
+      # Visibilidade do backlog da wiki (avisos que não reprovam) no resumo da execução.
+      - name: Resumo da wiki
+        if: always()
+        run: |
+          {
+            echo '### Wiki'
+            echo '```'
+            bun src/cli.ts wiki orient
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

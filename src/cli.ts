@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor
+// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd>
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
@@ -14,6 +14,8 @@ import { Orchestrator } from "./orchestrator/machine.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { showVersion } from "./version.ts";
+import { runWikiCommand } from "./wiki/command.ts";
+import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
 
 const args = process.argv.slice(2);
@@ -23,7 +25,7 @@ const commandArgs =
   rootIndex >= 0 ? [...args.slice(0, rootIndex), ...args.slice(rootIndex + 2)] : args;
 const [cmd, ...rest] = commandArgs;
 
-const VALUE_FLAGS = new Set(["--budget-usd"]);
+const VALUE_FLAGS = new Set(["--budget-usd", "--spec", "--workflow"]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
@@ -91,6 +93,9 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "wiki") {
+  // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
+  process.exit(runWikiCommand(rest, root));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
@@ -131,6 +136,22 @@ if (cmd === "init") {
     title: contract?.title ?? null,
     summary: contract?.summary ?? null,
     diagnostics: contract ? [...contract.diagnostics] : [],
+  };
+
+  // ADR-0020: a wiki só atua com docs/index.md e ops no mesmo sistema de arquivos.
+  const wikiBackendOk = cfg.operations.backend === "local" || cfg.operations.backend === "jail";
+  const wikiHasIndex = existsSync(join(cfg.projectRoot, "docs", "index.md"));
+  const wikiActive = cfg.wiki.enabled && wikiBackendOk && wikiHasIndex;
+  const wikiSummary = {
+    active: wikiActive,
+    reason: !cfg.wiki.enabled
+      ? "desligada em [wiki]"
+      : !wikiBackendOk
+        ? "ops remotas"
+        : !wikiHasIndex
+          ? "sem docs/index.md (rode `hx wiki init`)"
+          : null,
+    pages: wikiActive ? loadDocs(cfg.projectRoot).length : 0,
   };
 
   // SPEC-0013 Q06: modelos configurados (papéis, pools, fallbacks) sem preço.
@@ -183,6 +204,7 @@ if (cmd === "init") {
       cota: cfg.quota,
       workers: workerSummary,
       design: designSummary,
+      wiki: wikiSummary,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -206,6 +228,9 @@ if (cmd === "init") {
     );
     console.log(
       `design:    ${contract ? `${contract.summary || "(sem título)"}${contract.diagnostics.length ? "" : "  (ok)"}` : "(ausente)"}`,
+    );
+    console.log(
+      `wiki:      ${wikiSummary.active ? `ativa (${wikiSummary.pages} páginas)` : `inativa — ${wikiSummary.reason}`}`,
     );
     for (const d of designSummary.diagnostics) {
       console.log(`  ${d.code}${d.line ? `:${d.line}` : ""} — ${d.message}`);
@@ -246,10 +271,34 @@ if (cmd === "init") {
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const orch = await Orchestrator.create(cfg);
+  // ADR-0020: --spec SPEC-NNNN (implement: fecha a spec; spec: revisa a existente) e
+  // --workflow <nome> (ex.: spec). O modo agêntico não passa por workflows.
+  const specFlag = flag("--spec");
+  const workflowFlag = flag("--workflow");
+  if (rest.includes("--agentic") && (specFlag || workflowFlag)) {
+    console.error("--spec e --workflow não se aplicam a --agentic");
+    process.exit(2);
+  }
+  if (workflowFlag && !orch.workflows.names().includes(workflowFlag)) {
+    console.error(
+      `workflow '${workflowFlag}' não existe. Disponíveis: ${orch.workflows.names().join(", ")}`,
+    );
+    process.exit(2);
+  }
   // SPEC-0012: --ui marca a tarefa como de UI (carrega .ai/design.md inteiro).
-  const summary = rest.includes("--agentic")
-    ? await orch.runAgentic(task)
-    : await orch.run(task, { ui: rest.includes("--ui") });
+  let summary: Awaited<ReturnType<typeof orch.run>> | Awaited<ReturnType<typeof orch.runAgentic>>;
+  try {
+    summary = rest.includes("--agentic")
+      ? await orch.runAgentic(task)
+      : await orch.run(task, {
+          ui: rest.includes("--ui"),
+          spec: specFlag,
+          workflow: workflowFlag,
+        });
+  } catch (e) {
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   // Wait for observability exporters to flush before exiting
   const orchWithExporter = orch as { exporter?: { waitForPending(): Promise<void> } };

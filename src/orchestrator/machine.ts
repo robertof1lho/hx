@@ -42,12 +42,15 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { buildBriefing } from "../wiki/briefing.ts";
+import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import { createRunState, runWorkflow } from "../workflows/runner.ts";
+import { specWorkflow } from "../workflows/spec.ts";
 import {
   type Ctx,
   type FailureClass,
@@ -165,6 +168,7 @@ export class Orchestrator {
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
+    this.workflows.register(specWorkflow);
     this.rebuildRegistry();
   }
 
@@ -317,7 +321,38 @@ export class Orchestrator {
     }
   }
 
-  private contextBlock(design: DesignRun = this.designRun(false)): string {
+  // ADR-0020: a wiki lê e escreve `docs/` no disco do harness, então só atua quando as
+  // ferramentas veem o mesmo sistema de arquivos (local e jail; ssh/container são remotos),
+  // e com `docs/index.md` presente. Fora disso, nada muda.
+  private wikiActive(): boolean {
+    const { backend } = this.cfg.operations;
+    return this.cfg.wiki.enabled && (backend === "local" || backend === "jail");
+  }
+
+  /** Marca a run como "com wiki": baseline do lint e spec alvo. `--spec` sem wiki é erro
+   *  quando o workflow fecha a spec; nos demais (ex.: `spec`) é só a spec a revisar. */
+  private startWiki(state: WorkflowRunState, spec: string | undefined, closes: boolean): void {
+    if (spec !== undefined && !/^SPEC-\d{4}$/.test(spec)) {
+      throw new Error(`--spec inválido '${spec}' (use SPEC-NNNN)`);
+    }
+    const run = this.wikiActive()
+      ? startWikiRun(this.cfg.projectRoot, closes ? spec : undefined)
+      : null;
+    if (run) state.data.wiki = run;
+    else if (spec !== undefined && closes) {
+      throw new Error("--spec exige uma wiki ativa: rode `hx wiki init` (ou ligue [wiki].enabled)");
+    } else if (this.cfg.wiki.enabled) {
+      this.log.emit("wiki_skip", {
+        reason: this.wikiActive() ? "sem docs/index.md" : "ops remotas",
+      });
+    }
+  }
+
+  private contextBlock(
+    design: DesignRun = this.designRun(false),
+    task?: string,
+    spec?: string,
+  ): string {
     const parts: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
@@ -325,6 +360,22 @@ export class Orchestrator {
     if (inst) parts.push(inst);
     const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
     if (ctx) parts.push(ctx);
+    // ADR-0020: catálogo da wiki (barato) + páginas nomeadas por ID na tarefa.
+    const briefing = this.wikiActive()
+      ? buildBriefing(this.cfg.projectRoot, {
+          task: task ?? "",
+          spec,
+          maxPreloadBytes: this.cfg.wiki.maxPreloadBytes,
+          maxCatalog: this.cfg.wiki.maxCatalog,
+        })
+      : null;
+    if (briefing) {
+      parts.push(briefing.block);
+      this.log.emit("wiki_briefing", {
+        preloaded: briefing.preloaded,
+        bytes: Buffer.byteLength(briefing.block),
+      });
+    }
     if (design.contract) {
       parts.push(design.applied ? designContext(design.contract) : designCatalog(design.contract));
     }
@@ -355,10 +406,13 @@ export class Orchestrator {
     const state = createRunState(this.runId, this.workflows.get(name).initial);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const design = this.designRun(this.workflows.get(name).ui === true);
-    const context = this.contextBlock(design);
+    const taskText = typeof input.task === "string" ? input.task : undefined;
+    const spec = typeof input.spec === "string" ? input.spec : undefined;
+    this.startWiki(state, spec, this.workflows.get(name).closesSpec === true);
+    const context = this.contextBlock(design, taskText, spec);
     state.data.context = context;
     state.data.reviewEnabled = this.cfg.reviewEnabled;
-    state.data.reviewer = (task: string) => this.review(task, design);
+    state.data.reviewer = (task: string, extra?: string) => this.review(task, design, extra);
     const ctx: Ctx = {
       cfg: this.cfg,
       input,
@@ -422,19 +476,24 @@ export class Orchestrator {
     }
   }
 
-  async run(task: string, opts: { ui?: boolean } = {}): Promise<RunSummary> {
+  async run(
+    task: string,
+    opts: { ui?: boolean; spec?: string; workflow?: string } = {},
+  ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
-    const workflow = this.workflows.get("implement");
+    const workflow = this.workflows.get(opts.workflow ?? "implement");
     const state = createRunState(this.runId, workflow.initial);
     const design = this.designRun(opts.ui === true);
-    state.data.context = this.contextBlock(design);
+    this.startWiki(state, opts.spec, workflow.closesSpec === true);
+    state.data.context = this.contextBlock(design, task, opts.spec);
     state.data.reviewEnabled = this.cfg.reviewEnabled;
-    state.data.reviewer = (originalTask: string) => this.review(originalTask, design);
+    state.data.reviewer = (originalTask: string, extra?: string) =>
+      this.review(originalTask, design, extra);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const ctx: Ctx = {
       cfg: this.cfg,
-      input: { task },
+      input: opts.spec ? { task, spec: opts.spec } : { task },
       log: this.log,
       spend: this.spend,
       budget: this.budget,
@@ -628,7 +687,7 @@ export class Orchestrator {
     // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
     try {
       const result = await runner.run(manager, tools, task, {
-        extraContext: this.contextBlock(),
+        extraContext: this.contextBlock(undefined, task),
       });
       return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
     } catch (e) {
@@ -758,7 +817,7 @@ export class Orchestrator {
     }
   }
 
-  private async review(task: string, design?: DesignRun): Promise<ReviewVerdict> {
+  private async review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict> {
     const base = this.profiles.reviewer;
     if (!base)
       return { approved: true, notes: "(sem perfil de revisor configurado)", status: "skipped" };
@@ -791,7 +850,7 @@ export class Orchestrator {
     const res = await child.run(
       profile,
       subset,
-      `Tarefa original:\n${task}${uiBlock}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
+      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
     );
     const trimmed = res.output.trim();
     // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
