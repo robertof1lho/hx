@@ -26,6 +26,7 @@ import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
 import { type PreflightResult, preflight } from "../kernel/preflight.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
+import { SNAPSHOT_DIR, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
@@ -55,11 +56,18 @@ import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
-import { createRunState, runWorkflow } from "../workflows/runner.ts";
+import {
+  createRunState,
+  loadResumeState,
+  resumeHandoff,
+  runWorkflow,
+  seedSpend,
+} from "../workflows/runner.ts";
 import { specWorkflow } from "../workflows/spec.ts";
 import {
   type Ctx,
   type FailureClass,
+  type Workflow,
   type RunState as WorkflowRunState,
   type WorkflowSummary,
   failureClassOf,
@@ -83,6 +91,10 @@ export interface RunSummary {
   failureClass?: FailureClass;
   /** SPEC-0013 Q02: status da revisão. */
   review?: { status: string };
+  /** SPEC-0013 Q24: run de origem quando este é uma retomada. */
+  resumedFrom?: string;
+  /** SPEC-0013 Q28: avisos do run (ex.: `yolo`). */
+  warnings?: string[];
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -122,6 +134,9 @@ export class Orchestrator {
   readonly spend: Spend;
   readonly budget: Budget;
   readonly yolo: boolean;
+  /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
+  readonly warnings: string[];
+  private resumedFrom?: string;
   readonly hooks: HookRegistry;
   llm: AgentLike;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
@@ -157,6 +172,7 @@ export class Orchestrator {
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
+    this.warnings = this.yolo ? ["yolo"] : [];
     this.hooks = opts.hooks ?? new HookRegistry();
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
@@ -513,6 +529,69 @@ export class Orchestrator {
     }
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     const state = createRunState(this.runId, workflow.initial);
+    return this.execute(workflow, state, task, opts);
+  }
+
+  /**
+   * SPEC-0013 Q24: `hx resume <runId>` — reabre o run interrompido no início da fase
+   * gravada, num run novo (runId próprio), com handoff e spend somado. Recusa run
+   * concluído. Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
+   */
+  async resume(originRunId: string): Promise<RunSummary> {
+    const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
+    const meta = saved.state.data.resume as
+      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown }
+      | undefined;
+    if (!meta || typeof meta.task !== "string")
+      throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
+    const opts = {
+      ui: meta.ui === true,
+      ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
+      ...(typeof meta.workflow === "string" ? { workflow: meta.workflow } : {}),
+    };
+    await this.validateWorkerPolicy();
+    this.log.emit("run_start", {
+      runId: this.runId,
+      task: meta.task,
+      budget: { ...this.budget },
+      resumedFrom: originRunId,
+    });
+    const workflow = this.workflows.get(opts.workflow ?? "implement");
+    seedSpend(this.spend, saved.spend);
+    const state: WorkflowRunState = { ...saved.state, runId: this.runId };
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const handoff = await resumeHandoff(
+      async (cmd) => {
+        const r = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+      originRunId,
+      state.phase,
+    );
+    this.log.emit("workflow_resume", {
+      runId: this.runId,
+      resumedFrom: originRunId,
+      phase: state.phase,
+    });
+    return this.execute(workflow, state, meta.task, opts, { from: originRunId, handoff });
+  }
+
+  private async execute(
+    workflow: Workflow,
+    state: WorkflowRunState,
+    task: string,
+    opts: { ui?: boolean; spec?: string; workflow?: string },
+    resume?: { from: string; handoff: string },
+  ): Promise<RunSummary> {
+    state.data.resume = {
+      task,
+      ui: opts.ui === true,
+      ...(opts.spec ? { spec: opts.spec } : {}),
+      ...(opts.workflow ? { workflow: opts.workflow } : {}),
+    };
+    if (resume) this.resumedFrom = resume.from;
+    // SPEC-0013 Q25: snapshot sombra antes de qualquer mutação do run.
+    this.takeSnapshot();
     const design = this.designRun(opts.ui === true);
     this.startWiki(state, opts.spec, workflow.closesSpec === true);
     state.data.context = this.contextBlock(design, task, opts.spec);
@@ -575,6 +654,8 @@ export class Orchestrator {
       profiles: this.profiles,
       checkpoint: (current) => this.checkpointWorkflow(current),
       preflight: () => this.preflight(),
+      ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
+      ...(this.warnings.length ? { warnings: this.warnings } : {}),
     }).finally(untrack);
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
@@ -590,6 +671,7 @@ export class Orchestrator {
     if (result.failureClass) summary.failureClass = result.failureClass;
     if (result.review) summary.review = result.review;
     if (design.report) summary.design = design.report;
+    this.decorate(summary);
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.writeWorkersReport(state);
     this.log.emit("run_end", { ...summary });
@@ -947,7 +1029,15 @@ export class Orchestrator {
   private checkpointWorkflow(st: WorkflowRunState): void {
     writeFileSync(
       join(this.runDir, "state.json"),
-      JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
+      JSON.stringify(
+        {
+          ...st,
+          ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
+          spend: this.spend.toJSON(),
+        },
+        null,
+        2,
+      ),
       "utf8",
     );
   }
@@ -1056,8 +1146,30 @@ export class Orchestrator {
     };
     const cls = failureClass ?? failureClassOf(outcome);
     if (cls) summary.failureClass = cls;
+    this.decorate(summary);
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("run_end", { ...summary });
     return summary;
+  }
+
+  /** SPEC-0013 Q24/Q28: origem da retomada e avisos no report. */
+  private decorate(summary: RunSummary): void {
+    if (this.resumedFrom) summary.resumedFrom = this.resumedFrom;
+    if (this.warnings.length) summary.warnings = [...this.warnings];
+  }
+
+  /**
+   * SPEC-0013 Q25: snapshot com `--git-dir` separado em `<runDir>/snapshot.git`.
+   * Só com ops no mesmo sistema de arquivos; falha vira evento, não aborta o run.
+   */
+  private takeSnapshot(): void {
+    const backend = this.cfg.operations.backend;
+    if (backend !== "local" && backend !== "jail") return;
+    try {
+      const snap = takeSnapshot(this.cfg.projectRoot, join(this.runDir, SNAPSHOT_DIR));
+      this.log.emit("snapshot", { commit: snap.commit });
+    } catch (e) {
+      this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
+    }
   }
 }

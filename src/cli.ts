@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> · hx resume <id>
+// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
@@ -9,6 +10,7 @@ import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
+import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
@@ -27,7 +29,7 @@ const commandArgs =
   rootIndex >= 0 ? [...args.slice(0, rootIndex), ...args.slice(rootIndex + 2)] : args;
 const [cmd, ...rest] = commandArgs;
 
-const VALUE_FLAGS = new Set(["--budget-usd", "--spec", "--workflow"]);
+const VALUE_FLAGS = new Set(["--budget-usd", "--spec", "--workflow", "--revert"]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
@@ -46,6 +48,17 @@ function positional(): string | undefined {
     return a;
   }
   return undefined;
+}
+
+// SPEC-0013 Q28: `--yolo` (desliga a allowlist de comandos) só com `--unsafe-yolo`
+// explícito; o report do run grava `warnings: ["yolo"]`.
+function yoloOrExit(): boolean {
+  if (!rest.includes("--yolo")) return false;
+  if (!rest.includes("--unsafe-yolo")) {
+    console.error("--yolo desliga a allowlist de comandos; confirme com --unsafe-yolo");
+    process.exit(2);
+  }
+  return true;
 }
 
 if (cmd === "init") {
@@ -290,17 +303,58 @@ if (cmd === "init") {
     }
   }
   if (eagerAusentes.length) process.exit(1);
+} else if (cmd === "resume") {
+  // hx resume <runId> — SPEC-0013 Q24: reabre o run no início da fase gravada.
+  const origin = positional();
+  if (!origin) {
+    console.error("uso: hx resume <runId>");
+    process.exit(2);
+  }
+  const yolo = yoloOrExit();
+  const cfg = await loadConfig(root);
+  const orch = await Orchestrator.create(cfg, { yolo });
+  let summary: Awaited<ReturnType<typeof orch.resume>>;
+  try {
+    summary = await orch.resume(origin);
+  } catch (e) {
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  console.log(`\n${JSON.stringify(summary, null, 2)}`);
+  process.exit(summary.outcome === "completed" ? 0 : 1);
+} else if (cmd === "run" && rest.includes("--revert")) {
+  // hx run --revert <runId> — SPEC-0013 Q25: desfaz o que o run mutou (snapshot sombra).
+  const id = flag("--revert");
+  if (!id) {
+    console.error("uso: hx run --revert <runId>");
+    process.exit(2);
+  }
+  const cfg = await loadConfig(root);
+  const gitDir = join(cfg.runsDir, id, SNAPSHOT_DIR);
+  if (!existsSync(gitDir)) {
+    console.error(`run ${id} sem snapshot (${gitDir})`);
+    process.exit(1);
+  }
+  try {
+    const paths = revertSnapshot(cfg.projectRoot, gitDir);
+    console.log(paths.length ? `restaurados:\n${paths.join("\n")}` : "nada a restaurar");
+    process.exit(0);
+  } catch (e) {
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
   const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
   if (!task) {
     console.error('uso: hx run "<tarefa>"  (ou: hx --headless "<tarefa>")');
     process.exit(2);
   }
+  const yolo = yoloOrExit();
   const cfg = await loadConfig(root);
   const budgetFlag = flag("--budget-usd");
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
-  const orch = await Orchestrator.create(cfg);
+  const orch = await Orchestrator.create(cfg, { yolo });
   // ADR-0020: --spec SPEC-NNNN (implement: fecha a spec; spec: revisa a existente) e
   // --workflow <nome> (ex.: spec). O modo agêntico não passa por workflows.
   const specFlag = flag("--spec");

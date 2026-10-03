@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -244,3 +244,35 @@ test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
   await proc.exited;
   expect(await new Response(proc.stdout).text()).toContain(".ai/runs rastreado pelo git");
 }, 15_000);
+
+// SPEC-0013 Q28.1: `yolo` exige `--unsafe-yolo` e deixa aviso no report.
+function projetoSemProxy(): string {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[llm]\nbase_url = "http://127.0.0.1:9/v1"\n`,
+  );
+  return dir;
+}
+
+test("Q28.1: yolo sem --unsafe-yolo é recusado; com a flag, o report tem warnings: [yolo]", async () => {
+  const dir = projetoSemProxy();
+  const refused = Bun.spawn([BUN, "run", CLI, "run", "tarefa", "--yolo", "--root", dir], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await refused.exited).toBe(2);
+  expect(await new Response(refused.stderr).text()).toContain("--unsafe-yolo");
+
+  const ok = Bun.spawn(
+    [BUN, "run", CLI, "run", "tarefa", "--yolo", "--unsafe-yolo", "--root", dir],
+    { stdout: "pipe", stderr: "pipe" },
+  );
+  await ok.exited; // proxy inexistente → halted, mas com report.json
+  const runs = readdirSync(join(dir, ".ai", "runs"));
+  expect(runs.length).toBe(1);
+  const report = JSON.parse(
+    readFileSync(join(dir, ".ai", "runs", runs[0] ?? "", "report.json"), "utf8"),
+  );
+  expect(report.warnings).toEqual(["yolo"]);
+}, 30_000);
