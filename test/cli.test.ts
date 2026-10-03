@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -360,5 +367,24 @@ test("Q28.1: yolo sem --unsafe-yolo é recusado; com a flag, o report tem warnin
   const report = JSON.parse(
     readFileSync(join(dir, ".ai", "runs", runs[0] ?? "", "report.json"), "utf8"),
   );
-  expect(report.warnings).toEqual(["yolo"]);
+  expect(report.warnings).toEqual(["yolo", "unsandboxed_run"]);
 }, 30_000);
+
+// A2.1: doctor com backend jail e sem ai-jail não lança: avisa e segue listando o diagnóstico.
+test("A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e continua", async () => {
+  const dir = projeto("jail");
+  const bin = mkdtempSync(join(tmpdir(), "hx-nojail-"));
+  const git = Bun.which("git");
+  if (git) symlinkSync(git, join(bin, "git"));
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, PATH: bin },
+  });
+  const code = await proc.exited;
+  const out = await new Response(proc.stdout).text();
+  expect(code).not.toBe(0);
+  expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
+  expect(out).toContain("workflows:");
+  expect(out).toContain("proxy:");
+}, 20_000);

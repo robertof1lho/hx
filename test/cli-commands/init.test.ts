@@ -108,6 +108,18 @@ describe("hx init", () => {
     expect(workersContent).toContain("[workers.reviewer]");
   });
 
+  it("A2.3: declara o worker wiki-curator na política segura (docs/**, sem rede, skill wiki)", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+
+    const policies = await loadWorkerPolicies(testDir);
+    const curator = policies["wiki-curator"];
+    expect(curator).toBeDefined();
+    expect(curator?.writePaths).toEqual(["docs/**"]);
+    expect(curator?.network).toEqual([]);
+    expect(curator?.skills).toEqual(["wiki"]);
+    expect(curator?.tools).not.toContain("run_command");
+  });
+
   it("atualiza .gitignore", async () => {
     await initProject(testDir, { version: "v1.0.0", dry: false });
 
@@ -131,7 +143,12 @@ describe("hx init", () => {
     await initProject(testDir, { version: "v1.0.0", dry: false });
 
     const workers = await loadWorkerPolicies(testDir);
-    expect(Object.keys(workers).sort()).toEqual(["code-writer", "reviewer", "test-runner"]);
+    expect(Object.keys(workers).sort()).toEqual([
+      "code-writer",
+      "reviewer",
+      "test-runner",
+      "wiki-curator",
+    ]);
 
     // HX_HOME vazio: o ~/.hx real da máquina não pode mudar o resultado.
     const prevHome = process.env.HX_HOME;
