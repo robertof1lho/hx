@@ -157,7 +157,10 @@ test("F29: Orchestrator valida .ai/workers.toml no startup do run", async () => 
     "---\nname: main\ndescription: d\n---\np\n",
   );
   writeFileSync(join(root, ".ai", "workers.toml"), '[workers.x]\nbase = "inexistente"\n');
-  writeFileSync(join(root, "config.toml"), '[models]\nmain = "fake/m"\n[validation]\n');
+  writeFileSync(
+    join(root, "config.toml"),
+    '[operations]\nbackend = "local"\n[models]\nmain = "fake/m"\n[validation]\n',
+  );
   const orch = new Orchestrator(await loadConfig(root), { echo: false });
   let llmCalls = 0;
   orch.llm = {
@@ -183,6 +186,7 @@ test("F31: worker em backend local roda dentro de ai-jail derivado da capacidade
   expect(ops).toBeInstanceOf(JailOperations);
   expect((ops as JailOperations).jailArgv("true")).toEqual([
     "ai-jail",
+    "--no-save-config",
     "--lockdown",
     "--no-network",
     "--no-inherit-env",

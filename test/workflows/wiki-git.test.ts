@@ -65,6 +65,22 @@ test("Q40.1 git indisponível: changedFiles devolve null e emite wiki_git_unavai
   }
 });
 
+test("Q31.11 changedFiles não trata o .ai-jail da raiz como mudança do agente", async () => {
+  const fx = makeFixture();
+  try {
+    const sh: Sh = async () => ({
+      exitCode: 0,
+      stdout: "?? .ai-jail\n M src/a.ts\n?? sub/.ai-jail\n?? .ai/runs/x/events.jsonl\n",
+      stderr: "",
+    });
+    const ctx = await makeCtx(fx.root, sh);
+    // só o da raiz é artefato do ai-jail; o de subdiretório é conteúdo do projeto
+    expect(await changedFiles(ctx)).toEqual(["src/a.ts", "sub/.ai-jail"]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test("Q40.2 workflow spec: git indisponível reprova o escopo-docs", () => {
   expect(scopeGate(null, ["docs/a.md"]).passed).toBe(false);
   expect(scopeGate([], null).passed).toBe(false);
@@ -89,12 +105,13 @@ test("Q40.3 implement: git indisponível vira impacto 'desconhecido' para o revi
 });
 
 // Validação real (não mock) do ai-jail: o `.git` de um worktree é um arquivo que aponta para
-// `<repo principal>/.git/worktrees/<nome>`; se o repo principal não está montado, o git falha.
-const aiJail =
-  Bun.which("ai-jail") ?? Bun.which(join(process.env.HOME ?? "", ".local/bin/ai-jail"));
+// `<repo principal>/.git/worktrees/<nome>`. Antes da Q31 o git saía 128 nos dois modos do jail
+// (A12); agora o jail monta o git comum (ver test/operations/jail-git.test.ts) e o `changedFiles`
+// enxerga as mudanças do worktree em ambos.
+const aiJail = Bun.which("ai-jail");
 
 test.skipIf(!aiJail)(
-  "Q40.4 ai-jail: worktree com o repo principal fora do jail falha fechado",
+  "Q40.4 ai-jail: worktree responde ao git nos dois modos (Q31); repo comum segue respondendo",
   async () => {
     const base = mkdtempSync(join(tmpdir(), "hx-q40-"));
     const run = (args: string[], cwd: string) =>
@@ -111,13 +128,12 @@ test.skipIf(!aiJail)(
       writeFileSync(join(wt, "b.txt"), "b");
       writeFileSync(join(main, "c.txt"), "c");
 
-      const PATH = `${process.env.PATH ?? ""}:${join(process.env.HOME ?? "", ".local/bin")}`;
       const viaJail =
         (ops: JailOperations): Sh =>
         async (cmd) => {
           const p = Bun.spawnSync(ops.jailArgv(ops.runJailedCmd(cmd)), {
             cwd: ops.root,
-            env: { ...process.env, PATH },
+            env: process.env,
             stdout: "pipe",
             stderr: "pipe",
           });
@@ -129,12 +145,11 @@ test.skipIf(!aiJail)(
         };
       const caps = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [] };
 
-      // modo do orquestrador (sem capacidades) e modo worker (--lockdown): ambos sem o git
+      // modo do orquestrador (sem capacidades) e modo worker (--lockdown)
       const modes = [new JailOperations(wt), new JailOperations(wt).forWorker(caps)];
-      for (const [i, ops] of modes.entries()) {
+      for (const ops of modes) {
         const ctx = await makeCtx(wt, viaJail(ops));
-        expect(await changedFiles(ctx)).toBeNull();
-        expect(events(ctx, "wiki_git_unavailable").length).toBe(i + 1); // mesmo runDir;
+        expect(await changedFiles(ctx)).toEqual(["b.txt"]); // sem `.ai-jail`
       }
       // controle: repositório comum no mesmo jail responde
       const ok = await makeCtx(main, viaJail(new JailOperations(main)));

@@ -9,10 +9,13 @@ import { INDEX_PATH } from "../wiki/index-gen.ts";
 import { LOG_PATH, appendLog } from "../wiki/log.ts";
 import type { Ctx } from "./types.ts";
 
+/** Config que o ai-jail grava na raiz montada; nunca é trabalho do agente. */
+const AI_JAIL_FILE = ".ai-jail";
+
 const INFRA = new Set([INDEX_PATH, LOG_PATH, "docs/WIKI.md"]);
 
 /** Arquivos que a árvore de trabalho mudou, sem os artefatos do próprio harness
- *  (`.ai/runs/`): eles não são alteração do agente e, num projeto que não os ignora no git,
+ *  (`.ai/runs/` e o `.ai-jail` da raiz, que o ai-jail grava — Q31): eles não são alteração do agente e, num projeto que não os ignora no git,
  *  reprovariam o escopo de toda run.
  *
  *  SPEC-0013 Q40: `null` quando o git não responde (fora de repositório, ou worktree cujo
@@ -33,7 +36,7 @@ export async function changedFiles(
     return null;
   }
   const runs = `${relative(ctx.cfg.projectRoot, ctx.cfg.runsDir).replace(/\\/g, "/")}/`;
-  return parseGitStatus(status.stdout).filter((p) => !p.startsWith(runs));
+  return parseGitStatus(status.stdout).filter((p) => !p.startsWith(runs) && p !== AI_JAIL_FILE);
 }
 
 export function wikiRunOf(ctx: Pick<Ctx, "state">): WikiRun | undefined {

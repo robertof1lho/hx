@@ -28,6 +28,7 @@ class FailingJail extends JailOperations {
 test("JailOperations.jailArgv: ai-jail -- sh -c <cmd>", () => {
   expect(new JailOperations("/app").jailArgv("ls -la")).toEqual([
     "ai-jail",
+    "--no-save-config",
     "--",
     "sh",
     "-c",
@@ -70,6 +71,7 @@ test("JailOperations limita o jail aos mounts e ambiente efetivos do worker", ()
   });
   expect(ops.jailArgv("bun test")).toEqual([
     "ai-jail",
+    "--no-save-config",
     "--lockdown",
     "--no-network",
     "--no-inherit-env",
@@ -386,6 +388,7 @@ test("Q38.1: jailArgv com rede mapeia o socket e exporta o proxy, mantendo lockd
   const gw = { dir: "/app/.ai/runs/.net-abc123", sock: "/app/.ai/runs/.net-abc123/s" };
   expect(ops.jailArgv("curl x", gw)).toEqual([
     "ai-jail",
+    "--no-save-config",
     "--lockdown",
     "--no-network",
     "--no-inherit-env",

@@ -1,9 +1,17 @@
 // Backend local isolado via `ai-jail`. Diferente do container/SSH, `root` continua
 // sendo caminho no host: cada operação abre um processo separado dentro do jail.
 import { lookup } from "node:dns/promises";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { type Socket, connect, createServer, isIP } from "node:net";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
 import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
@@ -34,11 +42,88 @@ function mountPath(root: string, path: string): string {
   return resolve(root, prefix);
 }
 
+// ---------------------------------------------------------------------------
+// SPEC-0013 Q31 — git em worktree dentro do jail (ADR-0014, ADR-0009 adendo 2026-10-03).
+//
+// O `.git` de um worktree é um ARQUIVO (`gitdir: <principal>/.git/worktrees/<nome>`): sem o
+// repositório principal montado, todo comando git sai 128. `git rev-parse --git-common-dir`
+// (rodado no host, fora do jail) diz onde ele está. Como o `.git` comum contém o que o git
+// EXECUTA no host (`hooks/`, `config` com `core.fsmonitor`/`core.sshCommand`...), ele nunca é
+// montado inteiro com escrita: cada entrada vai só-leitura, e só ganha escrita o que
+// `add`/`commit` gravam de fato. O ai-jail 1.21 ignora `--map`/`--rw-map` sob `--lockdown`
+// (e descarta rw-map aninhado em map ro), então: o orquestrador usa este plano por entrada;
+// o worker em lockdown usa `--worktree` do próprio ai-jail, que monta tudo só-leitura.
+// ---------------------------------------------------------------------------
+
+export interface GitMountPlan {
+  /** A raiz é um worktree vinculado cujo `.git` comum fica fora dela. */
+  linked: boolean;
+  /** Caminhos montados só-leitura (`--map`): cada entrada do `.git` comum, exceto as rw. */
+  ro: string[];
+  /** Caminhos montados com escrita (`--rw-map`): o que `git add`/`commit` gravam. */
+  rw: string[];
+}
+
+const NO_GIT: GitMountPlan = { linked: false, ro: [], rw: [] };
+
+/** `objects` (blobs/árvores/commits novos) e `refs/heads` + `logs` (a branch e o reflog);
+ *  o gitdir do próprio worktree (`index`, `HEAD`, `COMMIT_EDITMSG`, locks) entra à parte. */
+const COMMON_RW = ["objects", "logs", join("refs", "heads")];
+
+function expandReadOnly(dir: string, rw: string[], skip: Set<string>, ro: string[]): void {
+  for (const entry of readdirSync(dir)) {
+    const path = join(dir, entry);
+    if (skip.has(path) || rw.includes(path)) continue;
+    // Ancestral de um caminho rw: expande (um map ro ancestral faria o ai-jail descartar o rw).
+    if (rw.some((r) => r.startsWith(path + sep))) expandReadOnly(path, rw, skip, ro);
+    else ro.push(path);
+  }
+}
+
+/** Plano de montagem do git para `root`. Falha fechada: qualquer dúvida → plano vazio
+ *  (o git dentro do jail responde 128 e o chamador — ex.: `changedFiles` — trata como
+ *  indisponível). */
+export function gitMountPlan(root: string): GitMountPlan {
+  try {
+    const env = { ...process.env };
+    for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) delete env[k];
+    const p = Bun.spawnSync(
+      ["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"],
+      { stdout: "pipe", stderr: "ignore", env, timeout: 5000 },
+    );
+    if (p.exitCode !== 0) return NO_GIT;
+    const [commonRaw, gitdirRaw] = p.stdout.toString().trim().split("\n");
+    if (!commonRaw || !gitdirRaw) return NO_GIT;
+    const common = realpathSync(commonRaw);
+    const gitdir = realpathSync(gitdirRaw);
+    const top = realpathSync(root);
+    // `.git` dentro da raiz (repo comum): já montado junto com ela.
+    if (common === top || common.startsWith(top + sep)) return NO_GIT;
+    // Só worktree vinculado: `<comum>/worktrees/<nome>`.
+    const worktrees = join(common, "worktrees");
+    if (dirname(gitdir) !== worktrees) return NO_GIT;
+
+    const rw = [...COMMON_RW.map((r) => join(common, r)).filter(existsSync), gitdir];
+    // Metadados de OUTROS worktrees não são necessários: ficam fora do jail.
+    const skip = new Set(
+      readdirSync(worktrees)
+        .filter((n) => n !== basename(gitdir))
+        .map((n) => join(worktrees, n)),
+    );
+    const ro: string[] = [];
+    expandReadOnly(common, rw, skip, ro);
+    return { linked: true, ro, rw };
+  } catch {
+    return NO_GIT;
+  }
+}
+
 export class JailOperations implements Operations {
   readonly root: string;
   private readonly timeoutS: number;
   private readonly capabilities?: JailCapabilities;
   private readonly net?: JailNetOptions;
+  private git?: GitMountPlan;
 
   constructor(root: string, timeoutS = 30, capabilities?: JailCapabilities, net?: JailNetOptions) {
     this.root = root;
@@ -50,12 +135,20 @@ export class JailOperations implements Operations {
   forWorker(capabilities: JailCapabilities, net?: JailNetOptions): JailOperations {
     // Valida e normaliza a allowlist já aqui: falha fechado antes de qualquer execução.
     const network = parseNetworkAllowlist(capabilities.network ?? []);
-    return new JailOperations(
+    const worker = new JailOperations(
       this.root,
       this.timeoutS,
       { ...capabilities, network },
       net ?? this.net,
     );
+    worker.git = this.git;
+    return worker;
+  }
+
+  /** Plano de montagem do git, descoberto uma vez por instância (a raiz não muda). */
+  private gitPlan(): GitMountPlan {
+    this.git ??= gitMountPlan(this.root);
+    return this.git;
   }
 
   // --- Construção de comando: pura, pública, testável sem ai-jail. ---
@@ -65,9 +158,14 @@ export class JailOperations implements Operations {
   // continua `--lockdown --no-network`: a única saída é esse socket unix.
   jailArgv(shellCommand: string, gateway?: JailGateway): string[] {
     let command = shellCommand;
-    const args = ["ai-jail"];
+    // `--no-save-config`: sem isso o ai-jail grava `.ai-jail` na raiz montada — arquivo que
+    // aparece como não rastreado e entraria num `git add -A` do agente (Q31).
+    const args = ["ai-jail", "--no-save-config"];
+    const git = this.gitPlan();
     if (this.capabilities) {
       args.push("--lockdown", "--no-network", "--no-inherit-env");
+      // Lockdown ignora --map/--rw-map: `--worktree` é o único caminho, e monta só-leitura.
+      if (git.linked) args.push("--worktree");
       if (gateway) {
         assertSafeGatewayPath(gateway.dir);
         assertSafeGatewayPath(gateway.sock);
@@ -83,6 +181,9 @@ export class JailOperations implements Operations {
         args.push("--rw-map", mountPath(this.root, path));
       for (const mount of this.capabilities.mounts) args.push("--map", mount);
       for (const name of this.capabilities.envAllowlist) args.push("--env", name);
+    } else {
+      for (const path of git.ro) args.push("--map", path);
+      for (const path of git.rw) args.push("--rw-map", path);
     }
     return [...args, "--", "sh", "-c", command];
   }
