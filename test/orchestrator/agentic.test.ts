@@ -73,3 +73,37 @@ test("runAgentic: manager ausente → erro claro", async () => {
   const orch = await Orchestrator.create(await loadConfig(d), { echo: false });
   await expect(orch.runAgentic("x")).rejects.toThrow(/perfil 'manager' não encontrado/);
 });
+
+test("S1.3 runAgentic: interrupt() com o LLM em curso → outcome halted_user (como o workflow)", async () => {
+  const dir = projetoManager();
+  const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
+  let enter = () => {};
+  const entered = new Promise<void>((r) => {
+    enter = r;
+  });
+  // LLM que honra o AbortSignal: fica preso até o abort, então rejeita
+  orch.llm = {
+    defaultModel: "fake/m",
+    complete(
+      _m: Message[],
+      _t: unknown,
+      _model: string | null,
+      _c: unknown,
+      _tr: unknown,
+      signal?: AbortSignal,
+    ) {
+      enter();
+      return new Promise<LLMReply>((_, reject) => {
+        signal?.addEventListener("abort", () => reject(new LLMError("chamada ao LLM cancelada")));
+      });
+    },
+  } as never;
+  orch.rebuildRegistry();
+  const running = orch.runAgentic("faça X");
+  await entered;
+  orch.interrupt("SIGINT");
+  const s = await running;
+  expect(s.outcome).toBe("halted_user");
+  const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"));
+  expect(report.outcome).toBe("halted_user");
+});

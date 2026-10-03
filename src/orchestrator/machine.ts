@@ -286,12 +286,16 @@ export class Orchestrator {
     if (profile.runtime === "claude_agent") {
       return new ClaudeAgentRunner(this.log, this.spend, budget, {
         cwd: this.cfg.projectRoot,
+        // Trilha S1: a interrupção do run mata o `claude -p` em curso.
+        cancel: this.interruption.signal,
         ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
       });
     }
     if (profile.runtime === "claude_api") {
       return new ApiClaudeRunner(this.log, this.spend, budget, {
         cwd: this.cfg.projectRoot,
+        // Trilha S1: a interrupção do run mata o `claude -p` em curso.
+        cancel: this.interruption.signal,
         ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
       });
     }
@@ -937,8 +941,13 @@ export class Orchestrator {
       const result = await runner.run(manager, tools, task, {
         extraContext: this.contextBlock(undefined, task),
       });
+      // Trilha S1: interrupção externa fecha como no workflow (`halted_user`).
+      if (this.interruption.signal.aborted) {
+        return this.finishAgentic("halted_user", result.iterations);
+      }
       return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
     } catch (e) {
+      if (this.interruption.signal.aborted) return this.finishAgentic("halted_user", 0);
       if (e instanceof LLMError) {
         this.log.emit("llm_error", { message: e.message });
         return this.finishAgentic("halted_llm_error", 0);

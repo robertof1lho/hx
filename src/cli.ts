@@ -5,6 +5,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
+import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
@@ -61,32 +62,6 @@ function yoloOrExit(): boolean {
     process.exit(2);
   }
   return true;
-}
-
-// Trilha R8: `hx run`/`hx resume` headless — o 1º SIGINT/SIGTERM interrompe o run de forma
-// ordeira (`halted_user`, report/state gravados, snapshot selado); o 2º força a saída.
-// Saída 128+n (130/143). A TUI tem o próprio tratamento (src/tui/terminal.ts).
-const SIGNAL_EXIT = { SIGINT: 130, SIGTERM: 143 } as const;
-type StopSignal = keyof typeof SIGNAL_EXIT;
-
-function trapInterrupt(orch: Orchestrator): { exitCode(normal: number): number; dispose(): void } {
-  let received: StopSignal | null = null;
-  const handlers = (Object.keys(SIGNAL_EXIT) as StopSignal[]).map((sig) => {
-    const handler = () => {
-      if (received) process.exit(SIGNAL_EXIT[sig]);
-      received = sig;
-      console.error(`\n${sig}: interrompendo o run (repita para forçar a saída)`);
-      orch.interrupt(sig);
-    };
-    process.on(sig, handler);
-    return [sig, handler] as const;
-  });
-  return {
-    exitCode: (normal) => (received ? SIGNAL_EXIT[received] : normal),
-    dispose: () => {
-      for (const [sig, handler] of handlers) process.off(sig, handler);
-    },
-  };
 }
 
 if (cmd === "init") {
@@ -430,18 +405,18 @@ if (cmd === "init") {
   const yolo = yoloOrExit();
   const cfg = await loadConfig(root);
   const orch = await Orchestrator.create(cfg, { yolo });
-  const trap = trapInterrupt(orch);
-  let summary: Awaited<ReturnType<typeof orch.resume>>;
-  try {
-    summary = await orch.resume(origin);
-  } catch (e) {
-    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
-    trap.dispose();
-    process.exit(trap.exitCode(1));
-  }
-  console.log(`\n${JSON.stringify(summary, null, 2)}`);
-  trap.dispose();
-  process.exit(trap.exitCode(summary.outcome === "completed" ? 0 : 1));
+  const code = await withInterruptTrap(orch, async (trap) => {
+    let summary: Awaited<ReturnType<typeof orch.resume>>;
+    try {
+      summary = await orch.resume(origin);
+    } catch (e) {
+      console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+      return trap.exitCode(1);
+    }
+    console.log(`\n${JSON.stringify(summary, null, 2)}`);
+    return trap.exitCode(summary.outcome === "completed" ? 0 : 1);
+  });
+  process.exit(code);
 } else if (cmd === "run" && rest.includes("--revert")) {
   // hx run --revert <runId> [--dry-run] — SPEC-0013 Q25: desfaz só o que o run mutou
   // (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
@@ -506,29 +481,29 @@ if (cmd === "init") {
     process.exit(2);
   }
   // SPEC-0012: --ui marca a tarefa como de UI (carrega .ai/design.md inteiro).
-  const trap = trapInterrupt(orch);
-  let summary: Awaited<ReturnType<typeof orch.run>> | Awaited<ReturnType<typeof orch.runAgentic>>;
-  try {
-    summary = rest.includes("--agentic")
-      ? await orch.runAgentic(task)
-      : await orch.run(task, {
-          ui: rest.includes("--ui"),
-          spec: specFlag,
-          workflow: workflowFlag,
-        });
-  } catch (e) {
-    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
-    trap.dispose();
-    process.exit(trap.exitCode(1));
-  }
-  console.log(`\n${JSON.stringify(summary, null, 2)}`);
-  // Wait for observability exporters to flush before exiting
-  const orchWithExporter = orch as { exporter?: { waitForPending(): Promise<void> } };
-  if (orchWithExporter.exporter?.waitForPending) {
-    await orchWithExporter.exporter.waitForPending();
-  }
-  trap.dispose();
-  process.exit(trap.exitCode(summary.outcome === "completed" ? 0 : 1));
+  const code = await withInterruptTrap(orch, async (trap) => {
+    let summary: Awaited<ReturnType<typeof orch.run>> | Awaited<ReturnType<typeof orch.runAgentic>>;
+    try {
+      summary = rest.includes("--agentic")
+        ? await orch.runAgentic(task)
+        : await orch.run(task, {
+            ui: rest.includes("--ui"),
+            spec: specFlag,
+            workflow: workflowFlag,
+          });
+    } catch (e) {
+      console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+      return trap.exitCode(1);
+    }
+    console.log(`\n${JSON.stringify(summary, null, 2)}`);
+    // Wait for observability exporters to flush before exiting
+    const orchWithExporter = orch as { exporter?: { waitForPending(): Promise<void> } };
+    if (orchWithExporter.exporter?.waitForPending) {
+      await orchWithExporter.exporter.waitForPending();
+    }
+    return trap.exitCode(summary.outcome === "completed" ? 0 : 1);
+  });
+  process.exit(code);
 } else {
   const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
   const cfg = await loadConfig(root);

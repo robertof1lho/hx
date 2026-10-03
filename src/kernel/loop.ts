@@ -69,6 +69,7 @@ export interface AgentLike {
     model?: string | null,
     onChunk?: ((delta: string) => void) | null,
     trace?: TraceContext,
+    signal?: AbortSignal,
   ): Promise<LLMReply>;
 }
 
@@ -342,13 +343,33 @@ export class AgentLoop {
 
       let rep: LLMReply;
       try {
-        rep = await this.llm.complete(messages, schemas, profile.model || null, this.onChunk, {
-          runId: this.log.runId,
-          ...(this.sessionId ? { sessionId: this.sessionId } : {}),
-          agent: profile.name,
-          iteration: i,
-        });
+        rep = await this.llm.complete(
+          messages,
+          schemas,
+          profile.model || null,
+          this.onChunk,
+          {
+            runId: this.log.runId,
+            ...(this.sessionId ? { sessionId: this.sessionId } : {}),
+            agent: profile.name,
+            iteration: i,
+          },
+          // Trilha S1: o abort cancela a requisição em curso (não espera o llm.timeoutS).
+          this.signal,
+        );
       } catch (error) {
+        // Trilha S1: requisição cancelada pelo abort → o agente para como interrompido.
+        if (this.cancel?.aborted || this.signal?.aborted) {
+          this.log.emit("interrupted", { agent: profile.name, iteration: i });
+          const res: AgentResult = {
+            ok: false,
+            output: "interrompido pelo usuário",
+            iterations: i,
+            reason: "interrupted",
+          };
+          this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+          return res;
+        }
         if (error instanceof LLMError) {
           this.log.emit("llm_error", {
             agent: profile.name,

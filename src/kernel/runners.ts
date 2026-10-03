@@ -29,7 +29,16 @@ export interface ClaudeRunnerOpts {
   cwd?: string;
   /** SPEC-0013 Q20.3: prazo absoluto (epoch ms) herdado do pai; vale o menor com `timeout`. */
   deadline?: number;
+  /** Trilha S1: interrupção do run — mata o processo em curso e encerra `interrupted`. */
+  cancel?: AbortSignal;
 }
+
+const INTERRUPTED: AgentResult = {
+  ok: false,
+  output: "interrompido pelo usuário",
+  iterations: 0,
+  reason: "interrupted",
+};
 
 /** Mata o GRUPO do processo (o `claude -p` sobe subprocessos); cai para o pid sozinho. */
 function killGroup(proc: { pid: number; kill(signal?: number | NodeJS.Signals): void }): void {
@@ -72,6 +81,7 @@ export class ClaudeAgentRunner implements Runner {
   readonly timeout: number;
   readonly cwd: string | undefined;
   readonly deadline: number | undefined;
+  readonly cancel: AbortSignal | undefined;
 
   constructor(log: EventLog, spend: Spend, budget: Budget, opts: ClaudeRunnerOpts = {}) {
     this.log = log;
@@ -82,6 +92,7 @@ export class ClaudeAgentRunner implements Runner {
     this.timeout = opts.timeout ?? 900;
     this.cwd = opts.cwd;
     this.deadline = opts.deadline;
+    this.cancel = opts.cancel;
   }
 
   available(): boolean {
@@ -131,8 +142,18 @@ export class ClaudeAgentRunner implements Runner {
     profile: AgentProfile,
     _tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string; deadline?: number; signal?: AbortSignal } = {},
+    opts: {
+      extraContext?: string;
+      deadline?: number;
+      signal?: AbortSignal;
+      cancel?: AbortSignal;
+    } = {},
   ): Promise<AgentResult> {
+    const cancel = opts.cancel ?? this.cancel;
+    if (cancel?.aborted) {
+      this.log.emit("interrupted", { agent: profile.name, tool: "claude_agent" });
+      return { ...INTERRUPTED };
+    }
     // Q20.3: o prazo efetivo é o menor entre o do construtor e o do run.
     const deadline = [this.deadline, opts.deadline]
       .filter((d): d is number => d !== undefined)
@@ -192,12 +213,18 @@ export class ClaudeAgentRunner implements Runner {
     const leftMs =
       deadline === undefined ? Number.POSITIVE_INFINITY : Math.max(1, deadline - Date.now());
     const byDeadline = leftMs < ownMs;
+    // Trilha S1: o abort do run derruba o grupo do processo como o prazo derruba.
+    const signals = [opts.signal, cancel].filter((s): s is AbortSignal => s !== undefined);
     const { exitCode, stdout, stderr, timedOut } = await this.runProcess(
       argv,
       this.cwd,
       Math.min(ownMs, leftMs),
-      opts.signal,
+      signals.length > 1 ? AbortSignal.any(signals) : signals[0],
     );
+    if (timedOut && cancel?.aborted) {
+      this.log.emit("interrupted", { agent: profile.name, tool: "claude_agent" });
+      return { ...INTERRUPTED };
+    }
     if (timedOut) {
       const viaDeadline = byDeadline || opts.signal?.aborted === true;
       if (viaDeadline) this.log.emit("time_limit", { agent: profile.name, tool: "claude_agent" });
@@ -253,6 +280,7 @@ export class ApiClaudeRunner implements Runner {
   private readonly inner: ClaudeAgentRunner;
   private readonly spend: Spend;
   private readonly deadline: number | undefined;
+  private readonly cancel: AbortSignal | undefined;
 
   constructor(
     log: EventLog,
@@ -264,6 +292,7 @@ export class ApiClaudeRunner implements Runner {
     this.inner = inner ?? new ClaudeAgentRunner(log, spend, budget, opts);
     this.spend = spend;
     this.deadline = opts.deadline;
+    this.cancel = opts.cancel;
   }
 
   available(): boolean {
@@ -289,6 +318,7 @@ export class ApiClaudeRunner implements Runner {
       ...opts,
       ...(deadline === Number.POSITIVE_INFINITY ? {} : { deadline }),
       ...(signal ? { signal } : {}),
+      ...(this.cancel ? { cancel: this.cancel } : {}),
     });
     // Aqui o custo É fatura: move de usdSubscription para usd (sem _lock — Bun
     // single-thread). O equivalente de API (usd + usdSubscription) não muda.
