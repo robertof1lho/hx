@@ -174,8 +174,51 @@ test("Q37.1: > 32 KiB emite instructions_truncated e corta no teto", async () =>
   expect(ev.length).toBe(1);
   expect(ev[0]?.limit).toBe(32 * 1024);
   expect(ev[0]?.bytes as number).toBeGreaterThan(32 * 1024);
-  expect(spy.text).not.toContain("FIMDARAIZ");
   expect(spy.text).toContain("instrucoes_do_projeto");
+}, 15_000);
+
+test("Q37.2: acima do teto o corte sai do mais GERAL; o AGENTS.md mais específico fica inteiro", async () => {
+  // .ai/AGENTS.md (mais geral) 30 KiB + raiz 8 KiB + packages/web (mais específico).
+  const d = projeto({ agents: `INICIODOAI${"a".repeat(30 * 1024)}FIMDOAI` });
+  writeFileSync(join(d, "AGENTS.md"), `INICIODARAIZ${"b".repeat(8 * 1024)}FIMDARAIZ`);
+  const web = subdir(d, "packages", "web");
+  writeFileSync(join(web, "AGENTS.md"), `INICIODOWEB${"w".repeat(4 * 1024)}FIMDOWEB`);
+  const spy = await runWith(d, web);
+  const t = spy.text;
+  // o mais específico chega inteiro, e o seguinte (raiz) também cabe inteiro
+  expect(t).toContain("INICIODOWEB");
+  expect(t).toContain("FIMDOWEB");
+  expect(t).toContain("INICIODARAIZ");
+  expect(t).toContain("FIMDARAIZ");
+  // o mais geral é o que perde texto (mantém o começo dele, perde o fim)
+  expect(t).toContain("INICIODOAI");
+  expect(t).not.toContain("FIMDOAI");
+  expect(t).toContain("truncadas");
+  // ordem geral → específico preservada
+  expect(t.indexOf("FIMDARAIZ")).toBeLessThan(t.indexOf("INICIODOWEB"));
+  const ev = spy.events
+    .split("\n")
+    .filter((l) => l.includes('"kind":"instructions_truncated"'))
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  expect(ev.length).toBe(1);
+  expect(ev[0]?.truncated).toBe(join(".ai", "AGENTS.md"));
+  expect(ev[0]?.omitted).toEqual([]);
+}, 15_000);
+
+test("Q37.2: mais específico sozinho acima do teto é mantido no teto (os gerais saem)", async () => {
+  const d = projeto({ agents: "REGRAGERALDOAI" });
+  writeFileSync(join(d, "AGENTS.md"), `INICIODARAIZ${"r".repeat(40 * 1024)}FIMDARAIZ`);
+  const spy = await runWith(d);
+  expect(spy.text).toContain("INICIODARAIZ");
+  expect(spy.text).not.toContain("REGRAGERALDOAI");
+  expect(spy.text).toContain("truncadas");
+  const ev = spy.events
+    .split("\n")
+    .filter((l) => l.includes('"kind":"instructions_truncated"'))
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  expect(ev.length).toBe(1);
+  expect(ev[0]?.truncated).toBe("AGENTS.md");
+  expect(ev[0]?.omitted).toEqual([join(".ai", "AGENTS.md")]);
 }, 15_000);
 
 test("Q37.1: exatamente no teto não emite instructions_truncated", async () => {

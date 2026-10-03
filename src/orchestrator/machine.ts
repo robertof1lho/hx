@@ -346,9 +346,12 @@ export class Orchestrator {
   }
 
   /** SPEC-0013 Q37: AGENTS.md hierárquico (`cfg.instructionFiles`) concatenado do mais
-   *  geral ao mais específico, com teto de INSTRUCTIONS_MAX_BYTES. O excedente é
-   *  cortado e o corte vira o evento `instructions_truncated` (uma vez por
-   *  combinação de arquivos/tamanho, pois o bloco é remontado a cada fase). */
+   *  geral ao mais específico, com teto de INSTRUCTIONS_MAX_BYTES. Acima do teto o
+   *  orçamento vai primeiro ao mais ESPECÍFICO (o de menor escopo, que prevalece): os
+   *  arquivos entram inteiros do mais específico para o mais geral enquanto couberem;
+   *  o primeiro que não cabe é cortado no fim, e os mais gerais que sobram saem. O
+   *  corte vira o evento `instructions_truncated` (uma vez por combinação de
+   *  arquivos/tamanho, pois o bloco é remontado a cada fase). */
   private instructionsDoc(): string | null {
     const sections: { path: string; body: string }[] = [];
     for (const path of this.cfg.instructionFiles) {
@@ -357,30 +360,30 @@ export class Orchestrator {
       if (body !== "") sections.push({ path, body });
     }
     if (sections.length === 0) return null;
-    let text = sections
-      .map((s) =>
-        sections.length === 1
-          ? s.body
-          : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
-      )
-      .join("\n\n");
+    const parts = sections.map((s) =>
+      sections.length === 1
+        ? s.body
+        : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
+    );
+    const SEP = "\n\n";
+    let text = parts.join(SEP);
     const bytes = Buffer.byteLength(text);
     if (bytes > INSTRUCTIONS_MAX_BYTES) {
+      const fit = fitSpecificFirst(parts, INSTRUCTIONS_MAX_BYTES, Buffer.byteLength(SEP));
+      const files = sections.map((s) => relative(this.cfg.projectRoot, s.path));
       const key = `${sections.map((s) => s.path).join("|")}:${bytes}`;
       if (!this.truncationWarned.has(key)) {
         this.truncationWarned.add(key);
         this.log.emit("instructions_truncated", {
           bytes,
           limit: INSTRUCTIONS_MAX_BYTES,
-          files: sections.map((s) => relative(this.cfg.projectRoot, s.path)),
+          files,
+          truncated: fit.cut === null ? null : files[fit.cut],
+          omitted: files.slice(0, fit.omitted),
         });
       }
-      // Corte em bytes; `toString` descarta a sequência UTF-8 partida no fim.
-      const kept = Buffer.from(text)
-        .subarray(0, INSTRUCTIONS_MAX_BYTES)
-        .toString("utf8")
-        .replace(/\uFFFD$/, "");
-      text = `${kept}\n[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes ...]`;
+      const note = `[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes; prioridade ao AGENTS.md mais específico ...]`;
+      text = `${fit.kept.join(SEP)}\n${note}`;
     }
     return `<instrucoes_do_projeto>\n${text}\n</instrucoes_do_projeto>`;
   }
@@ -1239,4 +1242,41 @@ export class Orchestrator {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
   }
+}
+
+/** SPEC-0013 Q37: escolhe o que cabe em `limit` bytes dando prioridade ao fim da lista
+ *  (o arquivo mais específico). Percorre do último ao primeiro: inteiros enquanto
+ *  couberem; o primeiro que não cabe é cortado no fim (corte em bytes, sem deixar
+ *  sequência UTF-8 partida); os anteriores a ele saem. `kept` mantém a ordem original
+ *  (geral → específico); `omitted` = quantos do início saíram; `cut` = índice cortado. */
+export function fitSpecificFirst(
+  parts: string[],
+  limit: number,
+  sepBytes: number,
+): { kept: string[]; omitted: number; cut: number | null } {
+  const kept: string[] = [];
+  let budget = limit;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const part = parts[i]!;
+    const sep = kept.length > 0 ? sepBytes : 0;
+    const size = Buffer.byteLength(part);
+    if (size + sep <= budget) {
+      kept.unshift(part);
+      budget -= size + sep;
+      continue;
+    }
+    const room = budget - sep;
+    if (room > 0) {
+      const head = Buffer.from(part)
+        .subarray(0, room)
+        .toString("utf8")
+        .replace(/\uFFFD$/, "");
+      if (head.trim() !== "") {
+        kept.unshift(head);
+        return { kept, omitted: i, cut: i };
+      }
+    }
+    return { kept, omitted: i + 1, cut: null };
+  }
+  return { kept, omitted: 0, cut: null };
 }

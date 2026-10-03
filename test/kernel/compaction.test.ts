@@ -375,10 +375,59 @@ test("Q35.2 — a lista de arquivos tocados sobrevive à re-compactação do res
   expect(String(second[2]!.content)).toContain("src/a.ts");
 });
 
-test("Q35.3 — transcript pré-resumo gravado em history-<n>.jsonl, redigido e com n crescente", async () => {
+/** Roda `fn` com HX_LOG_PAYLOADS no valor dado (undefined = ausente) e restaura. */
+async function withPayloads(value: string | undefined, fn: () => Promise<void>): Promise<void> {
+  const prev = process.env.HX_LOG_PAYLOADS;
+  if (value === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  else process.env.HX_LOG_PAYLOADS = value;
+  try {
+    await fn();
+  } finally {
+    if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+    else process.env.HX_LOG_PAYLOADS = prev;
+  }
+}
+
+test("Q35.3/Q09 — sem HX_LOG_PAYLOADS o history-<n>.jsonl guarda só metadados (contagens, hashes, arquivos tocados)", async () => {
+  await withPayloads(undefined, async () => {
+    const runDir = tmp();
+    const log = new EventLog(runDir, { echo: false });
+    const msgs = buildWith([
+      turnTool(1, "read_file", { path: "conf/app.ini" }, "conteudo-lido-do-arquivo-q35"),
+      turnTool(2, "write_file", { path: "src/novo.ts" }, "ok"),
+    ]);
+    await compact(msgs, new FakeSummarizer(), new Spend(), cfg({ keepLastTurns: 3 }), log, "x");
+    const body = readFileSync(join(runDir, "history-1.jsonl"), "utf8");
+    expect(body).not.toContain("conteudo-lido-do-arquivo-q35");
+    expect(body).not.toContain("prompt do sistema");
+    expect(body).not.toContain("tarefa original");
+    const lines = body
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const header = lines[0]!;
+    expect(header.payloads).toBe(false);
+    expect(header.messages).toBe(msgs.length);
+    expect(header.touchedFiles).toEqual(["src/novo.ts"]);
+    expect(String(header.sha256)).toMatch(/^[0-9a-f]{64}$/);
+    const perMsg = lines.slice(1);
+    expect(perMsg.length).toBe(msgs.length);
+    const tool = perMsg.find((m) => m.name === "read_file")!;
+    expect(tool.role).toBe("tool");
+    expect(tool.chars).toBe("conteudo-lido-do-arquivo-q35".length);
+    expect(String(tool.sha256)).toMatch(/^[0-9a-f]{64}$/);
+    const ev = readFileSync(join(runDir, "events.jsonl"), "utf8");
+    expect(ev).toContain("history-1.jsonl");
+    expect(ev).toContain('"historyPayloads":false');
+  });
+});
+
+test("Q35.3 — transcript pré-resumo gravado em history-<n>.jsonl, redigido e com n crescente (HX_LOG_PAYLOADS=1)", async () => {
   const runDir = tmp();
   const segredo = "segredo-super-longo-q35-xyz";
   process.env.HX_Q35_TEST_SECRET = segredo;
+  const prevPayloads = process.env.HX_LOG_PAYLOADS;
+  process.env.HX_LOG_PAYLOADS = "1";
   try {
     const log = new EventLog(runDir, { echo: false });
     const msgs = buildWith([
@@ -399,6 +448,8 @@ test("Q35.3 — transcript pré-resumo gravado em history-<n>.jsonl, redigido e 
     expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain("history-1.jsonl");
   } finally {
     Reflect.deleteProperty(process.env, "HX_Q35_TEST_SECRET");
+    if (prevPayloads === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+    else process.env.HX_LOG_PAYLOADS = prevPayloads;
   }
 });
 
