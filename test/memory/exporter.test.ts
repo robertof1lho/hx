@@ -167,3 +167,35 @@ test("rejeição do cliente é contida pelo EventLog", async () => {
   });
   expect(() => exporter.subscriber({ kind: "workflow_start", runId: "r1" })).not.toThrow();
 });
+
+// SPEC-0013 Q43: falha de exportação deixa de ser silenciosa — um evento por run.
+test("Q43.1 falha do observe emite memory_export_failed uma única vez por run", async () => {
+  const client = new FakeClient();
+  client.observe = async () => Promise.reject(new Error("ECONNREFUSED 127.0.0.1:7077"));
+  const exporter = new MemoryExporter(client, {
+    project: "hx",
+    captureToolIo: false,
+    excludeKinds: [],
+  });
+  const emitted: [string, Record<string, unknown>][] = [];
+  exporter.onFailure((kind, fields) => emitted.push([kind, fields]));
+  exporter.subscriber({ kind: "workflow_start", runId: "r1" });
+  exporter.subscriber({ kind: "phase_done", runId: "r1" });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(emitted.length).toBe(1);
+  expect(emitted[0]?.[0]).toBe("memory_export_failed");
+  expect(String(emitted[0]?.[1].error)).toContain("ECONNREFUSED");
+  expect(emitted[0]?.[1].project).toBe("hx");
+});
+
+test("Q43.2 o evento de falha não realimenta o exportador", async () => {
+  const client = new FakeClient();
+  const exporter = new MemoryExporter(client, {
+    project: "hx",
+    captureToolIo: false,
+    excludeKinds: [],
+  });
+  exporter.subscriber({ kind: "memory_export_failed", runId: "r1" });
+  await new Promise((r) => setTimeout(r, 5));
+  expect(client.observations.length).toBe(0);
+});

@@ -54,6 +54,30 @@ function draftInstruction(request: string, existing: string | undefined): string
   ].join("\n");
 }
 
+/** Portão `escopo-docs`: só docs/ mudou desde o início da run. SPEC-0013 Q40: sem git
+ *  (`null` no início ou agora) o escopo não é verificável e o portão reprova. */
+export function scopeGate(start: string[] | null, now: string[] | null): GateResult {
+  if (start === null || now === null) {
+    return {
+      name: "escopo-docs",
+      passed: false,
+      exitCode: 1,
+      output:
+        "git indisponível nesta run: não dá para verificar que só docs/ mudou. Rode o workflow spec num repositório git acessível (no ai-jail, o .git de um worktree precisa estar montado).",
+      skipped: false,
+    };
+  }
+  const before = new Set(start);
+  const outside = now.filter((p) => !before.has(p) && !p.startsWith("docs/"));
+  return {
+    name: "escopo-docs",
+    passed: outside.length === 0,
+    exitCode: outside.length === 0 ? 0 : 1,
+    output: `O curador alterou arquivos fora de docs/: ${outside.join(", ")}. Reverta-os; esta run só escreve documentação.`,
+    skipped: false,
+  };
+}
+
 const REVIEW_GUIDE = (id: string): string =>
   `Esta mudança é uma SPEC (${id}), não código. Julgue: o problema é real e tem evidência? Cada decisão tem o porquê? Cada critério é verificável pela coluna 'Como se verifica'? O que fica de fora está dito? Reprove apontando a seção, ou aprove.`;
 
@@ -98,20 +122,12 @@ export const specWorkflow: Workflow = {
       async run(ctx): Promise<PhaseResult> {
         prepareWikiValidation(ctx);
         const target = ctx.state.data.specTarget as string;
-        const start = new Set((ctx.state.data.startChanged as string[] | undefined) ?? []);
-        const outside = (await changedFiles(ctx)).filter(
-          (p) => !start.has(p) && !p.startsWith("docs/"),
-        );
+        const start = ctx.state.data.startChanged as string[] | null | undefined;
+        const scope = scopeGate(start === undefined ? [] : start, await changedFiles(ctx));
         const issues = checkSpecComplete(ctx.cfg.projectRoot, target);
         const wiki = await withWikiGate(ctx, new ValidationReport([]));
         const results: GateResult[] = [
-          {
-            name: "escopo-docs",
-            passed: outside.length === 0,
-            exitCode: outside.length === 0 ? 0 : 1,
-            output: `O curador alterou arquivos fora de docs/: ${outside.join(", ")}. Reverta-os; esta run só escreve documentação.`,
-            skipped: false,
-          },
+          scope,
           {
             name: "spec-completa",
             passed: issues.length === 0,
