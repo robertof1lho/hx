@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> · hx resume <id>
+// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id>
 // hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -413,12 +413,14 @@ if (cmd === "init") {
   console.log(`\n${JSON.stringify(summary, null, 2)}`);
   process.exit(summary.outcome === "completed" ? 0 : 1);
 } else if (cmd === "run" && rest.includes("--revert")) {
-  // hx run --revert <runId> — SPEC-0013 Q25: desfaz o que o run mutou (snapshot sombra).
+  // hx run --revert <runId> [--dry-run] — SPEC-0013 Q25: desfaz só o que o run mutou
+  // (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
   const id = flag("--revert");
   if (!id) {
-    console.error("uso: hx run --revert <runId>");
+    console.error("uso: hx run --revert <runId> [--dry-run]");
     process.exit(2);
   }
+  const dryRun = rest.includes("--dry-run");
   const cfg = await loadConfig(root);
   const gitDir = join(cfg.runsDir, id, SNAPSHOT_DIR);
   if (!existsSync(gitDir)) {
@@ -426,9 +428,17 @@ if (cmd === "init") {
     process.exit(1);
   }
   try {
-    const paths = revertSnapshot(cfg.projectRoot, gitDir);
-    console.log(paths.length ? `restaurados:\n${paths.join("\n")}` : "nada a restaurar");
-    process.exit(0);
+    const plan = revertSnapshot(cfg.projectRoot, gitDir, { dryRun });
+    const head = dryRun ? "seriam restaurados (--dry-run)" : "restaurados";
+    console.log(
+      plan.reverted.length ? `${head}:\n${plan.reverted.join("\n")}` : "nada a restaurar",
+    );
+    if (plan.conflicts.length) {
+      console.error(
+        `alterados depois do run, preservados (não restaurados):\n${plan.conflicts.join("\n")}`,
+      );
+    }
+    process.exit(plan.conflicts.length ? 1 : 0);
   } catch (e) {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);

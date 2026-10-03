@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { revertSnapshot, takeSnapshot } from "../../src/kernel/snapshot.ts";
+import { revertSnapshot, sealSnapshot, takeSnapshot } from "../../src/kernel/snapshot.ts";
 
 function git(cwd: string, ...args: string[]): string {
   const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -56,11 +56,104 @@ test("Q25.2: --revert restaura a árvore (diff vazio)", () => {
   rmSync(join(d, "b.txt"));
   mkdirSync(join(d, "novo"), { recursive: true });
   writeFileSync(join(d, "novo", "c.txt"), "c\n");
-  const reverted = revertSnapshot(d, shadow);
-  expect(reverted.sort()).toEqual(["a.txt", "b.txt", "novo/c.txt"]);
+  sealSnapshot(d, shadow); // fim do run
+  const plan = revertSnapshot(d, shadow);
+  expect(plan.reverted.sort()).toEqual(["a.txt", "b.txt", "novo/c.txt"]);
+  expect(plan.conflicts).toEqual([]);
   expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("a2 não commitado\n");
   expect(existsSync(join(d, "novo", "c.txt"))).toBe(false);
   expect(userView(d)).toEqual(before);
-  // diff vazio contra o snapshot
-  expect(revertSnapshot(d, shadow)).toEqual([]);
+  // segundo revert: nada a fazer
+  expect(revertSnapshot(d, shadow)).toEqual({ reverted: [], conflicts: [] });
+});
+
+test("Q25.3: revert preserva edição e arquivo novo do usuário feitos depois do run", () => {
+  const d = repo();
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n"); // o run
+  sealSnapshot(d, shadow); // fim do run
+  writeFileSync(join(d, "b.txt"), "b editado pelo usuário\n"); // depois do run
+  writeFileSync(join(d, "novo-feature.ts"), "export const x = 1;\n");
+  const plan = revertSnapshot(d, shadow);
+  expect(plan).toEqual({ reverted: ["a.txt"], conflicts: [] });
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("a2 não commitado\n");
+  expect(readFileSync(join(d, "b.txt"), "utf8")).toBe("b editado pelo usuário\n");
+  expect(existsSync(join(d, "novo-feature.ts"))).toBe(true);
+});
+
+test("Q25.4: --dry-run lista o que seria revertido sem tocar a árvore", () => {
+  const d = repo();
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n");
+  writeFileSync(join(d, "criado.txt"), "do run\n");
+  sealSnapshot(d, shadow);
+  const before = userView(d);
+  const plan = revertSnapshot(d, shadow, { dryRun: true });
+  expect(plan.reverted.sort()).toEqual(["a.txt", "criado.txt"]);
+  expect(plan.conflicts).toEqual([]);
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("mexido pelo run\n");
+  expect(existsSync(join(d, "criado.txt"))).toBe(true);
+  expect(userView(d)).toEqual(before);
+});
+
+test("Q25.5: caminho mudado pelo run e depois pelo usuário é preservado como conflito", () => {
+  const d = repo();
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n");
+  writeFileSync(join(d, "b.txt"), "b do run\n");
+  writeFileSync(join(d, "criado.txt"), "do run\n");
+  sealSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "usuário editou depois\n");
+  writeFileSync(join(d, "criado.txt"), "usuário editou o arquivo criado pelo run\n");
+  const plan = revertSnapshot(d, shadow);
+  expect(plan.reverted).toEqual(["b.txt"]);
+  expect(plan.conflicts.sort()).toEqual(["a.txt", "criado.txt"]);
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("usuário editou depois\n");
+  expect(readFileSync(join(d, "criado.txt"), "utf8")).toBe(
+    "usuário editou o arquivo criado pelo run\n",
+  );
+  expect(readFileSync(join(d, "b.txt"), "utf8")).toBe("b1\n");
+});
+
+test("Q25.6: sem selo de fim de run o revert é recusado e nada muda", () => {
+  const d = repo();
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n");
+  writeFileSync(join(d, "novo-feature.ts"), "x\n");
+  expect(() => revertSnapshot(d, shadow)).toThrow(/selo/);
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("mexido pelo run\n");
+  expect(existsSync(join(d, "novo-feature.ts"))).toBe(true);
+});
+
+test("Q25.7: hx run --revert --dry-run lista sem tocar; conflito sai com 1 e preserva", () => {
+  const d = repo();
+  const shadow = join(d, ".ai", "runs", "r1", "snapshot.git");
+  takeSnapshot(d, shadow);
+  writeFileSync(join(d, "a.txt"), "mexido pelo run\n");
+  writeFileSync(join(d, "b.txt"), "b do run\n");
+  sealSnapshot(d, shadow);
+  const cli = join(import.meta.dir, "..", "..", "src", "cli.ts");
+  const hx = (...args: string[]) => {
+    const r = Bun.spawnSync(["bun", cli, "run", "--revert", "r1", "--root", d, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+  };
+  const dry = hx("--dry-run");
+  expect(dry.code).toBe(0);
+  expect(dry.out).toContain("--dry-run");
+  expect(dry.out).toContain("a.txt");
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("mexido pelo run\n");
+  writeFileSync(join(d, "a.txt"), "usuário editou depois\n");
+  const real = hx();
+  expect(real.code).toBe(1);
+  expect(real.out).toContain("b.txt");
+  expect(real.err).toContain("a.txt");
+  expect(readFileSync(join(d, "a.txt"), "utf8")).toBe("usuário editou depois\n");
+  expect(readFileSync(join(d, "b.txt"), "utf8")).toBe("b1\n");
 });
