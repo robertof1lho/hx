@@ -1,6 +1,6 @@
 // SPEC-0013 Q11: `hx eval` — suíte de regressão com oráculo, baseline e A×B.
 //
-//   hx eval <suite> [--repeat k] [--repos-root dir] [--budget-usd x] [--baseline out.json]
+//   hx eval <suite> [--repeat k] [--only id,id] [--repos-root dir] [--budget-usd x] [--baseline out.json]
 //   hx eval <suite> --check-oracles [--repos-root dir]
 //   hx eval --compare <A.jsonl|baseline.json> <B.jsonl|baseline.json>
 //
@@ -26,7 +26,7 @@ export interface EvalDeps {
   log: (line: string) => void;
 }
 
-const VALUE_FLAGS = new Set(["--repeat", "--repos-root", "--budget-usd", "--baseline"]);
+const VALUE_FLAGS = new Set(["--repeat", "--repos-root", "--budget-usd", "--baseline", "--only"]);
 
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -108,6 +108,11 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
   }
   const evalsDir = deps.evalsDir ?? join(HX_ROOT, "evals");
   const suite = loadSuite(evalsDir, name);
+  const only = flag(argv, "--only");
+  if (only) {
+    const ids = new Set(only.split(","));
+    suite.cases = suite.cases.filter((c) => ids.has(c.id));
+  }
   const firstRepo = suite.cases[0]?.repo ?? "";
   const reposRoot =
     flag(argv, "--repos-root") ??
