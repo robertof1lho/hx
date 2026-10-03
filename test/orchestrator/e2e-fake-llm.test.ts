@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_end_to_end_fake_llm.py
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
@@ -121,7 +121,42 @@ test("reviewer='' no config cai no model: do perfil, não manda '' ao proxy (A7)
   expect(fake.modelsUsed).not.toContain("");
 });
 
-test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003", async () => {
+test("Q01.5: runLegacy tem o mesmo desfecho de Q01.1–Q01.4", async () => {
+  const cases: Array<{ reason: string; outcome: string; gates: boolean }> = [
+    { reason: "max_iterations", outcome: "halted_no_progress", gates: false },
+    { reason: "exploration_limit", outcome: "halted_no_progress", gates: false },
+    { reason: "interrupted", outcome: "halted_user", gates: false },
+    { reason: "completed", outcome: "completed", gates: true },
+  ];
+  for (const c of cases) {
+    const dir = projeto({ gateCmd: "touch gate-rodou.txt" });
+    writeFileSync(
+      join(dir, "config.toml"),
+      readFileSync(join(dir, "config.toml"), "utf8").replace(
+        "review_enabled = true",
+        "review_enabled = false",
+      ),
+    );
+    const orch = await orchWith(dir, new FakeLLM([]));
+    orch.runnerFor = () => ({
+      run: async () => ({
+        ok: c.reason === "completed",
+        output: "",
+        iterations: 2,
+        reason: c.reason,
+      }),
+    });
+    const legacy = orch as unknown as { runLegacy(task: string): Promise<{ outcome: string }> };
+    const s = await legacy.runLegacy("x");
+    expect({ reason: c.reason, outcome: s.outcome }).toEqual({
+      reason: c.reason,
+      outcome: c.outcome,
+    });
+    expect(existsSync(join(dir, "gate-rodou.txt"))).toBe(c.gates);
+  }
+});
+
+test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003; Q02: completed_unreviewed", async () => {
   const dir = projeto({ gateCmd: "true", reviewerMaxIter: 1 });
   const fake = new FakeLLM([
     reply({ content: "implementei" }),
@@ -129,7 +164,7 @@ test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003"
   ]);
   const orch = await orchWith(dir, fake);
   const s = await orch.run("x");
-  expect(s.outcome).toBe("completed");
+  expect(s.outcome).toBe("completed_unreviewed");
   expect(s.correctionLoops).toBe(0);
   const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
   expect(events).toContain('"review_inconclusive"');
