@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_compaction.py
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend } from "../../src/kernel/budget.ts";
@@ -269,4 +269,148 @@ test("D6 — prompt do resumidor pede as 6 seções", () => {
   ]) {
     expect(SUMMARIZER_SYSTEM).toContain(rotulo);
   }
+});
+
+// --- SPEC-0013 Q35: compactação que preserva o essencial ---
+
+function turnTool(
+  i: number,
+  name: string,
+  args: Record<string, unknown>,
+  content: string,
+): Message[] {
+  return [
+    {
+      role: "assistant",
+      content: null,
+      tool_calls: [
+        { id: `t${i}`, type: "function", function: { name, arguments: JSON.stringify(args) } },
+      ],
+    },
+    { role: "tool", tool_call_id: `t${i}`, name, content },
+  ];
+}
+
+function buildWith(extra: Message[][], nPlain = 8): Message[] {
+  const msgs: Message[] = [
+    { role: "system", content: "prompt do sistema" },
+    { role: "user", content: "tarefa original" },
+  ];
+  for (const e of extra) msgs.push(...e);
+  for (let i = 0; i < nPlain; i++) msgs.push(...turn(100 + i));
+  return msgs;
+}
+
+test("Q35.1 — microcompact nunca elide o resultado de skill_open (grep do meio continua elidido)", () => {
+  const msgs = buildWith([
+    turnTool(1, "skill_open", { name: "tdd" }, "# SKILL: tdd\ncorpo do procedimento"),
+    turnTool(2, "grep", { pattern: "x" }, "saída de grep"),
+  ]);
+  const out = microcompact(msgs, cfg({ keepLastTurns: 3 }));
+  const skill = out.find((m) => m.role === "tool" && m.name === "skill_open");
+  expect(skill?.content).toBe("# SKILL: tdd\ncorpo do procedimento");
+  const grep = out.find((m) => m.role === "tool" && m.name === "grep" && m.tool_call_id === "t2");
+  expect(grep?.content).toBe(DEFAULT_COMPACTION.microPlaceholder);
+  validaParesToolCall(out);
+});
+
+test("Q35.1 — com só skill_open no meio, microcompact não muda nada", () => {
+  const msgs = buildWith([], 0);
+  for (let i = 0; i < 5; i++) {
+    msgs.push(...turnTool(10 + i, "skill_open", { name: `s${i}` }, `corpo ${i}`));
+  }
+  expect(microcompact(msgs, cfg({ keepLastTurns: 2 }))).toBe(msgs);
+});
+
+test("Q35.2 — o resumo traz 'Arquivos tocados' com os caminhos escritos/editados, sem duplicar", async () => {
+  const msgs = buildWith([
+    turnTool(1, "write_file", { path: "src/a.ts", content: "x" }, "ok: src/a.ts gravado"),
+    turnTool(2, "edit_file", { path: "src/b.ts", old: "a", new: "b" }, "ok"),
+    turnTool(3, "edit_file", { path: "src/a.ts", old: "a", new: "b" }, "ok"),
+    turnTool(4, "read_file", { path: "src/lido.ts" }, "conteúdo"),
+  ]);
+  const out = await compact(
+    msgs,
+    new FakeSummarizer("resumo sem arquivos"),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  const summary = String(out[2]!.content);
+  expect(summary).toContain("resumo sem arquivos");
+  expect(summary).toContain("Arquivos tocados");
+  expect(summary).toContain("src/a.ts");
+  expect(summary).toContain("src/b.ts");
+  expect(summary).not.toContain("src/lido.ts");
+  expect(summary.split("src/a.ts").length - 1).toBe(1);
+});
+
+test("Q35.2 — sem escrita no trecho resumido, não há seção 'Arquivos tocados'", async () => {
+  const out = await compact(
+    buildMessages(10),
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(String(out[2]!.content)).not.toContain("Arquivos tocados");
+});
+
+test("Q35.2 — a lista de arquivos tocados sobrevive à re-compactação do resumo", async () => {
+  const c = cfg({ keepLastTurns: 3 });
+  const log = new EventLog(tmp(), { echo: false });
+  const first = await compact(
+    buildWith([turnTool(1, "write_file", { path: "src/a.ts", content: "x" }, "ok")]),
+    new FakeSummarizer("r1"),
+    new Spend(),
+    c,
+    log,
+    "x",
+  );
+  const grown = [...first];
+  for (let i = 0; i < 8; i++) grown.push(...turn(200 + i));
+  const second = await compact(grown, new FakeSummarizer("r2"), new Spend(), c, log, "x");
+  expect(String(second[2]!.content)).toContain("src/a.ts");
+});
+
+test("Q35.3 — transcript pré-resumo gravado em history-<n>.jsonl, redigido e com n crescente", async () => {
+  const runDir = tmp();
+  const segredo = "segredo-super-longo-q35-xyz";
+  process.env.HX_Q35_TEST_SECRET = segredo;
+  try {
+    const log = new EventLog(runDir, { echo: false });
+    const msgs = buildWith([
+      turnTool(1, "run_command", { command: "echo" }, `saída com ${segredo}`),
+    ]);
+    await compact(msgs, new FakeSummarizer(), new Spend(), cfg({ keepLastTurns: 3 }), log, "x");
+    await compact(msgs, new FakeSummarizer(), new Spend(), cfg({ keepLastTurns: 3 }), log, "x");
+    const first = readFileSync(join(runDir, "history-1.jsonl"), "utf8");
+    expect(existsSync(join(runDir, "history-2.jsonl"))).toBe(true);
+    const lines = first
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Message);
+    expect(lines.length).toBe(msgs.length);
+    expect(lines[0]!.content).toBe("prompt do sistema");
+    expect(first).not.toContain(segredo);
+    expect(first).toContain("[redacted]");
+    expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain("history-1.jsonl");
+  } finally {
+    Reflect.deleteProperty(process.env, "HX_Q35_TEST_SECRET");
+  }
+});
+
+test("Q35.3 — sem compactação (poucos turnos) não grava history", async () => {
+  const runDir = tmp();
+  await compact(
+    buildMessages(3),
+    new FakeSummarizer(),
+    new Spend(),
+    cfg({ keepLastTurns: 10 }),
+    new EventLog(runDir, { echo: false }),
+    "x",
+  );
+  expect(existsSync(join(runDir, "history-1.jsonl"))).toBe(false);
 });
