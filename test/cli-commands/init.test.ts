@@ -13,7 +13,7 @@ describe("hx init", () => {
   let restore: () => void;
 
   beforeEach(() => {
-    testDir = join(tmpdir(), `hx-test-${Date.now()}`);
+    testDir = join(tmpdir(), `hx-test-${process.pid}-${crypto.randomUUID()}`);
     ({ restore } = useFakeReleases());
   });
 

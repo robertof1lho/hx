@@ -1220,6 +1220,9 @@ test("Q20.1: cancelar durante a tool aborta via sinal e emite tool_aborted", asy
           clearTimeout(t);
           resolve("ERRO: abortado");
         });
+        // cancela a partir do INÍCIO da tool (não de um relógio global): sob carga um
+        // abort agendado antes do loop chegar à tool o cortava antes de qualquer tool_aborted
+        setTimeout(() => ac.abort(), 10);
       }),
   );
   const llm = new FakeLLM([
@@ -1232,7 +1235,6 @@ test("Q20.1: cancelar durante a tool aborta via sinal e emite tool_aborted", asy
     reply({ content: "nunca" }),
   ]);
   const { loop, events } = eventsLoop(llm, { cancel: ac.signal });
-  setTimeout(() => ac.abort(), 50);
   const t0 = Date.now();
   const r = await loop.run(profile(), reg, "faça");
   expect(Date.now() - t0).toBeLessThan(2000);

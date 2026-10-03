@@ -13,7 +13,7 @@ describe("hx upgrade", () => {
 
   beforeEach(async () => {
     ({ restore } = useFakeReleases());
-    testDir = join(tmpdir(), `hx-test-upgrade-${Date.now()}`);
+    testDir = join(tmpdir(), `hx-test-upgrade-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(testDir, { recursive: true });
     // Inicializa projeto com v1.0.0
     await initProject(testDir, { version: "v1.0.0", dry: false });
@@ -76,7 +76,7 @@ describe("hx upgrade", () => {
   });
 
   it("rejeita upgrade sem .hx/ inicializado", async () => {
-    const emptyDir = join(tmpdir(), `hx-empty-${Date.now()}`);
+    const emptyDir = join(tmpdir(), `hx-empty-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(emptyDir, { recursive: true });
 
     try {
@@ -96,7 +96,7 @@ describe("hx version", () => {
 
   beforeEach(async () => {
     ({ restore } = useFakeReleases());
-    testDir = join(tmpdir(), `hx-test-version-${Date.now()}`);
+    testDir = join(tmpdir(), `hx-test-version-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(testDir, { recursive: true });
     await initProject(testDir, { version: "v1.2.3", dry: false });
   });
@@ -126,7 +126,7 @@ describe("hx version", () => {
   it("não é fatal fora de um projeto inicializado", () => {
     // O executável é portátil: `hx version` roda onde não há .hx.lock, e
     // precisa reportar a versão do binário sem abortar por causa disso.
-    const bare = join(tmpdir(), `hx-test-bare-${Date.now()}`);
+    const bare = join(tmpdir(), `hx-test-bare-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(bare, { recursive: true });
 
     let called = false;

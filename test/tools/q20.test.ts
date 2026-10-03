@@ -12,6 +12,7 @@ import { ToolRegistry, isAborted } from "../../src/tools/registry.ts";
 import { shellTools } from "../../src/tools/shell.ts";
 import { budgetWithDeadline, subagentTools } from "../../src/tools/subagent.ts";
 import { teamTools } from "../../src/tools/team.ts";
+import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
 const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-q20-"));
@@ -60,15 +61,18 @@ test.skipIf(!hasShell)(
     const sb = new Sandbox(tmp());
     const reg = new ToolRegistry(shellTools(sb, ["sleep"]));
     const ac = new AbortController();
-    setTimeout(() => ac.abort(), 200);
+    const dorme = sleepUnico(61); // argv único: sem colisão com outras execuções da suíte
+    const chamada = reg.call("run_command", { command: dorme }, { signal: ac.signal });
+    // cancela só com o filho de pé (sem depender de um setTimeout fixo sob carga)
+    expect(await esperarProcesso(dorme)).toBe(true);
     const t0 = performance.now();
-    const out = await reg.call("run_command", { command: "sleep 61" }, { signal: ac.signal });
+    ac.abort();
+    const out = await chamada;
     expect(performance.now() - t0).toBeLessThan(2000);
     expect(isAborted(out)).toBe(true);
-    await Bun.sleep(100);
-    expect(Bun.spawnSync(["pgrep", "-f", "sleep 61"]).stdout.toString().trim()).toBe("");
+    expect(await esperarSemProcesso(dorme)).toBe(true);
   },
-  10_000,
+  15_000,
 );
 
 function fakeSandbox(timeouts: number[]): Sandbox {

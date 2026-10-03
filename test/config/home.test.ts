@@ -9,7 +9,7 @@ describe("getHxHome", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = join(tmpdir(), `hx-home-test-${Date.now()}`);
+    testDir = join(tmpdir(), `hx-home-test-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(testDir, { recursive: true });
   });
 
@@ -81,7 +81,7 @@ describe("validateCompatibility", () => {
   let testDir: string;
 
   beforeEach(() => {
-    testDir = join(tmpdir(), `hx-compat-test-${Date.now()}`);
+    testDir = join(tmpdir(), `hx-compat-test-${process.pid}-${crypto.randomUUID()}`);
     mkdirSync(testDir, { recursive: true });
   });
 
