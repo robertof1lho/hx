@@ -1,8 +1,9 @@
 // SPEC-0013 Q11: cada tentativa roda numa cópia descartável do repo@sha.
 // `git clone` local + checkout do sha: o repo de origem (e o seu main) não é tocado.
-import { cpSync, existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { copyNodeModules } from "../operations/worktree.ts";
 import type { EvalCase, Workspaces } from "./types.ts";
 
 async function git(args: string[], cwd?: string): Promise<void> {
@@ -11,12 +12,23 @@ async function git(args: string[], cwd?: string): Promise<void> {
   if (code !== 0) throw new Error(`git ${args.join(" ")} falhou (${code}): ${err.trim()}`);
 }
 
+/**
+ * Base das salas: em DISCO (`HX_EVAL_DIR`, padrão `~/.cache/hx/eval`), não no `/tmp` —
+ * que pode ser tmpfs, onde cada cópia do `node_modules` custaria RAM. No mesmo FS do repo
+ * de origem (btrfs/xfs) a cópia por reflink é instantânea e não ocupa espaço.
+ */
+function evalBase(): string {
+  const base = process.env.HX_EVAL_DIR || join(homedir(), ".cache", "hx", "eval");
+  mkdirSync(base, { recursive: true });
+  return base;
+}
+
 export function gitWorkspaces(reposRoot: string, overlayDir: string | null): Workspaces {
   return {
     async prepare(c: EvalCase): Promise<string> {
       const src = join(reposRoot, c.repo);
       if (!existsSync(src)) throw new Error(`repo do caso ${c.id} não encontrado: ${src}`);
-      const dir = mkdtempSync(join(tmpdir(), `hx-eval-${c.id}-`));
+      const dir = mkdtempSync(join(evalBase(), `hx-eval-${c.id}-`));
       const work = join(dir, c.repo);
       await git(["clone", "--quiet", "--no-checkout", src, work]);
       await git(["checkout", "--quiet", "--detach", c.sha], work);
@@ -43,11 +55,10 @@ export function gitWorkspaces(reposRoot: string, overlayDir: string | null): Wor
           work,
         );
       }
-      // dependências não versionadas: reaproveita as do repo de origem (só leitura na prática)
-      const nm = join(src, "node_modules");
-      if (existsSync(nm) && !existsSync(join(work, "node_modules"))) {
-        symlinkSync(nm, join(work, "node_modules"), "dir");
-      }
+      // Dependências não versionadas: CÓPIA do node_modules da origem, não symlink — dentro do
+      // jail um symlink que sai da raiz não é montado (jail.ts `mountPath`) e a sala ficava
+      // sem dependências; a cópia também impede o agente de alterar o node_modules da origem.
+      await copyNodeModules(src, join(work, "node_modules"));
       return work;
     },
     async dispose(work: string): Promise<void> {

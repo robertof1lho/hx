@@ -91,7 +91,7 @@ async function snapshotWorkingTree(repoRoot: string, scratch: string): Promise<s
  * CoW (instantânea); nos demais é cópia em disco. Sem `cp` GNU ou se a cópia falhar, o
  * filho roda sem dependências instaladas — nunca com acesso ao `node_modules` do pai.
  */
-async function copyNodeModules(repoRoot: string, dest: string): Promise<void> {
+export async function copyNodeModules(repoRoot: string, dest: string): Promise<void> {
   const nm = join(repoRoot, "node_modules");
   if (!existsSync(nm) || existsSync(dest)) return;
   try {
