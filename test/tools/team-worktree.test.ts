@@ -23,7 +23,7 @@ async function projeto(): Promise<string> {
   writeFileSync(join(d, "config.toml"), '[operations]\nbackend = "local"\n');
   writeFileSync(join(d, ".gitignore"), ".ai/runs/\nnode_modules/\n");
   writeFileSync(join(d, "base.txt"), "base\n");
-  // node_modules real no pai: o worktree do filho o recebe por symlink
+  // node_modules real no pai: o worktree do filho recebe uma cópia
   mkdirSync(join(d, "node_modules"));
   await git(d, ["init", "-q"]);
   await git(d, ["config", "user.email", "t@t"]);
@@ -98,11 +98,45 @@ test("Q30.8 produção: ferramentas do filho presas ao worktree; o resultado vol
     .filter((m) => m.role === "tool")
     .map((m) => String(m.content));
   expect(toolMsgs).toHaveLength(4);
-  // `..` e o symlink do node_modules (realpath) são negados; o caminho absoluto é
-  // rebaseado na raiz do Sandbox (fica dentro do worktree), nunca no repo principal.
+  // `..` é negado; o caminho absoluto é rebaseado na raiz do Sandbox (fica dentro do
+  // worktree), nunca no repo principal. R7: o node_modules do filho é cópia própria — a
+  // escrita fica nele e não volta pelo patch.
   expect(toolMsgs[1]).toContain("fora do sandbox");
-  expect(toolMsgs[3]).toContain("fora do sandbox");
+  expect(toolMsgs[3]).toContain("gravado");
   // o worktree foi removido
   const list = (await git(dir, ["worktree", "list", "--porcelain"])).stdout;
   expect(list.split("\n").filter((l) => l.startsWith("worktree "))).toHaveLength(1);
+});
+
+test("R7.3 o shell do filho não escreve no node_modules do pai", async () => {
+  const dir = await projeto();
+  writeFileSync(join(dir, "node_modules", "dep.js"), "orig\n");
+  writeFileSync(
+    join(dir, "config.toml"),
+    '[operations]\nbackend = "local"\n[tools]\nallow_commands = ["touch", "rm", "cat"]\n',
+  );
+  writeFileSync(
+    join(dir, ".ai", "agents", "worker.md"),
+    "---\nname: worker\ndescription: shell\ntools: run_command\n---\nprompt de worker\n",
+  );
+  const llm = new ScriptLLM([
+    reply({
+      toolCalls: [
+        call("1", "run_command", { command: "touch node_modules/do-filho.txt" }),
+        call("2", "run_command", { command: "rm node_modules/dep.js" }),
+      ],
+    }),
+    reply({ content: "feito" }),
+  ]);
+  const o = await orch(dir, llm);
+  await o.registry
+    .get("spawn_team")!
+    .fn({ isolation: "worktree", assignments: JSON.stringify([{ agent: "worker", task: "t" }]) });
+  const toolMsgs = (llm.seen[1] ?? [])
+    .filter((m) => m.role === "tool")
+    .map((m) => String(m.content));
+  expect(toolMsgs).toHaveLength(2);
+  expect(toolMsgs.join("\n")).not.toContain("BLOQUEADO");
+  expect(existsSync(join(dir, "node_modules", "do-filho.txt"))).toBe(false);
+  expect(readFileSync(join(dir, "node_modules", "dep.js"), "utf8")).toBe("orig\n");
 });

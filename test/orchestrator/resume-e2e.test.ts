@@ -261,3 +261,21 @@ test("Q24-cli: hx resume de run inexistente e de run concluído sai 1 com mensag
   expect(done.code).toBe(1);
   expect(done.stderr).toContain("já concluído");
 }, 30_000);
+
+test("R7.1: resume recusa runId com travessia (`../../fora`, `..`) sem ler fora de .ai/runs", async () => {
+  const dir = projeto();
+  // state.json plantado fora de .ai/runs: se fosse lido, o erro seria "já concluído"
+  mkdirSync(join(dir, "fora"), { recursive: true });
+  writeFileSync(
+    join(dir, "fora", "state.json"),
+    JSON.stringify({ runId: "fora", phase: "DONE", data: {}, history: [] }),
+  );
+  for (const id of ["../../fora", "..", ".", "a/b", ""]) {
+    const orch = await orchWith(dir, new FakeLLM([]));
+    await expect(orch.resume(id)).rejects.toThrow(/runId inválido/);
+  }
+  const r = await cli(dir, ["resume", "../../fora"]);
+  expect(r.code).toBe(1);
+  expect(r.stderr).toContain("runId inválido");
+  expect(r.stderr).not.toContain("já concluído");
+}, 30_000);

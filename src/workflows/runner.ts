@@ -301,6 +301,18 @@ function rehydrateValidation(data: Record<string, unknown>): void {
 }
 
 /**
+ * Auditoria R7: o runId de `hx resume` vira caminho sob `.ai/runs/`; só um nome simples
+ * (sem `/`, sem `.`/`..`) é aceito, para nada fora de `.ai/runs/` ser lido.
+ */
+export function assertRunId(runId: string): void {
+  if (!/^[A-Za-z0-9._-]+$/.test(runId) || runId === "." || runId === "..") {
+    throw new Error(
+      `runId inválido: '${runId}' (use só letras, dígitos, '.', '_' e '-'; '.' e '..' não)`,
+    );
+  }
+}
+
+/**
  * Lê `state.json` de `runDir`. Recusa run concluído (`DONE` ou report `completed*`) e run
  * encerrado em `FAIL` por desfecho não retomável. Run em `FAIL` por desfecho retomável
  * (`RESUMABLE`) volta à última fase registrada no histórico. A retomada é na fronteira de

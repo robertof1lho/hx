@@ -1,8 +1,8 @@
 // paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config.ts";
 import {
   DESIGN_PATH,
@@ -57,6 +57,7 @@ import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
 import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
+  assertRunId,
   createRunState,
   loadResumeState,
   resumeHandoff,
@@ -381,8 +382,24 @@ export class Orchestrator {
    *  arquivos/tamanho, pois o bloco é remontado a cada fase). */
   private instructionsDoc(): string | null {
     const sections: { path: string; body: string }[] = [];
+    // Auditoria R7: um AGENTS.md que é symlink resolvendo para fora da raiz não entra no
+    // prompt (vira `instructions_skipped`, uma vez por arquivo/destino).
+    const realRoot = realpathSync(this.cfg.projectRoot);
     for (const path of this.cfg.instructionFiles) {
       if (!existsSync(path) || !statSync(path).isFile()) continue;
+      const real = realpathSync(path);
+      const rel = relative(realRoot, real);
+      if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+        const key = `skip:${path}:${real}`;
+        if (!this.truncationWarned.has(key)) {
+          this.truncationWarned.add(key);
+          this.log.emit("instructions_skipped", {
+            path: relative(this.cfg.projectRoot, path),
+            reason: `symlink resolve para fora da raiz do projeto (${real})`,
+          });
+        }
+        continue;
+      }
       const body = readFileSync(path, "utf8").trim();
       if (body !== "") sections.push({ path, body });
     }
@@ -634,6 +651,7 @@ export class Orchestrator {
    * Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
    */
   async resume(originRunId: string): Promise<RunSummary> {
+    assertRunId(originRunId);
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
     const meta = saved.state.data.resume as
       | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown }

@@ -5,9 +5,8 @@
 // patch, o worktree é removido e o pai aplica os patches em sequência no repo
 // principal, com `git apply --check` antes de cada um, para nunca deixar o
 // principal meio-aplicado.
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 export interface GitResult {
   code: number;
@@ -86,11 +85,51 @@ async function snapshotWorkingTree(repoRoot: string, scratch: string): Promise<s
 }
 
 /**
+ * Auditoria R7: o `node_modules` do filho é uma CÓPIA (`cp -a --reflink=auto`), não um
+ * symlink — pelo symlink, o shell do filho (`run_command`, que não passa pelo Sandbox)
+ * criava, apagava e alterava arquivos no `node_modules` do pai. Em btrfs/xfs a cópia é
+ * CoW (instantânea); nos demais é cópia em disco. Sem `cp` GNU ou se a cópia falhar, o
+ * filho roda sem dependências instaladas — nunca com acesso ao `node_modules` do pai.
+ */
+async function copyNodeModules(repoRoot: string, dest: string): Promise<void> {
+  const nm = join(repoRoot, "node_modules");
+  if (!existsSync(nm) || existsSync(dest)) return;
+  try {
+    // realpath: se o próprio node_modules do pai for symlink, copia o conteúdo, não o link
+    const p = Bun.spawn(["cp", "-a", "--reflink=auto", `${realpathSync(nm)}/.`, dest], {
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    if ((await p.exited) !== 0) rmSync(dest, { recursive: true, force: true });
+  } catch {
+    rmSync(dest, { recursive: true, force: true });
+  }
+}
+
+// Exclui a cópia do node_modules do patch. Não é `:!node_modules`: nomear literalmente um
+// caminho ignorado pelo .gitignore faz o `git add` sair 1; o colchete evita o literal.
+const NO_NODE_MODULES = ":(exclude,glob)node_module[s]/**";
+
+/**
+ * Diretório dos worktrees de filho: dentro do `.git` comum do repo, no mesmo sistema de
+ * arquivos do `node_modules` — o reflink da cópia só vale no mesmo FS, e um tmpfs em
+ * `/tmp` faria cada filho custar RAM do tamanho do `node_modules`.
+ */
+async function scratchRoot(repoRoot: string): Promise<string> {
+  const r = await git(repoRoot, ["rev-parse", "--git-common-dir"]);
+  if (r.code !== 0) throw new Error(`git rev-parse --git-common-dir falhou: ${r.stderr.trim()}`);
+  const common = r.stdout.trim();
+  const dir = join(isAbsolute(common) ? common : join(repoRoot, common), "hx-worktrees");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/**
  * Cria um worktree destacado a partir do working tree atual de `repoRoot` (o filho
- * vê o que o pai vê, inclusive sujo); `node_modules` por symlink.
+ * vê o que o pai vê, inclusive sujo); `node_modules` por cópia (`copyNodeModules`).
  */
 export async function addWorktree(repoRoot: string, label: string): Promise<ChildWorktree> {
-  const scratch = mkdtempSync(join(tmpdir(), "hx-wt-"));
+  const scratch = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
   const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
   let baseSha: string;
   try {
@@ -101,14 +140,7 @@ export async function addWorktree(repoRoot: string, label: string): Promise<Chil
     rmSync(scratch, { recursive: true, force: true });
     throw e;
   }
-  const nm = join(repoRoot, "node_modules");
-  if (existsSync(nm) && !existsSync(join(path, "node_modules"))) {
-    try {
-      symlinkSync(nm, join(path, "node_modules"), "dir");
-    } catch {
-      // sem symlink o filho ainda roda; só perde as dependências instaladas
-    }
-  }
+  await copyNodeModules(repoRoot, join(path, "node_modules"));
   let removed = false;
   return {
     path,
@@ -116,11 +148,11 @@ export async function addWorktree(repoRoot: string, label: string): Promise<Chil
     async patch() {
       // Contra a BASE gravada, não contra o HEAD: se o filho commitou, `diff HEAD`
       // seria vazio e o trabalho se perderia. intent-to-add faz os não rastreados
-      // aparecerem no diff; o symlink do node_modules fica fora.
-      const add = await git(path, ["add", "-A", "--intent-to-add", "--", ".", ":!node_modules"]);
+      // aparecerem no diff; a cópia do node_modules fica fora.
+      const add = await git(path, ["add", "-A", "--intent-to-add", "--", ".", NO_NODE_MODULES]);
       if (add.code !== 0)
         throw new Error(`git add no worktree falhou (${add.code}): ${add.stderr.trim()}`);
-      const d = await git(path, ["diff", "--binary", baseSha, "--", ".", ":!node_modules"]);
+      const d = await git(path, ["diff", "--binary", baseSha, "--", ".", NO_NODE_MODULES]);
       if (d.code !== 0) throw new Error(`git diff no worktree falhou: ${d.stderr.trim()}`);
       return d.stdout;
     },
