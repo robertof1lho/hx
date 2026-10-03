@@ -8,6 +8,7 @@ import { loadConfig } from "../../src/config.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { AgentLoop } from "../../src/kernel/loop.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
+import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
 const hasShell = Bun.which("sh") !== null && Bun.which("pgrep") !== null;
 
@@ -125,22 +126,25 @@ test.skipIf(!hasShell)(
   "Q20.1 (e2e): Ctrl+C na sessão interativa mata o processo filho da tool",
   async () => {
     const dir = projeto();
+    const dorme = sleepUnico(63); // argv único: sem colisão com outras execuções da suíte
     const fake = new FakeLLM([
-      reply({ toolCalls: [tc("1", "run_command", { command: "sleep 63" })] }),
+      reply({ toolCalls: [tc("1", "run_command", { command: dorme })] }),
       reply({ content: "parei" }),
     ]);
     const { o, events } = await orch(dir, fake);
     const { session, unsubscribe } = o.openSession();
-    setTimeout(() => session.cancel.abort(), 300);
+    const envio = session.send("durma");
+    // Ctrl+C só com o filho de pé (sem depender de um setTimeout fixo sob carga)
+    expect(await esperarProcesso(dorme)).toBe(true);
     const t0 = performance.now();
-    await session.send("durma");
+    session.cancel.abort();
+    await envio;
     unsubscribe();
     expect(performance.now() - t0).toBeLessThan(3000);
     expect(events).toContain("tool_aborted");
-    await Bun.sleep(100);
-    expect(Bun.spawnSync(["pgrep", "-f", "sleep 63"]).stdout.toString().trim()).toBe("");
+    expect(await esperarSemProcesso(dorme)).toBe(true);
   },
-  15_000,
+  20_000,
 );
 
 test("Q20.3 (e2e): delegate e spawn_team do orquestrador passam o prazo restante ao filho", async () => {
