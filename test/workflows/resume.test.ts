@@ -1,6 +1,6 @@
 // SPEC-0013 Q24: retomada por fase com handoff (hx resume <runId>).
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
@@ -8,7 +8,10 @@ import { HookRegistry } from "../../src/hooks/registry.ts";
 import { Spend } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError } from "../../src/kernel/llm.ts";
+import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
+import { ValidationReport } from "../../src/validation/gates.ts";
+import { implementWorkflow } from "../../src/workflows/implement.ts";
 import {
   createRunState,
   loadResumeState,
@@ -232,4 +235,87 @@ test("Q06.17: seedSpend na retomada preserva usd e usdSubscription (equivalente 
   seedSpend(legacy, { usd: 0.1, usdEquivalent: 0.4 });
   expect(legacy.usdSubscription).toBeCloseTo(0.4, 9);
   expect(legacy.usdEquivalent).toBeCloseTo(0.5, 9);
+});
+
+// ---------- Auditoria Q24: implementWorkflow real, desfechos retomáveis e relatório re-hidratado ----------
+
+const mainProfile: AgentProfile = {
+  name: "main",
+  description: "d",
+  model: null,
+  tools: [],
+  systemPrompt: "p",
+  maxIterations: 5,
+  runtime: "model",
+  eagerSkills: [],
+};
+
+async function implementInterrupted(reason: string) {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-impl-"));
+  const base = await baseCtx(root, "r1", []);
+  base.agent = async () => ({ ok: false, output: "", iterations: 1, reason });
+  const ctx: Ctx = { ...base, state: createRunState("r1", implementWorkflow.initial) };
+  const summary = await runWorkflow(implementWorkflow, ctx, { profiles: { main: mainProfile } });
+  return { ctx, summary };
+}
+
+for (const [agentReason, outcome] of [
+  ["interrupted", "halted_user"],
+  ["time_limit", "time_limit"],
+  ["max_iterations", "halted_no_progress"],
+] as const) {
+  test(`Q24 auditoria: IMPLEMENT encerrado em ${outcome} retoma na fase IMPLEMENT`, async () => {
+    const { ctx, summary } = await implementInterrupted(agentReason);
+    expect(summary.outcome).toBe(outcome);
+    const saved = loadResumeState(ctx.runDir);
+    expect(saved.state.phase).toBe("IMPLEMENT");
+  });
+}
+
+test("Q24 auditoria: desfecho não retomável (halted_max_corrections) recusa com o motivo", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-max-"));
+  const state = {
+    ...createRunState("r1", "IMPLEMENT"),
+    phase: "FAIL",
+    history: [{ phase: "CORRECT_CHECK", ok: false, reason: "halted_max_corrections" }],
+  };
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+  writeFileSync(join(root, "report.json"), JSON.stringify({ outcome: "halted_max_corrections" }));
+  expect(() => loadResumeState(root)).toThrow(/halted_max_corrections.*não é retomável/);
+});
+
+test("Q24 auditoria: CORRECT retomado de state.json usa o feedback do ValidationReport", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-correct-"));
+  const base = await baseCtx(root, "r1", []);
+  const state = { ...createRunState("r1", "IMPLEMENT"), phase: "CORRECT" };
+  state.data.validation = new ValidationReport([
+    { name: "testes", passed: false, exitCode: 1, output: "1 fail: soma", skipped: false },
+  ]);
+  // o checkpoint serializa o relatório como objeto simples ({results})
+  writeFileSync(join(base.runDir, "state.json"), JSON.stringify({ ...state, spend: {} }));
+  const saved = loadResumeState(base.runDir);
+
+  const calls: Call[] = [];
+  const ctx2 = await baseCtx(root, "r2", calls);
+  const phase = implementWorkflow.phases.CORRECT;
+  if (!phase) throw new Error("fase CORRECT ausente");
+  const result = await phase.run({ ...ctx2, state: saved.state });
+  expect(result.ok).toBe(true);
+  expect(calls[0]?.task).toContain("O portão 'testes' falhou (exit=1)");
+  expect(calls[0]?.task).toContain("1 fail: soma");
+});
+
+test("Q24 auditoria: exceção em IMPLEMENT (failed_exception) retoma na fase IMPLEMENT", async () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-exc-"));
+  const base = await baseCtx(root, "r1", []);
+  base.agent = async () => {
+    throw new Error("hook explodiu");
+  };
+  const ctx: Ctx = { ...base, state: createRunState("r1", implementWorkflow.initial) };
+  await expect(
+    runWorkflow(implementWorkflow, ctx, { profiles: { main: mainProfile } }),
+  ).rejects.toThrow("hook explodiu");
+  const report = JSON.parse(readFileSync(join(ctx.runDir, "report.json"), "utf8"));
+  expect(report.outcome).toBe("failed_exception");
+  expect(loadResumeState(ctx.runDir).state.phase).toBe("IMPLEMENT");
 });

@@ -5,6 +5,7 @@ import { LLMError } from "../kernel/llm.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
 import { diffBlock } from "../orchestrator/handoff.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
+import { type GateResult, ValidationReport } from "../validation/gates.ts";
 import {
   type Ctx,
   type FailureClass,
@@ -262,7 +263,23 @@ export async function runWorkflow(
 
 // ---------- SPEC-0013 Q24: retomada por fase ----------
 
-const TERMINAL = new Set(["DONE", "FAIL"]);
+/** Desfechos de run concluído: nunca retomáveis. */
+const COMPLETED = new Set(["completed", "completed_unreviewed"]);
+
+/**
+ * Auditoria Q24: desfechos que encerram o run por causa externa ao trabalho (usuário, prazo,
+ * agente sem progresso, provedor, exceção, orçamento) e por isso podem recomeçar a última fase
+ * não concluída. `halted_max_corrections` e afins esgotaram a política do próprio workflow:
+ * retomar repetiria o mesmo laço, então ficam de fora.
+ */
+const RESUMABLE = new Set([
+  "halted_user",
+  "time_limit",
+  "halted_no_progress",
+  "halted_llm_error",
+  "failed_exception",
+  "halted_budget",
+]);
 
 /** Estado salvo de um run interrompido: o `state.json` e o spend acumulado. */
 export interface ResumeState {
@@ -271,8 +288,23 @@ export interface ResumeState {
 }
 
 /**
- * Lê `state.json` de `runDir`. Recusa run concluído (fase terminal ou report
- * `completed`). A retomada é na fronteira de fase: nada do log é reexecutado (D4).
+ * Auditoria Q24: o checkpoint serializa `state.data.validation` (um `ValidationReport`) como
+ * objeto simples `{results}`, sem `feedback()`/`summary()`. Re-hidrata ao carregar, para o
+ * CORRECT retomado e o summary do Orchestrator lerem o relatório como no run de origem.
+ */
+function rehydrateValidation(data: Record<string, unknown>): void {
+  const value = data.validation;
+  if (!value || typeof value !== "object" || value instanceof ValidationReport) return;
+  const results = (value as { results?: unknown }).results;
+  if (Array.isArray(results)) data.validation = new ValidationReport(results as GateResult[]);
+  else data.validation = undefined;
+}
+
+/**
+ * Lê `state.json` de `runDir`. Recusa run concluído (`DONE` ou report `completed*`) e run
+ * encerrado em `FAIL` por desfecho não retomável. Run em `FAIL` por desfecho retomável
+ * (`RESUMABLE`) volta à última fase registrada no histórico. A retomada é na fronteira de
+ * fase: nada do log é reexecutado (D4).
  */
 export function loadResumeState(runDir: string): ResumeState {
   const path = join(runDir, "state.json");
@@ -282,14 +314,29 @@ export function loadResumeState(runDir: string): ResumeState {
     resumedFrom?: string;
   };
   const reportPath = join(runDir, "report.json");
-  const outcome = existsSync(reportPath)
+  const reported = existsSync(reportPath)
     ? (JSON.parse(readFileSync(reportPath, "utf8")) as { outcome?: unknown }).outcome
     : undefined;
-  if (TERMINAL.has(raw.phase) || outcome === "completed") {
-    throw new Error(`run ${raw.runId} já concluído (fase ${raw.phase}); resume recusado`);
+  const outcome = typeof reported === "string" ? reported : undefined;
+  if (raw.phase === "DONE" || (outcome && COMPLETED.has(outcome))) {
+    throw new Error(
+      `run ${raw.runId} já concluído (desfecho ${outcome ?? "completed"}); resume recusado`,
+    );
   }
   const { spend, resumedFrom: _origin, ...state } = raw;
-  return { state: { ...state, data: { ...(state.data ?? {}) } }, spend: spend ?? {} };
+  let phase = state.phase;
+  if (phase === "FAIL") {
+    const last = state.history?.at(-1)?.phase;
+    if (!outcome || !RESUMABLE.has(outcome) || !last) {
+      throw new Error(
+        `run ${raw.runId} encerrado em ${outcome ?? "FAIL"}, que não é retomável; resume recusado (retomáveis: ${[...RESUMABLE].join(", ")})`,
+      );
+    }
+    phase = last;
+  }
+  const data = { ...(state.data ?? {}) };
+  rehydrateValidation(data);
+  return { state: { ...state, phase, data }, spend: spend ?? {} };
 }
 
 function num(value: unknown): number {

@@ -599,7 +599,9 @@ export class Orchestrator {
   /**
    * SPEC-0013 Q24: `hx resume <runId>` — reabre o run interrompido no início da fase
    * gravada, num run novo (runId próprio), com handoff e spend somado. Recusa run
-   * concluído. Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
+   * concluído e desfecho não retomável; run em `FAIL` por desfecho retomável (`halted_user`,
+   * `time_limit`, `halted_no_progress`…) volta à última fase não concluída (`loadResumeState`).
+   * Tarefa/spec/workflow vêm de `state.data.resume` (gravado pelo run).
    */
   async resume(originRunId: string): Promise<RunSummary> {
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
