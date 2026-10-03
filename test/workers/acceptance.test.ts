@@ -184,21 +184,16 @@ test("F31: worker em backend local roda dentro de ai-jail derivado da capacidade
     network: [],
   });
   expect(ops).toBeInstanceOf(JailOperations);
-  expect((ops as JailOperations).jailArgv("true")).toEqual([
-    "ai-jail",
-    "--no-save-config",
-    "--lockdown",
-    "--no-network",
-    "--no-inherit-env",
-    "--map",
-    "/app/src",
-    "--env",
-    "CI",
-    "--",
-    "sh",
-    "-c",
-    "true",
-  ]);
+  const argv = (ops as JailOperations).jailArgv("true");
+  // sem --lockdown (ele descarta --map/--rw-map): o jail é por caminho e o resto é explícito
+  expect(argv).not.toContain("--lockdown");
+  for (const flag of ["--no-network", "--no-inherit-env", "--no-save-config", "--seccomp"]) {
+    expect(argv).toContain(flag);
+  }
+  expect(argv[argv.indexOf("--map") + 1]).toBe("/app/src");
+  expect(argv[argv.indexOf("--env") + 1]).toBe("CI");
+  expect(argv).not.toContain("--rw-map");
+  expect(argv.slice(-3)).toEqual(["sh", "-c", "true"]);
 });
 
 test("F31: todo worker do catálogo do repo obtém um jail válido", async () => {

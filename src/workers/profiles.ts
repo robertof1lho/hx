@@ -42,6 +42,11 @@ const READ_DELEGABLE: DelegableField[] = [
   "budget",
 ];
 
+// O curador da wiki: escreve só onde a política concede (docs/**), sem shell, sem rede; a única
+// ferramenta a mais é `wiki_ingest`, executada no processo do orquestrador (o worker não tem o
+// `hx` nem rede). Perfil novo: não amplia nenhum perfil existente (SPEC-0011 §4.1).
+const CURATOR_TOOLS = [...READ_TOOLS, "write_file", "edit_file", "skill_open", "wiki_ingest"];
+
 export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   reader: {
     name: "reader",
@@ -89,6 +94,22 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       maxIterations: 30,
       budget: { usd: 5 },
       delegable: [...READ_DELEGABLE, "writePaths", "allowCommands"],
+    },
+  },
+  curator: {
+    name: "curator",
+    capabilities: {
+      tools: CURATOR_TOOLS,
+      skills: ["wiki"],
+      allowCommands: [],
+      allowReadPaths: true,
+      allowWritePaths: true,
+      network: [],
+      mounts: [],
+      envAllowlist: [],
+      maxIterations: 25,
+      budget: { usd: 5 },
+      delegable: [...READ_DELEGABLE, "writePaths"],
     },
   },
   "test-runner": {

@@ -177,3 +177,70 @@ test("Q26.3 casamento ambíguo é recusado listando as ocorrências", async () =
   expect(out).toContain("linha 2");
   expect(out).toContain("linha 4");
 });
+
+// ---------- SPEC-0011 F31 / SPEC-0013 Q44: política do worker (segredos e escopo real) ----------
+function scoped(): string {
+  const d = proj();
+  mkdirSync(join(d, "docs"));
+  writeFileSync(join(d, ".env"), "TOKEN=abc\n");
+  writeFileSync(join(d, "docs", ".env"), "TOKEN=docs\n");
+  writeFileSync(join(d, "docs", ".env.example"), "TOKEN=\n");
+  writeFileSync(join(d, "docs", "server.pem"), "-----BEGIN-----\n");
+  writeFileSync(join(d, "docs", "ok.md"), "# ok\n");
+  mkdirSync(join(d, "docs", ".ssh"));
+  writeFileSync(join(d, "docs", ".ssh", "id_ed25519"), "k\n");
+  mkdirSync(join(d, ".ai", "runs", "r1"), { recursive: true });
+  writeFileSync(join(d, ".ai", "runs", "r1", "events.jsonl"), "{}\n");
+  return d;
+}
+
+test("F31.8 segredos são negados mesmo dentro de read_paths (leitura e escrita)", () => {
+  const d = scoped();
+  const sb = new Sandbox(d, {
+    readPaths: ["docs/**", "src/**", ".ai/**", "**"],
+    writePaths: ["docs/**"],
+    denySecrets: true,
+  });
+  for (const p of [".env", "docs/.env", "docs/server.pem", "docs/.ssh/id_ed25519", ".git/config"]) {
+    expect(() => sb.resolve(p)).toThrow(/segredo|credenciais|\.git/);
+  }
+  expect(() => sb.resolve(".ai/runs/r1/events.jsonl")).toThrow(/logs de run/);
+  expect(() => sb.resolve("docs/.env", "write")).toThrow(/segredo/);
+  expect(() => sb.resolve("docs/novo.key", "write")).toThrow(/segredo/);
+  // controle: modelos sem valor e arquivos comuns continuam acessíveis
+  expect(sb.resolve("docs/.env.example")).toBe(join(d, "docs", ".env.example"));
+  expect(sb.resolve("docs/ok.md")).toBe(join(d, "docs", "ok.md"));
+});
+
+test("F31.8 sem denySecrets o comportamento anterior se mantém (agente em processo)", () => {
+  const d = scoped();
+  expect(new Sandbox(d).resolve(".env")).toBe(join(d, ".env"));
+});
+
+test("F31.8 read_file do worker nega o segredo em vez de devolver o conteúdo", () => {
+  const d = scoped();
+  const sb = new Sandbox(d, { readPaths: ["docs/**"], denySecrets: true });
+  const read = fsTools(sb).find((t) => t.name === "read_file")!;
+  expect(() => read.fn({ path: "docs/.env" })).toThrow(/segredo/);
+});
+
+test("F31.9 symlink dentro do projeto para arquivo FORA do escopo efetivo é negado pelo caminho real", () => {
+  const d = scoped();
+  // docs/atalho.md → src/app.ts: o texto do caminho está em docs/**, o destino real não
+  symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
+  // docs/env-link → ../.env: destino é segredo e está fora de docs/**
+  symlinkSync(join(d, ".env"), join(d, "docs", "env-link"));
+  const sb = new Sandbox(d, { readPaths: ["docs/**"], writePaths: ["docs/**"], denySecrets: true });
+  expect(() => sb.resolve("docs/atalho.md")).toThrow(/não concedido para read/);
+  expect(() => sb.resolve("docs/atalho.md", "write")).toThrow(/não concedido para write/);
+  expect(() => sb.resolve("docs/env-link")).toThrow();
+  // symlink que fica dentro do escopo continua valendo
+  symlinkSync(join(d, "docs", "ok.md"), join(d, "docs", "ok-link.md"));
+  expect(sb.resolve("docs/ok-link.md")).toBe(join(d, "docs", "ok-link.md"));
+});
+
+test("F31.9 sem escopo declarado (agente em processo) symlink interno segue permitido", () => {
+  const d = scoped();
+  symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
+  expect(new Sandbox(d).resolve("docs/atalho.md")).toBe(join(d, "docs", "atalho.md"));
+});

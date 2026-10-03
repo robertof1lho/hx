@@ -95,7 +95,7 @@ function draftInstruction(
   const closing =
     mode.kind === "agent"
       ? "5. O status continua `proposta`. Escreva só em docs/; não altere código."
-      : "5. O status continua `proposta`. Você só consegue escrever em docs/ e não tem a CLI `hx`: o índice, o log e o lint são do harness; não os edite.";
+      : "5. O status continua `proposta`. Você só consegue escrever em docs/ e não tem a CLI `hx`: o índice, o log e o lint são do harness; não os edite. Fonte bruta entra por `wiki_ingest`, não por write_file.";
   return [
     `${head} Siga a skill \`wiki\` (fluxo de spec).`,
     "1. Investigue o código com as ferramentas de leitura e cite evidência (arquivo:linha) no Problema.",

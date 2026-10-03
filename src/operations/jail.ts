@@ -4,6 +4,7 @@ import { lookup } from "node:dns/promises";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,8 +12,10 @@ import {
   rmSync,
 } from "node:fs";
 import { type Socket, connect, createServer, isIP } from "node:net";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
+import { findSecretPaths } from "./secrets.ts";
 import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
 
 export interface JailCapabilities {
@@ -22,7 +25,25 @@ export interface JailCapabilities {
   envAllowlist: string[];
   /** Allowlist de domínio (SPEC-0013 Q38): hostnames exatos, só HTTPS (443). Vazio = sem rede. */
   network?: string[];
+  /**
+   * O shell do worker pode rodar `git`: o projeto inteiro entra SÓ-LEITURA (menos segredos e a
+   * config do repositório), pois `git diff`/`status` precisam da árvore toda — senão todo
+   * arquivo fora de `readPaths` apareceria como apagado. O escopo de leitura do shell passa a
+   * ser o projeto; `readPaths` segue valendo nas ferramentas de arquivo do worker.
+   */
+  git?: boolean;
 }
+
+/** O binário `ai-jail` está no PATH deste processo? (pré-condição de todo worker, F31). */
+export function jailAvailable(): boolean {
+  // PATH explícito: o `Bun.which` sem opções usa o PATH de quando o processo subiu, e o spawn
+  // do jail usa o `process.env.PATH` de agora.
+  return Bun.which("ai-jail", { PATH: process.env.PATH ?? "" }) !== null;
+}
+
+/** Mensagem única de "jail indisponível", com as duas saídas que o operador tem. */
+export const JAIL_UNAVAILABLE =
+  "jail indisponível (instale o ai-jail — https://github.com/akitaonrails/ai-jail — ou declare `jail = false` no worker em workers.toml (.hx/ ou .ai/), permitido só a workers sem run_command: as ferramentas de arquivo passam a rodar sem imposição de kernel, só com a política em código)";
 
 /** Gateway de rede de uma execução: diretório (mapeado no jail) e socket unix dentro dele. */
 export interface JailGateway {
@@ -118,6 +139,152 @@ export function gitMountPlan(root: string): GitMountPlan {
   }
 }
 
+// ---------------------------------------------------------------------------
+// SPEC-0011 F31 / SPEC-0013 Q44 — jail por caminho para workers.
+//
+// O `--lockdown` do ai-jail 1.21 monta o projeto inteiro SÓ-LEITURA e DESCARTA `--map` e
+// `--rw-map` (medido com `--dry-run -v`): um worker nunca escrevia nem em seus write_paths, e
+// lia tudo (`.env` incluso). Fora do lockdown o ai-jail honra `--map`/`--rw-map`/`--mask` e
+// só monta o que se pede, então o worker usa ESTE modo, com o resto do endurecimento explícito
+// (`--no-network`, `--no-inherit-env`, sem GPU/docker/display/ssh/agent-state, seccomp,
+// Landlock, rlimits, HOME neutro):
+//   - leitura: só os `readPaths` (ro) e `writePaths` (rw) existem no jail; o resto some;
+//   - escrita: só os `writePaths` (bind rw). Um `--rw-map` DENTRO de um `--map` ro é descartado
+//     pelo ai-jail ("overlaps a read-only map destination"), então o ro é fatiado em irmãos
+//     (`carve`) para nunca conter um rw. Os diretórios-pai que o bwrap sintetiza são tmpfs: uma
+//     escrita na raiz "funciona" dentro do jail e NÃO chega ao host (provado em teste);
+//   - segredos (`secrets.ts`) existentes dentro das áreas montadas são mascarados (`--mask`:
+//     o arquivo vira vazio), inclusive o `.git` e os logs de run;
+//   - o diretório de trabalho do processo é um scratch descartável (o ai-jail sempre monta o cwd
+//     em escrita) e o HOME é vazio: o `~/.ai-jail` do operador (que manda montar o próprio
+//     repositório do hx e o ~/.bun) não vale para workers.
+// ---------------------------------------------------------------------------
+
+export interface ScopedMounts {
+  /** Montagens só-leitura (`--map`), já fatiadas para não conter nenhum rw. */
+  ro: string[];
+  /** Montagens com escrita (`--rw-map`). */
+  rw: string[];
+  /** Segredos a mascarar (`--mask`). */
+  mask: string[];
+}
+
+function within(path: string, dir: string): boolean {
+  return path === dir || path.startsWith(dir + sep);
+}
+
+/** Descarta o que já está dentro de outro caminho da lista (e duplicatas). */
+function outermost(paths: string[]): string[] {
+  const unique = [...new Set(paths)];
+  return unique.filter((p) => !unique.some((o) => o !== p && within(p, o)));
+}
+
+/** Entradas de `dir` que não contêm nem são um caminho de `rw` (recursivo nos ancestrais). */
+function carve(dir: string, rw: string[], out: string[]): void {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const path = join(dir, entry);
+    if (rw.includes(path)) continue;
+    if (rw.some((w) => within(w, path))) carve(path, rw, out);
+    else out.push(path);
+  }
+}
+
+/**
+ * Caminho montável SEM sair da raiz: um symlink cujo destino real fica fora dela é descartado
+ * (um `--map` o resolveria e exporia o alvo). Inexistente passa: o ai-jail o ignora com aviso.
+ */
+function mountable(rootReal: string, path: string): boolean {
+  try {
+    if (!lstatSync(path).isSymbolicLink()) return true;
+    return within(realpathSync(path), rootReal);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Plano de montagem do worker: função de `root`, dos caminhos efetivos e do disco (listagem
+ * para fatiar e varredura de segredos). Sem acesso ao disco (raiz inexistente) devolve os
+ * caminhos pedidos, sem fatiar nem máscaras — o ai-jail ignora o que não existe.
+ */
+export function scopedMountPlan(
+  root: string,
+  caps: Pick<JailCapabilities, "readPaths" | "writePaths" | "git">,
+  git: GitMountPlan = NO_GIT,
+): ScopedMounts {
+  const rootAbs = resolve(root);
+  let rootReal = rootAbs;
+  try {
+    rootReal = realpathSync(rootAbs);
+  } catch {
+    // raiz inexistente: segue só com o texto dos caminhos
+  }
+  const keep = (p: string) => mountable(rootReal, p);
+  const rw = outermost(caps.writePaths.map((p) => mountPath(rootAbs, p))).filter(keep);
+  const wanted = caps.git ? [rootAbs] : caps.readPaths.map((p) => mountPath(rootAbs, p));
+  // ro: nada que o rw já cubra; o que contém um rw é fatiado em irmãos.
+  const ro: string[] = [];
+  for (const dir of outermost(wanted).filter(keep)) {
+    if (rw.some((w) => within(dir, w))) continue;
+    if (rw.some((w) => within(w, dir))) carve(dir, rw, ro);
+    else ro.push(dir);
+  }
+  // Os segredos se procuram só na árvore do projeto (não em objects/ do repositório principal).
+  const mask = findSecretPaths([...ro, ...rw], { keepGit: caps.git === true });
+  if (caps.git && git.linked) {
+    // o repositório principal de um worktree vinculado: tudo só-leitura, menos a config
+    for (const p of [...git.ro, ...git.rw]) if (!basename(p).startsWith("config")) ro.push(p);
+  }
+  return { ro: [...new Set(ro)], rw, mask };
+}
+
+/** Endurecimento explícito do jail do worker: o que o `--lockdown` impunha sem descartar os mounts. */
+const HARDEN_FLAGS = [
+  "--no-network",
+  "--no-inherit-env",
+  "--no-mise",
+  "--no-gpu",
+  "--no-docker",
+  "--no-display",
+  "--no-tailscale",
+  "--no-ssh",
+  "--no-browser",
+  "--no-agent-state",
+  "--private-home",
+  "--seccomp",
+  "--landlock",
+  "--rlimits",
+  // o que o `--lockdown` escondia de /sys (identificação de hardware e interfaces de rede)
+  "--mask",
+  "/sys/module",
+  "--mask",
+  "/sys/devices/virtual/dmi",
+  "--mask",
+  "/sys/class/net",
+];
+
+/** Diretório de trabalho e HOME descartáveis de uma execução do worker. */
+interface Scratch {
+  cwd: string;
+  home: string;
+  cleanup(): void;
+}
+
+function makeScratch(): Scratch {
+  const base = mkdtempSync(join(tmpdir(), "hx-jail-"));
+  const cwd = join(base, "cwd");
+  const home = join(base, "home");
+  mkdirSync(cwd);
+  mkdirSync(home);
+  return { cwd, home, cleanup: () => rmSync(base, { recursive: true, force: true }) };
+}
+
 export class JailOperations implements Operations {
   readonly root: string;
   private readonly timeoutS: number;
@@ -163,9 +330,8 @@ export class JailOperations implements Operations {
     const args = ["ai-jail", "--no-save-config"];
     const git = this.gitPlan();
     if (this.capabilities) {
-      args.push("--lockdown", "--no-network", "--no-inherit-env");
-      // Lockdown ignora --map/--rw-map: `--worktree` é o único caminho, e monta só-leitura.
-      if (git.linked) args.push("--worktree");
+      // Jail por caminho (ver `scopedMountPlan`): o lockdown do ai-jail descarta --map/--rw-map.
+      args.push(...HARDEN_FLAGS);
       if (gateway) {
         assertSafeGatewayPath(gateway.dir);
         assertSafeGatewayPath(gateway.sock);
@@ -175,11 +341,11 @@ export class JailOperations implements Operations {
         const proxy = shQuote(`socks5h://localhost${gateway.sock}`);
         command = `export ALL_PROXY=${proxy} all_proxy=${proxy}; ${command}`;
       }
-      for (const path of this.capabilities.readPaths)
-        args.push("--map", mountPath(this.root, path));
-      for (const path of this.capabilities.writePaths)
-        args.push("--rw-map", mountPath(this.root, path));
+      const plan = scopedMountPlan(this.root, this.capabilities, git);
+      for (const path of plan.ro) args.push("--map", path);
+      for (const path of plan.rw) args.push("--rw-map", path);
       for (const mount of this.capabilities.mounts) args.push("--map", mount);
+      for (const path of plan.mask) args.push("--mask", path);
       for (const name of this.capabilities.envAllowlist) args.push("--env", name);
     } else {
       for (const path of git.ro) args.push("--map", path);
@@ -196,19 +362,61 @@ export class JailOperations implements Operations {
 
   // O comando exato que `run()` roda dentro do jail.
   runJailedCmd(command: string): string {
+    // Worker sem nenhum read/write path: a raiz nem existe no jail (só se monta o que se pede).
+    // O comando segue no scratch em vez de morrer num `cd` — ele só enxerga o que foi concedido.
+    if (this.capabilities) return `cd ${shQuote(this.root)} 2>/dev/null; ${command}`;
     return `cd ${shQuote(this.root)} && ${command}`;
   }
 
   // Ambiente do processo `ai-jail`. Com capacidades de worker, o pai só repassa
   // PATH/HOME (para localizar e configurar o próprio ai-jail) e a allowlist —
   // defesa em profundidade além de `--no-inherit-env` (SPEC-0011 F31).
-  spawnEnv(): Record<string, string | undefined> {
+  // `home`: HOME neutro do worker (o ai-jail lê `~/.ai-jail` do HOME e montaria o que o operador
+  // configurou para si — o repositório do hx e o ~/.bun).
+  spawnEnv(home?: string): Record<string, string | undefined> {
     if (!this.capabilities) return process.env;
     const env: Record<string, string | undefined> = {};
     for (const name of ["PATH", "HOME", ...this.capabilities.envAllowlist]) {
       if (process.env[name] !== undefined) env[name] = process.env[name];
     }
+    if (home !== undefined) env.HOME = home;
     return env;
+  }
+
+  /**
+   * Diretórios `dir/**` de escrita precisam existir no host para virar bind rw; um que falta
+   * seria sintetizado como tmpfs pelo bwrap e a escrita "funcionaria" sem chegar ao disco.
+   * Só cria se o ancestral existente mais próximo está dentro da raiz real (sem symlink para fora).
+   */
+  private ensureWriteDirs(): void {
+    if (!this.capabilities) return;
+    let rootReal: string;
+    try {
+      rootReal = realpathSync(this.root);
+    } catch {
+      return;
+    }
+    for (const pattern of this.capabilities.writePaths) {
+      if (!pattern.endsWith("/**")) continue;
+      const dir = mountPath(this.root, pattern);
+      let probe = dir;
+      while (!existsSync(probe) && dirname(probe) !== probe) probe = dirname(probe);
+      try {
+        if (within(realpathSync(probe), rootReal)) mkdirSync(dir, { recursive: true });
+      } catch {
+        // sem permissão ou caminho estranho: o ai-jail ignora a montagem ausente
+      }
+    }
+  }
+
+  /** cwd, ambiente e limpeza de UMA execução: scratch descartável no modo worker. */
+  private launch(): { cwd: string; env: Record<string, string | undefined>; cleanup(): void } {
+    if (!this.capabilities) {
+      return { cwd: this.spawnCwd(), env: this.spawnEnv(), cleanup: () => undefined };
+    }
+    this.ensureWriteDirs();
+    const scratch = makeScratch();
+    return { cwd: scratch.cwd, env: this.spawnEnv(scratch.home), cleanup: scratch.cleanup };
   }
 
   // O comando exato que `writeText()` roda dentro do jail.
@@ -218,7 +426,20 @@ export class JailOperations implements Operations {
   }
 
   protected jailSync(command: string, input?: string): RunResult {
-    const argv = this.jailArgv(command);
+    const launch = this.launch();
+    let argv: string[];
+    try {
+      argv = this.jailArgv(command);
+    } catch (e) {
+      launch.cleanup();
+      // plano de montagem recusado (ex.: varredura de segredos estourou): falha fechado, com o motivo
+      return {
+        exitCode: -1,
+        stdout: "",
+        stderr: e instanceof Error ? e.message : String(e),
+        timedOut: false,
+      };
+    }
     try {
       const p = Bun.spawnSync(argv, {
         stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
@@ -226,8 +447,8 @@ export class JailOperations implements Operations {
         stderr: "pipe",
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
-        env: this.spawnEnv(),
-        cwd: this.spawnCwd(),
+        env: launch.env,
+        cwd: launch.cwd,
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -250,6 +471,8 @@ export class JailOperations implements Operations {
         stderr: `ai-jail não encontrado no PATH local: ${String(e)}`,
         timedOut: false,
       };
+    } finally {
+      launch.cleanup();
     }
   }
 
@@ -281,7 +504,7 @@ export class JailOperations implements Operations {
     if (signal?.aborted) return abortedResult();
     const hosts = this.capabilities?.network ?? [];
     if (hosts.length === 0) {
-      return this.spawnJailed(this.jailArgv(this.runJailedCmd(command)), timeoutS, signal);
+      return this.spawnJailed(() => this.jailArgv(this.runJailedCmd(command)), timeoutS, signal);
     }
     // Rede por allowlist (Q38): um gateway por execução, vivo só enquanto o jail roda.
     // Só `run()` recebe rede: as operações síncronas (`jailSync`) bloqueariam o event
@@ -289,17 +512,20 @@ export class JailOperations implements Operations {
     let dir: string | undefined;
     let gateway: NetGateway | undefined;
     try {
-      const runs = join(resolve(this.root), ".ai", "runs");
-      mkdirSync(runs, { recursive: true });
-      dir = mkdtempSync(join(runs, ".net-"));
+      // Fora do projeto: o diretório do socket não pode cair numa área mascarada nem sujar a árvore.
+      dir = mkdtempSync(join(tmpdir(), "hx-net-"));
       gateway = await startNetGateway({
         path: join(dir, "s"),
         hosts,
         onDenied: this.net?.onDenied,
         deps: this.net?.deps,
       });
-      const argv = this.jailArgv(this.runJailedCmd(command), { dir, sock: gateway.path });
-      return await this.spawnJailed(argv, timeoutS, signal);
+      const gw = { dir, sock: gateway.path };
+      return await this.spawnJailed(
+        () => this.jailArgv(this.runJailedCmd(command), gw),
+        timeoutS,
+        signal,
+      );
     } catch (e) {
       return {
         exitCode: -1,
@@ -314,18 +540,23 @@ export class JailOperations implements Operations {
   }
 
   private async spawnJailed(
-    argv: string[],
+    argv: () => string[],
     timeoutS: number,
     signal?: AbortSignal,
   ): Promise<RunResult> {
-    const proc = Bun.spawn(argv, {
-      stdout: "pipe",
-      stderr: "pipe",
-      env: this.spawnEnv(),
-      cwd: this.spawnCwd(),
-      detached: true,
-    });
-    return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
+    const launch = this.launch();
+    try {
+      const proc = Bun.spawn(argv(), {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: launch.env,
+        cwd: launch.cwd,
+        detached: true,
+      });
+      return await awaitProc(proc, timeoutS, () => killGroup(proc), signal);
+    } finally {
+      launch.cleanup();
+    }
   }
 }
 

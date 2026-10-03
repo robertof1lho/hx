@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { JailOperations, gitMountPlan } from "../../src/operations/jail.ts";
 
 const hasJail = Bun.which("ai-jail") !== null;
-const caps = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [] };
+// Worker com `git` no shell: o projeto entra inteiro só-leitura (ver `scopedMountPlan`).
+const caps = { readPaths: [], writePaths: [], mounts: [], envAllowlist: [], git: true };
 
 interface Fixture {
   base: string;
@@ -84,7 +85,7 @@ test("Q31.6 gitMountPlan: repositório comum, fora de git e raiz inexistente →
   }
 });
 
-test("Q31.7 jailArgv: orquestrador mapeia o plano do git; worker (lockdown) usa --worktree do ai-jail", () => {
+test("Q31.7 jailArgv: orquestrador mapeia o plano do git (rw só no que add/commit gravam); worker mapeia tudo só-leitura, sem a config", () => {
   const fx = makeWorktree();
   try {
     const common = join(fx.main, ".git");
@@ -97,9 +98,14 @@ test("Q31.7 jailArgv: orquestrador mapeia o plano do git; worker (lockdown) usa 
     expect(orch).not.toContain(common); // nunca o .git inteiro, nem rw nem ro
 
     const worker = new JailOperations(fx.wt).forWorker(caps).jailArgv("true");
-    expect(worker).toContain("--worktree");
-    expect(worker).toContain("--lockdown");
-    expect(worker.some((a) => a.startsWith(common))).toBe(false); // sem maps do git: só leitura
+    // sem --lockdown (descarta --map): o worker usa o jail por caminho e o git do worktree
+    // entra todo só-leitura — nenhum rw — e sem a config do repositório principal
+    expect(worker).not.toContain("--lockdown");
+    expect(worker).not.toContain("--worktree");
+    expect(worker).not.toContain("--rw-map");
+    expect(worker[worker.indexOf(join(common, "objects")) - 1]).toBe("--map");
+    expect(worker).not.toContain(join(common, "config"));
+    expect(worker).toContain(join(common, "worktrees", "wt"));
   } finally {
     fx.cleanup();
   }
@@ -156,7 +162,7 @@ test.skipIf(!hasJail)(
 );
 
 test.skipIf(!hasJail)(
-  "Q31.9 ai-jail real (--lockdown do worker): status e diff funcionam no worktree; add e commit falham fechado",
+  "Q31.9 ai-jail real (jail por caminho do worker): status e diff funcionam no worktree; add e commit falham fechado",
   async () => {
     const fx = makeWorktree();
     try {

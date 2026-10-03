@@ -18,6 +18,7 @@ interface RawWorkerPolicy {
   max_iterations?: number;
   max_retries?: number;
   budget?: Record<string, number>;
+  jail?: boolean;
 }
 
 interface RawWorkersConfig {
@@ -42,6 +43,12 @@ export interface WorkerPolicy {
   maxIterations: number;
   maxRetries: number;
   budget: Record<string, number>;
+  /**
+   * `false`: o worker roda sem ai-jail (só as ferramentas de arquivo no processo do hx, com a
+   * política em código, sem imposição de kernel). Só vale sem `run_command`. Ausente = jail
+   * obrigatório (F31): sem o binário o worker falha com "jail indisponível".
+   */
+  jail?: boolean;
 }
 
 function assertSubset(name: string, values: string[], allowed: string[]): void {
@@ -101,6 +108,12 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     }
   }
 
+  if (raw.jail !== undefined && typeof raw.jail !== "boolean") {
+    throw new Error(`jail deve ser booleano: ${String(raw.jail)}`);
+  }
+  if (raw.jail === false && tools.includes("run_command")) {
+    throw new Error("jail = false não é permitido a worker com run_command (o shell exige o jail)");
+  }
   if (raw.agent !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(raw.agent)) {
     throw new Error(`agent inválido (nome de perfil esperado): ${raw.agent}`);
   }
@@ -120,6 +133,7 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     maxIterations,
     maxRetries,
     budget: raw.budget ?? {},
+    ...(raw.jail !== undefined ? { jail: raw.jail } : {}),
   };
 }
 

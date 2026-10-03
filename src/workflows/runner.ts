@@ -63,8 +63,14 @@ export function validateInput(
   validateValue(input, schema, "input");
 }
 
-/** Erro de ambiente (binário/arquivo ausente, permissão) → `env`; o resto → `agent`. */
+/**
+ * Classe de uma exceção. Um erro que traz a própria `failureClass` válida (ex.: `WorkerSetupError`:
+ * jail indisponível = `env`, política inválida = `config`) a mantém; erro de ambiente
+ * (binário/arquivo ausente, permissão) → `env`; o resto → `agent`.
+ */
 function exceptionClass(error: unknown): FailureClass {
+  const own = (error as { failureClass?: unknown } | null)?.failureClass;
+  if (own === "env" || own === "config") return own;
   const code = (error as { code?: unknown } | null)?.code;
   return code === "ENOENT" || code === "EACCES" ? "env" : "agent";
 }
@@ -161,10 +167,13 @@ export async function runWorkflow(
     return summary;
   };
 
-  // SPEC-0013 Q24: na retomada, a 1ª chamada de agente recebe o handoff somado ao
-  // contexto que ela receberia (o `extraContext` explícito ou `state.data.context`).
+  // SPEC-0013 Q24: na retomada, a 1ª chamada de agente OU de worker recebe o handoff, uma vez só.
+  // Agente: somado ao contexto que ele receberia (o `extraContext` explícito ou
+  // `state.data.context`). Worker (ex.: o curador do `spec`): `ctx.worker` não tem canal de
+  // contexto, então o handoff abre a tarefa dele.
   let pendingHandoff = options.resumeHandoff;
   const baseAgent = ctx.agent;
+  const baseWorker = ctx.worker;
   if (pendingHandoff) {
     ctx = {
       ...ctx,
@@ -177,6 +186,12 @@ export async function runWorkflow(
           .filter(Boolean)
           .join("\n\n");
         return baseAgent(profile, task, { ...opts, extraContext });
+      },
+      worker: (name, task, opts) => {
+        const handoff = pendingHandoff;
+        if (!handoff) return baseWorker(name, task, opts);
+        pendingHandoff = undefined;
+        return baseWorker(name, `${handoff}\n\n---\n\n${task}`, opts);
       },
     };
   }

@@ -1,6 +1,13 @@
 // SPEC-0013 Q44: o curador da wiki como worker sob jail (write_paths = docs/**).
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
@@ -13,6 +20,7 @@ import type { ToolRegistry } from "../../src/tools/registry.ts";
 import { resolveWorkerCapabilities } from "../../src/workers/capabilities.ts";
 import { loadWorkerPolicies, workerDeclared } from "../../src/workers/config.ts";
 import { runWorker, workerOperations } from "../../src/workers/runner.ts";
+import { WorkerFileOps } from "../../src/workers/scoped-fs.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 
@@ -39,7 +47,7 @@ function project(workers: string) {
 
 const CURATOR_POLICY = `
 [workers.wiki-curator]
-base = "code-writer"
+base = "curator"
 agent = "curator"
 read_paths = ["docs/**", "src/**"]
 write_paths = ["docs/**"]
@@ -53,7 +61,7 @@ test("Q44.1 catálogo do repo: wiki-curator escreve só em docs/, sem rede, sem 
   expect(policy).toBeDefined();
   if (!policy) return;
   const cap = resolveWorkerCapabilities(policy);
-  expect(cap.profile).toBe("code-writer");
+  expect(cap.profile).toBe("curator");
   expect(cap.writePaths).toEqual(["docs/**"]);
   expect(cap.network).toEqual([]);
   expect(cap.mounts).toEqual([]);
@@ -187,85 +195,145 @@ test("Q44.5 workerDeclared: só há worker quando a política o declara e o habi
 });
 
 // ---------- ai-jail real ----------
-const aiJail =
-  Bun.which("ai-jail") ?? Bun.which(join(process.env.HOME ?? "", ".local/bin/ai-jail"));
+const aiJail = Bun.which("ai-jail");
 
-// O ai-jail 1.21 em `--lockdown` monta o projeto inteiro só-leitura e ignora `--rw-map`
-// (verificado com `--dry-run`); enquanto for assim, nenhum worker consegue escrever, nem em
-// docs/. A sonda diz se o jail desta máquina já honra o `--rw-map` do worker.
-function jailHonorsRwMap(): boolean {
-  if (!aiJail) return false;
-  const root = mkdtempSync(join(tmpdir(), "hx-q44-probe-"));
+const curatorCaps = {
+  readPaths: ["src/**", "docs/**"],
+  writePaths: ["docs/**"],
+  mounts: [],
+  envAllowlist: [],
+  network: [],
+};
+
+function jailFixture() {
+  const root = mkdtempSync(join(tmpdir(), "hx-q44-jail-"));
   mkdirSync(join(root, "docs"));
-  const caps = {
-    readPaths: [],
-    writePaths: ["docs/**"],
-    mounts: [],
-    envAllowlist: [],
-    network: [],
-  };
-  const ops = workerOperations(new LocalOperations(root), caps);
-  const PATH = `${process.env.PATH ?? ""}:${join(process.env.HOME ?? "", ".local/bin")}`;
-  const p = Bun.spawnSync((ops as JailOperations).jailArgv("echo ok > docs/probe.txt"), {
-    cwd: root,
-    env: { ...process.env, PATH },
-    stdout: "ignore",
-    stderr: "ignore",
-  });
-  return p.exitCode === 0 && existsSync(join(root, "docs", "probe.txt"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "a.ts"), "export {};\n");
+  writeFileSync(join(root, ".env"), "TOKEN=raiz\n");
+  return root;
 }
 
 test.skipIf(!aiJail)(
-  "Q44.6 ai-jail real: o jail nega escrita em src/ e na raiz (não só as ferramentas)",
-  () => {
-    const root = mkdtempSync(join(tmpdir(), "hx-q44-jail-"));
-    mkdirSync(join(root, "docs"));
-    mkdirSync(join(root, "src"));
-    const caps = {
-      readPaths: ["src/**", "docs/**"],
-      writePaths: ["docs/**"],
-      mounts: [],
-      envAllowlist: [],
-      network: [],
-    };
-    const ops = workerOperations(new LocalOperations(root), caps) as JailOperations;
-    const PATH = `${process.env.PATH ?? ""}:${join(process.env.HOME ?? "", ".local/bin")}`;
-    const sh = (cmd: string) =>
-      Bun.spawnSync(ops.jailArgv(cmd), {
-        cwd: root,
-        env: { ...process.env, PATH },
-        stdout: "pipe",
-        stderr: "pipe",
-      }).exitCode;
-    writeFileSync(join(root, "src", "a.ts"), "export {};\n");
-    expect(sh("cat src/a.ts")).toBe(0); // controle: o jail sobe e lê; a negação abaixo é dele
-    expect(sh("echo x > src/oops.ts")).not.toBe(0);
+  "Q44.6 ai-jail real: o jail nega escrita em src/ e na raiz (efeito no disco, não só as ferramentas)",
+  async () => {
+    const root = jailFixture();
+    const ops = workerOperations(new LocalOperations(root), curatorCaps) as JailOperations;
+    expect((await ops.run("cat src/a.ts", 30)).exitCode).toBe(0); // controle: o jail sobe e lê
+    expect((await ops.run("echo x > src/oops.ts", 30)).exitCode).not.toBe(0);
     expect(existsSync(join(root, "src", "oops.ts"))).toBe(false);
-    expect(sh("echo x > oops-na-raiz.txt")).not.toBe(0);
+    // a raiz do jail é sintética (tmpfs): nada do que se escreve ali chega ao host
+    await ops.run("echo x > oops-na-raiz.txt", 30);
     expect(existsSync(join(root, "oops-na-raiz.txt"))).toBe(false);
   },
   30_000,
 );
 
-test.skipIf(!aiJail || !jailHonorsRwMap())(
-  "Q44.7 ai-jail real: o curador escreve em docs/ e NÃO escreve em src/",
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), "hx-q44-jail-rw-"));
-    mkdirSync(join(root, "docs"));
-    mkdirSync(join(root, "src"));
-    writeFileSync(join(root, ".placeholder"), "");
-    const caps = {
-      readPaths: ["src/**", "docs/**"],
-      writePaths: ["docs/**"],
-      mounts: [],
-      envAllowlist: [],
-      network: [],
-    };
-    const ops = workerOperations(new LocalOperations(root), caps);
+test.skipIf(!aiJail)(
+  "Q44.7 ai-jail real: o curador escreve em docs/ e NÃO escreve em src/ (sem skip: o jail por caminho honra o rw-map)",
+  () => {
+    const root = jailFixture();
+    const ops = workerOperations(new LocalOperations(root), curatorCaps);
     ops.writeText(join(root, "docs", "nova.md"), "# nova\n");
     expect(readFileSync(join(root, "docs", "nova.md"), "utf8")).toBe("# nova\n");
     expect(() => ops.writeText(join(root, "src", "oops.ts"), "x\n")).toThrow();
     expect(existsSync(join(root, "src", "oops.ts"))).toBe(false);
+  },
+  30_000,
+);
+
+test.skipIf(!aiJail)(
+  "Q44.13 ai-jail real, ponta a ponta: o worker wiki-curator grava em docs/ pelo jail e é negado em src/, raiz, .env e symlink para fora",
+  async () => {
+    const { root, log } = project(CURATOR_POLICY);
+    writeFileSync(join(root, "src", "a.ts"), "export {};\n");
+    writeFileSync(join(root, ".env"), "TOKEN=raiz\n");
+    writeFileSync(join(root, "docs", ".env"), "TOKEN=docs\n");
+    const fora = mkdtempSync(join(tmpdir(), "hx-q44-fora-"));
+    writeFileSync(join(fora, "alvo.txt"), "fora-do-projeto\n");
+    symlinkSync(fora, join(root, "docs", "dir-fora"));
+    symlinkSync(join(fora, "alvo.txt"), join(root, "docs", "link.txt"));
+    symlinkSync(join(root, "src", "a.ts"), join(root, "docs", "atalho-src.ts"));
+    const out: Record<string, string> = {};
+    await runWorker(
+      "wiki-curator",
+      { task: "x" },
+      {
+        root,
+        ops: new LocalOperations(root),
+        log,
+        profiles: { main: baseProfile, curator: { ...baseProfile, systemPrompt: "curador" } },
+        skills: {},
+        skillsTools: [],
+        // SEM `sandboxFor`: o jail de verdade
+        extraContext: "",
+        runnerFor: () => ({
+          run: async (_p: AgentProfile, registry: ToolRegistry) => {
+            const call = (n: string, a: Record<string, unknown>) => registry.call(n, a);
+            out.write = await call("write_file", { path: "docs/SPEC-9.md", content: "# spec\n" });
+            out.sub = await call("write_file", { path: "docs/novo/dir/p.md", content: "# p\n" });
+            out.edit = await call("edit_file", {
+              path: "docs/SPEC-9.md",
+              old: "spec",
+              new: "SPEC",
+            });
+            out.src = await call("write_file", { path: "src/oops.ts", content: "x\n" });
+            out.root = await call("write_file", { path: "oops-na-raiz.txt", content: "x\n" });
+            out.envWrite = await call("write_file", { path: "docs/.env", content: "X=1\n" });
+            out.envRead = await call("read_file", { path: ".env" });
+            out.envReadDocs = await call("read_file", { path: "docs/.env" });
+            out.symWrite = await call("write_file", {
+              path: "docs/dir-fora/pwned.txt",
+              content: "x\n",
+            });
+            out.symRead = await call("read_file", { path: "docs/link.txt" });
+            out.symSrc = await call("write_file", { path: "docs/atalho-src.ts", content: "x\n" });
+            out.listing = await call("list_dir", { path: "docs" });
+            return { ok: true, output: "", iterations: 1, reason: "completed" };
+          },
+        }),
+      },
+    );
+    // gravou de verdade no disco, via jail, inclusive em subdiretório novo
+    expect(readFileSync(join(root, "docs", "SPEC-9.md"), "utf8")).toBe("# SPEC\n");
+    expect(readFileSync(join(root, "docs", "novo", "dir", "p.md"), "utf8")).toBe("# p\n");
+    expect(out.write).toMatch(/^ok:/);
+    expect(out.edit).toMatch(/editado/);
+    // negações, na política (mensagem clara) e no disco
+    expect(out.src).toMatch(/não concedido para write/);
+    expect(out.root).toMatch(/não concedido para write/);
+    expect(out.envWrite).toMatch(/segredo/);
+    expect(out.envRead).toMatch(/não concedido para read|segredo/);
+    expect(out.envReadDocs).toMatch(/segredo/);
+    expect(out.envReadDocs).not.toContain("TOKEN=docs");
+    expect(out.symWrite).toMatch(/fora do sandbox/);
+    expect(out.symRead).toMatch(/fora do sandbox/);
+    expect(out.symSrc).toMatch(/não concedido para write/); // symlink para src/: fora do write_paths
+    expect(existsSync(join(root, "src", "oops.ts"))).toBe(false);
+    expect(existsSync(join(root, "oops-na-raiz.txt"))).toBe(false);
+    expect(existsSync(join(fora, "pwned.txt"))).toBe(false);
+    expect(readFileSync(join(root, "src", "a.ts"), "utf8")).toBe("export {};\n");
+    expect(readFileSync(join(root, "docs", ".env"), "utf8")).toBe("TOKEN=docs\n");
+    // o segredo nem aparece na listagem
+    expect(out.listing).not.toContain(".env");
+  },
+  60_000,
+);
+
+test.skipIf(!aiJail)(
+  "Q44.13 ai-jail real: se a escrita não persiste (write_path ausente no jail) a ferramenta devolve erro, não 'ok'",
+  () => {
+    const root = mkdtempSync(join(tmpdir(), "hx-q44-jail-persist-"));
+    mkdirSync(join(root, "docs"));
+    // a política em código liberaria `solto.md` (arquivo avulso como write_path), mas esse
+    // arquivo não existe no host: o jail não tem onde montá-lo e a escrita ficaria só em tmpfs
+    const caps = { ...curatorCaps, writePaths: ["docs/**", "solto.md"] };
+    const jail = workerOperations(new LocalOperations(root), caps);
+    const fileOps = new WorkerFileOps(new LocalOperations(root), jail);
+    expect(() => fileOps.writeText(join(root, "solto.md"), "x\n")).toThrow(/não chegou ao disco/);
+    expect(existsSync(join(root, "solto.md"))).toBe(false);
+    fileOps.writeText(join(root, "docs", "ok.md"), "ok\n"); // controle
+    expect(readFileSync(join(root, "docs", "ok.md"), "utf8")).toBe("ok\n");
   },
   30_000,
 );

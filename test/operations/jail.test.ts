@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import {
   type Server,
   type Socket,
@@ -13,6 +13,7 @@ import {
   type NetworkDenial,
   isPublicAddress,
   parseNetworkAllowlist,
+  scopedMountPlan,
   startNetGateway,
 } from "../../src/operations/jail.ts";
 import type { RunResult } from "../../src/operations/local.ts";
@@ -69,31 +70,70 @@ test("JailOperations limita o jail aos mounts e ambiente efetivos do worker", ()
     mounts: ["/opt/toolchain"],
     envAllowlist: ["CI", "API_BASE"],
   });
-  expect(ops.jailArgv("bun test")).toEqual([
-    "ai-jail",
-    "--no-save-config",
-    "--lockdown",
-    "--no-network",
-    "--no-inherit-env",
-    "--map",
-    "/app/src",
-    "--map",
-    "/app/docs",
-    "--rw-map",
-    "/app/src",
-    "--rw-map",
-    "/app/test/unit",
-    "--map",
-    "/opt/toolchain",
-    "--env",
-    "CI",
-    "--env",
-    "API_BASE",
-    "--",
-    "sh",
-    "-c",
-    "bun test",
-  ]);
+  const argv = ops.jailArgv("bun test");
+  // F31.10: sem `--lockdown` (ele descarta --map/--rw-map); o endurecimento é explícito.
+  expect(argv).not.toContain("--lockdown");
+  for (const flag of ["--no-save-config", "--no-network", "--no-inherit-env", "--seccomp"]) {
+    expect(argv).toContain(flag);
+  }
+  const pairs = (flag: string): string[] =>
+    argv.flatMap((a, i) => (a === flag ? [argv[i + 1] ?? ""] : []));
+  // src/** é lido e escrito: só rw (um --map ro por cima faria o ai-jail descartar o rw)
+  expect(pairs("--rw-map")).toEqual(["/app/src", "/app/test/unit"]);
+  expect(pairs("--map")).toEqual(["/app/docs", "/opt/toolchain"]);
+  expect(pairs("--env")).toEqual(["CI", "API_BASE"]);
+  expect(argv.slice(-3)).toEqual(["sh", "-c", "bun test"]);
+});
+
+test("F31.10 scopedMountPlan: ro que contém um rw é fatiado em irmãos; rw dentro de rw some; ro dentro de rw some", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-plan-"));
+  for (const d of ["src/gen/deep", "src/lib", "docs", "test"])
+    mkdirSync(join(root, d), { recursive: true });
+  writeFileSync(join(root, "src", "index.ts"), "");
+  writeFileSync(join(root, "README.md"), "");
+  const plan = scopedMountPlan(root, {
+    readPaths: ["src/**", "docs/**", "README.md"],
+    writePaths: ["src/gen/**", "test/**", "test/sub/**"],
+  });
+  expect(plan.rw).toEqual([join(root, "src/gen"), join(root, "test")]);
+  expect(plan.ro.sort()).toEqual(
+    [
+      join(root, "src/index.ts"),
+      join(root, "src/lib"),
+      join(root, "docs"),
+      join(root, "README.md"),
+    ].sort(),
+  );
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("F31.10 scopedMountPlan: symlink de leaf apontando para fora da raiz não é montado", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-plan-"));
+  const fora = mkdtempSync(join(tmpdir(), "hx-plan-fora-"));
+  mkdirSync(join(root, "src"));
+  symlinkSync(fora, join(root, "docs"));
+  const plan = scopedMountPlan(root, { readPaths: ["src/**", "docs/**"], writePaths: [] });
+  expect(plan.ro).toEqual([join(root, "src")]);
+  rmSync(root, { recursive: true, force: true });
+  rmSync(fora, { recursive: true, force: true });
+});
+
+test("F31.10 scopedMountPlan: segredos dentro das áreas montadas viram máscaras; .git inteiro sem `git`", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-plan-"));
+  mkdirSync(join(root, "docs", ".ssh"), { recursive: true });
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(root, ".git", "config"), "[remote]\n");
+  writeFileSync(join(root, "docs", ".env"), "T=1");
+  writeFileSync(join(root, "docs", ".env.example"), "T=");
+  writeFileSync(join(root, "docs", "ok.md"), "ok");
+  const plain = scopedMountPlan(root, { readPaths: ["docs/**"], writePaths: [] });
+  expect(plain.mask.sort()).toEqual([join(root, "docs/.env"), join(root, "docs/.ssh")].sort());
+  // com `git`: o projeto inteiro é ro, o .git fica visível mas SEM a config
+  const withGit = scopedMountPlan(root, { readPaths: [], writePaths: [], git: true });
+  expect(withGit.ro).toContain(root);
+  expect(withGit.mask).toContain(join(root, ".git", "config"));
+  expect(withGit.mask).not.toContain(join(root, ".git"));
+  rmSync(root, { recursive: true, force: true });
 });
 
 test("JailOperations propaga falha nas operações que exigem sucesso", () => {
@@ -386,15 +426,12 @@ test("Q38.1: jailArgv com rede mapeia o socket e exporta o proxy, mantendo lockd
     network: ["registry.npmjs.org"],
   });
   const gw = { dir: "/app/.ai/runs/.net-abc123", sock: "/app/.ai/runs/.net-abc123/s" };
-  expect(ops.jailArgv("curl x", gw)).toEqual([
-    "ai-jail",
-    "--no-save-config",
-    "--lockdown",
-    "--no-network",
-    "--no-inherit-env",
-    "--map",
-    "/app/.ai/runs/.net-abc123",
-    "--",
+  const argv = ops.jailArgv("curl x", gw);
+  expect(argv).not.toContain("--lockdown");
+  expect(argv).toContain("--no-network");
+  expect(argv).toContain("--no-inherit-env");
+  expect(argv[argv.indexOf("--map") + 1]).toBe("/app/.ai/runs/.net-abc123");
+  expect(argv.slice(-3)).toEqual([
     "sh",
     "-c",
     "export ALL_PROXY='socks5h://localhost/app/.ai/runs/.net-abc123/s' all_proxy='socks5h://localhost/app/.ai/runs/.net-abc123/s'; curl x",
@@ -416,6 +453,7 @@ test.skipIf(!Bun.which("ai-jail") || !Bun.which("curl"))(
       fetch: () => new Response("npm-ok"),
     });
     const denials: NetworkDenial[] = [];
+    const netBefore = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith("hx-net-")));
     const ops = new JailOperations(root, 30).forWorker(
       {
         readPaths: ["src/**"],
@@ -450,8 +488,12 @@ test.skipIf(!Bun.which("ai-jail") || !Bun.which("curl"))(
       expect(direct.exitCode).not.toBe(0);
       expect(direct.stdout).toBe("");
 
-      // O diretório do socket não vaza entre execuções.
-      expect(readdirSync(join(root, ".ai", "runs"))).toEqual([]);
+      // O diretório do socket não vaza entre execuções (fica fora do projeto, em tmpdir).
+      const leaked = readdirSync(tmpdir()).filter(
+        (n) => n.startsWith("hx-net-") && !netBefore.has(n),
+      );
+      expect(leaked).toEqual([]);
+      expect(readdirSync(root)).not.toContain(".ai");
     } finally {
       upstream.stop(true);
       rmSync(root, { recursive: true, force: true });
