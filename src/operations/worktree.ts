@@ -1,8 +1,10 @@
 // Q30 (SPEC-0013): isolamento por worktree git para filhos de `spawn_team`.
-// Cada filho trabalha num `git worktree add --detach` próprio; ao fim o diff
-// (inclusive arquivos novos) vira patch, o worktree é removido e o pai aplica
-// os patches em sequência no repo principal, com `git apply --check` antes de
-// cada um, para nunca deixar o principal meio-aplicado.
+// Cada filho trabalha num `git worktree add --detach` próprio, criado de um commit
+// de snapshot do working tree do pai (inclusive sujo e não rastreado). Ao fim o
+// diff contra esse snapshot (commits do filho e arquivos novos incluídos) vira
+// patch, o worktree é removido e o pai aplica os patches em sequência no repo
+// principal, com `git apply --check` antes de cada um, para nunca deixar o
+// principal meio-aplicado.
 import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +15,15 @@ export interface GitResult {
   stderr: string;
 }
 
-export async function git(cwd: string, args: string[], stdin?: string): Promise<GitResult> {
+export async function git(
+  cwd: string,
+  args: string[],
+  stdin?: string,
+  env?: Record<string, string>,
+): Promise<GitResult> {
   const p = Bun.spawn(["git", ...args], {
     cwd,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
@@ -30,20 +38,68 @@ export async function git(cwd: string, args: string[], stdin?: string): Promise<
 
 export interface ChildWorktree {
   path: string;
-  /** Diff do worktree contra o HEAD de origem, incluindo arquivos novos. */
+  /** Commit de snapshot do working tree do pai de onde o filho partiu. */
+  base: string;
+  /** Diff do worktree contra `base`: commits do filho, edições e arquivos novos. */
   patch(): Promise<string>;
   /** Remove o worktree (idempotente; nunca lança). */
   remove(): Promise<void>;
 }
 
-/** Cria um worktree destacado do HEAD de `repoRoot`; `node_modules` por symlink. */
+const SNAPSHOT_ID = {
+  GIT_AUTHOR_NAME: "hx",
+  GIT_AUTHOR_EMAIL: "hx@localhost",
+  GIT_COMMITTER_NAME: "hx",
+  GIT_COMMITTER_EMAIL: "hx@localhost",
+};
+
+/**
+ * Commit (solto, sem ref) com o working tree atual de `repoRoot`: modificados e não
+ * rastreados (respeitando `.gitignore`). Usa um índice temporário, então o índice,
+ * o HEAD e os refs do pai ficam intactos.
+ */
+async function snapshotWorkingTree(repoRoot: string, scratch: string): Promise<string> {
+  const env = { ...SNAPSHOT_ID, GIT_INDEX_FILE: join(scratch, "index") };
+  const head = await git(repoRoot, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]);
+  const parent = head.code === 0 ? head.stdout.trim() : "";
+  const steps: string[][] = [...(parent ? [["read-tree", parent]] : []), ["add", "-A", "--", "."]];
+  for (const args of steps) {
+    const r = await git(repoRoot, args, undefined, env);
+    if (r.code !== 0) throw new Error(`snapshot do working tree falhou: ${r.stderr.trim()}`);
+  }
+  const tree = await git(repoRoot, ["write-tree"], undefined, env);
+  if (tree.code !== 0) throw new Error(`git write-tree falhou: ${tree.stderr.trim()}`);
+  const commit = await git(
+    repoRoot,
+    [
+      "commit-tree",
+      tree.stdout.trim(),
+      ...(parent ? ["-p", parent] : []),
+      "-m",
+      "hx: base do filho",
+    ],
+    undefined,
+    env,
+  );
+  if (commit.code !== 0) throw new Error(`git commit-tree falhou: ${commit.stderr.trim()}`);
+  return commit.stdout.trim();
+}
+
+/**
+ * Cria um worktree destacado a partir do working tree atual de `repoRoot` (o filho
+ * vê o que o pai vê, inclusive sujo); `node_modules` por symlink.
+ */
 export async function addWorktree(repoRoot: string, label: string): Promise<ChildWorktree> {
-  const base = mkdtempSync(join(tmpdir(), "hx-wt-"));
-  const path = join(base, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
-  const r = await git(repoRoot, ["worktree", "add", "--detach", path, "HEAD"]);
-  if (r.code !== 0) {
-    rmSync(base, { recursive: true, force: true });
-    throw new Error(`git worktree add falhou: ${r.stderr.trim()}`);
+  const scratch = mkdtempSync(join(tmpdir(), "hx-wt-"));
+  const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
+  let baseSha: string;
+  try {
+    baseSha = await snapshotWorkingTree(repoRoot, scratch);
+    const r = await git(repoRoot, ["worktree", "add", "--detach", path, baseSha]);
+    if (r.code !== 0) throw new Error(`git worktree add falhou: ${r.stderr.trim()}`);
+  } catch (e) {
+    rmSync(scratch, { recursive: true, force: true });
+    throw e;
   }
   const nm = join(repoRoot, "node_modules");
   if (existsSync(nm) && !existsSync(join(path, "node_modules"))) {
@@ -56,17 +112,23 @@ export async function addWorktree(repoRoot: string, label: string): Promise<Chil
   let removed = false;
   return {
     path,
+    base: baseSha,
     async patch() {
-      // intent-to-add faz os arquivos novos aparecerem no diff; o symlink fica fora
-      await git(path, ["add", "-A", "--intent-to-add", "--", ".", ":!node_modules"]);
-      const d = await git(path, ["diff", "--binary", "HEAD", "--", ".", ":!node_modules"]);
+      // Contra a BASE gravada, não contra o HEAD: se o filho commitou, `diff HEAD`
+      // seria vazio e o trabalho se perderia. intent-to-add faz os não rastreados
+      // aparecerem no diff; o symlink do node_modules fica fora.
+      const add = await git(path, ["add", "-A", "--intent-to-add", "--", ".", ":!node_modules"]);
+      if (add.code !== 0)
+        throw new Error(`git add no worktree falhou (${add.code}): ${add.stderr.trim()}`);
+      const d = await git(path, ["diff", "--binary", baseSha, "--", ".", ":!node_modules"]);
+      if (d.code !== 0) throw new Error(`git diff no worktree falhou: ${d.stderr.trim()}`);
       return d.stdout;
     },
     async remove() {
       if (removed) return;
       removed = true;
       await git(repoRoot, ["worktree", "remove", "--force", path]);
-      rmSync(base, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
       await git(repoRoot, ["worktree", "prune"]);
     },
   };

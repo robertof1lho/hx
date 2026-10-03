@@ -1,7 +1,7 @@
 // paridade: reference/tests/test_spawn_team.py
 
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
@@ -355,4 +355,96 @@ test("Q30.3 git worktree list limpo após sucesso e abort", async () => {
   ).catch(() => "");
   expect(ac.signal.aborted).toBe(true);
   expect(await wtCount(repo)).toBe(1);
+});
+
+test("Q30.4 isolation:'worktree' sem suporte falha fechado (nenhum filho roda)", async () => {
+  let ran = 0;
+  const [spawn] = teamTools(
+    deps({
+      runnerFactory: () => ({
+        run: async (): Promise<AgentResult> => {
+          ran++;
+          return { ok: true, output: "rodei no root compartilhado" } as AgentResult;
+        },
+      }),
+    }),
+  );
+  const out = await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([{ agent: "a", task: "x" }]),
+  });
+  expect(out).toStartWith("ERRO:");
+  expect(out).toContain("isolation");
+  expect(ran).toBe(0);
+  // valor desconhecido também é recusado, nunca tratado como "none"
+  const repo = await tmpRepo();
+  const [spawnWt] = teamTools(writerDeps(repo, { a: ["a.txt", "A\n"] }));
+  const bad = await spawnWt!.fn({
+    isolation: "container",
+    assignments: JSON.stringify([{ agent: "a", task: "x" }]),
+  });
+  expect(bad).toStartWith("ERRO:");
+});
+
+test("Q30.5 filho que commita no worktree não perde o trabalho", async () => {
+  const repo = await tmpRepo();
+  const [spawn] = teamTools(
+    deps({
+      runnerFactory: () => ({
+        run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
+          const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+          writeFileSync(join(cwd, "commitado.txt"), "C\n");
+          writeFileSync(join(cwd, "f.txt"), "linha\nmais\n");
+          await git(cwd, ["add", "-A"]);
+          await git(cwd, ["-c", "user.email=c@c", "-c", "user.name=c", "commit", "-qm", "filho"]);
+          writeFileSync(join(cwd, "solto.txt"), "S\n"); // não rastreado, depois do commit
+          return { ok: true, output: "commitei" } as AgentResult;
+        },
+      }),
+      worktree: { repoRoot: repo, toolsFor: (cwd: string) => new CwdRegistry(cwd) },
+    }),
+  );
+  const out = await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([{ agent: "a", task: "x" }]),
+  });
+  expect(out).toContain("patch a#0: aplicado");
+  expect(readFileSync(join(repo, "commitado.txt"), "utf8")).toBe("C\n");
+  expect(readFileSync(join(repo, "f.txt"), "utf8")).toBe("linha\nmais\n");
+  expect(readFileSync(join(repo, "solto.txt"), "utf8")).toBe("S\n");
+});
+
+test("Q30.6 filho parte do working tree sujo do pai (modificado e não rastreado)", async () => {
+  const repo = await tmpRepo();
+  writeFileSync(join(repo, "f.txt"), "pai-sujo\n");
+  writeFileSync(join(repo, "novo-do-pai.txt"), "N\n");
+  const seen: Record<string, string> = {};
+  const [spawn] = teamTools(
+    deps({
+      runnerFactory: () => ({
+        run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
+          const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+          seen.f = readFileSync(join(cwd, "f.txt"), "utf8");
+          seen.novo = existsSync(join(cwd, "novo-do-pai.txt"))
+            ? readFileSync(join(cwd, "novo-do-pai.txt"), "utf8")
+            : "(ausente)";
+          writeFileSync(join(cwd, "f.txt"), "pai-sujo\nfilho\n");
+          return { ok: true, output: "ok" } as AgentResult;
+        },
+      }),
+      worktree: { repoRoot: repo, toolsFor: (cwd: string) => new CwdRegistry(cwd) },
+    }),
+  );
+  const out = await spawn!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([{ agent: "a", task: "x" }]),
+  });
+  expect(seen).toEqual({ f: "pai-sujo\n", novo: "N\n" });
+  expect(out).toContain("patch a#0: aplicado");
+  expect(readFileSync(join(repo, "f.txt"), "utf8")).toBe("pai-sujo\nfilho\n");
+  // o índice e o HEAD do pai ficam intactos: nada foi commitado nem adicionado
+  expect((await git(repo, ["status", "--porcelain"])).stdout).toBe(
+    " M f.txt\n?? novo-do-pai.txt\n",
+  );
+  expect((await git(repo, ["rev-list", "--count", "HEAD"])).stdout.trim()).toBe("1");
 });
