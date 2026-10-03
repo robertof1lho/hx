@@ -321,3 +321,40 @@ test("Q06.5: maxUsd dispara com preço do catálogo (teto $0,001)", async () => 
   s.stop();
   expect(() => spend.check(defaultBudget({ maxUsd: 0.001 }))).toThrow(BudgetExceeded);
 });
+
+test("Q17.1: finishReason exposto fora do stream (length; ausente vira null)", async () => {
+  const s = fakeServer(() =>
+    Response.json({
+      choices: [{ finish_reason: "length", message: { role: "assistant", content: "cort" } }],
+      usage: { prompt_tokens: 1, completion_tokens: 1 },
+    }),
+  );
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.finishReason).toBe("length");
+
+  const s2 = fakeServer(() => Response.json({ choices: [{ message: { content: "x" } }] }));
+  const c2 = new LLMClient({ baseUrl: s2.url, apiKey: "k", defaultModel: "m" });
+  const r2 = await c2.complete([{ role: "user", content: "oi" }]);
+  s2.stop();
+  expect(r2.finishReason).toBeNull();
+});
+
+test("Q17.1: finishReason exposto em stream (último não nulo vence)", async () => {
+  const chunks = [
+    JSON.stringify({ choices: [{ delta: { content: "Oi" }, finish_reason: null }] }),
+    JSON.stringify({ choices: [{ delta: {}, finish_reason: "length" }] }),
+    JSON.stringify({ choices: [], usage: { prompt_tokens: 1, completion_tokens: 1 } }),
+  ];
+  const s = fakeServer(
+    () =>
+      new Response(`${chunks.map((c) => `data: ${c}`).join("\n\n")}\n\ndata: [DONE]\n\n`, {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+  );
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m" });
+  const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  s.stop();
+  expect(r.finishReason).toBe("length");
+});
