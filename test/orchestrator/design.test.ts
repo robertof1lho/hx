@@ -159,13 +159,31 @@ test("U1: review de UI inconclusivo grava design.review com status inconclusive 
   });
   const { orch } = await orchFor(dir, "loop");
   const s = await orch.run("tarefa", { ui: true });
-  expect(s.outcome).toBe("completed");
+  expect(s.outcome).toBe("completed_unreviewed");
   expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
     checklist: true,
     approved: null,
     status: "inconclusive",
     reason: "max_iterations",
   });
+}, 15_000);
+
+test("Q02.1: reviewer em max_iterations gera outcome completed_unreviewed", async () => {
+  const { orch } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop");
+  const s = await orch.run("tarefa");
+  expect(s.outcome).toBe("completed_unreviewed");
+  const r = report(s.runDir);
+  expect(r.outcome).toBe("completed_unreviewed");
+  expect(r.review).toEqual({ status: "inconclusive" });
+  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
+  expect(events).toMatch(/"kind":"run_end".*"outcome":"completed_unreviewed"/);
+}, 15_000);
+
+test("Q02.2: reviewer sem APROVADO/REPROVADO na 1ª linha gera completed_unreviewed", async () => {
+  const { orch } = await orchFor(projeto(), "talvez\nnão sei");
+  const s = await orch.run("tarefa");
+  expect(s.outcome).toBe("completed_unreviewed");
+  expect(report(s.runDir).review).toEqual({ status: "no_verdict" });
 }, 15_000);
 
 test("U2: reviewer de UI sem veredito grava status no_verdict", async () => {

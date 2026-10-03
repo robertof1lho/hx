@@ -2,8 +2,17 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BudgetExceeded } from "../kernel/budget.ts";
 import { LLMError } from "../kernel/llm.ts";
+import type { PreflightResult } from "../kernel/preflight.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import type { Ctx, RunState, Workflow, WorkflowSummary } from "./types.ts";
+import {
+  type Ctx,
+  type FailureClass,
+  type RunState,
+  type Workflow,
+  type WorkflowSummary,
+  failureClassOf,
+  llmFailureClass,
+} from "./types.ts";
 
 function inputError(message: string): Error {
   return new Error(`input inválido para workflow: ${message}`);
@@ -53,6 +62,12 @@ export function validateInput(
   validateValue(input, schema, "input");
 }
 
+/** Erro de ambiente (binário/arquivo ausente, permissão) → `env`; o resto → `agent`. */
+function exceptionClass(error: unknown): FailureClass {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "EACCES" ? "env" : "agent";
+}
+
 export function createRunState(runId: string, initial: string): RunState {
   return {
     runId,
@@ -71,6 +86,8 @@ export interface RunWorkflowOptions {
   checkpoint?: (state: RunState) => void;
   onStart?: () => void;
   onFinish?: (summary: WorkflowSummary) => void;
+  /** SPEC-0013 Q08: checagem barata do provedor antes da 1ª fase. */
+  preflight?: () => Promise<PreflightResult>;
 }
 
 export async function runWorkflow(
@@ -94,7 +111,15 @@ export async function runWorkflow(
       );
     }
   };
-  const finish = (outcome: string): WorkflowSummary => {
+  const finish = (outcome: string, failureClass?: FailureClass): WorkflowSummary => {
+    const cls = failureClass ?? failureClassOf(outcome);
+    const data = ctx.state.data;
+    const reviewStatus =
+      typeof data.reviewStatus === "string"
+        ? data.reviewStatus
+        : data.reviewEnabled === false
+          ? "disabled"
+          : undefined;
     const summary: WorkflowSummary = {
       runId: ctx.state.runId,
       workflow: workflow.name,
@@ -103,6 +128,8 @@ export async function runWorkflow(
       spend: ctx.spend.toJSON(),
       runDir: ctx.runDir,
       artifacts: { ...ctx.state.artifacts },
+      ...(cls ? { failureClass: cls } : {}),
+      ...(reviewStatus ? { review: { status: reviewStatus } } : {}),
     };
     writeFileSync(join(ctx.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     ctx.log.emit("workflow_end", { ...summary });
@@ -112,6 +139,17 @@ export async function runWorkflow(
 
   options.onStart?.();
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
+  if (options.preflight) {
+    const check = await options.preflight();
+    if (!check.ok) {
+      ctx.log.emit("preflight_failed", {
+        failureClass: check.failureClass,
+        message: check.message,
+      });
+      checkpoint();
+      return finish("halted_llm_error", check.failureClass);
+    }
+  }
   for (;;) {
     try {
       ctx.spend.check(ctx.budget);
@@ -134,7 +172,7 @@ export async function runWorkflow(
       });
       if (next === "DONE") {
         ctx.state.phase = next;
-        return finish("completed");
+        return finish(result.outcome ?? "completed");
       }
       if (next === "FAIL") {
         ctx.state.phase = next;
@@ -150,8 +188,12 @@ export async function runWorkflow(
       }
       if (error instanceof LLMError) {
         ctx.log.emit("llm_error", { message: error.message });
-        return finish("halted_llm_error");
+        return finish("halted_llm_error", llmFailureClass(error.status));
       }
+      // SPEC-0013 Q08.4: exceção não tratada (gate, hook, tool) deixa report.json
+      // com a classe de falha antes de propagar.
+      ctx.log.emit("workflow_exception", { message: String(error) });
+      finish("failed_exception", exceptionClass(error));
       throw error;
     } finally {
       checkpoint();

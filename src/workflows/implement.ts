@@ -1,5 +1,5 @@
-import { childBudget } from "../kernel/budget.ts";
-import type { Workflow } from "./types.ts";
+import type { AgentResult } from "../kernel/loop.ts";
+import type { PhaseResult, Workflow } from "./types.ts";
 
 const schema = {
   type: "object",
@@ -14,6 +14,25 @@ function task(ctx: Parameters<Workflow["phases"][string]["run"]>[0]): string {
   return value;
 }
 
+/**
+ * SPEC-0013 D2/Q01: só `completed` avança de IMPLEMENT/CORRECT. Parar sem concluir
+ * (`max_iterations`, `exploration_limit`) é falta de progresso; `interrupted` é do
+ * usuário; `budget_exceeded` segue como antes. `completed` sem escrita ("já cumpria")
+ * continua indo a VALIDATE — os portões decidem.
+ */
+export function agentOutcome(result: AgentResult): PhaseResult {
+  if (result.ok) return { ok: true, reason: result.reason, output: result.output };
+  const reason =
+    result.reason === "max_iterations" || result.reason === "exploration_limit"
+      ? "halted_no_progress"
+      : result.reason === "interrupted"
+        ? "halted_user"
+        : result.reason;
+  return { ok: false, reason, output: result.output };
+}
+
+const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
+
 export const implementWorkflow: Workflow = {
   name: "implement",
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
@@ -27,11 +46,7 @@ export const implementWorkflow: Workflow = {
         const result = await ctx.agent("main", instruction, {
           extraContext: ctx.state.data.context as string,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return agentOutcome(result);
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
@@ -84,11 +99,7 @@ export const implementWorkflow: Workflow = {
           extraContext: ctx.state.data.context as string,
           model: (ctx.state.data.model as string | null | undefined) ?? null,
         });
-        return {
-          ok: result.ok || result.reason !== "budget_exceeded",
-          reason: result.reason,
-          output: result.output,
-        };
+        return agentOutcome(result);
       },
       next(result) {
         return result.ok ? "VALIDATE" : "FAIL";
@@ -97,11 +108,22 @@ export const implementWorkflow: Workflow = {
     REVIEW: {
       async run(ctx) {
         const reviewer = ctx.state.data.reviewer as
-          | ((originalTask: string) => Promise<{ approved: boolean; notes: string }>)
+          | ((
+              originalTask: string,
+            ) => Promise<{ approved: boolean; notes: string; status?: string }>)
           | undefined;
-        if (!reviewer) return { ok: true, reason: "skipped" };
+        if (!reviewer) {
+          ctx.state.data.reviewStatus = "skipped";
+          return { ok: true, reason: "skipped" };
+        }
         const verdict = await reviewer(task(ctx));
+        const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
+        ctx.state.data.reviewStatus = status;
         if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
+        // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
+        if (verdict.approved && UNREVIEWED.has(status)) {
+          return { ok: true, reason: status, outcome: "completed_unreviewed" };
+        }
         return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
       },
       next(result) {

@@ -10,6 +10,8 @@ import type { WorkerGrant } from "../workers/capabilities.ts";
 export interface PhaseResult {
   ok: boolean;
   reason?: string;
+  /** SPEC-0013 Q02: desfecho do run quando esta fase leva a DONE (default `completed`). */
+  outcome?: string;
   output?: string;
   artifacts?: Record<string, string>;
 }
@@ -93,4 +95,25 @@ export interface WorkflowSummary {
   spend: Record<string, unknown>;
   runDir: string;
   artifacts: Record<string, string>;
+  /** SPEC-0013 Q08: presente sempre que `outcome ≠ completed`. */
+  failureClass?: FailureClass;
+  /** SPEC-0013 Q02: status da revisão (`approved`, `skipped`, `disabled`, `inconclusive`…). */
+  review?: { status: string };
+}
+
+/** SPEC-0013 Q08: classe de falha de um run que não terminou `completed`. */
+export type FailureClass = "provider" | "config" | "env" | "agent" | "budget" | "user";
+
+/** SPEC-0013 Q08: desfecho (sem exceção) → classe de falha. `completed` → undefined. */
+export function failureClassOf(outcome: string): FailureClass | undefined {
+  if (outcome === "completed") return undefined;
+  if (outcome === "halted_budget" || outcome === "time_limit") return "budget";
+  if (outcome === "halted_user") return "user";
+  return "agent";
+}
+
+/** SPEC-0013 Q08: classe de um erro HTTP/rede do proxy (status null = sem resposta). */
+export function llmFailureClass(status: number | null): FailureClass {
+  if (status === 400 || status === 401 || status === 403 || status === 404) return "config";
+  return "provider";
 }
