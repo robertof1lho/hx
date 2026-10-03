@@ -213,6 +213,8 @@ export class Spend {
       usdEquivalent: Math.round(this.usdEquivalent * 1e6) / 1e6,
       tokensCached: this.cachedInputTokens,
       tokensUncached: this.inputTokens - this.cachedInputTokens,
+      // SPEC-0013 Q12.1: fração da entrada servida do cache; 0 sem entrada.
+      cacheHitRate: this.inputTokens > 0 ? this.cachedInputTokens / this.inputTokens : 0,
       inputTokens: this.inputTokens,
       outputTokens: this.outputTokens,
       tokens: this.tokens,
