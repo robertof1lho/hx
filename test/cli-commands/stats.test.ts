@@ -247,3 +247,65 @@ test("Q39.1: fora de um repo git não quebra (0 commits casados)", () => {
   expect(k.matched).toBe(0);
   expect(k.keepRate).toBeNull();
 });
+
+// ---- S1b: Keep Rate casa por sha (commit_done novo) e por mensagem (legado) ---
+
+/** keepFixture com os `commit_done` reescritos por `mk(shaA, shaB)`. */
+function keepFixtureWith(mk: (shaA: string, shaB: string, t: number) => object[]): {
+  root: string;
+  runs: string;
+} {
+  const { root, runs, t } = keepFixture();
+  const shas = git(root, t, "log", "--reverse", "--format=%H").split("\n");
+  writeFileSync(join(runs, "r1", "events.jsonl"), jsonl(mk(shas[0]!, shas[1]!, t)));
+  return { root, runs };
+}
+
+test("S1b.4: commit_done com sha casa por sha, ignorando mensagem e janela de tempo", () => {
+  const { root, runs } = keepFixtureWith((a, b, t) => [
+    // mensagem divergente e ts a 3 dias do commit: só o sha pode casar
+    { kind: "commit_done", ts: t + 3 * DAY, message: "mensagem editada depois", sha: a },
+    { kind: "commit_done", ts: t - 2 * DAY, message: "", sha: b },
+  ]);
+  const k = collectKeepRate(runs, root, {});
+  expect(k.commitEvents).toBe(2);
+  expect(k.matched).toBe(2);
+  expect(k.commits.map((c) => [c.added, c.kept]).sort()).toEqual([
+    [2, 0],
+    [4, 3],
+  ]);
+  expect(k.keepRate).toBeCloseTo(0.5, 9);
+});
+
+test("S1b.5: run antigo (commit_done sem sha) continua casando por mensagem e janela", () => {
+  const { root, runs } = keepFixtureWith((_a, _b, t) => [
+    { kind: "commit_done", ts: t + 0.5, message: "feat: a" },
+    { kind: "commit_done", ts: t + 100.5, message: "feat: b\n\ncorpo longo" },
+  ]);
+  const k = collectKeepRate(runs, root, {});
+  expect([k.commitEvents, k.matched, k.linesAdded, k.linesKept]).toEqual([2, 2, 6, 3]);
+});
+
+test("S1b.6: sha fora do histórico do HEAD (reescrito) não casa, nem por mensagem", () => {
+  const { root, runs } = keepFixtureWith((_a, _b, t) => [
+    // a mensagem e a janela casariam com "feat: a"; o sha desconhecido manda
+    { kind: "commit_done", ts: t + 0.5, message: "feat: a", sha: "f".repeat(40) },
+  ]);
+  const k = collectKeepRate(runs, root, {});
+  expect(k.commitEvents).toBe(1);
+  expect(k.matched).toBe(0);
+  expect(k.keepRate).toBeNull();
+});
+
+test("S1b.7: runs mistos — evento com sha e evento legado não consomem o mesmo commit", () => {
+  const { root, runs } = keepFixtureWith((a, _b, t) => [
+    { kind: "commit_done", ts: t + 0.5, message: "feat: a", sha: a },
+    { kind: "commit_done", ts: t + 1, message: "feat: a" }, // legado: o commit já é do evento com sha
+    { kind: "commit_done", ts: t + 100.5, message: "feat: b\n\ncorpo longo" }, // legado casa com B
+  ]);
+  const k = collectKeepRate(runs, root, {});
+  expect(k.commitEvents).toBe(3);
+  expect(k.matched).toBe(2);
+  expect(k.commits.length).toBe(2);
+  expect(new Set(k.commits.map((c) => c.sha)).size).toBe(2);
+});

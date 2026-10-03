@@ -196,10 +196,12 @@ export function formatStats(s: RunStats): string {
 // ---- SPEC-0013 Q39: Keep Rate dos commits da tool `commit` -------------------
 // Keep Rate = linhas adicionadas pelos commits da tool `commit` que ainda são
 // atribuídas a eles em `git blame HEAD` ÷ linhas que esses commits adicionaram.
-// `commit_done` (src/tools/agentic.ts) não grava o sha, só `ts` e a mensagem
-// (≤ 120 chars); por isso o commit é reencontrado no histórico por mensagem +
-// janela de tempo. Commit reescrito (squash/rebase) deixa de casar e fica fora
-// do cálculo, visível em `matched` < `commitEvents`.
+// `commit_done` (src/tools/agentic.ts) grava o `sha` do commit (S1b): o evento
+// casa direto por sha, desde que o commit ainda esteja no histórico do HEAD.
+// Runs antigos não têm sha, só `ts` e a mensagem (≤ 120 chars); esses são
+// reencontrados por mensagem + janela de tempo (fallback). Commit reescrito
+// (squash/rebase) deixa de casar e fica fora do cálculo, visível em
+// `matched` < `commitEvents`; evento com sha nunca cai no fallback.
 
 export interface KeepRateCommit {
   sha: string;
@@ -239,6 +241,19 @@ function git(cwd: string, args: string[]): string | null {
 }
 
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
+
+const SHA_RE = /^[0-9a-f]{40}$/;
+
+/** O commit `sha` existe e é ancestral do HEAD (ou seja, não foi reescrito/descartado). */
+function inHeadHistory(projectRoot: string, sha: string): boolean {
+  return (
+    Bun.spawnSync(["git", "merge-base", "--is-ancestor", sha, "HEAD"], {
+      cwd: projectRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    }).exitCode === 0
+  );
+}
 
 interface GitCommit {
   sha: string;
@@ -312,24 +327,41 @@ export function collectKeepRate(
   };
   if (!existsSync(runsDir)) return result;
 
-  const events: { runId: string; ts: number; message: string }[] = [];
+  const events: { runId: string; ts: number; message: string; sha?: string }[] = [];
   for (const d of readdirSync(runsDir).sort()) {
     const eventsPath = join(runsDir, d, "events.jsonl");
     if (!existsSync(eventsPath)) continue;
     for (const ev of readEvents(eventsPath)) {
       if (ev.kind !== "commit_done" || typeof ev.ts !== "number" || ev.ts < cutoff) continue;
-      events.push({ runId: d, ts: ev.ts, message: squash(String(ev.message ?? "")) });
+      const sha = typeof ev.sha === "string" ? ev.sha.toLowerCase() : undefined;
+      events.push({
+        runId: d,
+        ts: ev.ts,
+        message: squash(String(ev.message ?? "")),
+        ...(sha && SHA_RE.test(sha) ? { sha } : {}),
+      });
     }
   }
   events.sort((a, b) => a.ts - b.ts);
   result.commitEvents = events.length;
   if (!events.length) return result;
 
-  const first = events[0]?.ts ?? cutoff;
-  const pool = recentCommits(projectRoot, first - COMMIT_BEFORE_EVENT_S - 3600);
-  const used = new Set<string>();
+  const legacy = events.filter((e) => !e.sha);
+  const first = legacy[0]?.ts ?? cutoff;
+  const pool = legacy.length
+    ? recentCommits(projectRoot, first - COMMIT_BEFORE_EVENT_S - 3600)
+    : [];
+  // commits já reivindicados por evento com sha não voltam para o fallback
+  const used = new Set<string>(events.flatMap((e) => (e.sha ? [e.sha] : [])));
   const matched: { sha: string; runId: string; files: Map<string, number> }[] = [];
+  const bySha = new Set<string>();
   for (const ev of events) {
+    if (!ev.sha) continue;
+    if (bySha.has(ev.sha) || !inHeadHistory(projectRoot, ev.sha)) continue;
+    bySha.add(ev.sha);
+    matched.push({ sha: ev.sha, runId: ev.runId, files: addedByFile(projectRoot, ev.sha) });
+  }
+  for (const ev of legacy) {
     // o commit mais próximo do evento, ainda não consumido, cuja mensagem começa igual
     let best: GitCommit | undefined;
     for (const c of pool) {

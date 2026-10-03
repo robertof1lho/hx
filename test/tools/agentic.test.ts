@@ -78,7 +78,13 @@ test("D11: commit e portões passam pelo Operations configurado", async () => {
   expect(await validate!.fn({})).toMatch(/^ok/);
   const out = await commit!.fn({ message: "it's ok" });
   expect(out).toMatch(/^ok: commit realizado/);
-  expect(ops.cmds).toEqual(["bun test", "bun test", "git add -A", "git commit -m 'it'\\''s ok'"]);
+  expect(ops.cmds).toEqual([
+    "bun test",
+    "bun test",
+    "git add -A",
+    "git commit -m 'it'\\''s ok'",
+    "git rev-parse HEAD",
+  ]);
 });
 
 test("D11: falha do git pelo Operations vira texto de erro", async () => {
@@ -86,4 +92,51 @@ test("D11: falha do git pelo Operations vira texto de erro", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
   const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
   expect(await commit!.fn({ message: "m" })).toBe("ERRO no git commit (exit=1):\nnada");
+});
+
+// ---- S1b: commit_done grava o sha do commit (Keep Rate casa por sha) --------
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+
+function captureEvents(dir: string): { log: EventLog; events: Record<string, unknown>[] } {
+  const events: Record<string, unknown>[] = [];
+  return { log: new EventLog(dir, { echo: false, subscribers: [(r) => events.push(r)] }), events };
+}
+
+test.skipIf(!hasGit)("S1b.1: commit_done grava o sha real do HEAD (git de verdade)", async () => {
+  const dir = gitRepo();
+  Bun.write(join(dir, "novo.txt"), "oi");
+  await Bun.sleep(20);
+  const { log, events } = captureEvents(mkdtempSync(join(tmpdir(), "hx-agentic-log-")));
+  const [, commit] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "true" }]), log);
+  expect(await commit!.fn({ message: "feat: sha" })).toMatch(/^ok: commit realizado/);
+  const head = Buffer.from(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout)
+    .toString()
+    .trim();
+  const done = events.find((e) => e.kind === "commit_done");
+  expect(done?.sha).toBe(head);
+  expect(done?.message).toBe("feat: sha");
+});
+
+test("S1b.2: o sha vem do Operations configurado (rev-parse HEAD no backend)", async () => {
+  const ops = fakeOps((c) => (c === "git rev-parse HEAD" ? { stdout: `${SHA}\n` } : {}));
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
+  const { log, events } = captureEvents(dir);
+  const [, commit] = agenticTools(cfgFor(dir, []), log, { ops });
+  await commit!.fn({ message: "m" });
+  expect(ops.cmds.at(-1)).toBe("git rev-parse HEAD");
+  expect(events.find((e) => e.kind === "commit_done")?.sha).toBe(SHA);
+});
+
+test("S1b.3: rev-parse falho ou com lixo não derruba o commit; o evento sai sem sha", async () => {
+  for (const reply of [{ exitCode: 128, stderr: "fatal" }, { stdout: "não é sha\n" }]) {
+    const ops = fakeOps((c) => (c === "git rev-parse HEAD" ? reply : {}));
+    const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
+    const { log, events } = captureEvents(dir);
+    const [, commit] = agenticTools(cfgFor(dir, []), log, { ops });
+    expect(await commit!.fn({ message: "m" })).toMatch(/^ok: commit realizado/);
+    const done = events.find((e) => e.kind === "commit_done");
+    expect(done).toBeDefined();
+    expect(done && "sha" in done).toBe(false);
+  }
 });
