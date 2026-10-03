@@ -72,10 +72,7 @@ test("LLMError emite contexto da chamada antes de propagar", async () => {
     iteration: 1,
     model: null,
     message: "rate limit",
-    input: [
-      { role: "system", content: "s" },
-      { role: "user", content: "faça" },
-    ],
+    inputMessages: 2,
   });
 });
 
@@ -391,14 +388,14 @@ test("usage_estimated: emitido quando o reply veio de stream sem usage", async (
   expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"usage_estimated"');
 });
 
-test("mutated: false até uma tool com mutates:true executar", async () => {
+test("mutated: false até uma tool com efeito write (mutates + ok:) executar", async () => {
   const reg = new ToolRegistry();
   reg.add({
     name: "w",
     description: "d",
     parameters: { type: "object", properties: {} },
     mutates: true,
-    fn: () => "escrito",
+    fn: () => "ok: escrito",
   });
   const llm = new FakeLLM([
     reply({ toolCalls: [{ id: "1", name: "w", arguments: "{}" }] }),
@@ -730,7 +727,7 @@ function explorationReg(withWrite = true): ToolRegistry {
       description: "d",
       parameters: { type: "object", properties: {} },
       mutates: true,
-      fn: () => "escrito",
+      fn: () => "ok: escrito",
     });
   }
   return reg;
@@ -830,4 +827,166 @@ test("E4 — agente sem ferramenta de escrita (reviewer) nunca é afetado", asyn
   expect(r.reason).toBe("completed");
   expect(nudges(loop.messages)).toHaveLength(0);
   expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});
+
+// --- SPEC-0013 Q03: exploração por efeito ---
+function effectReg(): ToolRegistry {
+  const reg = explorationReg();
+  reg.add({
+    name: "run_command",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: () => "exit=0\nsaída",
+  });
+  reg.add({
+    name: "edit_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: () => "ERRO: trecho não encontrado",
+  });
+  return reg;
+}
+
+test("Q03.1: 20 run_command de leitura seguidos disparam exploration_limit", async () => {
+  const cmds = Array.from({ length: 25 }, (_, k) => call("run_command", `c${k}`));
+  const llm = new FakeLLM([...cmds, reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 12, 20);
+  const r = await loop.run(profile(40), effectReg(), "faça");
+  expect(r.reason).toBe("exploration_limit");
+  expect(kinds(events, "exploration_limit")[0]).toMatchObject({ reads: 20 });
+});
+
+test("Q03.2: 12 leituras + edit_file com ERRO + 1 leitura emitem exploration_nudge", async () => {
+  const llm = new FakeLLM([
+    ...reads(12).slice(0, 11),
+    call("edit_file", "e1"),
+    ...reads(1, "z"),
+    ...reads(1, "y"),
+    reply({ content: "fim" }),
+  ]);
+  const { loop, events } = explorationLoop(llm, 13, 0);
+  await loop.run(profile(40), effectReg(), "faça");
+  expect(kinds(events, "exploration_nudge")).toHaveLength(1);
+  expect(loop.mutated).toBe(false);
+});
+
+test("Q03.5: mutated só vira verdadeiro com efeito write", async () => {
+  const onlyFailed = new FakeLLM([
+    call("edit_file", "e1"),
+    call("run_command", "c1"),
+    reply({ content: "fim" }),
+  ]);
+  const a = explorationLoop(onlyFailed, 0, 0);
+  await a.loop.run(profile(10), effectReg(), "faça");
+  expect(a.loop.mutated).toBe(false);
+
+  const reg = effectReg();
+  reg.add({
+    name: "custom",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "qualquer",
+    effect: () => "write",
+  });
+  const b = explorationLoop(new FakeLLM([call("custom", "x1"), reply({ content: "fim" })]), 0, 0);
+  await b.loop.run(profile(10), reg, "faça");
+  expect(b.loop.mutated).toBe(true);
+});
+
+// --- SPEC-0013 Q09: payload só por opt-in ---
+function payloadRun(script: LLMReply[]) {
+  const dir = tmp();
+  const events: Record<string, unknown>[] = [];
+  const loop = new AgentLoop(
+    new FakeLLM(script),
+    new EventLog(dir, { echo: false, subscribers: [(e) => events.push(e)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  return { loop, events, dir };
+}
+
+test("Q09.1: por padrão llm_call/llm_error não têm input nem output", async () => {
+  const prev = process.env.HX_LOG_PAYLOADS;
+  Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  try {
+    const { loop, events } = payloadRun([reply({ content: "pronto" })]);
+    await loop.run(profile(), new ToolRegistry(), "faça");
+    const ev = kinds(events, "llm_call")[0]!;
+    expect(ev).not.toHaveProperty("input");
+    expect(ev).not.toHaveProperty("output");
+    expect(ev).toMatchObject({ inputMessages: 2, outputChars: 6 });
+    expect(String(ev.inputSha256)).toMatch(/^[0-9a-f]{64}$/);
+    expect(typeof ev.inputChars).toBe("number");
+
+    const seen: Record<string, unknown>[] = [];
+    const failing = new AgentLoop(
+      {
+        async complete() {
+          throw new LLMError("x");
+        },
+      },
+      new EventLog(tmp(), { echo: false, subscribers: [(e) => seen.push(e)] }),
+      new Spend(),
+      defaultBudget(),
+    );
+    await expect(failing.run(profile(), new ToolRegistry(), "faça")).rejects.toThrow();
+    const err = seen.find((e) => e.kind === "llm_error")!;
+    expect(err).not.toHaveProperty("input");
+    expect(err).toHaveProperty("inputSha256");
+  } finally {
+    if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+    else process.env.HX_LOG_PAYLOADS = prev;
+  }
+});
+
+test("Q09.3: HX_LOG_PAYLOADS=1 grava payload", async () => {
+  const prev = process.env.HX_LOG_PAYLOADS;
+  process.env.HX_LOG_PAYLOADS = "1";
+  try {
+    const { loop, events } = payloadRun([reply({ content: "pronto" })]);
+    await loop.run(profile(), new ToolRegistry(), "faça");
+    const ev = kinds(events, "llm_call")[0]!;
+    expect(ev.output).toBe("pronto");
+    expect(ev.input).toEqual([
+      { role: "system", content: "s" },
+      { role: "user", content: "faça" },
+    ]);
+  } finally {
+    if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+    else process.env.HX_LOG_PAYLOADS = prev;
+  }
+});
+
+test("Q09.7: events.jsonl cresce linearmente com histórico crescente", async () => {
+  const prev = process.env.HX_LOG_PAYLOADS;
+  Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  try {
+    const big = "x".repeat(2000);
+    const reg = new ToolRegistry();
+    reg.add({
+      name: "read_file",
+      description: "d",
+      parameters: { type: "object", properties: {} },
+      fn: () => big,
+    });
+    const script = [...reads(49), reply({ content: "fim" })];
+    const { loop, events, dir } = payloadRun(script);
+    await loop.run(profile(60), reg, "faça");
+    const calls = kinds(events, "llm_call");
+    expect(calls).toHaveLength(50);
+    const sum = calls.reduce((n, e) => n + JSON.stringify(e).length, 0);
+    const llmLines = readFileSync(join(dir, "events.jsonl"), "utf8")
+      .split("\n")
+      .filter((l) => l.includes('"llm_call"'));
+    const size = llmLines.reduce((n, l) => n + l.length, 0);
+    expect(size).toBeLessThan(2 * sum);
+    // sem payload, cada evento é pequeno mesmo com histórico de ~100 KB
+    expect(Math.max(...llmLines.map((l) => l.length))).toBeLessThan(2000);
+  } finally {
+    if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+    else process.env.HX_LOG_PAYLOADS = prev;
+  }
 });

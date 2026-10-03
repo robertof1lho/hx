@@ -8,6 +8,29 @@ export interface Tool {
   readonly fn: (args: Record<string, unknown>) => string | Promise<string>;
   readonly mutates?: boolean;
   readonly dangerous?: boolean;
+  /**
+   * Efeito de uma chamada que executou, para o limite de exploração (SPEC-0013
+   * Q03). Ausente → `defaultEffect`.
+   */
+  readonly effect?: (args: Record<string, unknown>, result: string) => ToolEffect;
+}
+
+export type ToolEffect = "read" | "write" | "neutral";
+
+/**
+ * Padrão do efeito (SPEC-0013 D3/Q03): só `mutates` com resultado `ok:` é
+ * escrita; `ERRO`/`BLOQUEADO` ou qualquer outro resultado conta como leitura.
+ */
+export function defaultEffect(tool: Tool | undefined, result: string): ToolEffect {
+  return tool?.mutates === true && result.startsWith("ok:") ? "write" : "read";
+}
+
+export function effectOf(
+  tool: Tool | undefined,
+  args: Record<string, unknown>,
+  result: string,
+): ToolEffect {
+  return tool?.effect ? tool.effect(args, result) : defaultEffect(tool, result);
 }
 
 function schemaOf(t: Tool): ToolSchema {
