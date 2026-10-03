@@ -57,6 +57,12 @@ Histórico de operações: [log.md](log.md).
 | [RESEARCH-0002](research/RESEARCH-0002-linguagem-da-tui.md) | Vale fazer a TUI da SPEC-0003 em C/C++ (ou outra linguagem de baixo nível)? | concluída |
 | [RESEARCH-0003](research/RESEARCH-0003-arquitetura-decode-vs-hx.md) | Arquitetura de referência do curso Decode vs. o `hx` de hoje | concluída |
 
+## Conceitos
+
+| Página | Resumo | Status |
+|---|---|---|
+| [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) sem o workflow falhar por falta de secret ou de permissão. | rascunho |
+
 ## Outros
 
 | ID | Título | Status |

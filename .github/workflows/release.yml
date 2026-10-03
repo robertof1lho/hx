@@ -142,16 +142,33 @@ jobs:
     if: needs.create-release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     steps:
+      # Sem o secret NPM_TOKEN o job PULA com aviso (a release do GitHub já saiu);
+      # falhar aqui só deixaria o workflow vermelho sem nada a corrigir no código.
+      - name: Verificar NPM_TOKEN
+        id: gate
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::notice title=publish-npm pulado::Secret NPM_TOKEN ausente; nada foi publicado no npm. Veja docs/concepts/publicar-uma-release-estavel.md."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
         with:
           ref: ${{ github.ref }}
 
       - uses: actions/setup-node@v4
+        if: steps.gate.outputs.skip != 'true'
         with:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
 
       - name: Get version
+        if: steps.gate.outputs.skip != 'true'
         id: version
         run: |
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
@@ -162,11 +179,13 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Update package.json version
+        if: steps.gate.outputs.skip != 'true'
         run: |
           cd npm-wrapper
           npm version ${{ steps.version.outputs.version }} --no-git-tag-version --no-save
 
       - name: Publish to NPM
+        if: steps.gate.outputs.skip != 'true'
         run: |
           cd npm-wrapper
           npm publish --access public
@@ -175,14 +194,15 @@ jobs:
 
   publish-homebrew:
     needs: create-release
-    # Este job faz commit+push na formula; em prerelease isso apontaria a
+    # Este job abre um PR com o bump da formula; em prerelease isso apontaria a
     # formula estável para binários de teste.
     if: needs.create-release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
-    # O push do commit da formula precisa de escrita no repo; sem isto o job
-    # falhava no `git push` depois da release já ter sido criada.
+    # Branch + PR: contents (push da branch de bump) e pull-requests (abrir o PR).
+    # Não há push direto em main, então funciona com a branch protegida.
     permissions:
       contents: write
+      pull-requests: write
     steps:
       # Faz checkout de main, não da tag: num checkout de tag o HEAD fica
       # detached e o `git push` do final falha ("not currently on a branch").
@@ -225,15 +245,35 @@ jobs:
           # que o arquivo vaze para o commit ou suje o status.
           rm -f formula/hx.rb.bak
 
-          # Faz commit
+          # Num re-run a formula já está na versão certa: nada a propor.
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "github-actions[bot]"
-          git add formula/hx.rb
-          # Num re-run a formula já está na versão certa e `git commit` sairia
-          # com código 1 ("nothing to commit"), derrubando o job sem motivo.
-          if git diff --cached --quiet; then
-            echo "Formula já está em v${{ steps.version.outputs.version }}; nada a commitar."
-          else
-            git commit -m "chore: update Homebrew formula to v${{ steps.version.outputs.version }}"
-            git push
+          if git diff --quiet -- formula/hx.rb; then
+            echo "Formula já está em v${VERSION}; nada a propor."
+            exit 0
           fi
+
+          # Branch + Pull Request em vez de push em main (main protegida). Se o
+          # repositório não permite que o GITHUB_TOKEN abra PRs (Settings → Actions →
+          # General → "Allow GitHub Actions to create and approve pull requests"),
+          # o job PULA com aviso e a branch fica pushada para abrir o PR à mão.
+          BRANCH="chore/homebrew-formula-v${VERSION}"
+          git checkout -B "$BRANCH"
+          git add formula/hx.rb
+          git commit -m "chore: update Homebrew formula to v${VERSION}"
+          if ! git push --force origin "$BRANCH"; then
+            echo "::notice title=publish-homebrew pulado::Sem permissão de escrita para empurrar a branch $BRANCH. Veja docs/concepts/publicar-uma-release-estavel.md."
+            exit 0
+          fi
+          if gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number' | grep -q .; then
+            echo "PR de $BRANCH já aberto; branch atualizada."
+          elif gh pr create --base main --head "$BRANCH" \
+            --title "chore: update Homebrew formula to v${VERSION}" \
+            --body "Bump automático da formula para v${VERSION} (release workflow)."; then
+            echo "PR aberto para $BRANCH."
+          else
+            echo "::notice title=publish-homebrew sem PR::O GITHUB_TOKEN não pode criar PRs neste repositório. A branch $BRANCH foi pushada; abra o PR manualmente. Veja docs/concepts/publicar-uma-release-estavel.md."
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
