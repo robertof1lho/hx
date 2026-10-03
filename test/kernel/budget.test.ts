@@ -154,3 +154,11 @@ test("subscriptionFor devolve a contagem por provedor (0 se ausente)", () => {
   s.bumpSubscription("claude", -1);
   expect(s.subscriptionFor("claude")).toBe(1);
 });
+
+test("Q06.3/Q06.4: spend registra usdKnown e tokens em cache", () => {
+  const s = new Spend();
+  s.addLlm({ inputTokens: 100, outputTokens: 5, costUsd: 1, cachedInputTokens: 40 });
+  expect(s.toJSON()).toMatchObject({ usdKnown: true, tokensCached: 40, tokensUncached: 60 });
+  s.addLlm({ inputTokens: 1, outputTokens: 1, costUsd: 0, costKnown: false });
+  expect(s.toJSON().usdKnown).toBe(false);
+});

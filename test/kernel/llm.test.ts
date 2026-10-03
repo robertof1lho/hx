@@ -1,5 +1,6 @@
 // paridade: reference/tests/test_llm_http.py, test_quota.py
 import { expect, test } from "bun:test";
+import { BudgetExceeded, Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { LLMClient, LLMError, langfuseTraceId, providerFor } from "../../src/kernel/llm.ts";
 
 function fakeServer(handler: (body: unknown, req: Request) => Response): {
@@ -203,4 +204,120 @@ test("streaming sem usage estima outputTokens", async () => {
   const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
   s.stop();
   expect(r.usage.outputTokens).toBe(10); // 40 chars / 4
+});
+
+// SPEC-0013 Q07.5 — timeout de inatividade entre chunks, não teto total.
+test("Q07.5: stream com chunk a cada 1 s por 5 s não aborta com timeout 2 s", async () => {
+  const enc = new TextEncoder();
+  const server = Bun.serve({
+    port: 0,
+    idleTimeout: 30,
+    fetch() {
+      const stream = new ReadableStream({
+        async start(ctl) {
+          for (let i = 0; i < 5; i++) {
+            await Bun.sleep(1000);
+            const chunk = { choices: [{ delta: { content: `${i}` } }] };
+            ctl.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          }
+          ctl.enqueue(enc.encode("data: [DONE]\n\n"));
+          ctl.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  const c = new LLMClient({
+    baseUrl: `http://127.0.0.1:${server.port}/v1`,
+    apiKey: "k",
+    defaultModel: "m",
+    timeout: 2000,
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  server.stop(true);
+  expect(r.content).toBe("01234");
+}, 15_000);
+
+function usageServer(usage: Record<string, unknown>) {
+  return fakeServer(() => Response.json({ choices: [{ message: { content: "ok" } }], usage }));
+}
+
+test("Q06.2: prices do config sobrescreve o catálogo", async () => {
+  const s = usageServer({ prompt_tokens: 1_000_000, completion_tokens: 0 });
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "claude-sonnet-5",
+    prices: { "claude-sonnet-5": { input: 99, output: 0 } },
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  // sem override, vale o catálogo
+  const c2 = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "claude-sonnet-5" });
+  const r2 = await c2.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.usage.costUsd).toBeCloseTo(99);
+  expect(r2.usage.costUsd).toBeCloseTo(3);
+  expect(r2.usage.costKnown).toBe(true);
+});
+
+test("Q06.4: cached_tokens (streaming e não streaming) chega a Usage com preço próprio", async () => {
+  const usage = {
+    prompt_tokens: 1_000_000,
+    completion_tokens: 0,
+    prompt_tokens_details: { cached_tokens: 400_000 },
+  };
+  const prices = { m: { input: 10, output: 0, cachedInput: 1 } };
+  const s = usageServer(usage);
+  const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m", prices });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.usage.cachedInputTokens).toBe(400_000);
+  expect(r.usage.costUsd).toBeCloseTo(6.4);
+
+  const enc = new TextEncoder();
+  const sse = [
+    `data: ${JSON.stringify({ choices: [{ delta: { content: "x" } }] })}`,
+    `data: ${JSON.stringify({ choices: [], usage })}`,
+    "data: [DONE]",
+    "",
+  ].join("\n\n");
+  const s2 = fakeServer(
+    () => new Response(enc.encode(sse), { headers: { "Content-Type": "text/event-stream" } }),
+  );
+  const c2 = new LLMClient({ baseUrl: s2.url, apiKey: "k", defaultModel: "m", prices });
+  const r2 = await c2.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  s2.stop();
+  expect(r2.usage.cachedInputTokens).toBe(400_000);
+  expect(r2.usage.costUsd).toBeCloseTo(6.4);
+});
+
+test("Q06.3: modelo sem preço emite cost_unknown uma vez e o spend marca usdKnown false", async () => {
+  const s = usageServer({ prompt_tokens: 10, completion_tokens: 1 });
+  const events: string[] = [];
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "modelo-ficticio-sem-preco",
+    onEvent: (type) => events.push(type),
+  });
+  const spend = new Spend();
+  for (let i = 0; i < 2; i++) {
+    spend.addLlm((await c.complete([{ role: "user", content: "oi" }])).usage);
+  }
+  s.stop();
+  expect(events.filter((t) => t === "cost_unknown")).toHaveLength(1);
+  expect(spend.toJSON().usdKnown).toBe(false);
+});
+
+test("Q06.5: maxUsd dispara com preço do catálogo (teto $0,001)", async () => {
+  const s = usageServer({ prompt_tokens: 1000, completion_tokens: 100 });
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "claude-haiku-4-5-20251001",
+  });
+  const spend = new Spend();
+  spend.addLlm((await c.complete([{ role: "user", content: "oi" }])).usage);
+  s.stop();
+  expect(() => spend.check(defaultBudget({ maxUsd: 0.001 }))).toThrow(BudgetExceeded);
 });

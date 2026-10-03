@@ -1,6 +1,7 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
+import { type ModelPrice, costFor, priceFor } from "./models.ts";
 import { providerFor } from "./quota.ts";
 export { providerFor };
 
@@ -19,6 +20,8 @@ export class LLMError extends Error {
     message: string,
     /** Status HTTP do proxy, quando houve resposta (429 = cooldown/rate limit). */
     readonly status: number | null = null,
+    /** Falha transitória: a cadeia de fallback ainda pode tentar outro modelo. */
+    readonly fallbackable = false,
   ) {
     super(message);
     this.name = "LLMError";
@@ -60,17 +63,27 @@ export interface TraceContext {
   iteration: number;
 }
 
+/** Eventos do cliente (`llm_retry`, `cost_unknown`) — quem cria liga ao EventLog. */
+export type LLMEventSink = (type: string, data: Record<string, unknown>) => void;
+
 export interface LLMClientOpts {
   baseUrl?: string;
   apiKey?: string;
   defaultModel?: string;
-  prices?: Record<string, { input: number; output: number }>;
+  /** Sobrescreve o catálogo datado de `models.ts` por modelo. */
+  prices?: Record<string, ModelPrice>;
   quotaMap?: Record<string, string>;
-  /** Modelo → alternativas tentadas em ordem quando o proxy devolve 429.
+  /** Modelo → alternativas tentadas em ordem quando o proxy devolve 429/5xx.
    *  Uma lista simples vale para o defaultModel. */
   fallbackModels?: string[] | Record<string, string[]>;
   temperature?: number;
+  /** Sem streaming: teto total da chamada. Com streaming: inatividade entre chunks. */
   timeout?: number;
+  /** Tentativas por modelo em 502/503/504 antes do fallback (padrão 3). */
+  retries?: number;
+  onEvent?: LLMEventSink;
+  /** Espera do backoff — injetável para relógio falso nos testes. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 interface RawChoice {
@@ -82,20 +95,70 @@ interface RawToolCall {
   id?: string;
   function?: { name?: string; arguments?: string };
 }
+interface RawUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
+}
 interface RawPayload {
   choices?: RawChoice[];
-  usage?: { prompt_tokens?: number; completion_tokens?: number };
+  usage?: RawUsage;
+}
+
+const RETRY_STATUSES = new Set([502, 503, 504]);
+const RETRY_CAP_MS = 60_000;
+const BACKOFF_BASE_MS = 500;
+
+/** Espera abortável: o cancelamento do run não fica preso no backoff. */
+function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** `retry-after-ms` (ms) vence `retry-after` (segundos ou data HTTP). */
+function retryAfterMs(h: Headers): number | null {
+  const ms = Number(h.get("retry-after-ms"));
+  if (h.get("retry-after-ms") !== null && Number.isFinite(ms) && ms >= 0) return ms;
+  const ra = h.get("retry-after");
+  if (ra === null) return null;
+  const s = Number(ra);
+  if (Number.isFinite(s) && s >= 0) return s * 1000;
+  const at = Date.parse(ra);
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+}
+
+function httpMessage(status: number, detail: string): string {
+  const base = `HTTP ${status} do proxy: ${detail}`;
+  if (status === 401 || status === 403) {
+    return `${base} — refaça o login no CLIProxy ou confira HX_PROXY_KEY`;
+  }
+  return base;
 }
 
 export class LLMClient {
   readonly baseUrl: string;
   readonly apiKey: string;
   readonly defaultModel: string;
-  readonly prices: Record<string, { input: number; output: number }>;
+  readonly prices: Record<string, ModelPrice>;
   readonly quotaMap: Record<string, string>;
   readonly fallbackModels: Record<string, string[]>;
   readonly temperature: number;
   readonly timeout: number;
+  readonly retries: number;
+  onEvent: LLMEventSink | null;
+  readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** Modelos sem preço já avisados — `cost_unknown` sai uma vez por cliente (run). */
+  readonly #unpricedWarned = new Set<string>();
 
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
@@ -108,85 +171,145 @@ export class LLMClient {
       : (opts.fallbackModels ?? {});
     this.temperature = opts.temperature ?? 0;
     this.timeout = opts.timeout ?? 180_000;
+    this.retries = Math.max(1, opts.retries ?? 3);
+    this.onEvent = opts.onEvent ?? null;
+    this.#sleep = opts.sleep ?? abortableSleep;
   }
 
+  /**
+   * Cadeia de modelos: cada um tenta via `#callModel`; falha transitória
+   * (429, 5xx esgotado, conexão/timeout) segue para o próximo fallback ainda
+   * não tentado — `attempted` impede ciclo (a → b → a). Qualquer outro erro, ou
+   * cadeia esgotada, propaga.
+   */
   async complete(
     messages: Message[],
     tools: ToolSchema[] | null = null,
     model: string | null = null,
     onChunk: ((delta: string) => void) | null = null,
     trace?: TraceContext,
+    signal?: AbortSignal,
   ): Promise<LLMReply> {
-    const m = model || this.defaultModel; // '' cai no default, como o `or` do Python
-    return this.#attempt(messages, tools, m, onChunk, trace, new Set(), new Set());
+    let m = model || this.defaultModel; // '' cai no default, como o `or` do Python
+    const attempted = new Set<string>();
+    for (;;) {
+      attempted.add(m);
+      try {
+        return await this.#callModel(messages, tools, m, onChunk, trace, signal);
+      } catch (e) {
+        if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
+        const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
+        if (!next) throw e;
+        m = next;
+      }
+    }
   }
 
   /**
-   * Uma tentativa contra o proxy. Em 429 (cooldown do provedor) tenta o próximo
-   * fallback de `m` ainda não tentado nesta chamada — o conjunto `attempted`
-   * impede ciclo (a → b → a). Timeout/falha de conexão: repete `m` uma vez
-   * (`retried`) e depois segue a mesma cadeia de fallback — achado no hx run
-   * --ui paralelo, em que o proxy saturado matava o run inteiro. Qualquer outro
-   * erro, ou cadeia esgotada, propaga.
+   * Tentativas num único modelo. Timeout/falha de conexão: repete uma vez
+   * (achado no hx run --ui paralelo, proxy saturado). 502/503/504: até
+   * `retries` tentativas com backoff exponencial + jitter, respeitando
+   * `retry-after`, teto 60 s (SPEC-0013 Q07). 429 vai direto ao fallback;
+   * 4xx restantes não repetem.
    */
-  async #attempt(
+  async #callModel(
     messages: Message[],
     tools: ToolSchema[] | null,
     m: string,
     onChunk: ((delta: string) => void) | null,
     trace: TraceContext | undefined,
-    attempted: Set<string>,
-    retried: Set<string>,
+    signal: AbortSignal | undefined,
   ): Promise<LLMReply> {
-    attempted.add(m);
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
     if (tools?.length) body.tools = tools;
     if (onChunk) {
       body.stream = true;
       body.stream_options = { include_usage: true };
     }
+    let connRetried = false;
+    for (let attempt = 1; ; attempt++) {
+      this.#checkAbort(signal);
+      const timer = new AbortController();
+      let handle: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        clearTimeout(handle);
+        handle = setTimeout(
+          () => timer.abort(new DOMException("timeout do LLM", "TimeoutError")),
+          this.timeout,
+        );
+      };
+      const disarm = () => clearTimeout(handle);
+      arm();
+      const fetchSignal = signal ? AbortSignal.any([timer.signal, signal]) : timer.signal;
 
-    let resp: Response;
-    try {
-      resp = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${this.apiKey}`,
-          ...(trace
-            ? {
-                // Trace onde o hx registra a chamada: a da sessão interativa,
-                // se houver; senão a do run (ADR-0011, emenda 2026-10-01).
-                "X-Langfuse-Trace-Id": langfuseTraceId(trace.sessionId ?? trace.runId),
-                "X-Hx-Run-Id": trace.runId,
-                ...(trace.sessionId ? { "X-Hx-Session-Id": trace.sessionId } : {}),
-                "X-Hx-Agent": trace.agent,
-                "X-Hx-Iteration": String(trace.iteration),
-              }
-            : {}),
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(this.timeout),
-      });
-    } catch (e) {
-      if (!retried.has(m)) {
-        retried.add(m);
-        return this.#attempt(messages, tools, m, onChunk, trace, attempted, retried);
+      let resp: Response;
+      try {
+        resp = await fetch(`${this.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${this.apiKey}`,
+            ...(trace
+              ? {
+                  // Trace onde o hx registra a chamada: a da sessão interativa,
+                  // se houver; senão a do run (ADR-0011, emenda 2026-10-01).
+                  "X-Langfuse-Trace-Id": langfuseTraceId(trace.sessionId ?? trace.runId),
+                  "X-Hx-Run-Id": trace.runId,
+                  ...(trace.sessionId ? { "X-Hx-Session-Id": trace.sessionId } : {}),
+                  "X-Hx-Agent": trace.agent,
+                  "X-Hx-Iteration": String(trace.iteration),
+                }
+              : {}),
+          },
+          body: JSON.stringify(body),
+          signal: fetchSignal,
+        });
+      } catch (e) {
+        disarm();
+        this.#checkAbort(signal);
+        if (!connRetried) {
+          connRetried = true;
+          continue;
+        }
+        throw new LLMError(
+          `falha de conexão com o proxy em ${this.baseUrl}: ${String(e)}`,
+          null,
+          true,
+        );
       }
-      const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
-      if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted, retried);
-      throw new LLMError(`falha de conexão com o proxy em ${this.baseUrl}: ${String(e)}`);
-    }
-    if (!resp.ok) {
-      const detail = (await resp.text()).slice(0, 500);
-      if (resp.status === 429) {
-        const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
-        if (next) return this.#attempt(messages, tools, next, onChunk, trace, attempted, retried);
+      if (!resp.ok) {
+        disarm();
+        const detail = (await resp.text()).slice(0, 500);
+        if (RETRY_STATUSES.has(resp.status) && attempt < this.retries) {
+          const hinted = retryAfterMs(resp.headers);
+          const backoff = BACKOFF_BASE_MS * 2 ** (attempt - 1) * (1 + Math.random() * 0.25);
+          const delayMs = Math.round(Math.min(hinted ?? backoff, RETRY_CAP_MS));
+          this.onEvent?.("llm_retry", { model: m, status: resp.status, attempt, delayMs });
+          try {
+            await this.#sleep(delayMs, signal);
+          } catch {
+            throw new LLMError("chamada ao LLM cancelada durante o backoff");
+          }
+          continue;
+        }
+        const transient = resp.status === 429 || RETRY_STATUSES.has(resp.status);
+        throw new LLMError(httpMessage(resp.status, detail), resp.status, transient);
       }
-      throw new LLMError(`HTTP ${resp.status} do proxy: ${detail}`, resp.status);
+      try {
+        if (onChunk) return await this.#readStream(resp, m, onChunk, arm);
+        return this.#replyFromPayload((await resp.json()) as RawPayload, m);
+      } catch (e) {
+        if (e instanceof LLMError) throw e;
+        this.#checkAbort(signal);
+        throw new LLMError(`resposta do proxy interrompida: ${String(e)}`);
+      } finally {
+        disarm();
+      }
     }
-    if (onChunk) return this.#readStream(resp, m, onChunk);
-    return this.#replyFromPayload((await resp.json()) as RawPayload, m);
+  }
+
+  #checkAbort(signal: AbortSignal | undefined): void {
+    if (signal?.aborted) throw new LLMError("chamada ao LLM cancelada");
   }
 
   #replyFromPayload(payload: RawPayload, model: string): LLMReply {
@@ -198,17 +321,20 @@ export class LLMClient {
     }));
     const inTok = payload.usage?.prompt_tokens ?? 0;
     const outTok = payload.usage?.completion_tokens ?? 0;
-    return this.#buildReply(msg.content ?? null, calls, inTok, outTok, payload, model);
+    const cached = payload.usage?.prompt_tokens_details?.cached_tokens ?? 0;
+    return this.#buildReply(msg.content ?? null, calls, inTok, outTok, cached, payload, model);
   }
 
+  /** `rearm` reinicia o timeout a cada chunk: inatividade, não duração total. */
   async #readStream(
     resp: Response,
     model: string,
     onChunk: (delta: string) => void,
+    rearm: () => void,
   ): Promise<LLMReply> {
     const parts: string[] = [];
     const frags = new Map<number, { id: string | null; name: string | null; arguments: string }>();
-    let usage: { prompt_tokens?: number; completion_tokens?: number } | undefined;
+    let usage: RawUsage | undefined;
 
     const reader = resp.body?.getReader();
     if (!reader) throw new LLMError("resposta de streaming sem corpo");
@@ -218,6 +344,7 @@ export class LLMClient {
     while (!streamDone) {
       const { done, value } = await reader.read();
       if (done) break;
+      rearm();
       buf += decoder.decode(value, { stream: true });
       const lines = buf.split("\n");
       buf = lines.pop() ?? "";
@@ -268,8 +395,9 @@ export class LLMClient {
     const estimated = usage === undefined;
     const inTok = usage?.prompt_tokens ?? 0;
     const outTok = usage?.completion_tokens ?? (estimated ? Math.floor(text.length / 4) : 0);
+    const cached = usage?.prompt_tokens_details?.cached_tokens ?? 0;
     const raw = estimated ? { usageEstimated: true } : { streamed: true };
-    return this.#buildReply(text || null, calls, inTok, outTok, raw, model);
+    return this.#buildReply(text || null, calls, inTok, outTok, cached, raw, model);
   }
 
   #buildReply(
@@ -277,16 +405,29 @@ export class LLMClient {
     calls: ToolCall[],
     inTok: number,
     outTok: number,
+    cachedIn: number,
     raw: unknown,
     model: string,
   ): LLMReply {
-    const price = this.prices[model] ?? { input: 0, output: 0 };
-    const costUsd = (inTok * price.input + outTok * price.output) / 1_000_000;
+    // Custo = equivalente de API (ADR-0011, emenda 2026-10-03). Sem preço: 0 marcado
+    // como desconhecido, nunca 0 silencioso.
+    const price = priceFor(model, this.prices);
+    if (!price && !this.#unpricedWarned.has(model)) {
+      this.#unpricedWarned.add(model);
+      this.onEvent?.("cost_unknown", { model });
+    }
+    const costUsd = price ? costFor(price, inTok, outTok, cachedIn) : 0;
     return {
       content,
       toolCalls: calls,
       raw,
-      usage: { inputTokens: inTok, outputTokens: outTok, costUsd },
+      usage: {
+        inputTokens: inTok,
+        outputTokens: outTok,
+        costUsd,
+        cachedInputTokens: cachedIn,
+        costKnown: price !== undefined,
+      },
       provider: providerFor(model, this.quotaMap),
       model,
     };

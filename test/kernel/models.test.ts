@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { ModelRouter, selectExecutorModel } from "../../src/kernel/models.ts";
+import {
+  ModelRouter,
+  PRICE_CATALOG,
+  PRICE_CATALOG_DATE,
+  costFor,
+  priceFor,
+  selectExecutorModel,
+  unpricedModels,
+} from "../../src/kernel/models.ts";
 
 const router = new ModelRouter({
   catalog: [
@@ -71,4 +79,14 @@ test("selectExecutorModel: com pool, escolhe pelo catálogo e traz os fallbacks"
     fallbacks: ["gpt-5.5"],
     reason: "executor:fast",
   });
+});
+
+test("Q06.1: 1M tokens de entrada no catálogo dão o USD esperado; tabela datada", () => {
+  expect(PRICE_CATALOG_DATE).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(PRICE_CATALOG["claude-sonnet-5"]).toBeDefined();
+  const p = priceFor("claude-sonnet-5", {});
+  expect(p).toBeDefined();
+  if (p) expect(costFor(p, 1_000_000, 0, 0)).toBeCloseTo(3);
+  expect(priceFor("nao-existe", {})).toBeUndefined();
+  expect(unpricedModels(["claude-sonnet-5", "nao-existe"], {})).toEqual(["nao-existe"]);
 });
