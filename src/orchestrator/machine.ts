@@ -259,10 +259,16 @@ export class Orchestrator {
         ? this.budget
         : childBudgetFrom(this.budget, this.spend, opts.fraction));
     if (profile.runtime === "claude_agent") {
-      return new ClaudeAgentRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
+      return new ClaudeAgentRunner(this.log, this.spend, budget, {
+        cwd: this.cfg.projectRoot,
+        ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
+      });
     }
     if (profile.runtime === "claude_api") {
-      return new ApiClaudeRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot });
+      return new ApiClaudeRunner(this.log, this.spend, budget, {
+        cwd: this.cfg.projectRoot,
+        ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
+      });
     }
     return new AgentLoop(this.llm, this.log, this.spend, budget, {
       depth,
