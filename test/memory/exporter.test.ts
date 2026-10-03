@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import type { MemoryClient, MemoryObservation } from "../../src/memory/client.ts";
+import {
+  type MemoryClient,
+  MemoryHttpClient,
+  type MemoryObservation,
+} from "../../src/memory/client.ts";
 import { MemoryExporter } from "../../src/memory/exporter.ts";
 
 class FakeClient implements MemoryClient {
@@ -198,4 +202,29 @@ test("Q43.2 o evento de falha não realimenta o exportador", async () => {
   exporter.subscriber({ kind: "memory_export_failed", runId: "r1" });
   await new Promise((r) => setTimeout(r, 5));
   expect(client.observations.length).toBe(0);
+});
+
+// SPEC-0013 L16.3: com o cliente HTTP real, `observe` não tem rota no servidor (só `/hook`,
+// para eventos de harness); o exportador deve avisar com a causa, não tentar e perder.
+test("L16.3 com MemoryHttpClient o exportador emite memory_export_failed explicando a limitação", async () => {
+  let requests = 0;
+  const client = new MemoryHttpClient("http://memory.local", "", async () => {
+    requests += 1;
+    return new Response("{}", { status: 200 });
+  });
+  const exporter = new MemoryExporter(client, {
+    project: "hx",
+    captureToolIo: false,
+    excludeKinds: [],
+  });
+  const emitted: [string, Record<string, unknown>][] = [];
+  exporter.onFailure((kind, fields) => emitted.push([kind, fields]));
+  exporter.subscriber({ kind: "workflow_start", runId: "r1" });
+  exporter.subscriber({ kind: "run_end", runId: "r1" });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(requests).toBe(0);
+  expect(emitted.length).toBe(1);
+  expect(emitted[0]?.[0]).toBe("memory_export_failed");
+  expect(String(emitted[0]?.[1].error)).toMatch(/\/hook/);
+  expect(emitted[0]?.[1].firstKind).toBe("workflow_start");
 });

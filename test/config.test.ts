@@ -144,8 +144,10 @@ test("[memory] ausente → default opt-in e projeto derivado do root", async () 
   const cfg = await loadConfig(dir);
   expect(cfg.memory).toEqual({
     enabled: false,
-    url: "http://127.0.0.1:7077",
+    // L16: 49374 é a porta padrão do `ai-memory serve --transport http` (a 7077 não era de ninguém)
+    url: "http://127.0.0.1:49374",
     project: basename(dir),
+    projectExplicit: false,
     tokenEnv: "AI_MEMORY_TOKEN",
     captureToolIo: false,
     excludeKinds: [],
@@ -162,10 +164,18 @@ test("[memory] lê overrides e nunca recebe token do TOML", async () => {
     enabled: true,
     url: "http://memory",
     project: "shared",
+    projectExplicit: true,
     tokenEnv: "MEM_TOKEN",
     captureToolIo: true,
     excludeKinds: ["tool_call"],
   });
+});
+
+test("Q43.5 projectExplicit: string vazia em [memory].project conta como não explícito", async () => {
+  const cfg = await loadConfig(
+    withToml('[models]\nmain = "m"\n[memory]\nenabled = true\nproject = ""\n'),
+  );
+  expect(cfg.memory.projectExplicit).toBe(false);
 });
 
 test("[observability] ausente → default desligado", async () => {
