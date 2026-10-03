@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd>
+// hx init <dir> · hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
+import { collectStats, formatStats } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import { loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
@@ -11,6 +12,7 @@ import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
 import { showVersion } from "./version.ts";
@@ -96,6 +98,12 @@ if (cmd === "init") {
 } else if (cmd === "wiki") {
   // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
   process.exit(runWikiCommand(rest, root));
+} else if (cmd === "stats") {
+  // hx stats [--json] — SPEC-0013 Q14: agregação de .ai/runs (sem LLM).
+  const cfg = await loadConfig(root);
+  const stats = collectStats(cfg.runsDir);
+  console.log(rest.includes("--json") ? JSON.stringify(stats) : formatStats(stats));
+  process.exit(0);
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
@@ -165,6 +173,15 @@ if (cmd === "init") {
     semPreco: unpricedModels(configuredModels, cfg.prices),
   };
 
+  // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
+  const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
+  const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
+    cwd: cfg.projectRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
+
   // Coleta de dados compartilhada
   let proxyReachable = false;
   let proxyError: string | null = null;
@@ -205,6 +222,8 @@ if (cmd === "init") {
       workers: workerSummary,
       design: designSummary,
       wiki: wikiSummary,
+      eagerAusentes,
+      runsRastreado,
       proxy: {
         reachable: proxyReachable,
         error: proxyError,
@@ -259,7 +278,14 @@ if (cmd === "init") {
       }`,
     );
     console.log(`proxy:     ${proxyReachable ? "OK" : `inacessível — ${proxyError}`}`);
+    console.log(
+      `eager ausentes: ${eagerAusentes.map((m) => `${m.agent} → ${m.skill}`).join(", ") || "(nenhuma)"}`,
+    );
+    if (runsRastreado) {
+      console.log("aviso:     .ai/runs rastreado pelo git — adicione-o ao .gitignore");
+    }
   }
+  if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
   const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
   if (!task) {

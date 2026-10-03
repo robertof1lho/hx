@@ -139,6 +139,8 @@ export interface Config {
   hooksDir: string;
   workflowsEnabled: boolean;
   workflowsDir: string;
+  /** SPEC-0013 Q10: `[skills].strict_eager` — eager skill ausente aborta o run antes do LLM. */
+  strictEager: boolean;
   mcp: {
     maxSessionUsd: number;
     maxSessionTokens: number;
@@ -197,6 +199,7 @@ interface RawConfig {
   };
   hooks?: { enabled?: boolean };
   workflows?: { enabled?: boolean };
+  skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
     max_session_tokens?: number;
@@ -393,6 +396,7 @@ export async function loadConfig(root = "."): Promise<Config> {
     hooksDir: join(abs, ".ai/hooks"),
     workflowsEnabled: raw.workflows?.enabled ?? true,
     workflowsDir: join(abs, ".ai/workflows"),
+    strictEager: raw.skills?.strict_eager ?? false,
     mcp: {
       maxSessionUsd: raw.mcp?.max_session_usd ?? DEFAULT_MCP.maxSessionUsd,
       maxSessionTokens: raw.mcp?.max_session_tokens ?? DEFAULT_MCP.maxSessionTokens,

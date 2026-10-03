@@ -211,3 +211,36 @@ test("F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o 
     "unknown_section",
   );
 });
+
+test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async () => {
+  const dir = projeto("local");
+  writeFileSync(
+    join(dir, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\neager_skills: inexistente\n---\np\n",
+  );
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).not.toBe(0);
+  const out = await new Response(proc.stdout).text();
+  expect(out).toMatch(/eager ausentes:.*main → inexistente/);
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).not.toBe(0);
+  const json = JSON.parse(await new Response(pj.stdout).text());
+  expect(json.eagerAusentes).toEqual([{ agent: "main", skill: "inexistente" }]);
+}, 15_000);
+
+test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
+  const dir = projeto("local");
+  mkdirSync(join(dir, ".ai", "runs", "r1"), { recursive: true });
+  writeFileSync(join(dir, ".ai", "runs", "r1", "report.json"), "{}");
+  const git = (...a: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
+  git("init", "-q");
+  const before = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  await before.exited;
+  expect(await new Response(before.stdout).text()).not.toContain(".ai/runs rastreado");
+  git("add", ".ai/runs");
+  git("commit", "-qm", "runs");
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  await proc.exited;
+  expect(await new Response(proc.stdout).text()).toContain(".ai/runs rastreado pelo git");
+}, 15_000);
