@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { EventLog, EventSubscriber } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
+import { redactForEvent } from "../kernel/redact.ts";
 import type { Runner } from "../kernel/runners.ts";
 import { type JailCapabilities, JailOperations } from "../operations/jail.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
@@ -50,7 +51,6 @@ export interface WorkerRunnerDeps {
   sandboxFor?(ops: Operations, capability: WorkerSandboxCapabilities): Operations;
 }
 
-const MAX_FIELD = 500;
 const MAX_CONTEXT = 40_000;
 
 /**
@@ -78,15 +78,8 @@ export function workerOperations(
   throw new Error("backend de operations sem sandbox ai-jail aplicável para workers");
 }
 
-/** Remove valores de ambiente e trunca texto antes de serializar em eventos (F35). */
-export function redactForEvent(text: string, max = MAX_FIELD): string {
-  let out = text;
-  const values = Object.values(process.env)
-    .filter((v): v is string => typeof v === "string" && v.length >= 8)
-    .sort((a, b) => b.length - a.length);
-  for (const value of values) out = out.split(value).join("[redacted]");
-  return out.length > max ? `${out.slice(0, max)}…` : out;
-}
+// Redação vive em src/kernel/redact.ts (Q09.5); reexportada por compatibilidade.
+export { redactForEvent };
 
 function scopedSkillTool(skills: Record<string, Skill>, allowed: string[]): Tool {
   return {

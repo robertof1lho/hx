@@ -76,7 +76,7 @@ test("subscriber espelha run_start / llm_call / run_end na ordem certa", () => {
 
 test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update", () => {
   const { client, traceArgs, genArgs, updateArgs } = fakeClient();
-  const sub = new LangfuseExporter(client).subscriber;
+  const sub = new LangfuseExporter(client, "hx", { logPayloads: true }).subscriber;
   sub({ kind: "run_start", runId: "r1", task: "faça X" });
   sub({
     kind: "llm_call",
@@ -205,7 +205,7 @@ test("evento não mapeado é ignorado", () => {
 
 test("llm_error cria generation com contexto e ignora emissão duplicada", () => {
   const { client, genArgs } = fakeClient();
-  const sub = new LangfuseExporter(client).subscriber;
+  const sub = new LangfuseExporter(client, "hx", { logPayloads: true }).subscriber;
   const error = {
     kind: "llm_error",
     runId: "r1",
@@ -235,7 +235,7 @@ test("llm_error cria generation com contexto e ignora emissão duplicada", () =>
 
 test("llm_call com tool calls vira mensagem assistant com tool_calls", () => {
   const { client, genArgs } = fakeClient();
-  const sub = new LangfuseExporter(client).subscriber;
+  const sub = new LangfuseExporter(client, "hx", { logPayloads: true }).subscriber;
   sub({ kind: "run_start", runId: "r1", task: "X" });
   sub({
     kind: "llm_call",
