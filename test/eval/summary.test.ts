@@ -70,4 +70,51 @@ describe("summarize", () => {
     expect(s.usdPerResolved).toBe(4);
     expect(s.cacheHitRate).toBeCloseTo(0.25);
   });
+
+  it("E1.5: reporta tokens totais, tokens por tarefa resolvida e wall_s por caso", () => {
+    const s = summarize([
+      attempt({ case: "a", tokens: 1000, wall_s: 30 }),
+      attempt({ case: "a", attempt: 2, tokens: 3000, wall_s: 90, pass: false }),
+      attempt({ case: "b", tokens: 2000, wall_s: 60 }),
+    ]);
+    expect(s.tokensTotal).toBe(6000);
+    expect(s.tokensMean).toBe(2000);
+    expect(s.tokensPerResolved).toBe(3000); // 6000 tokens / 2 resolvidas
+    const a = s.cases.find((c) => c.case === "a");
+    expect(a?.tokensMean).toBe(2000);
+    expect(a?.wallMean).toBe(60);
+    const text = formatSummary(s);
+    expect(text).toContain("tokens totais: 6000");
+    expect(text).toMatch(/a: .*tokens médios 2000.*wall_s médio 60\.0/);
+  });
+
+  it("E1.5: tokens por resolvida é null quando nada passa; provider/config fora da soma", () => {
+    const s = summarize([
+      attempt({ case: "a", pass: false, tokens: 500 }),
+      attempt({ case: "a", attempt: 2, pass: false, failureClass: "provider", tokens: 9999 }),
+    ]);
+    expect(s.tokensTotal).toBe(500);
+    expect(s.tokensPerResolved).toBeNull();
+  });
+
+  it("E1.5: métrica de custo é tokens quando o USD equivalente total é 0 (proxy por assinatura)", () => {
+    const zero = summarize([attempt({ case: "a", usdEquivalent: 0 })]);
+    expect(zero.costMetric).toBe("tokens");
+    expect(formatSummary(zero)).toContain("custo (tokens)");
+    const paid = summarize([attempt({ case: "a", usdEquivalent: 0.5 })]);
+    expect(paid.costMetric).toBe("usd");
+    expect(formatSummary(paid)).toContain("custo: USD");
+  });
+
+  it("E1.5: separa passes limpos (sem failureClass) de passes com falha de agente", () => {
+    const s = summarize([
+      attempt({ case: "a" }),
+      attempt({ case: "a", attempt: 2, outcome: "completed_unreviewed", failureClass: "agent" }),
+      attempt({ case: "a", attempt: 3, pass: false, outcome: "failed", failureClass: "agent" }),
+    ]);
+    expect(s.passes).toBe(2);
+    expect(s.cleanPasses).toBe(1);
+    expect(s.cases[0]?.cleanPasses).toBe(1);
+    expect(formatSummary(s)).toContain("passes limpos: 1/2");
+  });
 });
