@@ -18,7 +18,7 @@ import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 const cfg: CompactionConfig = { ...DEFAULT_COMPACTION, keepLastTurns: 2 };
 
 const WIKI_TASK =
-  "<instrucoes_do_projeto>regras</instrucoes_do_projeto>\n\n<wiki>\n- ADR-0019 · LLM wiki\n</wiki>\n\nimplemente X";
+  "<project_instructions>regras</project_instructions>\n\n<wiki>\n- ADR-0019 · LLM wiki\n</wiki>\n\nimplemente X";
 
 function history(turns: number): Message[] {
   const out: Message[] = [

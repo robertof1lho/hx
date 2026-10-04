@@ -222,7 +222,7 @@ export class AgentSession {
       corrections += 1;
       this.messages.push({
         role: "user",
-        content: `[validação falhou]\n${report.feedback()}`,
+        content: `[validation failed] The gates ran after your changes and one failed (attempt ${corrections} of ${this.maxCorrections}). Fix it, then reply to the operator; the gates run again after your next change.\n\n${report.feedback()}`,
       });
     }
   }

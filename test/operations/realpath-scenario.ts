@@ -44,9 +44,9 @@ export async function symlinkScenario(make: (root: string) => Operations): Promi
 
     // e a contenção usa isso
     const sb = new Sandbox(ops);
-    expect(() => sb.resolve("link/segredo.txt")).toThrow(/fora do sandbox/);
-    expect(() => sb.resolve("link/novo.txt", "write")).toThrow(/fora do sandbox/);
-    expect(() => sb.resolve("pendente", "write")).toThrow(/fora do sandbox/);
+    expect(() => sb.resolve("link/segredo.txt")).toThrow(/outside the sandbox/);
+    expect(() => sb.resolve("link/novo.txt", "write")).toThrow(/outside the sandbox/);
+    expect(() => sb.resolve("pendente", "write")).toThrow(/outside the sandbox/);
     expect(() => sb.resolve("a")).toThrow(); // ciclo
     expect(sb.resolve("rel/x.txt", "write")).toBe(`${root}/rel/x.txt`);
     expect(sb.resolve("sub/novo/dir/y.txt", "write")).toBe(`${root}/sub/novo/dir/y.txt`);
@@ -54,8 +54,10 @@ export async function symlinkScenario(make: (root: string) => Operations): Promi
     const tools = fsTools(sb);
     const read = tools.find((t) => t.name === "read_file")!;
     const write = tools.find((t) => t.name === "write_file")!;
-    expect(() => read.fn({ path: "link/segredo.txt" })).toThrow(/fora do sandbox/);
-    expect(() => write.fn({ path: "link/invasor.txt", content: "x" })).toThrow(/fora do sandbox/);
+    expect(() => read.fn({ path: "link/segredo.txt" })).toThrow(/outside the sandbox/);
+    expect(() => write.fn({ path: "link/invasor.txt", content: "x" })).toThrow(
+      /outside the sandbox/,
+    );
     expect(ops.exists(`${fora}/invasor.txt`)).toBe(false);
     expect(await write.fn({ path: "sub/ok.txt", content: "dentro\n" })).toMatch(/^ok:/);
     expect(await read.fn({ path: "sub/ok.txt" })).toContain("dentro");
@@ -63,7 +65,7 @@ export async function symlinkScenario(make: (root: string) => Operations): Promi
     // raiz que é ela mesma um symlink não bloqueia o próprio conteúdo
     const viaLink = new Sandbox(make(`${base}/raizlink`));
     expect(viaLink.resolve("sub/ok.txt")).toBe(`${base}/raizlink/sub/ok.txt`);
-    expect(() => viaLink.resolve("link/segredo.txt")).toThrow(/fora do sandbox/);
+    expect(() => viaLink.resolve("link/segredo.txt")).toThrow(/outside the sandbox/);
   } finally {
     await admin.run(`rm -rf ${base}`, 20);
   }

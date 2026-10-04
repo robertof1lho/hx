@@ -1,0 +1,38 @@
+// Pedido ao revisor independente e leitura do veredito (.ai/PROMPTING.md, tokens de protocolo).
+// O revisor responde APPROVED/REJECTED na 1ª linha; o legado APROVADO/REPROVADO segue aceito.
+import { taskBlock } from "./run-context.ts";
+
+const VERDICTS: Record<string, boolean> = {
+  APPROVED: true,
+  APROVADO: true,
+  REJECTED: false,
+  REPROVADO: false,
+};
+
+/**
+ * Veredito da 1ª linha da resposta: `true` aprovado, `false` reprovado, `null` sem veredito.
+ * Markdown em volta ("**REJECTED**", "# APPROVED") é limpo antes; casa pelo prefixo.
+ */
+export function parseVerdict(output: string): boolean | null {
+  const first = (output.trim().split("\n")[0] ?? "").replace(/[*_#`>\s]/g, "").toUpperCase();
+  for (const [token, approved] of Object.entries(VERDICTS)) {
+    if (first.startsWith(token)) return approved;
+  }
+  return null;
+}
+
+const STEPS = [
+  "Review steps:",
+  "1. Read <task> and list what it asks for (its `Critérios` table, when it has one). Done when every requested item is on your list.",
+  "2. Read the diff above; it already includes new files. Open a file with read_file only where the diff lacks the context you need. Done when each item has a verdict: met (file:line), not met, or broken.",
+  "3. Look for what the gates in <run_context> would not catch: behaviour removed, changes beyond the task, unhandled error paths, a criterion marked done without evidence. The gates already passed; do not rerun them. Done when each finding has a file:line.",
+  "",
+  "Answer format: the first line is exactly APPROVED or REJECTED, with nothing else on it. Below it, the justification in Brazilian Portuguese (the operator reads it). On REJECTED, list each problem with file:line and what must change: these notes go verbatim to the implementing agent.",
+].join("\n");
+
+/** Mensagem ao revisor: tarefa, blocos extras (UI, guia, impacto na wiki), diff e os passos. */
+export function reviewRequest(task: string, blocks: readonly (string | undefined)[]): string {
+  return [taskBlock(task), ...blocks.filter((b): b is string => Boolean(b?.trim())), STEPS].join(
+    "\n\n",
+  );
+}

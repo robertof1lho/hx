@@ -38,7 +38,7 @@ export function agenticTools(
     const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false, ops });
     log.emit("validation", { summary: report.summary(), passed: report.passed });
     if (report.passed) return `ok: ${report.summary()}`;
-    return `REPROVADO: ${report.summary()}\n\n${report.feedback()}`;
+    return `gates failed: ${report.summary()}\n\n${report.feedback()}`;
   };
 
   // sha completo do HEAD, pelo mesmo `Operations` que commitou; undefined se não der.
@@ -57,47 +57,50 @@ export function agenticTools(
     const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true, ops });
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {
-      return `RECUSADO: a validação determinística falhou, commit bloqueado.\n${report.feedback()}\nCorrija e chame commit novamente.`;
+      return `BLOCKED: validation failed, commit refused.\n${report.feedback()}\nFix the failures and call commit again.`;
     }
     const add = await ops.run("git add -A", GIT_TIMEOUT_S);
-    if (add.timedOut) return `ERRO ao commitar: timeout de ${GIT_TIMEOUT_S}s excedido`;
+    if (add.timedOut) return `ERROR: git add timed out after ${GIT_TIMEOUT_S}s`;
     if (add.exitCode !== 0) {
-      return `ERRO ao commitar: ${(add.stdout + add.stderr).slice(0, MAX_OUTPUT)}`;
+      return `ERROR: git add failed: ${(add.stdout + add.stderr).slice(0, MAX_OUTPUT)}`;
     }
     const r = await ops.run(`git commit -m ${shQuote(message)}`, GIT_TIMEOUT_S);
     if (r.timedOut) {
-      return `ERRO no git commit (exit=-1):\ntimeout de ${GIT_TIMEOUT_S}s excedido`;
+      return `ERROR: git commit failed (exit=-1):\ntimed out after ${GIT_TIMEOUT_S}s`;
     }
     if (r.exitCode !== 0) {
       const out = (r.stdout + r.stderr).slice(0, MAX_OUTPUT);
-      return `ERRO no git commit (exit=${r.exitCode}):\n${out}`;
+      return `ERROR: git commit failed (exit=${r.exitCode}):\n${out}`;
     }
     // S1b: o sha identifica o commit sem depender de mensagem + janela de tempo
     // (Keep Rate, SPEC-0013 Q39). Best-effort: falhar aqui não desfaz o commit.
     const sha = await headSha();
     log.emit("commit_done", { message: message.slice(0, 120), ...(sha ? { sha } : {}) });
-    return `ok: commit realizado — ${report.summary()}`;
+    return `ok: committed — ${report.summary()}`;
   };
 
   return [
     {
       name: "run_validation",
       description:
-        "Roda os portões determinísticos (build, lint, tipos, testes) e relata " +
-        "o resultado, sem commitar. Use para saber se o estado atual está bom " +
-        "antes de decidir o próximo passo.",
+        "Run every deterministic validation gate (build, lint, types, tests) and report the " +
+        "result without committing: `ok: <summary>` when all pass, otherwise " +
+        "`gates failed: <summary>` followed by the failing output. Use it to check the current " +
+        "state before deciding the next step; call it as often as needed.",
       parameters: { type: "object", properties: {} },
       fn: runValidation,
     },
     {
       name: "commit",
       description:
-        "Registra o trabalho no git. SEMPRE roda a validação determinística " +
-        "primeiro e RECUSA o commit se algo falhar — não há como contornar " +
-        "isso. Esta é a única forma válida de encerrar uma entrega.",
+        "Commit all current changes to git. Always runs the validation gates first and " +
+        "refuses the commit (`BLOCKED:` plus the failing output) if any gate fails; there is " +
+        "no way around this. This is the only valid way to deliver the work.",
       parameters: {
         type: "object",
-        properties: { message: { type: "string" } },
+        properties: {
+          message: { type: "string", description: "Commit message (conventional-commit style)." },
+        },
         required: ["message"],
       },
       fn: commit,

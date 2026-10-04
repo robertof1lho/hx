@@ -62,7 +62,7 @@ test("D7: todo caminho do manifesto existe a partir do projectRoot", async () =>
   const open = skillTools(loadSkills(roots), project)[0]!;
   for (const name of ["s0", "s1", "s2"]) {
     const out = await open.fn({ name });
-    const m = out.match(/\[arquivos de apoio nesta skill: (\[.*\])\]/);
+    const m = out.match(/\[support files in this skill: (\[.*\])\]/);
     expect(m).not.toBeNull();
     const paths = JSON.parse(m![1]!) as string[];
     expect(paths.length).toBe(2);
@@ -74,5 +74,9 @@ test("D7: apoio de skill fora do projectRoot é legível via skill_open(file)", 
   const project = mkdtempSync(join(tmpdir(), "hx-proj-"));
   const open = skillTools(loadSkills([skillDir()]), project)[0]!;
   expect(await open.fn({ name: "adr", file: "template.md" })).toBe("modelo");
-  expect(await open.fn({ name: "adr", file: "../../etc/passwd" })).toMatch(/^ERRO/);
+  expect(await open.fn({ name: "adr", file: "../../etc/passwd" })).toMatch(/^ERROR: /);
+  expect(await open.fn({ name: "adr", file: "nao-existe.md" })).toMatch(/^ERROR: /);
+  expect(await open.fn({ name: "nao-existe" })).toMatch(
+    /^ERROR: skill 'nao-existe' does not exist/,
+  );
 });

@@ -106,8 +106,8 @@ test("Q24-e2e: interrompido em IMPLEMENT (halted_llm_error) retoma em IMPLEMENT 
   const s2 = await (await orchWith(dir, fake)).resume(s1.runId);
   expect(s2.outcome).toBe("completed");
   expect(s2.resumedFrom).toBe(s1.runId);
-  expect(fake.prompts[0]).toContain(`Retomada do run ${s1.runId}`);
-  expect(fake.prompts[0]).toContain("fase IMPLEMENT");
+  expect(fake.prompts[0]).toContain(`Resuming run ${s1.runId}`);
+  expect(fake.prompts[0]).toContain("phase IMPLEMENT");
 }, 20_000);
 
 test("Q24-e2e: interrompido em CORRECT retoma em CORRECT com o feedback do portão (sem TypeError)", async () => {
@@ -124,8 +124,8 @@ test("Q24-e2e: interrompido em CORRECT retoma em CORRECT com o feedback do port�
   const s2 = await (await orchWith(dir, fake)).resume(s1.runId);
   expect(s2.outcome).toBe("completed");
   // o CORRECT retomado recebe o feedback renderizado do portão que falhou no run de origem
-  expect(fake.prompts[0]).toContain("O portão 'testes' falhou");
-  expect(fake.prompts[0]).toContain(`Retomada do run ${s1.runId}`);
+  expect(fake.prompts[0]).toContain("Gate 'testes' failed");
+  expect(fake.prompts[0]).toContain(`Resuming run ${s1.runId}`);
   expect(existsSync(join(dir, "feito.txt"))).toBe(true);
 }, 20_000);
 
@@ -154,7 +154,7 @@ test("Q24-e2e: halted_no_progress em IMPLEMENT é retomável e recomeça IMPLEME
   ]);
   const s2 = await (await orchWith(dir, fake)).resume(s1.runId);
   expect(s2.outcome).toBe("completed");
-  expect(fake.prompts[0]).toContain("fase IMPLEMENT");
+  expect(fake.prompts[0]).toContain("phase IMPLEMENT");
 }, 20_000);
 
 test("Q24-e2e: run concluído recusa resume com mensagem clara", async () => {

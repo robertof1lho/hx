@@ -34,24 +34,24 @@ export function validateAgainstSchema(value: unknown, schema: JsonSchema, path =
   if (type !== undefined) {
     const types = Array.isArray(type) ? (type as string[]) : [String(type)];
     if (!types.some((t) => matchesType(value, t))) {
-      errors.push(`${path}: esperado ${types.join("|")}, veio ${typeOf(value)}`);
+      errors.push(`${path}: expected ${types.join("|")}, got ${typeOf(value)}`);
       return errors;
     }
   }
   if (Array.isArray(schema.enum) && !schema.enum.some((e) => Bun.deepEquals(e, value))) {
-    errors.push(`${path}: fora do enum ${JSON.stringify(schema.enum)}`);
+    errors.push(`${path}: not one of the enum values ${JSON.stringify(schema.enum)}`);
   }
   if (typeOf(value) === "object") {
     const obj = value as Record<string, unknown>;
     const props = (schema.properties ?? {}) as Record<string, JsonSchema>;
     for (const key of Array.isArray(schema.required) ? (schema.required as string[]) : []) {
-      if (!(key in obj)) errors.push(`${path}.${key}: campo obrigatório ausente`);
+      if (!(key in obj)) errors.push(`${path}.${key}: required field missing`);
     }
     for (const [key, v] of Object.entries(obj)) {
       const sub = props[key];
       if (sub) errors.push(...validateAgainstSchema(v, sub, `${path}.${key}`));
       else if (schema.additionalProperties === false) {
-        errors.push(`${path}.${key}: campo não previsto no schema`);
+        errors.push(`${path}.${key}: field not allowed by the schema`);
       }
     }
   }
@@ -76,7 +76,7 @@ export function checkStructuredOutput(schema: JsonSchema, text: string): Structu
   try {
     value = JSON.parse(stripFence(text));
   } catch (e) {
-    return { ok: false, error: `a saída não é JSON válido (${String(e)})` };
+    return { ok: false, error: `the output is not valid JSON (${String(e)})` };
   }
   const errors = validateAgainstSchema(value, schema);
   if (errors.length) return { ok: false, error: errors.join("; ") };
@@ -89,12 +89,12 @@ export function withOutputSchema(profile: AgentProfile): AgentProfile {
   if (!schema) return profile;
   const how =
     profile.runtime === "model"
-      ? "Termine chamando complete_task com `summary` = SOMENTE um objeto JSON (texto, sem cercas) "
-      : "Responda SOMENTE com um JSON ";
+      ? "Finish by calling complete_task with `summary` = ONLY a JSON object (plain text, no code fences) "
+      : "Reply with ONLY a JSON value ";
   return {
     ...profile,
     requireCompletion: true,
-    systemPrompt: `${profile.systemPrompt}\n\n[saída estruturada] ${how}conforme este JSON Schema:\n${JSON.stringify(schema)}`,
+    systemPrompt: `${profile.systemPrompt}\n\n[structured_output] ${how}that conforms to this JSON Schema; the caller parses it and rejects anything else:\n${JSON.stringify(schema)}`,
   };
 }
 
@@ -131,7 +131,7 @@ export async function runStructured(
   if (c1.ok) return { ...first, output: c1.output };
 
   log?.emit("structured_nudge", { agent: profile.name, error: c1.error.slice(0, 300) });
-  const nudge = `[schema] Sua saída não obedece ao output_schema: ${c1.error}. Chame complete_task novamente com summary = apenas o JSON corrigido.`;
+  const nudge = `[schema] Your output does not conform to the output_schema: ${c1.error}. Call complete_task again now with summary = only the corrected JSON. This is your last chance: a second invalid output fails this run with output_schema.`;
   const prior = runner.messages;
   const second = prior
     ? await runner.run(effective, tools, task, {
@@ -140,7 +140,7 @@ export async function runStructured(
     : await runner.run(
         effective,
         tools,
-        `${task}\n\n[saída anterior]\n${first.output}\n\n${nudge}`,
+        `${task}\n\n[previous_output]\n${first.output}\n\n${nudge}`,
       );
   const iterations = first.iterations + second.iterations;
   if (!second.ok) return { ...second, iterations };
@@ -149,7 +149,7 @@ export async function runStructured(
   log?.emit("structured_invalid", { agent: profile.name, error: c2.error.slice(0, 300) });
   return {
     ok: false,
-    output: `ERRO: saída não obedece ao output_schema após 1 nudge: ${c2.error}\n${second.output}`,
+    output: `ERROR: output still does not conform to the output_schema after 1 nudge: ${c2.error}\n${second.output}`,
     iterations,
     reason: "output_schema",
   };

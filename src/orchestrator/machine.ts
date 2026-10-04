@@ -32,6 +32,22 @@ import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
+import { parseVerdict, reviewRequest } from "../prompts/review.ts";
+import {
+  type RunContext,
+  type RunEnvironment,
+  type RunGate,
+  SPEC_GATES,
+  WIKI_GATE,
+  buildRunContext,
+  childPosition,
+  configGates,
+  describePosition,
+  environmentOf,
+  runBudget,
+  taskBlock,
+  workerEnvironment,
+} from "../prompts/run-context.ts";
 import {
   type Skill,
   catalog,
@@ -54,7 +70,7 @@ import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
-import { agentOutcome, implementWorkflow } from "../workflows/implement.ts";
+import { agentOutcome, correctionInstruction, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
   assertRunId,
@@ -71,6 +87,7 @@ import { specWorkflow } from "../workflows/spec.ts";
 import {
   type Ctx,
   type FailureClass,
+  type PhaseHistoryEntry,
   type Workflow,
   type RunState as WorkflowRunState,
   type WorkflowSummary,
@@ -132,6 +149,18 @@ interface RunState {
 
 const INCONCLUSIVE = new Set(["budget_exceeded", "max_iterations", "interrupted"]);
 
+/** Junta blocos de contexto não vazios (a mensagem de usuário inicial do agente). */
+function joinBlocks(...blocks: (string | undefined)[]): string {
+  return blocks.filter((b): b is string => Boolean(b?.trim())).join("\n\n");
+}
+
+/** Onde o run está: o que o `<run_context>` dos filhos (delegate/spawn_team) cita como pai. */
+interface RunPositionState {
+  workflow: string;
+  phase: string;
+  agent: string;
+}
+
 export class Orchestrator {
   readonly cfg: Config;
   readonly runId: string;
@@ -158,6 +187,10 @@ export class Orchestrator {
   private skillsToolsList: Tool[] = [];
   exporter?: { waitForPending(): Promise<void> };
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
+  /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
+  private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
+  /** A run tem wiki ativa (o portão `wiki-regressao` roda). */
+  private wikiOn = false;
 
   constructor(
     cfg: Config,
@@ -261,7 +294,7 @@ export class Orchestrator {
     for (const name of profile.eagerSkills) {
       const skill = this.skills[name];
       if (!skill) continue; // SPEC-0013 Q10: avisado uma vez por run em eagerPreflight()
-      blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
+      blocks.push(`<skill name="${skill.name}">\n${skill.body}\n</skill>`);
     }
     if (!blocks.length) return profile;
     return { ...profile, systemPrompt: `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` };
@@ -343,6 +376,7 @@ export class Orchestrator {
       skillsTools: this.skillsToolsList,
       runnerFactory: (p, d, frac, deadline) => this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
+      runContext: (p, tools) => this.childRunContext(p, tools, "delegate"),
     })) {
       reg.add(t);
     }
@@ -357,6 +391,7 @@ export class Orchestrator {
       runnerFactory: (p, d, frac, _span, deadline) =>
         this.runnerFor(p, d, { fraction: frac, deadline }),
       withEagerSkills: (p) => this.withEagerSkills(p),
+      runContext: (p, tools, isolation) => this.childRunContext(p, tools, "team", isolation),
       // Q30: isolamento por worktree só com backend local (o worktree vive em tmpdir,
       // fora do que ssh/container/jail enxergam). As ferramentas do filho ficam presas
       // ao worktree (Sandbox com realpath), com a mesma política de shell do pai;
@@ -431,18 +466,18 @@ export class Orchestrator {
     const parts = sections.map((s) =>
       sections.length === 1
         ? s.body
-        : `<!-- fonte: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
+        : `<!-- source: ${relative(this.cfg.projectRoot, s.path)} -->\n${s.body}`,
     );
     const SEP = "\n\n";
-    const OPEN = "<instrucoes_do_projeto>\n";
-    const CLOSE = "\n</instrucoes_do_projeto>";
+    const OPEN = "<project_instructions>\n";
+    const CLOSE = "\n</project_instructions>";
     const wrap = (body: string): string => `${OPEN}${body}${CLOSE}`;
     let text = parts.join(SEP);
     // Trilha S5: o teto vale para o bloco inteiro (tags + nota de truncamento), não só
     // para os AGENTS.md concatenados — senão o prompt passa do teto que promete.
     const bytes = Buffer.byteLength(wrap(text));
     if (bytes > INSTRUCTIONS_MAX_BYTES) {
-      const note = `\n[... instruções truncadas no teto de ${INSTRUCTIONS_MAX_BYTES} bytes; prioridade ao AGENTS.md mais específico ...]`;
+      const note = `\n[... instructions truncated at ${INSTRUCTIONS_MAX_BYTES} bytes; the most specific AGENTS.md was kept first ...]`;
       const room = INSTRUCTIONS_MAX_BYTES - Buffer.byteLength(wrap(note));
       const fit = fitSpecificFirst(parts, room, Buffer.byteLength(SEP));
       const files = sections.map((s) => relative(this.cfg.projectRoot, s.path));
@@ -510,6 +545,7 @@ export class Orchestrator {
     const run = this.wikiActive()
       ? startWikiRun(this.cfg.projectRoot, closes ? spec : undefined)
       : null;
+    this.wikiOn = run !== null;
     if (run) state.data.wiki = run;
     else if (spec !== undefined && closes) {
       throw new Error("--spec exige uma wiki ativa: rode `hx wiki init` (ou ligue [wiki].enabled)");
@@ -530,7 +566,7 @@ export class Orchestrator {
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
     const inst = this.instructionsDoc();
     if (inst) parts.push(inst);
-    const ctx = this.optionalDoc(this.cfg.projectContext, "contexto_do_projeto");
+    const ctx = this.optionalDoc(this.cfg.projectContext, "project_context");
     if (ctx) parts.push(ctx);
     // ADR-0020: catálogo da wiki (barato) + páginas nomeadas por ID na tarefa.
     const briefing = this.wikiActive()
@@ -551,13 +587,107 @@ export class Orchestrator {
     if (design.contract) {
       parts.push(design.applied ? designContext(design.contract) : designCatalog(design.contract));
     }
-    parts.push(`<skills_disponiveis>\n${catalog(this.skills)}\n</skills_disponiveis>`);
-    parts.push(
-      `<portoes_de_validacao>\n${this.cfg.gates
-        .map((g) => `- ${g.name}: ${g.cmd}`)
-        .join("\n")}\n</portoes_de_validacao>`,
-    );
+    // Portões, allowlist e orçamento ficam no `<run_context>` (um fato, um lugar).
+    parts.push(`<available_skills>\n${catalog(this.skills)}\n</available_skills>`);
     return parts.join("\n\n");
+  }
+
+  // ---------- <run_context> (.ai/PROMPTING.md) ----------
+
+  /** Tetos que o runner do agente usa — o mesmo cálculo de `runnerFor`. */
+  private budgetFor(opts: { fraction?: number; budget?: Budget }): Budget {
+    if (opts.budget) return opts.budget;
+    return opts.fraction === undefined
+      ? this.budget
+      : childBudgetFrom(this.budget, this.spend, opts.fraction);
+  }
+
+  private commandsFor(tools: ToolRegistry): RunContext["commands"] {
+    if (!tools.get("run_command")) return null;
+    return this.yolo ? "any" : this.cfg.allowCommands;
+  }
+
+  private gatesFor(workflow: string): RunGate[] {
+    if (workflow === "spec") return [...SPEC_GATES];
+    const gates = configGates(this.cfg.gates);
+    return this.wikiOn ? [...gates, WIKI_GATE] : gates;
+  }
+
+  /** `<handoff>`: o histórico de fases (quando há) e o que a fase passou. */
+  private handoffFor(history: PhaseHistoryEntry[], extra?: string): string | undefined {
+    const parts: string[] = [];
+    if (history.length) {
+      const lines = history.map(
+        (h) =>
+          `- ${h.phase}: ${h.ok ? "ok" : "failed"} (${h.reason})${h.resumedFrom ? ` [run ${h.resumedFrom}]` : ""}`,
+      );
+      parts.push(`## Phase history (oldest first)\n${lines.join("\n")}`);
+    }
+    if (extra?.trim()) parts.push(extra.trim());
+    return parts.length ? parts.join("\n\n") : undefined;
+  }
+
+  /**
+   * Monta o `<run_context>` de um agente a partir da config real do run e registra a posição
+   * (pai dos filhos de delegate/spawn_team).
+   */
+  runContextFor(o: {
+    workflow: string;
+    phase: string;
+    profile: AgentProfile;
+    budget: Budget;
+    tools?: ToolRegistry;
+    commands?: RunContext["commands"];
+    environment?: RunEnvironment;
+    position?: RunContext["position"];
+    history?: PhaseHistoryEntry[];
+    correctionLoops?: number;
+    handoff?: string;
+  }): string {
+    this.position = { workflow: o.workflow, phase: o.phase, agent: o.profile.name };
+    const handoff = this.handoffFor(o.history ?? [], o.handoff);
+    return buildRunContext({
+      workflow: o.workflow,
+      phase: o.phase,
+      role: o.profile.name,
+      position:
+        o.position ??
+        describePosition({
+          workflow: o.workflow,
+          phase: o.phase,
+          role: o.profile.name,
+          reviewEnabled: this.cfg.reviewEnabled,
+          maxCorrectionLoops: this.budget.maxCorrectionLoops,
+          ...(o.correctionLoops !== undefined ? { correctionLoops: o.correctionLoops } : {}),
+        }),
+      environment: o.environment ?? environmentOf(this.cfg.operations),
+      commands: o.commands !== undefined ? o.commands : o.tools ? this.commandsFor(o.tools) : null,
+      gates: this.gatesFor(o.workflow),
+      budget: runBudget(o.profile.maxIterations, o.budget),
+      ...(handoff ? { handoff } : {}),
+    });
+  }
+
+  /** `<run_context>` de um filho de delegate/spawn_team, posicionado na fase do pai. */
+  private childRunContext(
+    profile: AgentProfile,
+    tools: ToolRegistry,
+    kind: "delegate" | "team",
+    isolation?: "worktree",
+  ): string {
+    const parent = { ...this.position };
+    const fraction =
+      kind === "delegate" ? 0.3 : 0.3 / Math.max(1, Object.keys(this.profiles).length - 1);
+    const text = this.runContextFor({
+      workflow: parent.workflow,
+      phase: parent.phase,
+      profile,
+      tools,
+      budget: this.budgetFor({ fraction }),
+      position: childPosition(kind, parent, isolation),
+    });
+    this.position = parent; // o filho não muda a posição do pai
+    return text;
   }
 
   private mainProfile(): AgentProfile {
@@ -585,7 +715,31 @@ export class Orchestrator {
     state.data.context = context;
     state.data.reviewEnabled = this.cfg.reviewEnabled;
     state.data.reviewer = (task: string, extra?: string) => this.review(task, design, extra);
-    const ctx: Ctx = {
+    const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
+    const untrack = this.registerWorkerStateTracking(state);
+    try {
+      return await runWorkflow(this.workflows.get(name), ctx, {
+        profiles: this.profiles,
+        checkpoint: (current) => this.checkpointWorkflow(current),
+        preflight: () => this.preflight(),
+        signal: this.interruption.signal,
+        ...(this.warnings.length ? { warnings: this.warnings } : {}),
+      });
+    } finally {
+      untrack();
+      this.writeWorkersReport(state);
+    }
+  }
+
+  /** Ctx de um workflow: agentes e workers recebem o contexto do projeto e o `<run_context>`. */
+  private workflowCtx(
+    workflow: Workflow,
+    state: WorkflowRunState,
+    design: DesignRun,
+    input: Record<string, unknown>,
+    ops: ReturnType<typeof buildOperations>,
+  ): Ctx {
+    return {
       cfg: this.cfg,
       input,
       log: this.log,
@@ -595,20 +749,31 @@ export class Orchestrator {
       registry: this.registry,
       runDir: this.runDir,
       state,
-      agent: async (profileName, task, opts = {}) => {
+      agent: async (profileName, instruction, opts = {}) => {
         const base = this.profiles[profileName];
         if (!base)
           throw new Error(
             `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
           );
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
-        const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
+        const budget = this.budgetFor(opts);
+        const runner = this.runnerFor(profile, 0, { budget });
         const tools =
           profile.tools.length && profile.runtime === "model"
             ? this.registry.subset(profile.tools)
             : this.registry;
-        return runner.run(profile, tools, task, {
-          extraContext: opts.extraContext ?? (state.data.context as string),
+        const runContext = this.runContextFor({
+          workflow: workflow.name,
+          phase: state.phase,
+          profile,
+          tools,
+          budget,
+          history: state.history,
+          correctionLoops: state.correctionLoops,
+          ...(opts.handoff ? { handoff: opts.handoff } : {}),
+        });
+        return runner.run(profile, tools, instruction, {
+          extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
         });
       },
       worker: async (name, task, opts = {}) => {
@@ -627,6 +792,20 @@ export class Orchestrator {
             skillsTools: this.skillsToolsList,
             runnerFor: (profile) => this.runnerFor(profile),
             extraContext: state.data.context as string,
+            runContext: (profile, capability) =>
+              this.runContextFor({
+                workflow: workflow.name,
+                phase: state.phase,
+                profile,
+                budget: this.budget,
+                environment: workerEnvironment(capability),
+                commands: capability.tools.includes("run_command")
+                  ? capability.allowCommands
+                  : null,
+                history: state.history,
+                correctionLoops: state.correctionLoops,
+                ...(opts.handoff ? { handoff: opts.handoff } : {}),
+              }),
             ...this.workerDeps,
           },
         );
@@ -637,19 +816,6 @@ export class Orchestrator {
         return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
       },
     };
-    const untrack = this.registerWorkerStateTracking(state);
-    try {
-      return await runWorkflow(this.workflows.get(name), ctx, {
-        profiles: this.profiles,
-        checkpoint: (current) => this.checkpointWorkflow(current),
-        preflight: () => this.preflight(),
-        signal: this.interruption.signal,
-        ...(this.warnings.length ? { warnings: this.warnings } : {}),
-      });
-    } finally {
-      untrack();
-      this.writeWorkersReport(state);
-    }
   }
 
   async run(
@@ -755,58 +921,8 @@ export class Orchestrator {
     state.data.reviewer = (originalTask: string, extra?: string) =>
       this.review(originalTask, design, extra);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const ctx: Ctx = {
-      cfg: this.cfg,
-      input: opts.spec ? { task, spec: opts.spec } : { task },
-      log: this.log,
-      spend: this.spend,
-      budget: this.budget,
-      hooks: this.hooks,
-      registry: this.registry,
-      runDir: this.runDir,
-      state,
-      agent: async (profileName, instruction, opts = {}) => {
-        const base = this.profiles[profileName];
-        if (!base)
-          throw new Error(
-            `perfil '${profileName}' não encontrado em ${this.cfg.agentsDir}/${profileName}.md`,
-          );
-        const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
-        const runner = this.runnerFor(profile, 0, { fraction: opts.fraction, budget: opts.budget });
-        const tools =
-          profile.tools.length && profile.runtime === "model"
-            ? this.registry.subset(profile.tools)
-            : this.registry;
-        return runner.run(profile, tools, instruction, {
-          extraContext: opts.extraContext ?? (state.data.context as string),
-        });
-      },
-      worker: async (name, task, opts = {}) => {
-        await this.assertWorkerReadsDesign(design, name, opts.grant);
-        return runWorker(
-          name,
-          // `model` casa com WorkerRunOptions.model (trilha A1); spread condicional evita
-          // enviar a chave quando ausente.
-          { task, grant: opts.grant, ...(opts.model ? { model: opts.model } : {}) },
-          {
-            root: this.cfg.projectRoot,
-            ops,
-            log: this.log,
-            profiles: this.profiles,
-            skills: this.skills,
-            skillsTools: this.skillsToolsList,
-            runnerFor: (profile) => this.runnerFor(profile),
-            extraContext: state.data.context as string,
-            ...this.workerDeps,
-          },
-        );
-      },
-      gates: () => runGates(this.cfg.gates, this.cfg.projectRoot, { ops }),
-      sh: async (cmd) => {
-        const result = await ops.run(cmd, this.cfg.operations.timeout);
-        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
-      },
-    };
+    const input = opts.spec ? { task, spec: opts.spec } : { task };
+    const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
     const result = await runWorkflow(workflow, ctx, {
       profiles: this.profiles,
@@ -858,7 +974,8 @@ export class Orchestrator {
         ? this.registry.subset(main.tools)
         : this.registry;
     const context = this.contextBlock();
-    let instruction = task;
+    let instruction = taskBlock(task);
+    let handoff: string | undefined;
     let report: ValidationReport | undefined;
 
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
@@ -866,7 +983,19 @@ export class Orchestrator {
     for (;;) {
       try {
         if (st.phase === "IMPLEMENT" || st.phase === "CORRECT") {
-          const result = await runner.run(main, tools, instruction, { extraContext: context });
+          const runContext = this.runContextFor({
+            workflow: "implement",
+            phase: st.phase,
+            profile: main,
+            tools,
+            budget: this.budget,
+            history: st.history,
+            correctionLoops: st.correctionLoops,
+            ...(handoff ? { handoff } : {}),
+          });
+          const result = await runner.run(main, tools, instruction, {
+            extraContext: joinBlocks(context, runContext),
+          });
           st.history.push({ phase: st.phase, ok: result.ok, reason: result.reason });
           // SPEC-0013 Q01: só `completed` avança (mesma regra do workflow implement).
           const phase = agentOutcome(result);
@@ -884,7 +1013,8 @@ export class Orchestrator {
             st.phase = this.cfg.reviewEnabled ? "REVIEW" : "DONE";
           } else {
             st.phase = "CORRECT_CHECK";
-            instruction = `A implementação falhou na validação determinística.\n\n${report.feedback()}\n\nCorrija e reexecute os portões.`;
+            instruction = correctionInstruction(task);
+            handoff = `## Why you are correcting\nThe change failed the deterministic validation.\n\n${report.feedback()}`;
           }
         } else if (st.phase === "CORRECT_CHECK") {
           if (st.correctionLoops >= this.budget.maxCorrectionLoops) {
@@ -915,7 +1045,8 @@ export class Orchestrator {
           if (verdict.approved) {
             st.phase = "DONE";
           } else {
-            instruction = `Um revisor independente reprovou a mudança:\n\n${verdict.notes}\n\nCorrija os pontos apontados.`;
+            instruction = correctionInstruction(task);
+            handoff = `## Why you are correcting\nAn independent reviewer REJECTED the change. Their notes, verbatim:\n\n${verdict.notes}`;
             st.phase = "CORRECT_CHECK";
           }
         } else if (st.phase === "DONE") {
@@ -961,8 +1092,15 @@ export class Orchestrator {
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
     // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
     try {
-      const result = await runner.run(manager, tools, task, {
-        extraContext: this.contextBlock(undefined, task),
+      const runContext = this.runContextFor({
+        workflow: "agentic",
+        phase: "RUN",
+        profile: manager,
+        tools,
+        budget: this.cfg.budgetAgentic,
+      });
+      const result = await runner.run(manager, tools, taskBlock(task), {
+        extraContext: joinBlocks(this.contextBlock(undefined, task), runContext),
       });
       // Trilha S1: interrupção externa fecha como no workflow (`halted_user`).
       if (this.interruption.signal.aborted) {
@@ -1039,7 +1177,16 @@ export class Orchestrator {
       profile: manager,
       tools,
       systemPrompt: manager.systemPrompt,
-      context: this.contextBlock(),
+      context: joinBlocks(
+        this.contextBlock(),
+        this.runContextFor({
+          workflow: "session",
+          phase: "TURN",
+          profile: manager,
+          tools,
+          budget: this.cfg.budgetAgentic,
+        }),
+      ),
       maxCorrections: this.budget.maxCorrectionLoops,
     });
     // Envolve send() aqui (e não em session.ts) para marcar o turno no EventLog.
@@ -1113,7 +1260,8 @@ export class Orchestrator {
       : base.maxIterations;
     const profile = this.withEagerSkills({ ...base, model, maxIterations });
     const report = ui ? design?.report : undefined;
-    const child: Runner = this.runnerFor(profile, 1, { fraction: 0.5 });
+    const budget = this.budgetFor({ fraction: 0.5 });
+    const child: Runner = this.runnerFor(profile, 1, { budget });
     const subset =
       profile.tools.length && profile.runtime === "model"
         ? this.registry.subset(profile.tools)
@@ -1127,7 +1275,7 @@ export class Orchestrator {
         );
       }
     }
-    const uiBlock = ui ? `\n\n${designContext(ui)}\n\n${uiReviewChecklist()}` : "";
+    const uiBlock = ui ? `${designContext(ui)}\n\n${uiReviewChecklist()}` : undefined;
     // SPEC-0013 Q23: diff e --stat calculados via Operations e injetados (com teto);
     // sem isso o revisor gastava > 20 `run_command` procurando o diff.
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
@@ -1135,17 +1283,18 @@ export class Orchestrator {
     const repo = await repoDiff((cmd) => ops.run(cmd, this.cfg.operations.timeout));
     if (repo.error) this.log.emit("review_diff_unavailable", { error: repo.error });
     const diff = formatDiff(repo);
-    const diffPart = diff ? `\n\n${diff}` : "";
-    const res = await child.run(
+    const runContext = this.runContextFor({
+      workflow: this.position.workflow,
+      phase: "REVIEW",
       profile,
-      subset,
-      `Tarefa original:\n${task}${uiBlock}${extra ? `\n\n${extra}` : ""}${diffPart}\n\nRevise o diff atual do repositório. Responda com APROVADO ou REPROVADO na primeira linha e a justificativa abaixo.`,
-    );
-    const trimmed = res.output.trim();
-    // Veredito pode vir com markdown ("**REPROVADO**", "# APROVADO"): limpa antes.
-    const first = trimmed
-      ? (trimmed.split("\n")[0] ?? "").replace(/[*_#`>\s]/g, "").toUpperCase()
-      : "";
+      tools: subset,
+      budget,
+    });
+    const res = await child.run(profile, subset, reviewRequest(task, [uiBlock, extra, diff]), {
+      extraContext: runContext,
+    });
+    // SPEC-0013 Q02 / .ai/PROMPTING.md: APPROVED/REJECTED (e o legado APROVADO/REPROVADO).
+    const verdict = parseVerdict(res.output);
 
     // Revisão que não terminou de forma limpa NÃO reprovou — não concluiu.
     // Os portões determinísticos já passaram: revisão inconclusiva não barra.
@@ -1165,16 +1314,16 @@ export class Orchestrator {
         status: "inconclusive",
       };
     }
-    if (!(first.startsWith("APROVADO") || first.startsWith("REPROVADO"))) {
+    if (verdict === null) {
       this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
       if (report) report.review = { checklist: true, approved: null, status: "no_verdict" };
       return {
         approved: true,
-        notes: "(revisor não emitiu APROVADO/REPROVADO; portões passaram)",
+        notes: "(revisor não emitiu APPROVED/REJECTED; portões passaram)",
         status: "no_verdict",
       };
     }
-    const approved = first.startsWith("APROVADO");
+    const approved = verdict;
     if (report) {
       report.review = approved
         ? { checklist: true, approved: true, status: "approved" }

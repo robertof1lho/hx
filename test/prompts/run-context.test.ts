@@ -1,0 +1,147 @@
+import { expect, test } from "bun:test";
+import type { OperationsConfig } from "../../src/operations/factory.ts";
+import {
+  type RunContext,
+  SPEC_GATES,
+  buildRunContext,
+  childPosition,
+  configGates,
+  describePosition,
+  environmentOf,
+  taskBlock,
+  workerEnvironment,
+} from "../../src/prompts/run-context.ts";
+
+const ops = (backend: OperationsConfig["backend"]): OperationsConfig => ({
+  backend,
+  root: "",
+  sshHost: "",
+  sshOpts: [],
+  containerName: "",
+  timeout: 30,
+});
+
+function ctx(over: Partial<RunContext> = {}): RunContext {
+  return {
+    workflow: "implement",
+    phase: "IMPLEMENT",
+    role: "main",
+    position: describePosition({
+      workflow: "implement",
+      phase: "IMPLEMENT",
+      role: "main",
+      reviewEnabled: true,
+      maxCorrectionLoops: 3,
+    }),
+    environment: environmentOf(ops("jail")),
+    commands: ["bun test", "git status"],
+    gates: configGates([
+      { name: "check", cmd: "bun run check" },
+      { name: "off", cmd: "false", enabled: false },
+    ]),
+    budget: { maxIterations: 40, maxLlmCalls: 0, maxWallSeconds: 600, maxUsd: 2 },
+    ...over,
+  };
+}
+
+test("run_context: campos do contrato, portões e allowlist literais, sem portão desligado", () => {
+  const text = buildRunContext(ctx());
+  expect(text.startsWith("<run_context>\n")).toBe(true);
+  expect(text.endsWith("\n</run_context>")).toBe(true);
+  expect(text).toContain("workflow: implement");
+  expect(text).toContain("phase: IMPLEMENT — implement the change that <task> asks for");
+  expect(text).toContain(
+    "after_this_phase: the orchestrator runs every gate in <validation_gates>",
+  );
+  expect(text).toContain("independent reviewer");
+  expect(text).toContain("role: main — ");
+  expect(text).toContain("<validation_gates>\n- check: bun run check\n</validation_gates>");
+  expect(text).not.toContain("- off: false");
+  expect(text).toContain("- bun test\n- git status");
+  expect(text).toContain(
+    "<budget>iterations: 40 for this agent; LLM calls: no limit; wall clock: 600 s for the run; cost: USD 2.00.",
+  );
+  expect(text).not.toContain("<handoff>");
+});
+
+test("run_context: jail e local descrevem ambientes diferentes", () => {
+  const jail = buildRunContext(ctx({ environment: environmentOf(ops("jail")) }));
+  const local = buildRunContext(ctx({ environment: environmentOf(ops("local")) }));
+  expect(jail).toContain("- backend: jail — every command runs inside ai-jail");
+  expect(local).toContain("- backend: local — no sandbox");
+  expect(local).not.toContain("ai-jail");
+});
+
+test("run_context: worker mostra os caminhos e a rede da capacidade efetiva", () => {
+  const env = workerEnvironment({
+    readPaths: ["src/**", "docs/**"],
+    writePaths: ["docs/**"],
+    network: [],
+  });
+  const text = buildRunContext(ctx({ environment: env, commands: null }));
+  expect(text).toContain("- network: none (no network access)");
+  expect(text).toContain("- writable: docs/**");
+  expect(text).toContain("- readable: src/**, docs/**");
+  expect(text).toContain("commands: none (this agent has no run_command tool)");
+  const net = workerEnvironment({ readPaths: [], writePaths: [], network: ["api.github.com"] });
+  expect(net.network).toBe("only these hosts: api.github.com");
+  expect(net.writable).toBe("nothing");
+});
+
+test("run_context: allowlist desligada (yolo) e vazia", () => {
+  expect(buildRunContext(ctx({ commands: "any" }))).toContain("--unsafe-yolo");
+  expect(buildRunContext(ctx({ commands: [] }))).toContain("allowlist is empty");
+});
+
+test("run_context: handoff na retomada/correção vira <handoff> dentro do bloco", () => {
+  const text = buildRunContext(
+    ctx({ phase: "CORRECT", handoff: "## Why you are correcting\nGate 'check' failed" }),
+  );
+  expect(text).toContain(
+    "<handoff>\n## Why you are correcting\nGate 'check' failed\n</handoff>\n</run_context>",
+  );
+  expect(buildRunContext(ctx({ handoff: "   " }))).not.toContain("<handoff>");
+});
+
+test("run_context: portões embutidos do spec aparecem como built-in", () => {
+  const text = buildRunContext(ctx({ workflow: "spec", phase: "DRAFT", gates: SPEC_GATES }));
+  expect(text).toContain("- escopo-docs: (built-in) fails when any file outside docs/ changed");
+  expect(text).toContain("- spec-completa: (built-in)");
+  expect(text).toContain("- wiki-regressao: (built-in)");
+});
+
+test("run_context: sem portões configurados diz isso", () => {
+  expect(buildRunContext(ctx({ gates: [] }))).toContain(
+    "<validation_gates>\n(none configured)\n</validation_gates>",
+  );
+});
+
+test("posição: CORRECT, REVIEW, revisão desligada e fase desconhecida", () => {
+  const base = { workflow: "implement", role: "main", reviewEnabled: true, maxCorrectionLoops: 3 };
+  expect(describePosition({ ...base, phase: "CORRECT", correctionLoops: 2 }).now).toContain(
+    "correction loop 2 of 3",
+  );
+  const review = describePosition({ ...base, phase: "REVIEW", role: "reviewer" });
+  expect(review.expects).toContain("exactly APPROVED or REJECTED");
+  expect(describePosition({ ...base, phase: "IMPLEMENT", reviewEnabled: false }).next).toContain(
+    "review is disabled",
+  );
+  expect(describePosition({ ...base, workflow: "custom", phase: "PLAN" }).now).toContain(
+    "phase PLAN of the custom workflow",
+  );
+});
+
+test("posição de filho: delegate e team com worktree citam o pai", () => {
+  const parent = { workflow: "agentic", phase: "RUN", agent: "manager" };
+  expect(childPosition("delegate", parent).now).toContain(
+    "subagent that manager started with delegate",
+  );
+  const team = childPosition("team", parent, "worktree");
+  expect(team.now).toContain("spawn_team");
+  expect(team.now).toContain("own git worktree");
+  expect(team.next).toContain("returns to manager");
+});
+
+test("taskBlock envolve a tarefa intacta", () => {
+  expect(taskBlock("  faça X\n")).toBe("<task>\nfaça X\n</task>");
+});

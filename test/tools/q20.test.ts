@@ -105,7 +105,7 @@ test("Q20.2: deadline vencido não executa e devolve ERRO de wall-clock", async 
   const timeouts: number[] = [];
   const [run] = shellTools(fakeSandbox(timeouts), ["echo"]);
   const out = await run!.fn({ command: "echo x" }, { deadline: Date.now() - 1 });
-  expect(out).toMatch(/^ERRO: .*max_wall_seconds/);
+  expect(out).toMatch(/^ERROR: .*max_wall_seconds/);
   expect(timeouts.length).toBe(0);
 });
 

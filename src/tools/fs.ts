@@ -82,7 +82,7 @@ export class Sandbox {
     const rootNorm = posix.normalize(this.root.replace(/\\/g, "/"));
     const candidate = posix.normalize(posix.join(rootNorm, rel.replace(/\\/g, "/")));
     if (candidate !== rootNorm && !candidate.startsWith(`${rootNorm}/`)) {
-      throw new Error(`caminho fora do sandbox: ${rel}`);
+      throw new Error(`path outside the sandbox: ${rel}`);
     }
     const real = this.checkRealPath(candidate, rootNorm, rel);
     const relative = this.relative(candidate);
@@ -105,13 +105,13 @@ export class Sandbox {
     paths: string[] | undefined,
     via?: string,
   ): void {
-    const suffix = via === undefined ? "" : ` (symlink para ${via})`;
+    const suffix = via === undefined ? "" : ` (symlink to ${via})`;
     if (this.denySecrets) {
       const why = secretReason(relative);
-      if (why) throw new Error(`segredo negado (${why}): ${rel}${suffix}`);
+      if (why) throw new Error(`secret path denied (${why}): ${rel}${suffix}`);
     }
     if (!this.allows(relative, paths)) {
-      throw new Error(`caminho não concedido para ${access}: ${rel}${suffix}`);
+      throw new Error(`path not granted for ${access}: ${rel}${suffix}`);
     }
   }
 
@@ -137,12 +137,12 @@ export class Sandbox {
       if (this.realRoot === undefined && ops.exists(rootNorm)) this.realRoot = realRoot;
       const real = ops.realpath(candidate);
       const inside = realRoot === "/" || real === realRoot || real.startsWith(`${realRoot}/`);
-      if (!inside) throw new Error(`caminho fora do sandbox: ${rel} (symlink para ${real})`);
+      if (!inside) throw new Error(`path outside the sandbox: ${rel} (symlink to ${real})`);
       return { root: realRoot, path: this.realTarget(candidate, real) };
     } catch (e) {
-      if (e instanceof Error && e.message.startsWith("caminho fora do sandbox")) throw e;
+      if (e instanceof Error && e.message.startsWith("path outside the sandbox")) throw e;
       throw new Error(
-        `caminho não verificável (realpath): ${rel}: ${e instanceof Error ? e.message : String(e)}`,
+        `path cannot be verified (realpath): ${rel}: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }
@@ -183,14 +183,14 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const start = typeof args.start === "number" ? args.start : 1;
     const limit = typeof args.limit === "number" ? args.limit : 400;
     const p = sandbox.resolve(path);
-    if (!ops.exists(p) || ops.isDir(p)) return `ERRO: arquivo não encontrado: ${path}`;
+    if (!ops.exists(p) || ops.isDir(p)) return `ERROR: file not found: ${path}`;
     const text = ops.readText(p);
     seen.set(p, text);
     const lines = splitLines(text);
     const from = Math.max(0, start - 1);
     const chunk = lines.slice(from, from + limit);
     const body = chunk.map((l, idx) => `${start + idx}\t${l}`).join("\n");
-    const head = `# ${path} (linhas ${start}-${start + chunk.length - 1} de ${lines.length})\n`;
+    const head = `# ${path} (lines ${start}-${start + chunk.length - 1} of ${lines.length})\n`;
     return (head + body).slice(0, MAX_READ_CHARS + head.length);
   };
 
@@ -201,7 +201,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     ops.writeText(p, content);
     seen.set(p, content);
     const lineCount = content.split("\n").length;
-    return `ok: ${path} gravado (${content.length} chars, ${lineCount} linhas)`;
+    return `ok: ${path} written (${content.length} chars, ${lineCount} lines)`;
   };
 
   const editFile = (args: Record<string, unknown>): string => {
@@ -209,34 +209,34 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const oldText = String(args.old ?? "");
     const newText = String(args.new ?? "");
     const p = sandbox.resolve(path, "write");
-    if (!ops.exists(p)) return `ERRO: arquivo não encontrado: ${path}`;
+    if (!ops.exists(p)) return `ERROR: file not found: ${path}`;
     const src = ops.readText(p);
     const last = seen.get(p);
     if (last !== undefined && last !== src) {
-      return `ERRO: ${path} foi modificado depois da sua última leitura; releia o arquivo antes de editar.`;
+      return `ERROR: ${path} changed since your last read; read the file again before editing.`;
     }
     const n = oldText === "" ? 0 : src.split(oldText).length - 1;
-    if (n === 0) return "ERRO: 'old' não encontrado. Leia o arquivo antes de editar.";
+    if (n === 0) return "ERROR: 'old' not found. Read the file before editing.";
     if (n > 1) {
       const where: number[] = [];
       for (let i = src.indexOf(oldText); i !== -1; i = src.indexOf(oldText, i + oldText.length)) {
         where.push(src.slice(0, i).split("\n").length);
       }
-      const list = where.map((l) => `linha ${l}`).join(", ");
-      return `ERRO: 'old' aparece ${n} vezes (${list}); inclua mais contexto para torná-lo único.`;
+      const list = where.map((l) => `line ${l}`).join(", ");
+      return `ERROR: 'old' appears ${n} times (${list}); include more context to make it unique.`;
     }
     // splice por índice: substituição literal (String.replace interpreta `$&`, `$1`…).
     const at = src.indexOf(oldText);
     const next = src.slice(0, at) + newText + src.slice(at + oldText.length);
     ops.writeText(p, next);
     seen.set(p, next);
-    return `ok: ${path} editado`;
+    return `ok: ${path} edited`;
   };
 
   const listDir = (args: Record<string, unknown>): string => {
     const path = String(args.path ?? ".");
     const p = sandbox.resolve(path);
-    if (!ops.isDir(p)) return `ERRO: não é diretório: ${path}`;
+    if (!ops.isDir(p)) return `ERROR: not a directory: ${path}`;
     const entries = ops
       .listEntries(p)
       .filter(([name]) => !SKIP_NAMES.has(name) && sandbox.visible(posix.join(p, name)))
@@ -244,19 +244,23 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     const out = entries.map(
       ([name, isDir]) => `${isDir ? "d" : "-"} ${sandbox.relative(posix.join(p, name))}`,
     );
-    return out.join("\n") || "(vazio)";
+    return out.join("\n") || "(empty)";
   };
 
   return [
     {
       name: "read_file",
-      description: "Lê um trecho de um arquivo do projeto, com números de linha.",
+      description:
+        "Read a window of a project file: each line prefixed with its number and a tab, under a " +
+        "header with the range and total line count. Default window: 400 lines from `start`; " +
+        "output is capped at 40000 chars. To find where something is, use grep first and read " +
+        "only the window you need.",
       parameters: {
         type: "object",
         properties: {
-          path: { type: "string" },
-          start: { type: "integer" },
-          limit: { type: "integer" },
+          path: { type: "string", description: "File path relative to the project root." },
+          start: { type: "integer", description: "First line to return, 1-based. Default 1." },
+          limit: { type: "integer", description: "Maximum number of lines. Default 400." },
         },
         required: ["path"],
       },
@@ -265,10 +269,14 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     {
       name: "write_file",
       description:
-        "Cria ou sobrescreve um arquivo inteiro. Prefira edit_file em arquivos existentes.",
+        "Create a file, or overwrite an existing one with the full `content`. For a change to " +
+        "an existing file, use edit_file instead.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, content: { type: "string" } },
+        properties: {
+          path: { type: "string", description: "File path relative to the project root." },
+          content: { type: "string", description: "Complete new file content." },
+        },
         required: ["path", "content"],
       },
       fn: writeFile,
@@ -276,13 +284,19 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     },
     {
       name: "edit_file",
-      description: "Substitui um trecho único e exato de um arquivo existente.",
+      description:
+        "Replace one exact, unique occurrence of `old` with `new` in an existing file. Fails if " +
+        "`old` is absent or appears more than once (add surrounding context to make it unique), " +
+        "or if the file changed since your last read_file/write_file of it (read it again).",
       parameters: {
         type: "object",
         properties: {
-          path: { type: "string" },
-          old: { type: "string" },
-          new: { type: "string" },
+          path: { type: "string", description: "File path relative to the project root." },
+          old: {
+            type: "string",
+            description: "Exact text to replace, including whitespace; must occur once.",
+          },
+          new: { type: "string", description: "Replacement text." },
         },
         required: ["path", "old", "new"],
       },
@@ -291,8 +305,19 @@ export function fsTools(sandbox: Sandbox): Tool[] {
     },
     {
       name: "list_dir",
-      description: "Lista o conteúdo de um diretório do projeto.",
-      parameters: { type: "object", properties: { path: { type: "string" } } },
+      description:
+        "List the direct entries of a project directory, one per line: `d <path>` for a " +
+        "directory, `- <path>` for a file. Skips .git, node_modules, .venv, __pycache__. For a " +
+        "recursive search by name, use find_files.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: {
+            type: "string",
+            description: "Directory path relative to the project root. Default `.`.",
+          },
+        },
+      },
       fn: listDir,
     },
   ];

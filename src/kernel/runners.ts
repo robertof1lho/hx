@@ -35,7 +35,7 @@ export interface ClaudeRunnerOpts {
 
 const INTERRUPTED: AgentResult = {
   ok: false,
-  output: "interrompido pelo usuário",
+  output: "interrupted by the user",
   iterations: 0,
   reason: "interrupted",
 };
@@ -162,7 +162,7 @@ export class ClaudeAgentRunner implements Runner {
       this.log.emit("time_limit", { agent: profile.name, tool: "claude_agent" });
       return {
         ok: false,
-        output: "prazo do run (max_wall_seconds) estourado",
+        output: "run deadline (max_wall_seconds) exceeded",
         iterations: 0,
         reason: "time_limit",
       };
@@ -231,8 +231,8 @@ export class ClaudeAgentRunner implements Runner {
       return {
         ok: false,
         output: viaDeadline
-          ? "prazo do run (max_wall_seconds) estourado"
-          : `timeout de ${this.timeout}s`,
+          ? "run deadline (max_wall_seconds) exceeded"
+          : `timed out after ${this.timeout}s`,
         iterations: 0,
         reason: viaDeadline ? "time_limit" : "timeout",
       };

@@ -7,7 +7,7 @@ import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
-import { type AgentLike, AgentLoop } from "../../src/kernel/loop.ts";
+import { type AgentLike, AgentLoop, blockedResult } from "../../src/kernel/loop.ts";
 import type { ToolContext } from "../../src/tools/registry.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 
@@ -100,7 +100,7 @@ test("erro de ferramenta vira texto, nao derruba o loop", async () => {
   const r = await loop.run(profile(), reg, "faça");
   expect(r.ok).toBe(true);
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
-  expect(String(toolMsg?.content)).toMatch(/^ERRO ao executar 'boom'/);
+  expect(String(toolMsg?.content)).toMatch(/^ERROR: running 'boom' failed/);
 });
 
 test("llm_call carrega as tool calls completas (id, nome, argumentos)", async () => {
@@ -304,7 +304,7 @@ test("portão que nega bloqueia a ferramenta — ela NUNCA executa", async () =>
   const toolMsgs = llm.seen[1]!.filter((m) => m.role === "tool");
   const blocked = toolMsgs.find((m) => m.tool_call_id === "1");
   const ran = toolMsgs.find((m) => m.tool_call_id === "2");
-  expect(String(blocked?.content)).toBe("BLOQUEADO por hook: vetado"); // sem [FILTERED]
+  expect(String(blocked?.content)).toBe("BLOCKED: hook: vetado"); // sem [FILTERED]
   expect(String(ran?.content)).toBe("rodou-ok [FILTERED]"); // filtro aplicado à que executou
 });
 
@@ -323,7 +323,7 @@ test("cancel abortado → reason interrupted, LLM nunca é chamado, evento inter
   const r = await loop.run(profile(), new ToolRegistry(), "faça");
   expect(r.reason).toBe("interrupted");
   expect(r.ok).toBe(false);
-  expect(r.output).toBe("interrompido pelo usuário");
+  expect(r.output).toBe("interrupted by the user");
   expect(llm.seen.length).toBe(0);
   expect(readFileSync(join(runDir, "events.jsonl"), "utf8")).toContain('"interrupted"');
 });
@@ -530,7 +530,7 @@ test("tool-result individualmente gigante é truncado antes de entrar no histór
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
   const content = String(toolMsg?.content);
   expect(content.length).toBeLessThan(enorme.length);
-  expect(content).toContain("truncado");
+  expect(content).toContain("[truncated: original result had ");
 });
 
 test("tool-result dentro do limite passa intacto (sem truncar)", async () => {
@@ -755,7 +755,7 @@ function explorationLoop(llm: FakeLLM, nudge: number, stop: number) {
   return { loop, events };
 }
 const nudges = (msgs: Message[]) =>
-  msgs.filter((m) => m.role === "user" && String(m.content).startsWith("[exploração]"));
+  msgs.filter((m) => m.role === "user" && String(m.content).startsWith("[exploration]"));
 const kinds = (events: Record<string, unknown>[], kind: string) =>
   events.filter((e) => e.kind === kind);
 
@@ -776,6 +776,16 @@ test("E1 — após N leituras seguidas injeta UM aviso e emite exploration_nudge
   const ev = kinds(events, "exploration_nudge");
   expect(ev).toHaveLength(1);
   expect(ev[0]).toMatchObject({ agent: "t", reads: 3 });
+  const text = String(nudges(loop.messages)[0]?.content);
+  expect(text).toContain("write_file/edit_file");
+  expect(text).toContain('"already satisfied"');
+});
+
+test("C5a — o aviso de exploração anuncia o corte exploration_limit no limiar configurado", async () => {
+  const llm = new FakeLLM([...reads(4), reply({ content: "fim" })]);
+  const { loop } = explorationLoop(llm, 3, 7);
+  await loop.run(profile(20), explorationReg(), "faça");
+  expect(String(nudges(loop.messages)[0]?.content)).toContain("exploration_limit at 7 reads");
 });
 
 test("E2 — escrita zera o contador; novo aviso só após nova sequência completa", async () => {
@@ -1038,9 +1048,10 @@ test("Q16.1: 3 repetições → aviso; 5ª → repetition_limit (no loop)", asyn
   // a 5ª não executa; o turno fica fechado (sem tool_call órfão)
   expect(ran).toHaveLength(4);
   const warn = loop.messages.filter(
-    (m) => m.role === "user" && String(m.content).startsWith("[repetição]"),
+    (m) => m.role === "user" && String(m.content).startsWith("[repetition]"),
   );
   expect(warn).toHaveLength(1);
+  expect(String(warn[0]?.content)).toContain("repetition_limit at 5 identical calls");
   const last = loop.messages.at(-1);
   expect(last?.role).toBe("tool");
 });
@@ -1090,7 +1101,7 @@ test("Q19.2: com gates, JSON inválido devolve o ERRO padrão e o gate não é c
   expect(gateCalls).toBe(0);
   expect(ran).toHaveLength(0);
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
-  expect(String(toolMsg?.content)).toMatch(/^ERRO: argumentos não são JSON válido/);
+  expect(String(toolMsg?.content)).toMatch(/^ERROR: arguments are not valid JSON/);
   // mesmo texto que o caminho sem gates
   const ungated = await reg.call("write_file", '{"path": "a"');
   expect(String(toolMsg?.content)).toBe(ungated);
@@ -1125,7 +1136,7 @@ test("Q17.2: finishReason=length não executa tools, emite tool_call_truncated e
     tools: ["write_file"],
   });
   const toolMsg = llm.seen[1]!.find((m) => m.role === "tool");
-  expect(String(toolMsg?.content)).toMatch(/^ERRO: resposta cortada/);
+  expect(String(toolMsg?.content)).toMatch(/^ERROR: your reply was cut off/);
   expect(loop.mutated).toBe(false);
 });
 
@@ -1158,6 +1169,9 @@ test("Q17.3: require_completion não encerra sem complete_task (evento completio
   const { loop, events } = eventsLoop(llm);
   const r = await loop.run({ ...profile(), requireCompletion: true }, new ToolRegistry(), "faça");
   expect(kinds(events, "completion_nudge")).toHaveLength(1);
+  expect(
+    loop.messages.some((m) => m.role === "user" && String(m.content).startsWith("[completion] ")),
+  ).toBe(true);
   expect(r).toMatchObject({ ok: true, output: "feito X", reason: "completed", iterations: 2 });
   expect(JSON.stringify(schemasSeen[0])).toContain("complete_task");
 });
@@ -1175,11 +1189,11 @@ test("Q18.1: turnos ≥ 50% recebem o bloco <budget>", async () => {
   await loop.run(profile(4), explorationReg(), "faça");
   const budgetIn = (msgs: Message[]) =>
     msgs.filter(
-      (m) => m.role === "user" && /^<budget>\d+\/\d+ iterações<\/budget>$/.test(String(m.content)),
+      (m) => m.role === "user" && /^<budget>\d+\/\d+ iterations<\/budget>$/.test(String(m.content)),
     );
   expect(budgetIn(llm.seen[0]!)).toHaveLength(0); // 1/4
-  expect(String(llm.seen[1]!.at(-1)?.content)).toBe("<budget>2/4 iterações</budget>");
-  expect(String(llm.seen[3]!.at(-1)?.content)).toBe("<budget>4/4 iterações</budget>");
+  expect(String(llm.seen[1]!.at(-1)?.content)).toBe("<budget>2/4 iterations</budget>");
+  expect(String(llm.seen[3]!.at(-1)?.content)).toBe("<budget>4/4 iterations</budget>");
   expect(budgetIn(llm.seen[3]!)).toHaveLength(3);
 });
 
@@ -1278,4 +1292,10 @@ test("Q20.3 (parte do loop): deadline vem de max_wall_seconds quando não é dad
   const d = reg.ctxs[0]?.deadline ?? 0;
   expect(d).toBeGreaterThan(before + 90_000);
   expect(d).toBeLessThanOrEqual(Date.now() + 100_000);
+});
+
+test("C7 — motivo de hook que já começa com BLOCKED: vai verbatim (sem prefixo dobrado)", () => {
+  expect(blockedResult("BLOCKED: run_command 'x': nope")).toBe("BLOCKED: run_command 'x': nope");
+  expect(blockedResult("vetado")).toBe("BLOCKED: hook: vetado");
+  expect(blockedResult("")).toBe("BLOCKED: hook: no reason given");
 });

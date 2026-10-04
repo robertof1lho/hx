@@ -217,9 +217,11 @@ test("I2: retry de correção que lança → histórico mutado é preservado (se
   const first = await s.send("primeira");
   expect(first.outcome).toBe("failed");
   // advanced === true na retry de correção: o histórico mutado (incluindo o
-  // turno "[validação falhou]" e as mensagens da iteração 1) é MANTIDO.
+  // turno "[validation failed]" e as mensagens da iteração 1) é MANTIDO.
   expect(
-    s.messages.some((m) => m.role === "user" && String(m.content).startsWith("[validação falhou]")),
+    s.messages.some(
+      (m) => m.role === "user" && String(m.content).startsWith("[validation failed]"),
+    ),
   ).toBe(true);
   expect(
     s.messages.some((m) => m.role === "assistant" && m.content === "trabalho da iteração 1"),
@@ -252,7 +254,7 @@ test("I3: loop.run que compacta this.messages para um array novo e menor não ge
   expect(s.messages.every((m) => m !== undefined && m !== null && typeof m.role === "string")).toBe(
     true,
   );
-  // Comprimento é o que a compactação deixou (1) + o feedback "[validação falhou]"
+  // Comprimento é o que a compactação deixou (1) + o feedback "[validation failed]"
   // empurrado antes da 2ª iteração — sem padding até restoreLen.
   expect(s.messages.length).toBe(2);
 });
@@ -286,10 +288,10 @@ test("D5: mutou + gates falham → corrige até o teto → halted_max_correction
   );
   const res = await s.send("x");
   expect(res.outcome).toBe("halted_max_corrections");
-  // 2 realimentações "[validação falhou]" antes de desistir
+  // 2 realimentações "[validation failed]" antes de desistir
   expect(
     s.messages.filter(
-      (m) => m.role === "user" && String(m.content).startsWith("[validação falhou]"),
+      (m) => m.role === "user" && String(m.content).startsWith("[validation failed]"),
     ).length,
   ).toBe(2);
 });

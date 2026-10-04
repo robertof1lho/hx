@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
 import { correctionHandoff } from "../orchestrator/handoff.ts";
+import { taskBlock } from "../prompts/run-context.ts";
 import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
 import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
 
@@ -55,6 +56,32 @@ function readNotes(runDir: string): string | undefined {
   }
 }
 
+/**
+ * Por que o CORRECT existe (texto para o modelo): notas do revisor que reprovou ou o
+ * relatório do primeiro portão que falhou. Vai no `<handoff>` com o diff e as notas.
+ */
+export function correctionFeedback(ctx: Ctx, what: "change" | "SPEC"): string {
+  const report = ctx.state.data.validation as { feedback(): string } | undefined;
+  const reviewNotes = ctx.state.data.reviewNotes as string | undefined;
+  if (reviewNotes) {
+    return `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`;
+  }
+  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${report?.feedback() ?? ""}`;
+}
+
+/** Instrução do CORRECT: a tarefa original e o passo a passo da correção. */
+export function correctionInstruction(original: string, scope = ""): string {
+  return [
+    taskBlock(original),
+    "",
+    "Correction steps:",
+    "1. Read <handoff> in <run_context>: why you are correcting, the current diff and the run notes. Done when you can name the failing gate or each reviewer point.",
+    `2. Fix each point at its root cause, editing on top of the work already in the diff${scope}. Done when every point has a change or a file:line showing it already holds.`,
+    "3. Run the failing gate's command yourself when run_command allows it. Done when it passes, or when you can state why it cannot run here.",
+    "4. Finish with your report (see role in <run_context>); the orchestrator then reruns the gates.",
+  ].join("\n");
+}
+
 const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
 
 type Reviewer = (
@@ -105,7 +132,8 @@ export const implementWorkflow: Workflow = {
   phases: {
     IMPLEMENT: {
       async run(ctx) {
-        const instruction = (ctx.state.data.instruction as string | undefined) ?? task(ctx);
+        const instruction =
+          (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
         const result = await ctx.agent("main", instruction, {
           extraContext: ctx.state.data.context as string,
         });
@@ -155,21 +183,17 @@ export const implementWorkflow: Workflow = {
     },
     CORRECT: {
       async run(ctx) {
-        const report = ctx.state.data.validation as { feedback(): string } | undefined;
-        const reviewNotes = ctx.state.data.reviewNotes as string | undefined;
-        const feedback = reviewNotes
-          ? `Um revisor independente reprovou a mudança:\n\n${reviewNotes}\n\nCorrija os pontos apontados.`
-          : `A implementação falhou na validação determinística.\n\n${report?.feedback() ?? ""}\n\nCorrija e reexecute os portões.`;
+        const feedback = correctionFeedback(ctx, "change");
         // SPEC-0013 Q22: o CORRECT parte do estado atual (diff + notas), sem reexplorar.
-        const instruction = await correctionHandoff(ctx.sh, {
+        const handoff = await correctionHandoff(ctx.sh, {
           feedback,
           notes: readNotes(ctx.runDir),
         });
-        ctx.state.data.instruction = instruction;
         ctx.state.data.reviewNotes = undefined;
-        const result = await ctx.agent("main", instruction, {
+        const result = await ctx.agent("main", correctionInstruction(task(ctx)), {
           extraContext: ctx.state.data.context as string,
           model: (ctx.state.data.model as string | null | undefined) ?? null,
+          handoff,
         });
         return agentOutcome(result);
       },

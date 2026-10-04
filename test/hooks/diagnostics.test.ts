@@ -20,7 +20,7 @@ test("D8: escrita de .ts com erro de lint anexa o diagnóstico ao resultado", as
     args: { path: "src/a.ts", content: "x" },
   });
   expect(out.startsWith(OK)).toBe(true);
-  expect(out).toContain("[diagnóstico de lint");
+  expect(out).toContain("[lint_diagnostics for ");
   expect(out).toContain("erro 0");
   expect(out).toContain("erro 9");
   expect(out).not.toContain("erro 10"); // no máximo 10 linhas
@@ -56,11 +56,11 @@ test("não age em outras ferramentas, extensões sem linter, falha da escrita ou
     await h.runFilterAsync(AFTER_TOOL_CALL, OK, { tool: "write_file", args: { path: "a.md" } }),
   ).toBe(OK);
   expect(
-    await h.runFilterAsync(AFTER_TOOL_CALL, "ERRO: x", {
+    await h.runFilterAsync(AFTER_TOOL_CALL, "ERROR: x", {
       tool: "write_file",
       args: { path: "a.ts" },
     }),
-  ).toBe("ERRO: x");
+  ).toBe("ERROR: x");
   expect(await h.runFilterAsync(AFTER_TOOL_CALL, OK, { tool: "write_file" })).toBe(OK);
   expect(ops.cmds).toEqual([]);
   const boom = new HookRegistry();

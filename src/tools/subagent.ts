@@ -5,6 +5,7 @@ import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
+import { taskBlock } from "../prompts/run-context.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
@@ -39,6 +40,8 @@ export interface SubagentDeps {
     deadline?: number,
   ) => ChildRunner;
   withEagerSkills?: (profile: AgentProfile) => AgentProfile;
+  /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
+  runContext?: (profile: AgentProfile, tools: ToolRegistry) => string;
 }
 
 /**
@@ -61,11 +64,11 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     const agent = String(args.agent ?? "");
     const task = String(args.task ?? "");
     if (depth >= budget.maxSubagentDepth) {
-      return `BLOQUEADO: profundidade máxima de sub-agentes (${budget.maxSubagentDepth}) atingida. Resolva a tarefa você mesmo.`;
+      return `BLOCKED: maximum sub-agent depth (${budget.maxSubagentDepth}) reached. Do the task yourself.`;
     }
     let profile = delegable[agent];
     if (!profile) {
-      return `ERRO: agente '${agent}' não existe. Disponíveis: ${JSON.stringify(Object.keys(delegable).sort())}`;
+      return `ERROR: agent '${agent}' does not exist. Available: ${JSON.stringify(Object.keys(delegable).sort())}`;
     }
     if (deps.withEagerSkills) profile = deps.withEagerSkills(profile);
     // Mesmo cálculo do runner real (`machine.runnerFor` → childBudgetFrom): o
@@ -89,26 +92,30 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       childBudgetUsd: (child.budget ?? childBud).maxUsd,
       childWallSeconds: (child.budget ?? childBud).maxWallSeconds,
     });
-    const result = await runStructured(child, profile, subset, task, log);
-    return `[relatório de ${agent} | ok=${result.ok} | iterações=${result.iterations}]\n${result.output}`;
+    const message = deps.runContext
+      ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
+      : task;
+    const result = await runStructured(child, profile, subset, message, log);
+    return `[report from ${agent} | ok=${result.ok} | iterations=${result.iterations}]\n${result.output}`;
   };
 
   const listing =
     Object.entries(delegable)
       .map(([n, p]) => `- ${n}: ${p.description}`)
-      .join("\n") || "(nenhum)";
+      .join("\n") || "(none)";
 
   return [
     {
       name: "delegate",
-      description: `Delega uma subtarefa a um agente especializado com contexto isolado. Use para exploração ampla (pesquisa) ou revisão independente. Agentes disponíveis:\n${listing}`,
+      description: `Hand one subtask to a specialised agent that runs in a fresh context with its own tools and about 30% of your remaining budget; only its final report comes back. Use it for broad exploration or an independent review; for several independent subtasks at once, use spawn_team. Available agents:\n${listing}`,
       parameters: {
         type: "object",
         properties: {
-          agent: { type: "string" },
+          agent: { type: "string", description: "Name of one of the available agents." },
           task: {
             type: "string",
-            description: "Instrução completa e autocontida: o sub-agente não vê o seu histórico.",
+            description:
+              "Complete, self-contained instruction: the agent sees only this text, not your history.",
           },
         },
         required: ["agent", "task"],

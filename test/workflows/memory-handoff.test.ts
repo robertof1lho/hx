@@ -266,7 +266,7 @@ async function interruptAndResume() {
     log: new EventLog(runDir),
     spend: new Spend(),
     agent: async (_p, _t, opts = {}) => {
-      extras.push(opts.extraContext);
+      extras.push(opts.handoff);
       return { ok: true, output: "", iterations: 1, reason: "completed" };
     },
   };
@@ -286,12 +286,10 @@ test("Q24.4: resume não reivindica de novo o handoff do ai-memory (single-use p
   ]);
 });
 
-test("Q24.5: interrupção não cria handoff no ai-memory; o de retomada fica só no extraContext", async () => {
+test("Q24.5: interrupção não cria handoff no ai-memory; o de retomada fica só no handoff do agente", async () => {
   const r = await interruptAndResume();
   expect(r.createdOnInterrupt).toEqual([]);
-  expect(r.extras[0]).toContain("Retomada do run r1");
-  for (const created of r.client.created) expect(created.body).not.toContain("Retomada do run");
-  expect(r.client.observations.some((o) => JSON.stringify(o).includes("Retomada do run"))).toBe(
-    false,
-  );
+  expect(r.extras[0]).toContain("Resuming run r1");
+  for (const created of r.client.created) expect(created.body).not.toContain("Resuming run");
+  expect(r.client.observations.some((o) => JSON.stringify(o).includes("Resuming run"))).toBe(false);
 });

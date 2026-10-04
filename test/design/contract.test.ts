@@ -90,7 +90,7 @@ test("F38: catálogo traz título/resumo/diagnósticos, nunca o corpo", () => {
 test("F41: contexto de UI traz o contrato inteiro", () => {
   const c = parseDesign(enc(validDesign()));
   const ctx = designContext(c);
-  expect(ctx).toContain("<contrato_de_design");
+  expect(ctx).toContain("<design_contract");
   expect(ctx).toContain("regra de Restrições");
   expect(ctx).toContain("regra de Critérios de revisão");
 });
@@ -110,8 +110,8 @@ test("F43: checklist cobre restrições, estados, acessibilidade e tokens/layout
     "Restrições",
     "Critérios de revisão",
     "estados",
-    "foco",
-    "contraste",
+    "focus",
+    "contrast",
     "tokens",
   ]) {
     expect(t).toContain(s);

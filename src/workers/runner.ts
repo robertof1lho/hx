@@ -17,7 +17,11 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { shellTools } from "../tools/shell.ts";
-import { type WorkerGrant, resolveWorkerCapabilities } from "./capabilities.ts";
+import {
+  type EffectiveWorkerCapabilities,
+  type WorkerGrant,
+  resolveWorkerCapabilities,
+} from "./capabilities.ts";
 import { loadWorkerPolicies } from "./config.ts";
 import { WorkerFileOps, scopedSearchTools } from "./scoped-fs.ts";
 import { wikiIngestTool } from "./wiki-tools.ts";
@@ -69,6 +73,8 @@ export interface WorkerRunnerDeps {
   skillsTools: Tool[];
   runnerFor(profile: AgentProfile): Runner;
   extraContext: string;
+  /** `<run_context>` do worker (.ai/PROMPTING.md), montado com a capacidade efetiva. */
+  runContext?(profile: AgentProfile, capability: EffectiveWorkerCapabilities): string;
   /** Backoff entre tentativas (ms); limitado a 5s. Default 1000. */
   retryDelayMs?: number;
   /** Constrói o backend isolado do worker; default `workerOperations` (ai-jail). */
@@ -120,15 +126,21 @@ export { redactForEvent };
 function scopedSkillTool(skills: Record<string, Skill>, allowed: string[]): Tool {
   return {
     name: "skill_open",
-    description: "Carrega uma skill permitida para este worker.",
-    parameters: { type: "object", properties: { name: { type: "string" } }, required: ["name"] },
+    description:
+      "Load the full text of a skill granted to this worker. Use it when a task step matches a " +
+      "skill's description; skills not granted to this worker are refused.",
+    parameters: {
+      type: "object",
+      properties: { name: { type: "string", description: "Exact skill name." } },
+      required: ["name"],
+    },
     fn(args): string {
       const name = String(args.name ?? "");
-      if (!allowed.includes(name)) return "BLOQUEADO: skill não concedida a este worker.";
+      if (!allowed.includes(name)) return "BLOCKED: skill not granted to this worker.";
       const skill = skills[name];
       return skill
         ? `# SKILL: ${skill.name}\n\n${skill.body}`
-        : `ERRO: skill '${name}' não existe.`;
+        : `ERROR: skill '${name}' does not exist.`;
     },
   };
 }
@@ -147,7 +159,7 @@ function withEagerSkills(
   for (const name of profile.eagerSkills) {
     const skill = skills[name];
     if (skill && granted.includes(name)) {
-      blocks.push(`<skill nome="${skill.name}">\n${skill.body}\n</skill>`);
+      blocks.push(`<skill name="${skill.name}">\n${skill.body}\n</skill>`);
     }
   }
   return blocks.length ? `${profile.systemPrompt}\n\n${blocks.join("\n\n")}` : profile.systemPrompt;
@@ -156,17 +168,29 @@ function withEagerSkills(
 function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: EventLog): Tool {
   return {
     name: "request_orchestrator",
-    description: "Envia um pedido tipado e limitado ao Orchestrator.",
+    description:
+      "Send a typed request to the orchestrator when your own tools and scope cannot do it. " +
+      "`context.read_file` returns the file content (truncated) if it is within your effective " +
+      "capability; capability requests (`capability.path`, `capability.command`, " +
+      "`capability.network`) are recorded and denied in this run, since widening scope needs a " +
+      "worker restart. Returns a JSON `{status, ...}` response.",
     parameters: {
       type: "object",
       properties: {
-        kind: { type: "string" },
-        path: { type: "string" },
-        query: { type: "string" },
-        access: { type: "string" },
-        command: { type: "string" },
-        target: { type: "string" },
-        reason: { type: "string" },
+        kind: {
+          type: "string",
+          description:
+            "One of context.read_file, context.search, capability.path, capability.command, capability.network.",
+        },
+        path: {
+          type: "string",
+          description: "File path, for context.read_file / capability.path.",
+        },
+        query: { type: "string", description: "Search query, for context.search." },
+        access: { type: "string", description: "`read` or `write`, for capability.path." },
+        command: { type: "string", description: "Command, for capability.command." },
+        target: { type: "string", description: "Host or other target, for capability.network." },
+        reason: { type: "string", description: "Why you need it; required." },
       },
       required: ["kind", "reason"],
     },
@@ -201,15 +225,20 @@ function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: 
         } catch {
           response = {
             status: "denied",
-            reason: "arquivo fora da capacidade efetiva ou indisponível",
+            reason: "file outside your effective capability, or unavailable",
           };
         }
       } else if (requestKind === "invalid" || !reason) {
-        response = { status: "denied", reason: "pedido inválido" };
+        response = {
+          status: "denied",
+          reason:
+            "invalid request: kind must be one of the listed kinds and reason must be non-empty",
+        };
       } else {
         response = {
           status: "denied",
-          reason: "ampliação de capacidade exige reiniciar worker com grant permitido",
+          reason:
+            "widening capability needs the orchestrator to restart this worker with a larger grant; finish with what you have and report what is missing",
         };
       }
       // O conteúdo fornecido nunca vai para o evento — só o status.
@@ -377,6 +406,8 @@ export async function runWorker(
     },
     grantSummary: Object.keys(options.grant ?? {}),
   });
+  const runContext = deps.runContext?.(profile, capability);
+  const extraContext = [deps.extraContext, runContext].filter(Boolean).join("\n\n");
   const maxAttempts = Math.min(policy.maxRetries + 1, 2);
   const delayMs = Math.min(Math.max(deps.retryDelayMs ?? 1000, 0), 5000);
   let lastError: Error | null = null;
@@ -394,7 +425,7 @@ export async function runWorker(
       try {
         const result = await deps
           .runnerFor(profile)
-          .run(profile, registry, options.task, { extraContext: deps.extraContext });
+          .run(profile, registry, options.task, { extraContext });
         deps.log.emit("worker_completed", {
           workerId,
           profile: capability.profile,

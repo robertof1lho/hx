@@ -24,7 +24,14 @@ export function parseHxSummary(stdout: string): HxSummary | null {
   }
 }
 
-/** Conta chamadas por ferramenta e resultados que começam com ERRO / BLOQUEADO. */
+/** Prefixos de resultado com falha / negado por política (PROMPTING.md), mais os legados pt-BR. */
+const ERROR_PREFIXES = ["ERROR", "ERRO"];
+const BLOCKED_PREFIXES = ["BLOCKED", "BLOQUEADO"];
+
+/**
+ * Conta chamadas por ferramenta e resultados que começam com `ERROR` / `BLOCKED` (ou os
+ * legados `ERRO` / `BLOQUEADO`, de runs antigos). Os campos `erro` / `bloqueado` ficam.
+ */
 export function toolStatsFromEvents(jsonl: string): Record<string, ToolStat> {
   const out: Record<string, ToolStat> = {};
   for (const line of jsonl.split("\n")) {
@@ -39,8 +46,8 @@ export function toolStatsFromEvents(jsonl: string): Record<string, ToolStat> {
     const s = out[ev.tool] ?? { calls: 0, erro: 0, bloqueado: 0 };
     const result = typeof ev.result === "string" ? ev.result : "";
     s.calls += 1;
-    if (result.startsWith("ERRO")) s.erro += 1;
-    if (result.startsWith("BLOQUEADO")) s.bloqueado += 1;
+    if (ERROR_PREFIXES.some((p) => result.startsWith(p))) s.erro += 1;
+    if (BLOCKED_PREFIXES.some((p) => result.startsWith(p))) s.bloqueado += 1;
     out[ev.tool] = s;
   }
   return out;

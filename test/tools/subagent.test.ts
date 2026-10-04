@@ -54,23 +54,23 @@ function deps(over: Record<string, unknown> = {}) {
 test("delegate roda o loop-filho e devolve só o relatório", async () => {
   const [delegate] = subagentTools(deps());
   const out = await delegate!.fn({ agent: "researcher", task: "ache o X" });
-  expect(out).toContain("[relatório de researcher | ok=true | iterações=1]");
+  expect(out).toContain("[report from researcher | ok=true | iterations=1]");
   expect(out).toContain("achei o arquivo X");
 });
 
 test("delegate: agente desconhecido vira ERRO", async () => {
   const [delegate] = subagentTools(deps());
-  expect(await delegate!.fn({ agent: "ninguem", task: "x" })).toMatch(/^ERRO: agente 'ninguem'/);
+  expect(await delegate!.fn({ agent: "ninguem", task: "x" })).toMatch(/^ERROR: agent 'ninguem'/);
 });
 
 test("delegate: main não é delegável", async () => {
   const [delegate] = subagentTools(deps());
-  expect(await delegate!.fn({ agent: "main", task: "x" })).toMatch(/^ERRO: agente 'main'/);
+  expect(await delegate!.fn({ agent: "main", task: "x" })).toMatch(/^ERROR: agent 'main'/);
 });
 
 test("delegate: profundidade máxima bloqueia", async () => {
   const [delegate] = subagentTools(deps({ depth: 2 }));
-  expect(await delegate!.fn({ agent: "researcher", task: "x" })).toMatch(/^BLOQUEADO/);
+  expect(await delegate!.fn({ agent: "researcher", task: "x" })).toMatch(/^BLOCKED:/);
 });
 
 const delegateEvent = async (log: EventLog) =>
@@ -148,7 +148,7 @@ test("Q34.1: perfil com output_schema termina com complete_task validado", async
   const d = structuredDeps([completeCall('{"verdict":"ok","score":3}')]);
   const [delegate] = subagentTools(d);
   const out = await delegate!.fn({ agent: "rev", task: "revise" });
-  expect(out).toContain("[relatório de rev | ok=true | iterações=1]");
+  expect(out).toContain("[report from rev | ok=true | iterations=1]");
   expect(out.split("\n").slice(1).join("\n")).toBe('{"verdict":"ok","score":3}');
 });
 

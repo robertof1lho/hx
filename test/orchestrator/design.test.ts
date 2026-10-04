@@ -108,7 +108,7 @@ test("F38/F41: run comum com contrato vê só o catálogo, nunca o corpo", async
   const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
   const s = await orch.run("tarefa");
   const coder = spy.text("fake/coder");
-  expect(coder).toContain("design_disponivel");
+  expect(coder).toContain("design_available");
   expect(coder).toContain("Planejador sóbrio");
   expect(coder).not.toContain("regra de Restrições");
   expect(spy.text("fake/reviewer")).not.toContain("regra de Restrições");
@@ -126,17 +126,17 @@ test("F41: hx run --ui carrega o contrato inteiro (≤ 32 KiB) antes de planejar
   const first = spy.seen[0];
   expect(first?.model).toBe("fake/coder");
   const firstText = JSON.stringify(first?.messages);
-  expect(firstText).toContain("contrato_de_design");
+  expect(firstText).toContain("design_contract");
   expect(firstText).toContain("regra de Restrições");
-  expect(firstText).not.toContain("design_disponivel");
+  expect(firstText).not.toContain("design_available");
 }, 15_000);
 
 test("F43/F44: reviewer de UI recebe contrato + checklist; report registra aplicação e veredito", async () => {
   const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
   const s = await orch.run("tarefa", { ui: true });
   const rev = spy.text("fake/reviewer");
-  expect(rev).toContain("contrato_de_design");
-  expect(rev).toContain("Esta é uma tarefa de UI");
+  expect(rev).toContain("design_contract");
+  expect(rev).toContain("This is a UI task");
   expect(rev).toContain("git diff");
   expect(report(s.runDir).design).toEqual({
     contractPath: ".ai/design.md",
@@ -311,8 +311,8 @@ test("design.md inválido não quebra o run, mesmo com --ui: não aplica e regis
   const { orch, spy } = await orchFor(projeto({ design: "# T\n\n## Inventado\nx\n" }));
   const s = await orch.run("tarefa", { ui: true });
   expect(s.outcome).toBe("completed");
-  expect(spy.text("fake/coder")).not.toContain("contrato_de_design");
-  expect(spy.text("fake/reviewer")).not.toContain("Esta é uma tarefa de UI");
+  expect(spy.text("fake/coder")).not.toContain("design_contract");
+  expect(spy.text("fake/reviewer")).not.toContain("This is a UI task");
   const design = report(s.runDir).design as { applied: boolean; diagnostics: { code: string }[] };
   expect(design.applied).toBe(false);
   expect(design.diagnostics.map((d) => d.code)).toContain("unknown_section");

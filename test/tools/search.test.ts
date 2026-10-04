@@ -68,6 +68,6 @@ test.skipIf(!hasShell)(
     const [grep] = searchTools(new Sandbox(root));
     const out = await grep!.fn({ pattern: "session" });
     expect(out.length).toBeLessThan(25_000);
-    expect(out).toContain("truncado");
+    expect(out).toContain("truncated");
   },
 );

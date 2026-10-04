@@ -171,7 +171,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
       "wiki-curator",
       "wiki-curator",
     ]);
-    const correction = fake.of("fake/coder").find((t) => t.includes("está incompleta")) ?? "";
+    const correction = fake.of("fake/coder").find((t) => t.includes("is incomplete")) ?? "";
     expect(correction).toContain("sem 'Como se verifica'");
   });
 
@@ -187,7 +187,13 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     const s = await run(o);
     expect(existsSync(join(fx.root, "src/oops.ts"))).toBe(false);
     expect(s.outcome).toBe("completed"); // nada fora de docs/: o portão não tem o que reprovar
-    const denial = fake.of("fake/coder").find((t) => t.includes("não concedido para write")) ?? "";
+    // .ai/PROMPTING.md: o worker também recebe o <run_context>, com a capacidade efetiva
+    const first = fake.of("fake/coder")[0] ?? "";
+    expect(first).toContain("<run_context>");
+    expect(first).toContain("workflow: spec");
+    expect(first).toContain("- backend: worker jail");
+    expect(first).toContain("escopo-docs: (built-in)");
+    const denial = fake.of("fake/coder").find((t) => t.includes("not granted for write")) ?? "";
     expect(denial).toContain("src/oops.ts");
   });
 
@@ -206,7 +212,8 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     ]);
     const s = await run(await orch(fake));
     expect(s.outcome).toBe("halted_max_corrections");
-    const feedback = fake.of("fake/coder").find((t) => t.includes("fora de docs/")) ?? "";
+    const feedback =
+      fake.of("fake/coder").find((t) => t.includes("Files outside docs/ changed")) ?? "";
     expect(feedback).toContain("src/oops.ts");
   });
 
@@ -265,8 +272,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
       expect(s.outcome).toBe("completed");
       expect(readFileSync(join(fx.root, SPEC_PATH), "utf8")).toContain("# SPEC-0002");
       expect(existsSync(join(fx.root, "src/oops.ts"))).toBe(false);
-      const denial =
-        fake.of("fake/coder").find((t) => t.includes("não concedido para write")) ?? "";
+      const denial = fake.of("fake/coder").find((t) => t.includes("not granted for write")) ?? "";
       expect(denial).toContain("src/oops.ts");
       const spawned = events(o, "worker_spawned")[0] as { capabilitySummary?: { jail?: boolean } };
       expect(spawned.capabilitySummary?.jail).toBe(true);

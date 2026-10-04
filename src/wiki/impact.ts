@@ -49,11 +49,11 @@ export function impactNote(affected: Affected[], max = 10): string {
   if (affected.length === 0) return "";
   const lines = affected
     .slice(0, max)
-    .map((a) => `- ${a.page} (cita ${a.because.map((p) => `\`${p}\``).join(", ")})`);
-  if (affected.length > max) lines.push(`(+${affected.length - max} página(s))`);
+    .map((a) => `- ${a.page} (cites ${a.because.map((p) => `\`${p}\``).join(", ")})`);
+  if (affected.length > max) lines.push(`(+${affected.length - max} more page(s))`);
   return [
-    "Páginas da wiki que citam arquivos alterados nesta mudança e não foram editadas:",
+    "Wiki pages that cite files changed by this diff and were not edited:",
     ...lines,
-    "Confira se ainda descrevem o comportamento real; se não, a página precisa ser atualizada.",
+    "Check that they still describe the real behaviour; if not, the page must be updated (a reason to REJECT).",
   ].join("\n");
 }

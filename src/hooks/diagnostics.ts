@@ -67,7 +67,7 @@ export function diagnosticsFilter(
         .filter((l) => l.trim() !== "" && !NOISE.test(l))
         .slice(0, MAX_LINES);
       if (!lines.length) return undefined;
-      return `${payload}\n\n[diagnóstico de lint em ${path} — corrija antes de seguir]\n${lines.join("\n")}`;
+      return `${payload}\n\n[lint_diagnostics for ${path}: fix these before moving on]\n${lines.join("\n")}`;
     } catch {
       return undefined;
     }

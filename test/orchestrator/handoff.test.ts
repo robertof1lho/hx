@@ -88,14 +88,14 @@ test("Q22.6b repo recém-criado, sem commit nem índice: arquivo novo aparece", 
 test("Q22.7 git indisponível: diffBlock avisa explicitamente em vez de devolver vazio", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hx-handoff-nogit-"));
   const block = await diffBlock(shellIn(dir));
-  expect(block).toContain("diff indisponível");
+  expect(block).toContain("diff unavailable");
 });
 
 test("Q22.8 shell que lança: diffBlock avisa em vez de devolver vazio", async () => {
   const block = await diffBlock(async () => {
     throw new Error("sem ops");
   });
-  expect(block).toContain("diff indisponível");
+  expect(block).toContain("diff unavailable");
   expect(block).toContain("sem ops");
 });
 
@@ -113,7 +113,7 @@ test("Q22.10 correctionHandoff: feedback + diff com arquivo novo + resumo do NOT
   });
   expect(out.startsWith("O portão 'testes' falhou.")).toBe(true);
   expect(out).toContain("+export const x = 1;");
-  expect(out).toContain("## Notas da execução (NOTES.md)\n- decidi criar novo.ts");
+  expect(out).toContain("## Run notes (NOTES.md, from note_append)\n- decidi criar novo.ts");
 });
 
 test("Q22.11 estado do hx (.ai/runs, .hx/runs) não entra no diff como arquivo novo", async () => {

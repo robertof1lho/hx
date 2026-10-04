@@ -29,22 +29,28 @@ export type CancelLike = { readonly aborted: boolean };
 /** Q17.2: truncamentos seguidos tolerados antes de encerrar com `truncated`. */
 const MAX_TRUNCATIONS = 3;
 const TRUNCATED_RESULT =
-  "ERRO: resposta cortada (finish_reason=length) antes de terminar a chamada; nada foi executado. Reenvie em partes menores.";
+  "ERROR: your reply was cut off (finish_reason=length) before the tool call was complete; nothing was executed. Resend it in smaller parts (e.g. split a large write_file into several edit_file calls).";
 const COMPLETE_TASK = "complete_task";
 const COMPLETE_TASK_SCHEMA = {
   type: "function",
   function: {
     name: COMPLETE_TASK,
-    description: "Encerra a tarefa. Obrigatório para terminar: resuma o que foi feito.",
+    description:
+      "Finish the task. This is the only way to end your run: call it once the work is done, with a summary of what was done.",
     parameters: {
       type: "object",
-      properties: { summary: { type: "string", description: "resumo do que foi feito" } },
+      properties: {
+        summary: {
+          type: "string",
+          description: "What was done; this text is your final output.",
+        },
+      },
       required: ["summary"],
     },
   },
 };
 const COMPLETION_NUDGE =
-  "[conclusão] Este agente só encerra chamando complete_task{summary}. Se terminou, chame-a com o resumo; senão, continue.";
+  "[completion] A reply without tool calls does not end your run; only complete_task{summary} does. If the work is done, call complete_task now with the summary; otherwise continue with the next tool call.";
 
 /** Desfecho de um turno de tools que encerra o agente (Q16/Q17/Q20). */
 interface TurnStop {
@@ -91,19 +97,23 @@ const MAX_TOOL_RESULT_CHARS = 200_000;
 function capToolResult(result: string): string {
   if (result.length <= MAX_TOOL_RESULT_CHARS) return result;
   const kept = result.slice(0, MAX_TOOL_RESULT_CHARS);
-  return `${kept}\n…(resultado truncado: ${result.length} chars originais, cortado em ${MAX_TOOL_RESULT_CHARS} para não estourar o contexto)`;
+  return `${kept}\n…[truncated: original result had ${result.length} chars; only the first ${MAX_TOOL_RESULT_CHARS} are shown. Narrow the call (smaller range, more specific pattern) to see the rest.]`;
 }
 
 // Limite de exploração: ferramenta que não conta nem como leitura nem como escrita.
 const NEUTRAL_TOOL = "note_append";
 
-function explorationNudge(reads: number): string {
+function explorationNudge(reads: number, stopAt: number): string {
+  const ending =
+    stopAt > 0
+      ? `If you keep reading, your run ends with exploration_limit at ${stopAt} reads without a write.`
+      : "If you keep reading without writing, your run may be ended.";
   return [
-    `[exploração] Você fez ${reads} chamadas de leitura seguidas sem nenhuma escrita.`,
-    "Pare de explorar: faça agora a alteração (write_file/edit_file) com o que já sabe,",
-    "ou, se o código já cumpria a tarefa, responda sem chamar ferramentas declarando",
-    '"já cumpria" com arquivo:linha como evidência. Se a exploração continuar, o run',
-    "deste agente será encerrado.",
+    `[exploration] You made ${reads} read calls in a row without a write.`,
+    "Stop exploring: make the edit now with write_file/edit_file using what you already know,",
+    "or, if the code already satisfies the task, answer without tool calls stating",
+    '"already satisfied" with file:line evidence.',
+    ending,
   ].join(" ");
 }
 
@@ -256,7 +266,7 @@ export class AgentLoop {
         this.log.emit("interrupted", { agent: profile.name, iteration: i });
         const res: AgentResult = {
           ok: false,
-          output: "interrompido pelo usuário",
+          output: "interrupted by the user",
           iterations: i,
           reason: "interrupted",
         };
@@ -270,7 +280,7 @@ export class AgentLoop {
           this.log.emit("budget_stop", { agent: profile.name, limit: e.limit });
           const res: AgentResult = {
             ok: false,
-            output: `parado por orçamento: ${e.message}`,
+            output: `stopped by budget: ${e.message}`,
             iterations: i,
             reason: "budget_exceeded",
           };
@@ -329,7 +339,7 @@ export class AgentLoop {
       if (2 * i >= profile.maxIterations) {
         messages.push({
           role: "user",
-          content: `<budget>${i}/${profile.maxIterations} iterações</budget>`,
+          content: `<budget>${i}/${profile.maxIterations} iterations</budget>`,
         });
       }
 
@@ -363,7 +373,7 @@ export class AgentLoop {
           this.log.emit("interrupted", { agent: profile.name, iteration: i });
           const res: AgentResult = {
             ok: false,
-            output: "interrompido pelo usuário",
+            output: "interrupted by the user",
             iterations: i,
             reason: "interrupted",
           };
@@ -453,7 +463,7 @@ export class AgentLoop {
         if (truncations >= MAX_TRUNCATIONS) {
           return this.settle(profile.name, {
             ok: false,
-            output: `resposta cortada ${truncations} vezes seguidas (finish_reason=length)`,
+            output: `reply cut off ${truncations} times in a row (finish_reason=length)`,
             iterations: i,
             reason: "truncated",
           });
@@ -508,7 +518,7 @@ export class AgentLoop {
           this.log.emit("exploration_limit", { agent: profile.name, reads: this.readStreak });
           const res: AgentResult = {
             ok: false,
-            output: `limite de exploração: ${this.readStreak} leituras seguidas sem escrita`,
+            output: `exploration limit: ${this.readStreak} reads in a row without a write`,
             iterations: i,
             reason: "exploration_limit",
           };
@@ -517,7 +527,7 @@ export class AgentLoop {
         }
         if (nudgeAt > 0 && this.readStreak >= nudgeAt && !this.nudged) {
           this.nudged = true;
-          messages.push({ role: "user", content: explorationNudge(this.readStreak) });
+          messages.push({ role: "user", content: explorationNudge(this.readStreak, stopAt) });
           this.log.emit("exploration_nudge", { agent: profile.name, reads: this.readStreak });
         }
       }
@@ -525,7 +535,7 @@ export class AgentLoop {
     this.log.emit("agent_max_iterations", { agent: profile.name });
     const res: AgentResult = {
       ok: false,
-      output: "limite de iterações atingido",
+      output: "iteration limit reached",
       iterations: profile.maxIterations,
       reason: "max_iterations",
     };
@@ -577,7 +587,7 @@ export class AgentLoop {
         return {
           ok: false,
           reason: "repetition_limit",
-          output: `limite de repetição: '${call.name}' chamada ${count} vezes seguidas com os mesmos argumentos`,
+          output: `repetition limit: '${call.name}' called ${count} times in a row with the same arguments`,
         };
       }
       if (verdict === "warn") warn = { tool: call.name, count: this.repetition.count };
@@ -605,11 +615,11 @@ export class AgentLoop {
       let parsed: Record<string, unknown> = {};
       if (this.hooks.hasGates()) {
         // Q19.2: JSON inválido NÃO vira `{}` diante do gate — devolve o mesmo
-        // ERRO do ToolRegistry e o gate não é chamado.
+        // ERROR do ToolRegistry e o gate não é chamado.
         try {
           parsed = JSON.parse(call.arguments) as Record<string, unknown>;
         } catch (e) {
-          invalidJson = `ERRO: argumentos não são JSON válido (${String(e)})`;
+          invalidJson = `ERROR: arguments are not valid JSON (${String(e)})`;
         }
       }
       if (invalidJson !== null) {
@@ -630,7 +640,7 @@ export class AgentLoop {
           // paridade loop.py::_execute_tool_call — o aviso de bloqueio é
           // early-return: NÃO passa pelo filtro AFTER_TOOL_CALL (que poderia
           // apagar/anotar o motivo que o modelo precisa ver).
-          result = `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}`;
+          result = blockedResult(decision.reason);
           this.log.emit("tool_call", {
             agent,
             tool: call.name,
@@ -658,7 +668,7 @@ export class AgentLoop {
       if (this.cancel?.aborted || this.signal?.aborted) {
         pushTool(messages, call, capToolResult(result));
         this.log.emit("tool_aborted", { agent, tool: call.name });
-        return { ok: false, reason: "interrupted", output: "interrompido pelo usuário" };
+        return { ok: false, reason: "interrupted", output: "interrupted by the user" };
       }
       if (deadline !== undefined && Date.now() >= deadline) {
         pushTool(messages, call, capToolResult(result));
@@ -666,7 +676,7 @@ export class AgentLoop {
         return {
           ok: false,
           reason: "time_limit",
-          output: "prazo do run (max_wall_seconds) estourado",
+          output: "run deadline (max_wall_seconds) exceeded",
         };
       }
       if (typeof finalArgs === "string") {
@@ -694,11 +704,23 @@ export class AgentLoop {
     }
     if (completed !== null) return { ok: true, reason: "completed", output: completed };
     if (warn) {
-      messages.push({ role: "user", content: repetitionWarning(warn.tool, warn.count) });
+      messages.push({
+        role: "user",
+        content: repetitionWarning(warn.tool, warn.count, this.repetition.config.stopAfter),
+      });
       this.log.emit("repetition_warning", { agent, ...warn });
     }
     return null;
   }
+}
+
+/**
+ * Resultado de uma chamada vetada por hook (PROMPTING.md: prefixo `BLOCKED:`).
+ * Motivo que já começa com `BLOCKED:` vai verbatim — sem prefixo dobrado.
+ */
+export function blockedResult(reason: string | undefined): string {
+  const why = reason?.trim() || "no reason given";
+  return why.startsWith("BLOCKED:") ? why : `BLOCKED: hook: ${why}`;
 }
 
 function pushTool(messages: Message[], call: { id: string; name: string }, content: string): void {
@@ -762,7 +784,7 @@ function closePartialTurn(messages: Message[], rep: LLMReply, error: unknown): v
       role: "tool",
       tool_call_id: call.id,
       name: call.name,
-      content: `ERRO: turno interrompido antes deste resultado (${why})`,
+      content: `ERROR: the turn was interrupted before this tool ran (${why}); nothing was executed.`,
     });
   }
 }

@@ -189,9 +189,9 @@ test("Q44.18 grep/find_files do worker respeitam escopo, segredos e symlinks (n�
   expect(out.grepGlob).not.toContain("src/a.ts");
   expect(out.find).toContain("src/a.ts");
   expect(out.find).not.toContain("README.md");
-  expect(out.regex).toMatch(/^ERRO: regex inválida/);
+  expect(out.regex).toMatch(/^ERROR: invalid regex/);
   expect(out.posix).toContain("src/a.ts:1:");
-  expect(out.none).toBe("(nenhuma ocorrência)");
+  expect(out.none).toBe("(no matches)");
 });
 
 test("Q44.15 sem jail (PATH sem ai-jail e sem sandboxFor) o worker falha ANTES do runner, com WorkerSetupError env", async () => {
@@ -401,7 +401,7 @@ test("Q44.17 wiki_ingest ingere uma fonte permitida em docs/raw/ (sha256, origem
     });
   });
   expect(out.names).toContain("wiki_ingest");
-  expect(out.ok).toBe("ok: docs/raw/notas-da-reuniao.md ingerido");
+  expect(out.ok).toBe("ok: docs/raw/notas-da-reuniao.md ingested");
   const page = readFileSync(join(p.root, "docs", "raw", "notas-da-reuniao.md"), "utf8");
   expect(page).toContain("source_url: https://exemplo.com/notas");
   expect(page).toMatch(/sha256: [0-9a-f]{64}/);
@@ -428,14 +428,14 @@ test("Q44.17 wiki_ingest recusa: segredo, fora dos read_paths, destino fora dos 
     out.first = await reg.call("wiki_ingest", { path: "docs/notas.txt" });
     out.again = await reg.call("wiki_ingest", { path: "docs/notas.txt" });
   });
-  expect(out.env).toMatch(/segredo/);
-  expect(out.rootEnv).toMatch(/ERRO/);
-  expect(out.outside).toMatch(/não concedido para read/);
+  expect(out.env).toMatch(/secret/);
+  expect(out.rootEnv).toMatch(/^ERROR:/);
+  expect(out.outside).toMatch(/not granted for read/);
   expect(out.bin).toMatch(/não é um arquivo de texto/);
-  expect(out.dir).toMatch(/ERRO/);
-  expect(out.url).toMatch(/url deve ser http/);
-  expect(out.name).toMatch(/name inválido/);
-  expect(out.first).toBe("ok: docs/raw/notas.md ingerido");
+  expect(out.dir).toMatch(/^ERROR:/);
+  expect(out.url).toMatch(/^ERROR: url must be a single-line http/);
+  expect(out.name).toMatch(/^ERROR: invalid name/);
+  expect(out.first).toBe("ok: docs/raw/notas.md ingested");
   expect(out.again).toMatch(/já existe/);
   expect(readFileSync(join(p.root, "docs", "raw", "notas.md"), "utf8")).not.toContain("forjado");
 });
@@ -452,7 +452,7 @@ tools = ["read_file", "wiki_ingest"]
   await viaWorker(p, async (reg) => {
     out.denied = await reg.call("wiki_ingest", { path: "docs/notas.txt" });
   });
-  expect(out.denied).toMatch(/não concedido para write/);
+  expect(out.denied).toMatch(/not granted for write/);
   expect(existsSync(join(p.root, "docs", "raw", "notas.md"))).toBe(false);
 });
 
@@ -471,7 +471,7 @@ tools = ["read_file", "write_file"]
     result = await reg.call("wiki_ingest", { path: "docs/notas.txt" });
   });
   expect(names).not.toContain("wiki_ingest");
-  expect(result).toMatch(/ferramenta|desconhecida|não existe|inexistente/i);
+  expect(result).toMatch(/^ERROR: unknown tool 'wiki_ingest'/);
   expect(existsSync(join(p.root, "docs", "raw", "notas.md"))).toBe(false);
 });
 

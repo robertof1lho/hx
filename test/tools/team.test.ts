@@ -76,10 +76,10 @@ test("spawn_team roda as tarefas e junta os relatórios", async () => {
 
 test("spawn_team: assignments inválido → ERRO; profundidade máxima → BLOQUEADO", async () => {
   const [spawn] = teamTools(deps());
-  expect(await spawn!.fn({ assignments: "{}" })).toMatch(/ERRO/);
+  expect(await spawn!.fn({ assignments: "{}" })).toMatch(/^ERROR:/);
   const [spawnDeep] = teamTools(deps({ depth: 9, budget: defaultBudget({ maxSubagentDepth: 2 }) }));
   expect(await spawnDeep!.fn({ assignments: JSON.stringify([{ agent: "a", task: "x" }]) })).toMatch(
-    /^BLOQUEADO/,
+    /^BLOCKED:/,
   );
 });
 
@@ -118,7 +118,7 @@ test("spawn_team: um agente inválido não derruba os irmãos", async () => {
       { agent: "ninguem", task: "ruim" },
     ]),
   });
-  expect(out).toContain("ERRO: agente 'ninguem' não existe");
+  expect(out).toContain("ERROR: agent 'ninguem' does not exist");
   expect(out).toContain("## a ✓");
   expect(out).toContain("feito por a");
 });
@@ -139,7 +139,7 @@ test("spawn_team: ordena os relatórios por agente", async () => {
 test("spawn_team: JSON inválido cai no ramo de erro de parse", async () => {
   const [spawn] = teamTools(deps());
   expect(await spawn!.fn({ assignments: "não é json" })).toMatch(
-    /^ERRO: 'assignments' precisa ser uma lista JSON/,
+    /^ERROR: 'assignments' must be a JSON list/,
   );
 });
 
@@ -147,7 +147,7 @@ test("spawn_team: JSON inválido cai no ramo de erro de parse", async () => {
 test("spawn_team: 'manager' não é delegável", async () => {
   const [spawn] = teamTools(deps());
   const out = await spawn!.fn({ assignments: JSON.stringify([{ agent: "manager", task: "x" }]) });
-  expect(out).toContain("ERRO: agente 'manager' não existe");
+  expect(out).toContain("ERROR: agent 'manager' does not exist");
 });
 
 const readEvents = async (log: EventLog) =>
@@ -373,7 +373,7 @@ test("Q30.4 isolation:'worktree' sem suporte falha fechado (nenhum filho roda)",
     isolation: "worktree",
     assignments: JSON.stringify([{ agent: "a", task: "x" }]),
   });
-  expect(out).toStartWith("ERRO:");
+  expect(out).toStartWith("ERROR:");
   expect(out).toContain("isolation");
   expect(ran).toBe(0);
   // valor desconhecido também é recusado, nunca tratado como "none"
@@ -383,7 +383,7 @@ test("Q30.4 isolation:'worktree' sem suporte falha fechado (nenhum filho roda)",
     isolation: "container",
     assignments: JSON.stringify([{ agent: "a", task: "x" }]),
   });
-  expect(bad).toStartWith("ERRO:");
+  expect(bad).toStartWith("ERROR:");
 });
 
 test("Q30.5 filho que commita no worktree não perde o trabalho", async () => {

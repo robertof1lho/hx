@@ -243,4 +243,19 @@ describe("hx eval", () => {
       run_command: { calls: 1, erro: 0, bloqueado: 1 },
     });
   });
+
+  it("conta os prefixos novos ERROR:/BLOCKED: e os legados ERRO/BLOQUEADO", () => {
+    const events = [
+      "ERROR: file not found: a.ts",
+      "ERRO: arquivo não encontrado: a.ts",
+      "ERROR: running 'x' failed: Error: boom",
+      "BLOCKED: 'rm -rf /' is not in the allowlist",
+      "BLOQUEADO por hook: vetado",
+      "ok: a.ts edited",
+      "exit=1\nERROR no prefix",
+    ]
+      .map((result) => JSON.stringify({ kind: "tool_call", tool: "t", result }))
+      .join("\n");
+    expect(toolStatsFromEvents(events)).toEqual({ t: { calls: 7, erro: 3, bloqueado: 2 } });
+  });
 });

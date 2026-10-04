@@ -18,7 +18,7 @@ test("call executa e devolve string", async () => {
 
 test("call: ferramenta desconhecida vira ERRO, nao throw", async () => {
   const r = new ToolRegistry();
-  expect(await r.call("nada", {})).toMatch(/ERRO: ferramenta desconhecida/);
+  expect(await r.call("nada", {})).toMatch(/^ERROR: unknown tool 'nada'/);
 });
 
 test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () => {
@@ -32,7 +32,7 @@ test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () =>
     },
   });
   const out = await r.call("echo", {});
-  expect(out).toMatch(/^ERRO: argumentos inválidos para 'echo'/);
+  expect(out).toMatch(/^ERROR: invalid arguments for 'echo'/);
   expect(out).toContain('"x"'); // nomeia a chave que falta
   expect(chamou).toBe(false);
 });
@@ -40,7 +40,21 @@ test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () =>
 test("call: argumento não-objeto vira ERRO", async () => {
   const r = new ToolRegistry();
   r.add(echo);
-  expect(await r.call("echo", "[1,2]")).toMatch(/esperava um objeto JSON/);
+  expect(await r.call("echo", "[1,2]")).toMatch(/^ERROR: .*expected a JSON object/);
+});
+
+test("call: argumentos que não são JSON viram ERROR:", async () => {
+  const r = new ToolRegistry();
+  r.add(echo);
+  expect(await r.call("echo", "{x:")).toMatch(/^ERROR: arguments are not valid JSON/);
+});
+
+test("call: cancelada antes de executar devolve ABORTED:", async () => {
+  const r = new ToolRegistry();
+  r.add(echo);
+  const ac = new AbortController();
+  ac.abort();
+  expect(await r.call("echo", { x: "1" }, { signal: ac.signal })).toMatch(/^ABORTED: 'echo'/);
 });
 
 test("call: excecao da fn vira ERRO de retorno", async () => {
@@ -52,7 +66,7 @@ test("call: excecao da fn vira ERRO de retorno", async () => {
       throw new Error("x");
     },
   });
-  expect(await r.call("boom", { x: "1" })).toMatch(/^ERRO ao executar 'boom'/);
+  expect(await r.call("boom", { x: "1" })).toMatch(/^ERROR: running 'boom' failed/);
 });
 
 test("subset: least privilege; lanca se faltar", () => {

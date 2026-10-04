@@ -105,11 +105,11 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
     budget -= Buffer.byteLength(text);
     preloaded.push(d);
     pages.push(
-      `<pagina caminho="${d.path}" status="${d.status ?? "?"}">\n${text}${
+      `<page path="${d.path}" status="${d.status ?? "?"}">\n${text}${
         truncated
-          ? `\n[truncado em ${Buffer.byteLength(text)} bytes: leia o arquivo para o resto]`
+          ? `\n[truncated at ${Buffer.byteLength(text)} bytes: read the file for the rest]`
           : ""
-      }\n</pagina>`,
+      }\n</page>`,
     );
   }
 
@@ -131,24 +131,24 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
   const open = live.filter((d) => OPEN.has(d.statusKey ?? "") && d.id);
   const lines = [
     "<wiki>",
-    "Base de conhecimento do projeto em docs/ (esquema: docs/WIKI.md). O harness confere a wiki no",
-    "portão `wiki` ao validar: citação de caminho que não existe, link quebrado ou spec alvo ainda",
-    "'proposta' reprovam a validação.",
-    '- Procure no catálogo antes de criar página. Novas: `hx wiki new <adr|spec|research|concept> "<título>"`.',
-    "- Mudou código que uma página cita? Atualize a página. Não edite docs/index.md, docs/log.md nem",
-    "  docs/raw/ (o harness regenera o índice).",
-    "- Substituir, não apagar: `- **Supersede:** ID` na nova e `substituído por ID` na antiga.",
+    "The project's knowledge base lives in docs/ (schema: docs/WIKI.md); its pages are written in",
+    "Brazilian Portuguese. The harness checks the wiki in the `wiki-regressao` gate: a cited path that",
+    "does not exist, a broken link or a target SPEC still 'proposta' fails validation.",
+    '- Search the catalog before creating a page. New pages: `hx wiki new <adr|spec|research|concept> "<title>"`.',
+    "- Changed code that a page cites? Update that page. Leave docs/index.md, docs/log.md and docs/raw/",
+    "  alone (the harness regenerates the index and log).",
+    "- Supersede, do not delete: `- **Supersede:** ID` in the new page and `substituído por ID` in the old one.",
   ];
-  if (open.length > 0) lines.push(`Propostas em aberto: ${open.map((d) => d.id).join(", ")}`);
+  if (open.length > 0) lines.push(`Open proposals: ${open.map((d) => d.id).join(", ")}`);
   if (hints.length > 0) {
-    lines.push(`Possivelmente relevantes: ${hints.map((h) => h.d.path).join(", ")}`);
+    lines.push(`Possibly relevant: ${hints.map((h) => h.d.path).join(", ")}`);
   }
-  lines.push("Catálogo:");
+  lines.push("Catalog:");
   for (const d of catalogable) {
     lines.push(`- ${label(d)} [${d.statusKey ?? "?"}] ${shortTitle(d)} → ${d.path}`);
   }
-  if (cut > 0) lines.push(`(+${cut} página(s) em docs/index.md)`);
-  if (omitted > 0) lines.push(`(${omitted} substituída(s)/obsoleta(s) omitida(s) do catálogo)`);
+  if (cut > 0) lines.push(`(+${cut} more page(s) in docs/index.md)`);
+  if (omitted > 0) lines.push(`(${omitted} superseded/obsolete page(s) left out of the catalog)`);
   for (const p of pages) lines.push("", p);
   lines.push("</wiki>");
   return { block: lines.join("\n"), preloaded: preloaded.map((d) => d.path) };

@@ -50,10 +50,10 @@ export function searchTools(sandbox: Sandbox): Tool[] {
       `-e ${shQuote(pattern)} ${roots} 2>/dev/null | head -n ${MAX_HITS}`;
     const r = await sandbox.ops.run(cmd, LIST_TIMEOUT);
     if (r.exitCode !== 0 && r.exitCode !== 1) {
-      return `ERRO: ${r.stderr.trim() || "grep falhou"}`;
+      return `ERROR: ${r.stderr.trim() || "grep failed"}`;
     }
     const out = r.stdout.trim();
-    if (!out) return "(nenhuma ocorrência)";
+    if (!out) return "(no matches)";
     // Corta cada linha individualmente (uma linha de log/JSON pode ter
     // dezenas de KB) e depois capa o total, mesmo que reste poucas linhas.
     const lines = out
@@ -62,7 +62,7 @@ export function searchTools(sandbox: Sandbox): Tool[] {
       .map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l));
     let result = lines.join("\n");
     if (result.length > MAX_RESULT_CHARS) {
-      result = `${result.slice(0, MAX_RESULT_CHARS)}\n…(resultado truncado, ${result.length} chars no total)`;
+      result = `${result.slice(0, MAX_RESULT_CHARS)}\n…(result truncated, ${result.length} chars in total)`;
     }
     return result;
   };
@@ -73,33 +73,53 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     try {
       rx = fnmatchToRegex(glob);
     } catch (e) {
-      return `ERRO: glob inválido: ${String(e)}`;
+      return `ERROR: invalid glob: ${String(e)}`;
     }
     const all = await listAllFiles(sandbox);
     const out = all
       .filter((f) => rx.test(f))
       .sort()
       .slice(0, 200);
-    return out.join("\n") || "(nenhum arquivo)";
+    return out.join("\n") || "(no files)";
   };
 
   return [
     {
       name: "grep",
-      description: "Busca por regex POSIX estendida (grep -E) no conteúdo dos arquivos do projeto.",
+      description:
+        "Search project file contents with a POSIX extended regex (grep -E); returns " +
+        "`path:line:text` hits. At most 60 hits, each line cut at 500 chars; skips .git, " +
+        "node_modules, .venv, __pycache__ and .ai. Use it to locate code before read_file; " +
+        "to find files by name, use find_files.",
       parameters: {
         type: "object",
-        properties: { pattern: { type: "string" }, glob: { type: "string" } },
+        properties: {
+          pattern: {
+            type: "string",
+            description: "POSIX ERE (no `\\d`, `\\w` or lookarounds; use `[0-9]`, `[[:alnum:]_]`).",
+          },
+          glob: {
+            type: "string",
+            description: "File-name filter, e.g. `*.ts` (matches the base name). Default `*`.",
+          },
+        },
         required: ["pattern"],
       },
       fn: grep,
     },
     {
       name: "find_files",
-      description: "Lista arquivos do projeto que casam com um glob (ex.: '**/*.ts').",
+      description:
+        "List project files whose relative path matches a glob, sorted, at most 200. Skips " +
+        ".git, node_modules, .venv, __pycache__ and .ai. To search file contents, use grep.",
       parameters: {
         type: "object",
-        properties: { glob: { type: "string" } },
+        properties: {
+          glob: {
+            type: "string",
+            description: "Glob over the relative path, e.g. `src/**/*.ts` or `*.md`.",
+          },
+        },
         required: ["glob"],
       },
       fn: findFiles,

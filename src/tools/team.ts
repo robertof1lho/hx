@@ -8,6 +8,7 @@ import type { EventLog } from "../kernel/events.ts";
 import type { Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import { type ChildWorktree, addWorktree, applyPatches } from "../operations/worktree.ts";
+import { taskBlock } from "../prompts/run-context.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
@@ -62,13 +63,15 @@ export interface TeamDeps {
    * isolamento é recusado com erro (falha fechada), nunca roda no root comum.
    */
   worktree?: { repoRoot: string; toolsFor: (cwd: string) => ToolRegistry };
+  /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
+  runContext?: (profile: AgentProfile, tools: ToolRegistry, isolation?: "worktree") => string;
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
 type RunResult = [agent: string, task: string, ok: boolean, output: string, span: ChildSpan | null];
 
 function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
-  if (!deps.worktree) throw new Error("isolation 'worktree' sem suporte");
+  if (!deps.worktree) throw new Error("isolation 'worktree' is not supported in this run");
   return deps.worktree;
 }
 
@@ -92,7 +95,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
         agent,
         task,
         false,
-        `ERRO: agente '${agent}' não existe. Disponíveis: ${JSON.stringify(Object.keys(delegable).sort())}`,
+        `ERROR: agent '${agent}' does not exist. Available: ${JSON.stringify(Object.keys(delegable).sort())}`,
         null,
       ];
     }
@@ -113,7 +116,10 @@ export function teamTools(deps: TeamDeps): Tool[] {
       subset = registry; // o claude -p traz as próprias ferramentas
     }
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
-    const res = await runStructured(child, profile, subset, task, log);
+    const message = deps.runContext
+      ? `${deps.runContext(profile, subset, wt ? "worktree" : undefined)}\n\n${taskBlock(task)}`
+      : task;
+    const res = await runStructured(child, profile, subset, message, log);
     return [agent, task, res.ok, res.output, span];
   };
 
@@ -123,21 +129,21 @@ export function teamTools(deps: TeamDeps): Tool[] {
     try {
       parsed = JSON.parse(assignments);
     } catch (e) {
-      return `ERRO: 'assignments' precisa ser uma lista JSON. ${String(e)}`;
+      return `ERROR: 'assignments' must be a JSON list. ${String(e)}`;
     }
     if (!Array.isArray(parsed) || parsed.length === 0) {
-      return 'ERRO: \'assignments\' vazio. Formato: [{"agent": "...", "task": "..."}]';
+      return 'ERROR: \'assignments\' is empty. Format: [{"agent": "...", "task": "..."}]';
     }
     if (depth >= budget.maxSubagentDepth) {
-      return `BLOQUEADO: profundidade máxima (${budget.maxSubagentDepth}) atingida.`;
+      return `BLOCKED: maximum sub-agent depth (${budget.maxSubagentDepth}) reached. Do the work yourself.`;
     }
     // Q30: isolamento pedido e não suportado falha FECHADO, antes de qualquer filho rodar.
     const isolation = args.isolation ?? "none";
     if (isolation !== "none" && isolation !== "worktree") {
-      return `ERRO: isolation '${String(isolation)}' inválido. Use "none" ou "worktree".`;
+      return `ERROR: invalid isolation '${String(isolation)}'. Use "none" or "worktree".`;
     }
     if (isolation === "worktree" && !deps.worktree) {
-      return "ERRO: isolation 'worktree' não é suportado nesta execução (repositório git local ausente ou backend de operações não local). Nenhum filho foi iniciado; repita sem 'isolation' para rodar no root compartilhado.";
+      return "ERROR: isolation 'worktree' is not supported in this run (no local git repository, or the operations backend is not local). No worker was started; retry without 'isolation' to run in the shared root.";
     }
     const wtCfg = isolation === "worktree" ? deps.worktree : undefined;
     const items = parsed as Assignment[];
@@ -209,7 +215,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     return results
       .map(
         ([agent, task, ok, output]) =>
-          `## ${agent} ${ok ? "✓" : "✗"}\ntarefa: ${task.slice(0, 150)}\n${output}`,
+          `## ${agent} ${ok ? "✓" : "✗"}\ntask: ${task.slice(0, 150)}\n${output}`,
       )
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
       .join("\n\n");
@@ -218,8 +224,8 @@ export function teamTools(deps: TeamDeps): Tool[] {
   const listing =
     Object.entries(delegable)
       .map(([n, p]) => `- ${n}: ${p.description}`)
-      .join("\n") || "(nenhum)";
-  const description = `Despacha várias tarefas independentes em paralelo para trabalhadores nomeados e devolve todos os relatórios juntos (map-reduce). Use SÓ para trabalho que não depende um do outro — arquivos ou módulos diferentes, sem edição compartilhada. Para trabalho sequencial (um passo depende do resultado do anterior), use \`delegate\` várias vezes em ordem, não \`spawn_team\`. Os trabalhadores não se comunicam entre si — cada um só vê a própria tarefa.\nTrabalhadores disponíveis:\n${listing}`;
+      .join("\n") || "(none)";
+  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers, and gets a share of your remaining budget.\nAvailable workers:\n${listing}`;
 
   return [
     {
@@ -231,7 +237,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
           assignments: {
             type: "string",
             description:
-              'Lista JSON: [{"agent": "implementer", "task": "instrução completa e autocontida"}]',
+              'JSON list: [{"agent": "implementer", "task": "complete, self-contained instruction"}]',
           },
           ...(deps.worktree
             ? {
@@ -239,7 +245,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
                   type: "string",
                   enum: ["none", "worktree"],
                   description:
-                    "'worktree': cada filho trabalha num worktree git próprio; os patches voltam ao repo em sequência e conflitos são reportados.",
+                    "'worktree': each worker edits its own git worktree; patches are applied back in assignment order and conflicts are reported. Default 'none': all workers share the project root.",
                 },
               }
             : {}),

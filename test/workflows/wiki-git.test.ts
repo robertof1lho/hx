@@ -84,7 +84,7 @@ test("Q31.11 changedFiles não trata o .ai-jail da raiz como mudança do agente"
 test("Q40.2 workflow spec: git indisponível reprova o escopo-docs", () => {
   expect(scopeGate(null, ["docs/a.md"]).passed).toBe(false);
   expect(scopeGate([], null).passed).toBe(false);
-  expect(scopeGate([], null).output).toContain("git indisponível");
+  expect(scopeGate([], null).output).toContain("git is unavailable");
   expect(scopeGate([], ["docs/a.md"]).passed).toBe(true);
   expect(scopeGate([], ["src/x.ts"]).passed).toBe(false);
   expect(scopeGate(["src/x.ts"], ["src/x.ts", "docs/a.md"]).passed).toBe(true);
@@ -98,7 +98,7 @@ test("Q40.3 implement: git indisponível vira impacto 'desconhecido' para o revi
     ctx.state.data.wiki = { baseline: [], spec: null };
     await withWikiGate(ctx, new ValidationReport([]));
     expect(ctx.state.data.wikiImpactUnknown).toBe(true);
-    expect(wikiReviewNote(ctx)).toContain("desconhecido");
+    expect(wikiReviewNote(ctx)).toContain("Wiki impact unknown");
   } finally {
     fx.cleanup();
   }

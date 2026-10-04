@@ -237,3 +237,30 @@ test("S2.4 tsconfig inclui .ai/hooks", async () => {
   };
   expect(tsconfig.include).toContain(".ai/hooks");
 });
+
+// PROMPTING.md: o motivo que o modelo vê é inglês e começa com `BLOCKED:`; o loop o
+// repassa verbatim (sem prefixo dobrado).
+describe("C7 motivos de bloqueio dos hooks começam com BLOCKED:", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-blocked-"));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test("security_monitor", () => {
+    const h = new HookRegistry();
+    registerSecurity(h);
+    const d = h.checkToolCall("run_command", { command: "rm -rf build" });
+    expect(d.allow).toBe(false);
+    expect(d.reason).toMatch(/^BLOCKED: run_command 'rm -rf build': potentially destructive/);
+    expect(d.reason).toContain("recursive/forced rm");
+  });
+
+  test("protected_paths (padrão protegido e fora da raiz)", () => {
+    const h = new HookRegistry();
+    registerProtected(h, { projectRoot: root });
+    const inside = h.checkToolCall("write_file", { path: "config.toml" });
+    expect(inside.reason).toMatch(/^BLOCKED: write_file on 'config.toml': .*'config.toml'/);
+    const outside = h.checkToolCall("edit_file", { path: "/etc/passwd" });
+    expect(outside.reason).toMatch(
+      /^BLOCKED: edit_file on '\/etc\/passwd': .*outside the project root/,
+    );
+  });
+});

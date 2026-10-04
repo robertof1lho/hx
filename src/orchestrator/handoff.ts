@@ -7,7 +7,7 @@ export type Shell = (cmd: string) => Promise<{ exitCode: number; stdout: string;
 export const DIFF_MAX_CHARS = 12_000;
 const NOTES_MAX_CHARS = 2_000;
 const ERROR_MAX_CHARS = 300;
-const HEADING = "## Diff atual do repositório";
+const HEADING = "## Current repository diff";
 
 const RUNS_EXCLUDE = "':(exclude,glob)**/.ai/runs/**' ':(exclude,glob)**/.hx/runs/**'";
 
@@ -42,7 +42,7 @@ export function capText(text: string, max: number): string {
   if (text.length <= max) return text;
   const head = text.slice(0, Math.floor((max * 2) / 3));
   const tail = text.slice(-Math.floor(max / 3));
-  return `${head}\n…[truncado: ${text.length - max} chars omitidos]…\n${tail}`;
+  return `${head}\n…[truncated: ${text.length - max} chars omitted]…\n${tail}`;
 }
 
 /** Estado do diff: `stat`/`diff` vazios = repo limpo; `error` = o diff não pôde ser obtido. */
@@ -62,7 +62,7 @@ async function gitOut(sh: Shell, cmd: string): Promise<{ out: string } | { error
   if (r.exitCode === 0) return { out: r.stdout.trim() };
   const detail = (r.stderr ?? "").trim() || r.stdout.trim();
   return {
-    error: `git saiu com exit ${r.exitCode}${detail ? `: ${detail.slice(0, ERROR_MAX_CHARS)}` : ""}`,
+    error: `git exited with ${r.exitCode}${detail ? `: ${detail.slice(0, ERROR_MAX_CHARS)}` : ""}`,
   };
 }
 
@@ -77,7 +77,7 @@ export async function repoDiff(sh: Shell): Promise<RepoDiff> {
 /** Bloco markdown de um `RepoDiff`: vazio só quando o repo está limpo; falha vira aviso explícito. */
 export function formatDiff(d: RepoDiff, maxChars = DIFF_MAX_CHARS): string {
   if (d.error) {
-    return `${HEADING}\n\n(diff indisponível: ${d.error}. Não presuma que não houve mudança; inspecione o repositório se precisar.)`;
+    return `${HEADING}\n\n(diff unavailable: ${d.error}. Do not assume nothing changed; inspect the repository with git status/git diff if you need to.)`;
   }
   if (!d.stat && !d.diff) return "";
   const parts = [HEADING];
@@ -100,6 +100,7 @@ export async function correctionHandoff(
   const diff = await diffBlock(sh, opts.maxChars);
   if (diff) parts.push(diff);
   const notes = opts.notes?.trim();
-  if (notes) parts.push(`## Notas da execução (NOTES.md)\n${capText(notes, NOTES_MAX_CHARS)}`);
+  if (notes)
+    parts.push(`## Run notes (NOTES.md, from note_append)\n${capText(notes, NOTES_MAX_CHARS)}`);
   return parts.filter(Boolean).join("\n\n");
 }

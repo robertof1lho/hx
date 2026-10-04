@@ -29,13 +29,20 @@ export function wikiIngestTool(
   return {
     name: "wiki_ingest",
     description:
-      "Ingere um arquivo de texto do projeto como fonte bruta imutável em docs/raw/ (sha256 e origem registrados). A fonte deve estar nos seus read_paths. Não baixa nada: `url` é só o rótulo de origem.",
+      "Ingest a project text file as an immutable raw source at docs/raw/<name>.md, recording its origin and sha256 (same as `hx wiki ingest`). The source must be in your read_paths and docs/raw/ in your write_paths; regular text files up to 512 KiB only. Nothing is downloaded: `url` is only the origin label.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string" },
-        name: { type: "string" },
-        url: { type: "string" },
+        path: { type: "string", description: "Source file path relative to the project root." },
+        name: {
+          type: "string",
+          description:
+            "Slug base for the raw page (letters/digits, up to 80 chars). Default: the file name.",
+        },
+        url: {
+          type: "string",
+          description: "Origin label: one http(s) URL, up to 500 chars. Not fetched.",
+        },
       },
       required: ["path"],
     },
@@ -45,18 +52,18 @@ export function wikiIngestTool(
       const rawName = typeof args.name === "string" ? args.name : undefined;
       const url = typeof args.url === "string" ? args.url : undefined;
       if (url !== undefined && !URL_LABEL.test(url)) {
-        return "ERRO: url deve ser http(s) em uma linha, até 500 caracteres (é só o rótulo de origem).";
+        return "ERROR: url must be a single-line http(s) URL of up to 500 chars (it is only the origin label).";
       }
       if (rawName !== undefined && (slugify(rawName) === "" || rawName.length > MAX_NAME)) {
-        return `ERRO: name inválido (esperado texto com letras/números, até ${MAX_NAME} caracteres).`;
+        return `ERROR: invalid name (expected text with letters/digits, up to ${MAX_NAME} chars).`;
       }
       try {
         const source = sandbox.resolve(path, "read");
         if (!sandbox.ops.exists(source) || sandbox.ops.isDir(source)) {
-          return `ERRO: fonte não encontrada ou não é arquivo: ${path}`;
+          return `ERROR: source not found or not a file: ${path}`;
         }
         if (statSync(source).size > MAX_SOURCE_BYTES) {
-          return `ERRO: fonte maior que ${MAX_SOURCE_BYTES / 1024} KiB: ${path}`;
+          return `ERROR: source larger than ${MAX_SOURCE_BYTES / 1024} KiB: ${path}`;
         }
         const base =
           rawName ??
@@ -78,9 +85,9 @@ export function wikiIngestTool(
           source: redactForEvent(path),
           target: rel,
         });
-        return `ok: ${rel} ingerido`;
+        return `ok: ${rel} ingested`;
       } catch (e) {
-        return `ERRO: ${e instanceof Error ? e.message : String(e)}`;
+        return `ERROR: ${e instanceof Error ? e.message : String(e)}`;
       }
     },
   };
