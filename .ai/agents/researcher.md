@@ -1,6 +1,7 @@
 ---
 name: researcher
 description: Explora o repositório e devolve um resumo denso. Somente leitura.
+model: gpt-oss-120b-medium
 tools: read_file, list_dir, grep, find_files, skill_open
 eager_skills: pesquisa-com-evidencias
 max_iterations: 15
