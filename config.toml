@@ -1,0 +1,33 @@
+# Config do hx para o observatório (projeto-alvo de teste do hx). Backend padrão: jail.
+
+[llm]
+base_url = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"
+
+[models]
+main = "claude-sonnet-5"
+
+[fallback_models]
+claude-sonnet-5 = ["claude-haiku-4-5-20251001"]
+
+[budget]
+max_llm_calls = 80
+max_wall_seconds = 1800
+max_correction_loops = 2
+
+[tools]
+allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
+
+[validation]
+review_enabled = true
+
+[[validation.gates]]
+name = "testes"
+cmd = "bun test"
+
+[[validation.gates]]
+name = "tipos"
+cmd = "bun run typecheck"
+
+[observability]
+enabled = true
