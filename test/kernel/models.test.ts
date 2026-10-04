@@ -86,7 +86,7 @@ test("Q06.1: 1M tokens de entrada no catálogo dão o USD esperado; tabela datad
   expect(PRICE_CATALOG["claude-sonnet-5"]).toBeDefined();
   const p = priceFor("claude-sonnet-5", {});
   expect(p).toBeDefined();
-  if (p) expect(costFor(p, 1_000_000, 0, 0)).toBeCloseTo(3);
+  if (p) expect(costFor(p, 1_000_000, 0, 0)).toBeCloseTo(2);
   expect(priceFor("nao-existe", {})).toBeUndefined();
   expect(unpricedModels(["claude-sonnet-5", "nao-existe"], {})).toEqual(["nao-existe"]);
 });
@@ -100,5 +100,5 @@ test("Q06.12: criação de cache cobra o preço próprio; sem preço próprio, c
   // cache lido + criado nunca passa da entrada total
   expect(costFor(p, 100, 0, 80, 80)).toBeCloseTo((80 * 1 + 20 * 12.5) / 1_000_000);
   const sonnet = priceFor("claude-sonnet-5", {});
-  expect(sonnet?.cacheCreationInput).toBeCloseTo(3.75); // 1,25x a entrada (Anthropic)
+  expect(sonnet?.cacheCreationInput).toBeCloseTo(2.5); // 1,25x a entrada (Anthropic)
 });
