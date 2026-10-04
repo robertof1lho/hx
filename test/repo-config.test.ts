@@ -15,6 +15,7 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
     "implementer",
     "main",
     "manager",
+    "reader",
     "researcher",
     "reviewer",
   ]);
@@ -24,6 +25,9 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
   expect(main).toContain("A exploração termina quando");
   expect(p.reviewer?.systemPrompt ?? "").toContain("Critérios");
   expect(p.reviewer?.eagerSkills).toEqual(["revisao-dois-eixos"]);
+  // Papéis só de leitura (ler diretório, comando simples) no modelo leve, escolha do operador.
+  expect(p.reader?.model).toBe("gpt-oss-120b-medium");
+  expect(p.researcher?.model).toBe("gpt-oss-120b-medium");
 });
 
 test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo", async () => {

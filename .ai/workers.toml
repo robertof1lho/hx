@@ -30,6 +30,8 @@ max_iterations = 20
 
 [workers.test-runner]
 base = "test-runner"
+# Perfil leve (`.ai/agents/reader.md`, gpt-oss-120b-medium): só lê e roda os comandos permitidos.
+agent = "reader"
 enabled = true
 read_paths = ["src/**", "test/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "run_command"]
