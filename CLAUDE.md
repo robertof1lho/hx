@@ -29,6 +29,8 @@ O `main` só recebe merge, nunca commit direto de trabalho em andamento.
   formato de `docs/templates/TAREFA.md` — critérios `| # | Critério | Como se verifica |`
   herdados da spec, escopo em positivo e critério de pronto.
 - **Critérios de aceite de spec** sempre com a coluna `Como se verifica`.
+- **Texto que vai para um modelo** (perfil em `.ai/agents/`, skill, `.ai/AGENTS.md`, string de
+  prompt no código): em inglês, no formato de `.ai/PROMPTING.md`.
 
 ## Wiki de conhecimento (ADR-0019)
 
