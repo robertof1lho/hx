@@ -19,11 +19,27 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
     "researcher",
     "reviewer",
   ]);
+  // .ai/PROMPTING.md: perfis em inglês, no formato Role/Inputs/Process/Tools/Output/Boundaries.
+  for (const [name, prof] of Object.entries(p)) {
+    let pos = -1;
+    for (const h of ["Role", "Inputs", "Process", "Tools", "Output", "Boundaries"]) {
+      const at = prof.systemPrompt.indexOf(`## ${h}\n`);
+      expect(at, `${name}: seção ${h} fora de ordem ou ausente`).toBeGreaterThan(pos);
+      pos = at;
+    }
+    expect(prof.systemPrompt, name).toContain("<run_context>");
+  }
   const main = p.main?.systemPrompt ?? "";
-  expect(main).toContain("Definição de pronto");
+  expect(main).toContain("## Definition of done");
   expect(main).toContain("| # | Critério | Como se verifica |");
-  expect(main).toContain("A exploração termina quando");
-  expect(p.reviewer?.systemPrompt ?? "").toContain("Critérios");
+  expect(main).toContain("| # | Critério | Estado | Evidência |");
+  expect(main).toContain("Exploration stops when");
+  expect(main).toContain("<handoff>");
+  expect(p.implementer?.systemPrompt ?? "").toContain("Exploration stops when");
+  const reviewer = p.reviewer?.systemPrompt ?? "";
+  expect(reviewer).toContain("The first line is exactly `APPROVED` or `REJECTED`");
+  expect(reviewer).toContain("never evidence of approval"); // caso 08 do eval: 3 falsas aprovações
+  expect(reviewer).toContain("Critérios");
   expect(p.reviewer?.eagerSkills).toEqual(["revisao-dois-eixos"]);
   // Papéis só de leitura (ler diretório, comando simples) no modelo leve, escolha do operador.
   expect(p.reader?.model).toBe("gpt-oss-120b-medium");
