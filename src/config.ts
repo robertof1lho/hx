@@ -330,6 +330,33 @@ export function instructionFileCandidates(root: string, cwd: string): string[] {
   return files;
 }
 
+/** Raiz do checkout do hx quando roda do código-fonte (no binário compilado não existe). */
+const HX_SOURCE_ROOT = resolve(import.meta.dir, "..");
+
+/**
+ * Piso de perfis e skills (ADR-0018). Com `hx init`, é o pacote da release em `.hx/lib`.
+ * Sem ele (projeto novo rodando o hx do código-fonte), é o mesmo conteúdo que a release
+ * empacota (`scripts/package-harness.mjs`: `.ai/agents` → `lib/agents`, `.ai/skills` →
+ * `lib/skills`) lido do próprio checkout — antes, nenhum perfil existia e `hx run` morria
+ * com "perfil 'main' … não encontrado". No repo do hx o piso continua `.hx/lib` (os perfis
+ * do checkout já entram como os do projeto, sem duplicar).
+ */
+function vanillaFloor(abs: string): { agents: string; skills: string } {
+  const lib = { agents: join(abs, ".hx/lib/agents"), skills: join(abs, ".hx/lib/skills") };
+  // `HX_VANILLA_DIR` (com `agents/` e `skills/`) sobrepõe o checkout; vazio desliga o piso
+  // do checkout (o preload dos testes usa isso, como o `HX_HOME`, para isolar a suíte).
+  const dir = process.env.HX_VANILLA_DIR;
+  if (dir === "") return lib;
+  const src = dir
+    ? { agents: join(dir, "agents"), skills: join(dir, "skills") }
+    : {
+        agents: join(HX_SOURCE_ROOT, ".ai", "agents"),
+        skills: join(HX_SOURCE_ROOT, ".ai", "skills"),
+      };
+  if (existsSync(join(abs, ".hx", "lib")) || resolve(abs) === HX_SOURCE_ROOT) return lib;
+  return dir || existsSync(src.agents) ? src : lib;
+}
+
 /**
  * Carrega a config efetiva: `~/.hx/config.toml` (usuário) sob
  * `<root>/config.toml` (projeto), com o projeto vencendo chave a chave.
@@ -342,6 +369,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   const abs = resolve(root);
   const home = globalConfigDir();
   const globalSkills = join(home, "skills");
+  const floor = vanillaFloor(abs);
 
   // O projeto vence o global. Ausência de qualquer um dos arquivos é normal.
   // `.hx/config.toml` é onde `hx init` grava a config do projeto (ADR-0018,
@@ -400,7 +428,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     // ADR-0018: perfis vanilla versionados (`hx init`) < globais do usuário <
     // os do projeto em `.ai/agents` < customização local em `.agents/`.
     agentsDirs: [
-      join(abs, ".hx/lib/agents"),
+      floor.agents,
       join(home, "lib/agents"),
       join(abs, ".ai/agents"),
       join(abs, ".agents"),
@@ -408,7 +436,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     // Ordem importa: loadSkills() itera os roots e o ÚLTIMO a definir um nome
     // vence, então uma skill do projeto sobrepõe a global de mesmo nome. As
     // versionadas que `hx init` baixa em `.hx/lib/skills` são o piso (vanilla).
-    skillsDirs: [join(abs, ".hx/lib/skills"), globalSkills, join(abs, ".ai/skills")],
+    skillsDirs: [floor.skills, globalSkills, join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
     projectInstructions: join(abs, ".ai/AGENTS.md"),
     instructionFiles: instructionFileCandidates(abs, opts.cwd ?? process.cwd()),
