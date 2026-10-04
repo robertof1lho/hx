@@ -11,8 +11,10 @@ api_key_env = "HX_PROXY_KEY"          # a chave é lida do ambiente, nunca daqui
 # Default de DESENVOLVIMENTO da reescrita TS (Fases 1–5): Haiku 4.5, barato pra
 # rodar `hx run` durante o port. Voltar para gpt-5.5 / gpt-5.6-terra quando a
 # reescrita alcançar paridade e o `reference/` for removido.
-main     = "claude-haiku-4-5-20251001"
-strong   = "claude-haiku-4-5-20251001"
+main     = "claude-sonnet-5-5"
+# Escalonamento: vazio até o Opus 5.5 responder no CLIProxy (o proxy se apresenta como
+# Claude Code 2.1.258 e o Opus 5.5 exige 2.1.280+). Um strong mais fraco que o main rebaixaria.
+strong   = ""
 # reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → claude-sonnet-5,
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
@@ -22,6 +24,7 @@ reviewer = ""
 # respondeu de fato. Destino confirmado no CLIProxy em 2026-10-01
 # (claude-gateway-gemini-3-flash, da versão original, não é mais servido).
 [fallback_models]
+claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 
 # Roteamento opt-in: com [model_pools].executor, o executor sai do pool pelo
@@ -39,7 +42,7 @@ claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 [prices]
 "gpt-5.5"                    = { input = 1.25, output = 10.0 }
 "gpt-5.6-terra"              = { input = 2.50, output = 20.0 }
-"claude-sonnet-5"            = { input = 3.0, output = 15.0 }   # reviewer (ADR-0013)
+"claude-sonnet-5"            = { input = 2.0, output = 10.0 }   # reviewer (ADR-0013); preço oficial 2026-09-25
 "claude-haiku-4-5-20251001" = { input = 1.0, output = 5.0 }    # teste Fase 1
 "claude-3-5-haiku-20241022" = { input = 0.80, output = 4.0 }
 

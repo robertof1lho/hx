@@ -152,7 +152,7 @@ export interface ModelPrice {
  * chamada custaria pela API pública. Tabela desatualizada → `[prices]` do
  * config sobrescreve por modelo.
  */
-export const PRICE_CATALOG_DATE = "2026-10-03";
+export const PRICE_CATALOG_DATE = "2026-10-04";
 
 /**
  * Modelos vistos nos runs e no config.toml do hx. Leitura de cache = 10% da entrada;
@@ -161,7 +161,11 @@ export const PRICE_CATALOG_DATE = "2026-10-03";
 export const PRICE_CATALOG: Readonly<Record<string, ModelPrice>> = {
   "gpt-5.5": { input: 1.25, output: 10.0, cachedInput: 0.125 },
   "gpt-5.6-terra": { input: 2.5, output: 20.0, cachedInput: 0.25 },
-  "claude-sonnet-5": { input: 3.0, output: 15.0, cachedInput: 0.3, cacheCreationInput: 3.75 },
+  // Claude: tabela oficial de preços (cache de 2026-09-25). Leitura de cache e escrita
+  // (1,25× a entrada) explícitas.
+  "claude-opus-5-5": { input: 4.0, output: 20.0, cachedInput: 0.2, cacheCreationInput: 5.0 },
+  "claude-sonnet-5-5": { input: 2.0, output: 10.0, cachedInput: 0.2, cacheCreationInput: 2.5 },
+  "claude-sonnet-5": { input: 2.0, output: 10.0, cachedInput: 0.2, cacheCreationInput: 2.5 },
   "claude-haiku-4-5-20251001": {
     input: 1.0,
     output: 5.0,

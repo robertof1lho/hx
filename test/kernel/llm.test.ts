@@ -256,7 +256,7 @@ test("Q06.2: prices do config sobrescreve o catálogo", async () => {
   const r2 = await c2.complete([{ role: "user", content: "oi" }]);
   s.stop();
   expect(r.usage.costUsd).toBeCloseTo(99);
-  expect(r2.usage.costUsd).toBeCloseTo(3);
+  expect(r2.usage.costUsd).toBeCloseTo(2);
   expect(r2.usage.costKnown).toBe(true);
 });
 
