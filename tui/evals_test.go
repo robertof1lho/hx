@@ -48,19 +48,19 @@ func evalsServer(t *testing.T) *httptest.Server {
 }
 
 // run executa o comando (e os de um Batch) e devolve as mensagens ao modelo.
-func runEvalsCmd(m model, cmd tea.Cmd) model {
+func runEvalsAll(m model, cmd tea.Cmd) model {
 	if cmd == nil {
 		return m
 	}
 	switch msg := cmd().(type) {
 	case tea.BatchMsg:
 		for _, c := range msg {
-			m = runEvalsCmd(m, c)
+			m = runEvalsAll(m, c)
 		}
 	case nil:
 	default:
 		tm, next := m.Update(msg)
-		m = runEvalsCmd(tm.(model), next)
+		m = runEvalsAll(tm.(model), next)
 	}
 	return m
 }
