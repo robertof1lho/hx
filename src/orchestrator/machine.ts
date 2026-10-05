@@ -243,15 +243,18 @@ export class Orchestrator {
       resources?: ResourceGuard;
       /** SPEC-0013 Q55: `hx run --permission-mode` sobrepõe `[permissions].mode`. */
       permissionMode?: PermissionMode;
+      /** SPEC-0013 Q56: runId decidido por quem lança (`hx_start` do MCP via `--run-id`). */
+      runId?: string;
     } = {},
   ) {
+    if (opts.runId !== undefined) assertRunId(opts.runId);
     this.cfg = cfg;
     this.resources = opts.resources;
     // Q09: payload de LLM pelo config do projeto (a variável de ambiente continua valendo).
     if (cfg.observability.logPayloads) setLogPayloads(true);
     this.workerDeps = opts.workerDeps ?? {};
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
-    this.runId = `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
+    this.runId = opts.runId ?? `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
     this.runDir = join(cfg.runsDir, this.runId);
     this.log = new EventLog(this.runDir, {
       echo: opts.echo ?? true,
@@ -314,8 +317,11 @@ export class Orchestrator {
       subscribers?: EventSubscriber[];
       resources?: ResourceGuard;
       permissionMode?: PermissionMode;
+      runId?: string;
     } = {},
   ): Promise<Orchestrator> {
+    // Antes de qualquer efeito (exportadores, memória): runId ruim não deixa rastro.
+    if (opts.runId !== undefined) assertRunId(opts.runId);
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
     let langfuseExporter:
       | { subscriber: EventSubscriber; waitForPending(): Promise<void> }

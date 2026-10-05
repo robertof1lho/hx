@@ -1,0 +1,142 @@
+// SPEC-0013 Q56: as ferramentas de controle assíncrono do MCP (texto para o modelo, em inglês —
+// .ai/PROMPTING.md). Cada chamada responde em segundos: o run roda destacado e é consultado aos poucos.
+import type { RunControl, RunRef, StartArgs } from "./control.ts";
+
+const runRefProps = {
+  run_id: {
+    type: "string",
+    description: "Run id returned by hx_start (e.g. 20261005T230000-abc123).",
+  },
+  project_dir: {
+    type: "string",
+    description: "Absolute path of the project (or git worktree) where the run was started.",
+  },
+} as const;
+
+export const CONTROL_TOOLS = [
+  {
+    name: "hx_start",
+    description:
+      "Start an hx run in the background and return its run_id at once. The run is a detached process: it keeps going if this MCP session ends, applies the project's own sandbox, resource limits and permission mode, and is followed with hx_status / hx_wait / hx_report. Use mode 'agentic' (default) for a manager that delegates to workers, or 'workflow' for the implement/validate/review workflow.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_dir: {
+          type: "string",
+          description: "Absolute path of a git repository (or one of its worktrees) to run in.",
+        },
+        task: { type: "string", description: "Task text. Give this or task_file." },
+        task_file: {
+          type: "string",
+          description:
+            "Path of a task file (relative to project_dir), e.g. docs/tarefas/F4-evals.md.",
+        },
+        mode: { type: "string", enum: ["agentic", "workflow"], default: "agentic" },
+        workflow: {
+          type: "string",
+          description: "Workflow name when mode is 'workflow' (default: implement).",
+        },
+        permission_mode: { type: "string", enum: ["strict", "auto"] },
+      },
+      required: ["project_dir"],
+    },
+  },
+  {
+    name: "hx_status",
+    description:
+      "Report a run's state (running, finished, stopped), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
+    inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+  {
+    name: "hx_wait",
+    description:
+      "Wait until a run finishes or timeout_s passes (max 300), then return its status. Waiting never holds or stops the run; call again to keep waiting.",
+    inputSchema: {
+      type: "object",
+      properties: { ...runRefProps, timeout_s: { type: "number", default: 120, maximum: 300 } },
+      required: ["run_id", "project_dir"],
+    },
+  },
+  {
+    name: "hx_report",
+    description:
+      "Return a finished run's report.json and, for agentic runs, the manager's final message (the criteria table). Returns finished=false while the run is still going.",
+    inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+  {
+    name: "hx_runs",
+    description:
+      "List the project's recent runs, including runs in its git worktrees, newest first, with state, outcome, task and cost.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_dir: { type: "string", description: "Absolute path of the project." },
+        include_worktrees: { type: "boolean", default: true },
+        limit: { type: "number", default: 20 },
+      },
+      required: ["project_dir"],
+    },
+  },
+  {
+    name: "hx_interrupt",
+    description:
+      "Stop a running run cleanly (same path as Ctrl+C: it ends as halted_user with its report written and can be resumed with `hx resume`). Safe to repeat: a finished run is left untouched.",
+    inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+] as const;
+
+export const CONTROL_TOOL_NAMES: ReadonlySet<string> = new Set(CONTROL_TOOLS.map((t) => t.name));
+
+function requireString(args: Record<string, unknown>, key: string): string {
+  const v = args[key];
+  if (typeof v !== "string" || !v.trim()) throw new Error(`argument '${key}' is required (string)`);
+  return v;
+}
+
+function ref(args: Record<string, unknown>): RunRef {
+  return { run_id: requireString(args, "run_id"), project_dir: requireString(args, "project_dir") };
+}
+
+/** Executa uma ferramenta de controle; erros de argumento viram exceção (o servidor marca isError). */
+export async function callControlTool(
+  control: RunControl,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  switch (name) {
+    case "hx_start": {
+      const start: StartArgs = { project_dir: requireString(args, "project_dir") };
+      if (typeof args.task === "string") start.task = args.task;
+      if (typeof args.task_file === "string") start.task_file = args.task_file;
+      if (args.mode === "agentic" || args.mode === "workflow") start.mode = args.mode;
+      if (typeof args.workflow === "string") start.workflow = args.workflow;
+      if (typeof args.permission_mode === "string") start.permission_mode = args.permission_mode;
+      return { ...(await control.start(start)) };
+    }
+    case "hx_status":
+      return { ...control.status(ref(args)) };
+    case "hx_wait":
+      return {
+        ...(await control.wait(
+          ref(args),
+          typeof args.timeout_s === "number" ? args.timeout_s : 120,
+        )),
+      };
+    case "hx_report":
+      return { ...control.report(ref(args)) };
+    case "hx_runs":
+      return {
+        runs: control.runs({
+          project_dir: requireString(args, "project_dir"),
+          ...(typeof args.include_worktrees === "boolean"
+            ? { include_worktrees: args.include_worktrees }
+            : {}),
+          ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
+        }),
+      };
+    case "hx_interrupt":
+      return { ...control.interrupt(ref(args)) };
+    default:
+      throw new Error(`unknown control tool: ${name}`);
+  }
+}

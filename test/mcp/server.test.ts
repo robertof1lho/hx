@@ -55,21 +55,23 @@ test("initialize e tools/list seguem JSON-RPC e expõem o schema do workflow", a
       serverInfo: { name: "hx", version: "0.1.0" },
     },
   });
-  const listed = await server.handle({ jsonrpc: "2.0", id: 2, method: "tools/list" }, () => {});
-  expect(listed).toMatchObject({
-    jsonrpc: "2.0",
-    id: 2,
-    result: {
-      tools: [
-        {
-          name: "hx__alpha",
-          description: "Executa alpha",
-          inputSchema: registry.get("alpha").input,
-        },
-        { name: "hx__beta", description: "Executa beta", inputSchema: registry.get("beta").input },
-      ],
-    },
-  });
+  const listed = (await server.handle(
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+    () => {},
+  )) as {
+    jsonrpc: string;
+    id: number;
+    result: { tools: { name: string; description: string; inputSchema: unknown }[] };
+  };
+  expect(listed).toMatchObject({ jsonrpc: "2.0", id: 2 });
+  // Q56: as ferramentas de controle vêm antes; as de workflow seguem, marcadas como síncronas.
+  const wf = listed.result.tools.filter((t) => t.name.startsWith("hx__"));
+  expect(wf.map((t) => [t.name, t.inputSchema])).toEqual([
+    ["hx__alpha", registry.get("alpha").input],
+    ["hx__beta", registry.get("beta").input],
+  ]);
+  expect(wf[0]?.description).toStartWith("Executa alpha");
+  expect(wf[0]?.description).toContain("Prefer hx_start");
 });
 
 test("tools/call retorna o resumo do workflow e cria orchestrator por chamada", async () => {
@@ -176,3 +178,66 @@ test("progressToken recebe uma notificação por fase e é silencioso sem token"
   );
   expect(silent).toEqual([]);
 });
+
+test("Q56.3: tools/list expõe as 6 ferramentas de controle com descrição em inglês e schema", async () => {
+  const server = new McpServer(cfg(), registry);
+  const listed = (await server.handle(
+    { jsonrpc: "2.0", id: 9, method: "tools/list" },
+    () => {},
+  )) as {
+    result: {
+      tools: {
+        name: string;
+        description: string;
+        inputSchema: { type: string; required?: string[] };
+      }[];
+    };
+  };
+  const byName = new Map(listed.result.tools.map((t) => [t.name, t]));
+  for (const n of ["hx_start", "hx_status", "hx_report", "hx_runs", "hx_wait", "hx_interrupt"]) {
+    const t = byName.get(n);
+    expect(t?.inputSchema.type).toBe("object");
+    expect(t?.description).toMatch(/^[A-Z][a-z]/); // inglês, frase começando com verbo
+  }
+  expect(byName.get("hx_start")?.inputSchema.required).toEqual(["project_dir"]);
+  expect(byName.get("hx_status")?.inputSchema.required).toEqual(["run_id", "project_dir"]);
+  expect(byName.has("hx__alpha")).toBe(true);
+});
+
+test("Q56.3: hx_start → hx_wait → hx_report por JSON-RPC com o run destacado falso", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { RunControl } = await import("../../src/mcp/control.ts");
+  const dir = mkdtempSync(join(tmpdir(), "hx-mcp-rpc-"));
+  Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, "a.txt"), "a");
+  const fake = join(import.meta.dir, "..", "fixtures", "mcp", "fake-run.ts");
+  const control = new RunControl({
+    command: (s) => ["setsid", process.execPath, fake, "--run-id", s.runId, s.task],
+    env: { ...process.env, FAKE_RUN_MS: "300" } as Record<string, string>,
+  });
+  const server = new McpServer(cfg(), registry, undefined, control);
+  const call = async (name: string, args: Record<string, unknown>) =>
+    responseText(
+      (await server.handle(
+        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+        () => {},
+      )) as Record<string, unknown>,
+    );
+
+  const started = await call("hx_start", { project_dir: dir, task: "via mcp" });
+  expect(started.ok).toBe(true);
+  const ref = { run_id: started.runId, project_dir: dir };
+  const waited = await call("hx_wait", { ...ref, timeout_s: 5 });
+  expect(waited).toMatchObject({ state: "finished", outcome: "completed", task: "via mcp" });
+  const report = await call("hx_report", ref);
+  expect(report).toMatchObject({ finished: true, report: { outcome: "completed" } });
+  const runs = (await call("hx_runs", { project_dir: dir })) as { runs: { runId: string }[] };
+  expect(runs.runs.map((r) => r.runId)).toEqual([String(started.runId)]);
+  const bad = await server.handle(
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hx_status", arguments: {} } },
+    () => {},
+  );
+  expect((bad as { result: { isError?: boolean } }).result.isError).toBe(true);
+}, 15_000);

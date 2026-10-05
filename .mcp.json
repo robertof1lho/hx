@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "hx": {
-      "command": "ai-jail",
-      "args": ["--", "hx", "mcp"],
+      "command": "bun",
+      "args": ["--env-file=.env", "src/cli.ts", "mcp"],
       "cwd": "."
     }
   }
