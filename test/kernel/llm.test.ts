@@ -404,3 +404,60 @@ test("Q17.1: finishReason exposto em stream (último não nulo vence)", async ()
   s.stop();
   expect(r.finishReason).toBe("length");
 });
+
+// Validação real (2026-10-05): depois de um reboot, o CLIProxy atualizou o catálogo e deixou de
+// servir `claude-sonnet-5-5` (400 "unknown provider for model …", code model_not_found). Havia
+// fallback configurado para o sonnet-5, mas 400 não caía nele e o run morria na 1ª chamada.
+test("MNF.1: modelo que o proxy não conhece cai no fallback; outro 400 continua fatal", async () => {
+  const seen: string[] = [];
+  const s = fakeServer((body) => {
+    const model = (body as { model: string }).model;
+    seen.push(model);
+    if (model === "novo")
+      return Response.json(
+        {
+          error: {
+            message: "unknown provider for model novo",
+            type: "invalid_request_error",
+            code: "model_not_found",
+          },
+        },
+        { status: 400 },
+      );
+    return Response.json({
+      choices: [{ message: { role: "assistant", content: `ok de ${model}` } }],
+    });
+  });
+  try {
+    const events: string[] = [];
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "novo",
+      fallbackModels: { novo: ["estavel"] },
+      onEvent: (kind) => events.push(kind),
+    });
+    const r = await c.complete([{ role: "user", content: "oi" }]);
+    expect(r.content).toBe("ok de estavel");
+    expect(seen).toEqual(["novo", "estavel"]);
+  } finally {
+    s.stop();
+  }
+  const s2 = fakeServer(() =>
+    Response.json(
+      { error: { message: "bad request: messages vazio", code: "invalid" } },
+      { status: 400 },
+    ),
+  );
+  try {
+    const c2 = new LLMClient({
+      baseUrl: s2.url,
+      apiKey: "k",
+      defaultModel: "novo",
+      fallbackModels: { novo: ["estavel"] },
+    });
+    await expect(c2.complete([{ role: "user", content: "oi" }])).rejects.toThrow(/400/);
+  } finally {
+    s2.stop();
+  }
+});
