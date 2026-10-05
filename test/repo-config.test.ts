@@ -44,6 +44,8 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
   // Papéis só de leitura (ler diretório, comando simples) no modelo leve, escolha do operador.
   expect(p.reader?.model).toBe("gpt-oss-120b-medium");
   expect(p.researcher?.model).toBe("gpt-oss-120b-medium");
+  // Orquestração no Opus 5.5 (escolha do operador; o CLIProxy ≥ v7.3.15 serve o modelo).
+  expect(p.manager?.model).toBe("claude-opus-5-5");
 });
 
 test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo", async () => {

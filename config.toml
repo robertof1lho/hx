@@ -25,6 +25,8 @@ reviewer = ""
 # (claude-gateway-gemini-3-flash, da versão original, não é mais servido).
 [fallback_models]
 claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
+# Orquestração (perfil manager): Opus 5.5, com o Opus 5 de reserva em 429/5xx/timeout.
+claude-opus-5-5 = ["claude-opus-5"]
 claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 # Papéis de leitura (reader/researcher). O gpt-oss estava instável no provedor em 2026-10-04
 # (timeouts e 400 intermitente): timeout/5xx caem para o haiku.
