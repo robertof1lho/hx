@@ -293,6 +293,9 @@ export class Orchestrator {
       prices: cfg.prices,
       quotaMap: cfg.quota,
       timeout: cfg.llm.timeoutS * 1000,
+      // Q54: llm_retry, model_fallback e cost_unknown chegam ao events.jsonl (antes, sem sink,
+      // nenhum desses eventos saía do cliente).
+      onEvent: (type, data) => this.log.emit(type, data),
     });
     this.skills = loadSkills(cfg.skillsDirs);
     this.profiles = loadProfiles(cfg.agentsDirs);

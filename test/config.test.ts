@@ -3,7 +3,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { loadConfig, memoryActive } from "../src/config.ts";
+import {
+  DEFAULT_FALLBACK_MODELS,
+  loadConfig,
+  memoryActive,
+  modelsWithoutFallback,
+} from "../src/config.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
 test("[context] exploration_nudge_after / exploration_stop_after: default 12/20 e lidos do TOML", async () => {
@@ -26,7 +31,7 @@ test("[llm] timeout_s: default 300 s e lido do TOML", async () => {
 
 test("fallback_models, model_catalog e model_pools: defaults vazios e leitura snake_case", async () => {
   const vazio = await loadConfig(withToml(""));
-  expect(vazio.fallbackModels).toEqual({});
+  expect(vazio.fallbackModels).toEqual(DEFAULT_FALLBACK_MODELS);
   expect(vazio.modelCatalog).toEqual({});
   expect(vazio.modelPools).toEqual({});
 
@@ -44,7 +49,10 @@ context_window = 200000
 executor = ["claude-sonnet-5"]
 `),
   );
-  expect(cfg.fallbackModels).toEqual({ "gpt-5.5": ["claude-sonnet-5"] });
+  expect(cfg.fallbackModels).toEqual({
+    ...DEFAULT_FALLBACK_MODELS,
+    "gpt-5.5": ["claude-sonnet-5"],
+  });
   expect(cfg.modelCatalog["claude-sonnet-5"]).toEqual({
     tier: "strong",
     review: true,
@@ -502,4 +510,29 @@ test("IDLE.1/IDLE.4: max_idle_seconds lido em [budget] e [budget_agentic]; defau
   expect(d2.budget.maxIdleSeconds).toBe(0); // 0 = desligado
   expect(d2.budget.maxWallSeconds).toBe(10800); // default preservado
   expect(d2.budgetAgentic.maxIdleSeconds).toBe(120);
+});
+
+// SPEC-0013 Q54.7: run real 20261005T203037-248ba4 (observatório) — o reviewer vanilla roda em
+// `gpt-5.6-terra`, o `config.toml` do projeto só tinha a cadeia do sonnet e o 429 de cota do
+// terra matou a delegação: a cadeia `terra → sonnet-5` só existia no config.toml do repo do hx.
+test("Q54.7: cadeias padrão dos modelos dos perfis vanilla ficam sob as do projeto", async () => {
+  const cfg = await loadConfig(
+    withToml(
+      '[models]\nmain = "claude-sonnet-5-5"\n[fallback_models]\nclaude-sonnet-5-5 = ["claude-haiku-4-5-20251001"]\n"gpt-oss-120b-medium" = []\n',
+    ),
+  );
+  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual(["claude-sonnet-5"]);
+  expect(cfg.fallbackModels["claude-opus-5-5"]).toEqual(["claude-opus-5"]);
+  // o projeto vence chave a chave; lista vazia desliga a cadeia padrão
+  expect(cfg.fallbackModels["claude-sonnet-5-5"]).toEqual(["claude-haiku-4-5-20251001"]);
+  expect(cfg.fallbackModels["gpt-oss-120b-medium"]).toEqual([]);
+});
+
+test("Q54.7: modelsWithoutFallback aponta modelo em uso sem cadeia", () => {
+  expect(
+    modelsWithoutFallback(["a", "gpt-5.6-terra", "a", "b"], {
+      ...DEFAULT_FALLBACK_MODELS,
+      b: [],
+    }),
+  ).toEqual(["a", "b"]);
 });

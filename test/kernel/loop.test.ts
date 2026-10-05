@@ -142,6 +142,58 @@ test("llm_call registra o modelo que respondeu (fallback), não o pedido", async
   expect(seen.find((e) => e.kind === "llm_call")?.model).toBe("fallback-x");
 });
 
+test("Q54.1: llm_call traz duração, modelo pedido × servido e tokens de cache", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const llm = new FakeLLM([
+    reply({
+      content: "ok",
+      model: "servido",
+      requestedModel: "pedido",
+      durationMs: 1234,
+      usage: {
+        inputTokens: 100,
+        outputTokens: 5,
+        costUsd: 0.01,
+        cachedInputTokens: 80,
+        cacheCreationInputTokens: 15,
+      },
+    }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run({ ...profile(), model: "pedido" }, new ToolRegistry(), "faça");
+  const call = seen.find((e) => e.kind === "llm_call");
+  expect(call).toMatchObject({
+    model: "servido",
+    requestedModel: "pedido",
+    durationMs: 1234,
+    inTokens: 100,
+    outTokens: 5,
+    usd: 0.01,
+    cachedTokens: 80,
+    cacheCreationTokens: 15,
+  });
+});
+
+test("Q54.1: sem cache reportado, llm_call não inventa campos de cache", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const llm = new FakeLLM([reply({ content: "ok" })]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run(profile(), new ToolRegistry(), "faça");
+  const call = seen.find((e) => e.kind === "llm_call") ?? {};
+  expect("cachedTokens" in call).toBe(false);
+  expect("cacheCreationTokens" in call).toBe(false);
+});
+
 test("continueFrom: continua de um historico dado, ignora task", async () => {
   const llm = new FakeLLM([reply({ content: "ok" })]);
   const loop = new AgentLoop(

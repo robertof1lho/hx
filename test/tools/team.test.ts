@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { AgentLoop, type AgentResult } from "../../src/kernel/loop.ts";
 import { git } from "../../src/operations/worktree.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
@@ -451,4 +451,36 @@ test("Q30.6 filho parte do working tree sujo do pai (modificado e não rastreado
     " M f.txt\n?? novo-do-pai.txt\n",
   );
   expect((await git(repo, ["rev-list", "--count", "HEAD"])).stdout.trim()).toBe("1");
+});
+
+// SPEC-0013 Q54.6: filho que lança (ex.: LLMError 429 do proxy) não derruba o time sem rastro.
+test("Q54.6: filho que lança vira child_done ok=false; o irmão segue e o time responde", async () => {
+  const d = deps();
+  const seen: Record<string, unknown>[] = [];
+  d.log.subscribe((e) => seen.push(e));
+  const ok = new FakeLLM({ a: "feito por a" });
+  const boom = {
+    defaultModel: "m",
+    complete: async (): Promise<LLMReply> => {
+      throw new LLMError("HTTP 429 do proxy: usage_limit_reached", 429, true);
+    },
+  };
+  const [spawn] = teamTools({
+    ...d,
+    runnerFactory: (p: AgentProfile, depth: number) =>
+      new AgentLoop((p.name === "b" ? boom : ok) as never, d.log, new Spend(), d.budget, {
+        depth,
+      }),
+  });
+  const out = await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "tarefa A" },
+      { agent: "b", task: "tarefa B" },
+    ]),
+  });
+  expect(out).toContain("feito por a");
+  expect(out).toContain("429");
+  const done = seen.filter((e) => e.kind === "child_done");
+  expect(done.find((e) => e.agent === "b")).toMatchObject({ ok: false, reason: "llm_error" });
+  expect(done.find((e) => e.agent === "a")).toMatchObject({ ok: true });
 });

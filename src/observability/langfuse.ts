@@ -126,7 +126,16 @@ export class LangfuseExporter {
   /** Metadados de tamanho/hash que substituem o payload quando ausente. */
   private static payloadMeta(rec: Record<string, unknown>): Record<string, unknown> {
     const meta: Record<string, unknown> = {};
-    for (const k of ["inputMessages", "inputSha256", "inputChars", "outputChars"]) {
+    for (const k of [
+      "requestedModel",
+      "durationMs",
+      "cachedTokens",
+      "cacheCreationTokens",
+      "inputMessages",
+      "inputSha256",
+      "inputChars",
+      "outputChars",
+    ]) {
       if (rec[k] !== undefined) meta[k] = rec[k];
     }
     return meta;

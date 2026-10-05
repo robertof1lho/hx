@@ -11,7 +11,13 @@ import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
-import { type Config, loadConfig, memoryActive, parsePermissionMode } from "./config.ts";
+import {
+  type Config,
+  loadConfig,
+  memoryActive,
+  modelsWithoutFallback,
+  parsePermissionMode,
+} from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
@@ -328,6 +334,11 @@ if (cmd === "init") {
     catalogo: PRICE_CATALOG_DATE,
     semPreco: unpricedModels(configuredModels, cfg.prices),
   };
+  // SPEC-0013 Q54.7: modelo de papel ou de perfil sem cadeia de fallback morre no 1º 429 de cota.
+  const semFallback = modelsWithoutFallback(
+    [...Object.values(cfg.models), ...Object.values(orch.profiles).map((p) => p.model ?? "")],
+    cfg.fallbackModels,
+  );
 
   // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
   const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
@@ -421,6 +432,7 @@ if (cmd === "init") {
     const output = {
       modelos: cfg.models,
       precos: priceSummary,
+      fallback: { semCadeia: semFallback },
       llm: {
         baseUrl: cfg.llm.baseUrl,
         apiKeyEnv: cfg.llm.apiKeyEnv,
@@ -473,6 +485,9 @@ if (cmd === "init") {
     console.log(`modelos:  ${JSON.stringify(cfg.models)}`);
     console.log(
       `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
+    );
+    console.log(
+      `fallback:  ${semFallback.length ? `sem cadeia: ${semFallback.join(", ")} (um 429/5xx nesses modelos não tem reserva; [fallback_models])` : "todos os modelos em uso têm cadeia"}`,
     );
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
     // SPEC-0013 Q51: parede (total) e ociosidade (sem evento), em segundos; 0 = desligado.

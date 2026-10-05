@@ -23,6 +23,8 @@ export class LLMError extends Error {
     readonly status: number | null = null,
     /** Falha transitória: a cadeia de fallback ainda pode tentar outro modelo. */
     readonly fallbackable = false,
+    /** O proxy não conhece o modelo (`model_not_found`): fica fora da cadeia por um tempo. */
+    readonly unavailable = false,
   ) {
     super(message);
     this.name = "LLMError";
@@ -54,6 +56,10 @@ export interface LLMReply {
   provider: string | null;
   /** Modelo que respondeu de fato — difere do pedido quando houve fallback. */
   model?: string;
+  /** Modelo pedido ao `complete` (SPEC-0013 Q54); difere de `model` só com fallback. */
+  requestedModel?: string;
+  /** Do envio da 1ª tentativa ao fim da resposta (corpo do streaming incluso), em ms. */
+  durationMs?: number;
   /** `finish_reason` do provedor (`stop`, `length`, `tool_calls`…); null se ausente (Q17).
    * Opcional para não quebrar fakes; o LLMClient sempre preenche. */
   finishReason?: string | null;
@@ -90,6 +96,8 @@ export interface LLMClientOpts {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** Seam de transporte (SPEC-0013 Q13). Padrão: fita de `HX_REPLAY`/`HX_RECORD`, senão `fetch`. */
   transport?: Transport;
+  /** Relógio (ms) — injetável para a memória de modelo indisponível nos testes. */
+  now?: () => number;
 }
 
 interface RawChoice {
@@ -134,6 +142,20 @@ function modelUnavailable(status: number, detail: string): boolean {
     detail,
   );
 }
+/**
+ * 500 do CLIProxy ao desfazer o alias de nome de ferramenta que ele mesmo criou para o OAuth do
+ * Claude (SPEC-0013 Q54.4): falha do proxy, não do pedido; a próxima amostra do modelo costuma
+ * passar. Repete como 502/503/504.
+ */
+function proxyAliasFailure(status: number, detail: string): boolean {
+  return status === 500 && /restore Claude OAuth (?:MCP )?tool/i.test(detail);
+}
+/**
+ * Quanto tempo um modelo que deu `model_not_found` fica fora da cadeia (Q54.2). O CLIProxy
+ * recarrega o catálogo a cada 3 h; 15 min evita repedir a cada chamada sem prender o run
+ * inteiro num fallback se o proxy voltar a servir o modelo.
+ */
+const UNAVAILABLE_TTL_MS = 15 * 60_000;
 const RETRY_CAP_MS = 60_000;
 const BACKOFF_BASE_MS = 500;
 
@@ -188,6 +210,9 @@ export class LLMClient {
   readonly #transport: Transport;
   /** Modelos sem preço já avisados — `cost_unknown` sai uma vez por cliente (run). */
   readonly #unpricedWarned = new Set<string>();
+  readonly #now: () => number;
+  /** Modelo → instante até o qual não é pedido de novo (deu `model_not_found`). */
+  readonly #unavailableUntil = new Map<string, number>();
 
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
@@ -204,6 +229,7 @@ export class LLMClient {
     this.onEvent = opts.onEvent ?? null;
     this.#sleep = opts.sleep ?? abortableSleep;
     this.#transport = opts.transport ?? transportFromEnv() ?? fetch;
+    this.#now = opts.now ?? Date.now;
   }
 
   /**
@@ -220,18 +246,52 @@ export class LLMClient {
     trace?: TraceContext,
     signal?: AbortSignal,
   ): Promise<LLMReply> {
-    let m = model || this.defaultModel; // '' cai no default, como o `or` do Python
+    const requested = model || this.defaultModel; // '' cai no default, como o `or` do Python
+    const started = performance.now();
     const attempted = new Set<string>();
+    let m = this.#skipUnavailable(requested, attempted);
     for (;;) {
       attempted.add(m);
       try {
-        return await this.#callModel(messages, tools, m, onChunk, trace, signal);
+        const reply = await this.#callModel(messages, tools, m, onChunk, trace, signal);
+        return {
+          ...reply,
+          requestedModel: requested,
+          durationMs: Math.round(performance.now() - started),
+        };
       } catch (e) {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
+        if (e.unavailable) this.#unavailableUntil.set(m, this.#now() + UNAVAILABLE_TTL_MS);
         const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
         if (!next) throw e;
-        m = next;
+        this.onEvent?.("model_fallback", {
+          from: m,
+          to: next,
+          status: e.status,
+          detail: e.message.slice(0, 300),
+        });
+        m = this.#skipUnavailable(next, attempted);
       }
+    }
+  }
+
+  /**
+   * Pula, pela cadeia de fallback, modelos que o proxy disse não conhecer há pouco (Q54.2).
+   * Sem alternativa, devolve o próprio modelo: o proxy dá o veredito de novo.
+   */
+  #skipUnavailable(model: string, attempted: Set<string>): string {
+    let m = model;
+    for (;;) {
+      const until = this.#unavailableUntil.get(m);
+      if (until === undefined) return m;
+      if (until <= this.#now()) {
+        this.#unavailableUntil.delete(m);
+        return m;
+      }
+      const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f) && f !== model);
+      if (!next) return m;
+      attempted.add(m);
+      m = next;
     }
   }
 
@@ -312,7 +372,8 @@ export class LLMClient {
       if (!resp.ok) {
         disarm();
         const detail = (await resp.text()).slice(0, 500);
-        if (RETRY_STATUSES.has(resp.status) && attempt < this.retries) {
+        const retryable = RETRY_STATUSES.has(resp.status) || proxyAliasFailure(resp.status, detail);
+        if (retryable && attempt < this.retries) {
           const hinted = retryAfterMs(resp.headers);
           const backoff = BACKOFF_BASE_MS * 2 ** (attempt - 1) * (1 + Math.random() * 0.25);
           const delayMs = Math.round(Math.min(hinted ?? backoff, RETRY_CAP_MS));
@@ -326,11 +387,9 @@ export class LLMClient {
         }
         // Modelo que o proxy não conhece (catálogo atualizado, modelo retirado): a cadeia de
         // fallback existe para isso. Outro 400 (pedido inválido) continua fatal.
-        const transient =
-          resp.status === 429 ||
-          RETRY_STATUSES.has(resp.status) ||
-          modelUnavailable(resp.status, detail);
-        throw new LLMError(httpMessage(resp.status, detail), resp.status, transient);
+        const unavailable = modelUnavailable(resp.status, detail);
+        const transient = resp.status === 429 || retryable || unavailable;
+        throw new LLMError(httpMessage(resp.status, detail), resp.status, transient, unavailable);
       }
       try {
         if (onChunk) return await this.#readStream(resp, m, onChunk, arm);

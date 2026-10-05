@@ -390,6 +390,35 @@ function modelLists(raw: unknown): Record<string, string[]> {
   return out;
 }
 
+/**
+ * SPEC-0013 Q54.7: cadeias padrão dos modelos que os perfis vanilla (`.ai/agents`, piso do
+ * ADR-0018) nomeiam. O perfil chega a todo projeto pelo piso, a cadeia só existia no
+ * `config.toml` do repo do hx — num projeto com `[fallback_models]` próprio, o reviewer em
+ * `gpt-5.6-terra` ficava sem reserva (429 de cota matou a delegação). Ficam sob as do usuário e
+ * do projeto, que vencem modelo a modelo; `modelo = []` desliga uma cadeia.
+ */
+export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
+  "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
+  "claude-opus-5-5": ["claude-opus-5"],
+  "gpt-5.6-terra": ["claude-sonnet-5"],
+  "claude-haiku-4-5-20251001": ["gemini-3.1-flash-lite"],
+  "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"],
+};
+
+function withDefaultChains(own: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [model, alts] of Object.entries(DEFAULT_FALLBACK_MODELS)) out[model] = [...alts];
+  return { ...out, ...own };
+}
+
+/** Modelos em uso (papéis, perfis) sem nenhuma alternativa na cadeia — o `hx doctor` avisa. */
+export function modelsWithoutFallback(
+  models: readonly string[],
+  chains: Readonly<Record<string, readonly string[]>>,
+): string[] {
+  return [...new Set(models.filter((m) => m && !chains[m]?.length))].sort();
+}
+
 export type MemoryProfile = "default" | "lean";
 
 /** `[memory].profile`: valor desconhecido é recusado (um erro de digitação não liga o padrão). */
@@ -460,7 +489,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   return {
     projectRoot: abs,
     models: raw.models ?? { main: "gpt-5.5" },
-    fallbackModels: modelLists(raw.fallback_models),
+    fallbackModels: withDefaultChains(modelLists(raw.fallback_models)),
     modelCatalog: Object.fromEntries(
       Object.entries(raw.model_catalog ?? {}).map(([id, { context_window, ...entry }]) => [
         id,

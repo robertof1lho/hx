@@ -10,6 +10,7 @@ const MAX_OUTPUT = 8_000;
 // SPEC-0013 Q04: o comando é tokenizado (aspas simples/duplas respeitadas) e
 // dividido em partes por `&&`, `||`, `;` e `|`. Fora de aspas simples, recusa
 // `` ` ``, `$(`, `>`, `<`, quebra de linha e `&` isolado; `2>&1` é permitido.
+// Q53: barras invertidas seguem as regras do bash, para o filtro ver o mesmo comando.
 type Parsed = { parts: { tokens: string[]; afterPipe: boolean }[] } | { error: string };
 
 export function parseCommand(cmd: string): Parsed {
@@ -38,14 +39,37 @@ export function parseCommand(cmd: string): Parsed {
       continue;
     }
     if (c === '"') {
-      const j = cmd.indexOf('"', i + 1);
-      if (j < 0) return { error: "unclosed double quote" };
-      const inner = cmd.slice(i + 1, j);
-      if (inner.includes("`") || inner.includes("$(")) {
-        return { error: "command substitution (` or $() is not allowed" };
+      // Q53: entre aspas duplas o bash só trata `\"`, `\\`, `\$` e `` \` `` como escape
+      // (a barra some); antes de qualquer outro caractere a barra fica. `$(`/`` ` `` sem
+      // escape continuam recusados — escapados, são texto literal para o bash.
+      let inner = "";
+      let j = i + 1;
+      for (; j < cmd.length; j++) {
+        const d = cmd[j] ?? "";
+        if (d === '"') break;
+        if (d === "\\" && j + 1 < cmd.length && '"\\$`'.includes(cmd[j + 1] ?? "")) {
+          inner += cmd[j + 1];
+          j++;
+          continue;
+        }
+        if (d === "`" || (d === "$" && cmd[j + 1] === "(")) {
+          return { error: "command substitution (` or $() is not allowed" };
+        }
+        inner += d;
       }
+      if (j >= cmd.length) return { error: "unclosed double quote" };
       cur = (cur ?? "") + inner;
       i = j + 1;
+      continue;
+    }
+    if (c === "\\") {
+      // Q53: fora de aspas a barra torna literal o próximo caractere (inclusive `|`, `;`,
+      // `>`, `&` e espaço), como no bash. No fim do comando seria continuação de linha.
+      const nx = cmd[i + 1];
+      if (nx === undefined) return { error: "trailing backslash is not allowed" };
+      if (nx === "\n" || nx === "\r") return { error: "newline is not allowed" };
+      cur = (cur ?? "") + nx;
+      i += 2;
       continue;
     }
     if (cur === null && cmd.startsWith("2>&1", i)) {
