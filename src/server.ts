@@ -1,7 +1,8 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { loadConfig, resolveSessions, type Config } from "./config.ts";
+import { loadConfig, resolveHx, resolveSessions, type Config } from "./config.ts";
+import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
@@ -166,6 +167,29 @@ export function createServer(
       if (proxyName === undefined) return deferredJson(() => proxyHub.list());
       if (!proxyHub.has(proxyName)) return fail(404, `proxy não encontrado: ${proxyName}`);
       return sub === "series" ? deferredJson(() => proxyHub.series(proxyName)) : deferredJson(() => proxyHub.detail(proxyName));
+    }
+    if (parts[0] === "api" && parts[1] === "evals") {
+      const [, , sub, ...more] = parts;
+      if (more.length > 0) return fail(404, "rota não encontrada");
+      const evalsDir = resolveHx(config).evalsDir;
+      if (sub === undefined) return json(listBaselines(evalsDir));
+      // `compare` precisa vir antes de `:id`.
+      if (sub === "compare") {
+        const q = new URL(req.url).searchParams;
+        const aId = q.get("a");
+        const bId = q.get("b");
+        if (aId === null || aId === "" || bId === null || bId === "") return fail(400, "parâmetros a e b obrigatórios");
+        if (aId === bId) return fail(400, "a e b devem ser baselines diferentes");
+        const all = readBaselines(evalsDir);
+        const a = all.find((x) => x.id === aId);
+        if (a === undefined) return fail(404, `baseline não encontrado: ${aId}`);
+        const b = all.find((x) => x.id === bId);
+        if (b === undefined) return fail(404, `baseline não encontrado: ${bId}`);
+        return json(compareBaselines(a, b));
+      }
+      const found = findBaseline(evalsDir, sub);
+      if (found === null) return fail(404, `baseline não encontrado: ${sub}`);
+      return json(baselineDetail(found));
     }
     if (parts[0] === "api" && parts[1] === "sessions") {
       const [, , sub, ...more] = parts;

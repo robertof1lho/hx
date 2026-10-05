@@ -86,6 +86,34 @@ func (c *Client) EventPayload(project, runID string, seq int, full bool) (EventP
 	return out, nil
 }
 
+// Evals lê `GET /api/evals` (mais novo primeiro).
+func (c *Client) Evals() ([]EvalListItem, error) {
+	var out []EvalListItem
+	if err := c.get("/api/evals", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Eval lê `GET /api/evals/:id`.
+func (c *Client) Eval(id string) (EvalDetail, error) {
+	var out EvalDetail
+	if err := c.get("/api/evals/"+url.PathEscape(id), &out); err != nil {
+		return EvalDetail{}, err
+	}
+	return out, nil
+}
+
+// EvalsCompare lê `GET /api/evals/compare?a=&b=`.
+func (c *Client) EvalsCompare(a, b string) (EvalCompare, error) {
+	var out EvalCompare
+	path := "/api/evals/compare?a=" + url.QueryEscape(a) + "&b=" + url.QueryEscape(b)
+	if err := c.get(path, &out); err != nil {
+		return EvalCompare{}, err
+	}
+	return out, nil
+}
+
 // Up verifica se a API responde (qualquer resposta HTTP, mesmo erro, conta como "de pé";
 // só a falha de conexão conta como fora do ar).
 func (c *Client) Up() bool {

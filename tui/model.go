@@ -26,6 +26,8 @@ const (
 	screenDetail
 	// screenPainel: o painel btop (tui/painel_*.go), tela inicial de newPainelModel.
 	screenPainel
+	// screenEvals: baselines de evals (tui/evals_*.go), aberta com `e` no painel.
+	screenEvals
 )
 
 const refreshInterval = 2 * time.Second
@@ -94,6 +96,9 @@ type model struct {
 	painel     painelState
 	// detailFromPainel: o detalhe do run foi aberto da caixa ⁴; Esc volta ao painel (não à tela de runs).
 	detailFromPainel bool
+
+	// evals: estado da tela de evals (tui/evals_model.go).
+	evals evalsState
 }
 
 func newModel(client *Client, clock func() time.Time) model {
@@ -107,6 +112,7 @@ func newModel(client *Client, clock func() time.Time) model {
 		runsErr:       map[string]error{},
 		activity:      newActivityTracker(),
 		painel:        newPainelState(),
+		evals:         newEvalsState(),
 	}
 }
 
@@ -255,8 +261,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onProxyDetail(msg)
 	case sessionsMsg:
 		return m.onSessions(msg)
+	case evalsMsg:
+		return m.onEvals(msg)
+	case evalDetailMsg:
+		return m.onEvalDetail(msg)
+	case evalCompareMsg:
+		return m.onEvalCompare(msg)
 	case tickMsg:
-		if m.screen == screenPainel {
+		if m.screen == screenPainel || m.screen == screenEvals {
 			return m.onPainelTick()
 		}
 		return m.onTick()
@@ -395,6 +407,22 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if m.screen == screenPainel {
 		return m.onPainelKey(key)
+	}
+	if m.screen == screenEvals {
+		if m.showHelp {
+			switch key {
+			case "q", "ctrl+c":
+				return m, tea.Quit
+			case "?", "esc":
+				m.showHelp = false
+			}
+			return m, nil
+		}
+		if key == "?" {
+			m.showHelp = true
+			return m, nil
+		}
+		return m.onEvalsKey(key)
 	}
 	if m.filtering {
 		return m.onFilterKey(key)
