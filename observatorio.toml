@@ -20,3 +20,17 @@ health = "http://127.0.0.1:3001/"
 name = "cliproxy"
 service = "cliproxy"
 dir = "~/cliproxy"
+
+# CLIProxyAPI. A chave de gerência vem só da variável de ambiente `key_env` (nunca do arquivo).
+# `usage_queue = true` só se o observatório for o único consumidor da fila (leitura destrutiva).
+[[proxies]]
+name = "local"
+url = "http://127.0.0.1:8317"
+journal = "user:cliproxy"          # journalctl --user -u cliproxy
+key_env = "CLIPROXY_MANAGEMENT_KEY" # opcional
+usage_queue = false
+
+[[proxies]]
+name = "planner"
+vm = "planner"                     # log e gerenciamento lidos pelo ssh da F5a
+journal = "system:cliproxy"

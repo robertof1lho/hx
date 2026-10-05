@@ -1,5 +1,7 @@
 // Redação de segredos em texto livre (logs, status, assuntos de commit). Pura.
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// O TLD não pode ser sufixo de unidade systemd: `user@1000.service`, `getty@tty1.service` não são e-mails.
+const EMAIL_RE =
+  /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?!(?:service|socket|timer|mount|scope|slice|target|path|swap|device)\b)[A-Za-z]{2,}/g;
 const AUTH_PATH_RE = /(\bauth\/)(?!<redigido>)[^\s"'`,;)<>]+/gi;
 const BEARER_RE = /\bBearer\s+(?!<redigido>)[A-Za-z0-9._~+/=-]+/gi;
 const SK_RE = /\bsk-[A-Za-z0-9_-]{6,}/g;

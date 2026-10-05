@@ -6,6 +6,8 @@ import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { listRuns, readRun, toIso } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
 import { realSsh } from "./vms/collect.ts";
+import { createProxyHub, defaultStateDir, realJournal, type JournalReader } from "./proxy/hub.ts";
+import type { FetchFn } from "./proxy/mgmt.ts";
 import { createVmHub } from "./vms/hub.ts";
 import type { SshRunner } from "./vms/types.ts";
 
@@ -87,6 +89,11 @@ function serveStatic(rawPath: string, publicDir: string): Response {
 export interface ServerDeps {
   ssh?: SshRunner;
   now?: () => number;
+  // CLIProxy: tudo injetável para os testes (nenhum teste usa rede ou journalctl reais).
+  fetch?: FetchFn;
+  env?: Record<string, string | undefined>;
+  stateDir?: string;
+  journal?: JournalReader;
 }
 
 // Resposta 200 de status conhecido de forma síncrona; o corpo resolve a coleta assíncrona.
@@ -113,6 +120,14 @@ export function createServer(
 ): Handler {
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, deps.now ?? Date.now);
+  const proxyHub = createProxyHub(config.proxies ?? [], config.vms ?? [], {
+    ssh: deps.ssh ?? realSsh,
+    fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
+    env: deps.env ?? process.env,
+    stateDir: deps.stateDir ?? defaultStateDir(),
+    journal: deps.journal ?? realJournal,
+    now: deps.now ?? Date.now,
+  });
 
   function handle(req: Request): Response | Promise<Response> {
     if (req.method !== "GET") return fail(405, "método não permitido");
@@ -137,6 +152,13 @@ export function createServer(
       if (vmName === undefined) return deferredJson(() => hub.list());
       if (!hub.has(vmName)) return fail(404, `vm não encontrada: ${vmName}`);
       return sub === "series" ? deferredJson(() => hub.series(vmName)) : deferredJson(() => hub.detail(vmName));
+    }
+    if (parts[0] === "api" && parts[1] === "proxies") {
+      const [, , proxyName, sub, ...more] = parts;
+      if (more.length > 0 || (sub !== undefined && sub !== "series")) return fail(404, "rota não encontrada");
+      if (proxyName === undefined) return deferredJson(() => proxyHub.list());
+      if (!proxyHub.has(proxyName)) return fail(404, `proxy não encontrado: ${proxyName}`);
+      return sub === "series" ? deferredJson(() => proxyHub.series(proxyName)) : deferredJson(() => proxyHub.detail(proxyName));
     }
     const [api, projects, name, runsSeg, runId, eventsSeg, seqSeg, ...rest] = parts;
     if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");

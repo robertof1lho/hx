@@ -242,6 +242,26 @@ describe("redação", () => {
   });
 });
 
+describe("redação x nomes de unidade systemd (critério 9)", () => {
+  test("runningUnits preserva user@1000.service e getty@tty1.service; e-mail em log continua redigido", async () => {
+    const probe = PROBE.replace(/### services\n/, "### services\nuser@1000.service\ngetty@tty1.service\n");
+    const res = await collectVm(VM, async () => ok(probe), () => 1000);
+    expect(res.snapshot?.runningUnits).toContain("user@1000.service");
+    expect(res.snapshot?.runningUnits).toContain("getty@tty1.service");
+    // a fixture já traz 3 `<email>` literais na seção de serviços (capturada redigida); nenhum a mais
+    const fixtureLiterals = parseProbe(PROBE, VM.projects).runningUnits.filter((u) => u === "<email>").length;
+    expect(res.snapshot?.runningUnits.filter((u) => u === "<email>").length).toBe(fixtureLiterals);
+    expect(res.snapshot?.runningUnits.length).toBe(parseProbe(probe, VM.projects).runningUnits.length);
+    // texto livre: e-mail de verdade segue redigido, inclusive ao lado de nome de unidade
+    expect(redact("auth file changed: joao@corp.com")).toBe("auth file changed: <email>");
+    expect(redact("falha em user@1000.service por joao@corp.com")).toBe("falha em user@1000.service por <email>");
+    const dirty = probe.replace("### stat", "2026-10-05T19:40:00+00:00 planner env[7392]: login joao@corp.com\n### stat");
+    const out = JSON.stringify((await collectVm(VM, async () => ok(dirty), () => 1000)).snapshot);
+    expect(out).not.toContain("joao@corp.com");
+    expect(out).toContain("<email>");
+  });
+});
+
 describe("coletor: estados", () => {
   const now = (): number => 1_700_000_000_000;
 
