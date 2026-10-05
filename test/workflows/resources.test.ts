@@ -134,7 +134,7 @@ test("Q48.5: report.json carrega o teto efetivo e o cgroup", async () => {
     cpuQuotaPct: 600,
     maxTasks: 4096,
     minAvailableMb: 1600,
-    maxLoad: 24,
+    maxLoad: 0,
     allowParallel: false,
     cgroup: true,
     unit: "hx-run-1-ab.scope",

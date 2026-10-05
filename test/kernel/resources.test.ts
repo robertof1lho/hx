@@ -31,13 +31,13 @@ const meminfo = (availKb: number) =>
   `MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:   ${availKb} kB\n`;
 
 describe("Q48 config", () => {
-  test("padrões derivados da máquina: 40% RAM, metade das CPUs, 10% livre, load 2×CPUs", () => {
+  test("padrões derivados da máquina: 40% RAM, metade das CPUs, 10% livre, load desligado (A24)", () => {
     expect(defaultResources(MACHINE)).toEqual({
       maxMemoryMb: 6400,
       cpuQuotaPct: 600,
       maxTasks: 4096,
       minAvailableMb: 1600,
-      maxLoad: 24,
+      maxLoad: 0,
       allowParallel: false,
     });
   });
@@ -71,9 +71,11 @@ describe("Q48.1 admissão", () => {
   });
 
   test("load acima do máximo recusa; dentro dos limites admite", () => {
-    const a = admit(CFG, { availableMb: 8000, load1: 30 });
+    const withLoad = { ...CFG, maxLoad: 24 };
+    const a = admit(withLoad, { availableMb: 8000, load1: 30 });
     expect(a.ok ? null : a.reason).toBe("load");
-    expect(admit(CFG, { availableMb: 8000, load1: 2 }).ok).toBe(true);
+    expect(admit(withLoad, { availableMb: 8000, load1: 2 }).ok).toBe(true);
+    expect(admit(CFG, { availableMb: 8000, load1: 30 }).ok).toBe(true); // padrão: load desligado
   });
 
   test("sem /proc/meminfo (macOS) a admissão por memória não se aplica; 0 desliga", () => {

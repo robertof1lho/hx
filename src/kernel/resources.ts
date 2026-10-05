@@ -34,14 +34,18 @@ export function machineInfo(): MachineInfo {
   return { totalMb: Math.floor(totalmem() / 1024 / 1024), cpus: availableParallelism() };
 }
 
-/** Padrões derivados da máquina: 40% da RAM, metade das CPUs, admissão com 10% livre. */
+/**
+ * Padrões derivados da máquina: 40% da RAM, metade das CPUs, admissão com 10% livre. O load
+ * fica desligado por padrão (A24): no runner macOS do CI o load de 1 min era 19,7 em 5 CPUs com
+ * a máquina saudável, e a CPU do run já tem teto no `CPUQuota`.
+ */
 export function defaultResources(m: MachineInfo = machineInfo()): ResourcesConfig {
   return {
     maxMemoryMb: Math.floor(m.totalMb * 0.4),
     cpuQuotaPct: Math.max(100, m.cpus * 50),
     maxTasks: 4096,
     minAvailableMb: Math.floor(m.totalMb * 0.1),
-    maxLoad: m.cpus * 2,
+    maxLoad: 0,
     allowParallel: false,
   };
 }
