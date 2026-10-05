@@ -61,8 +61,9 @@ name = "tui-testes"
 cmd = "bun run tui:test"
 
 [observability]
-enabled = true
-# Prompts e respostas (redigidos) no Langfuse local: dados do próprio operador.
+enabled = false
+# Langfuse parado (2026-10-05): o trace fica no events.jsonl, lido pelo observatório.
+# log_payloads guarda prompts e respostas (redigidos) no próprio run.
 log_payloads = true
 
 [resources]
