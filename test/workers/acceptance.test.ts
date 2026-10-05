@@ -277,8 +277,8 @@ tools = ["read_file", "write_file"]
     ),
   );
   expect(out[0]).not.toContain("nao-vaze");
-  expect(out[0]).toMatch(/não concedido/);
-  expect(out[1]).toMatch(/não concedido/);
+  expect(out[0]).toMatch(/not granted/);
+  expect(out[1]).toMatch(/not granted/);
 });
 
 test("F31: runtime fora do loop do hx (claude_agent) não ganha worker sem sandbox", async () => {
@@ -333,7 +333,7 @@ test("F32: pedido fora do schema é negado e não há ferramenta de elevação",
   expect(names).toEqual(["read_file", "request_orchestrator"]);
   expect(JSON.parse(out[0] ?? "{}").status).toBe("denied");
   // Fora do schema (sem `reason`): o registry rejeita antes de chegar ao Orchestrator.
-  expect(out[1]).toMatch(/^ERRO/);
+  expect(out[1]).toMatch(/^ERROR:/);
   expect(JSON.parse(out[2] ?? "{}").status).toBe("denied");
   const denied = events(runDir).filter((e) => e.kind === "worker_capability_denied");
   expect(denied.map((e) => e.requestKind)).toEqual(["invalid", "capability.network"]);
@@ -379,7 +379,7 @@ test("F33: contexto adicional volta truncado e ampliação exige novo worker", a
   expect(first.truncated).toBe(true);
   expect(first.content.length).toBe(40_000);
   expect(JSON.parse(out[1] ?? "{}").status).toBe("denied");
-  expect(JSON.parse(out[2] ?? "{}").reason).toMatch(/reiniciar worker/);
+  expect(JSON.parse(out[2] ?? "{}").reason).toMatch(/restart this worker/);
 });
 
 // ---------- F34 / F36 ----------

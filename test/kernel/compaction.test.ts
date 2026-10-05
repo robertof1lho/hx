@@ -12,6 +12,8 @@ import {
   microcompact,
   needsCompaction,
   needsMicrocompaction,
+  openedSkills,
+  touchedFiles,
   turnBoundaries,
 } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
@@ -149,7 +151,7 @@ test("E8 — compact encolhe a lista e injeta o resumo", async () => {
     "x",
   );
   expect(out.length).toBeLessThan(messages.length);
-  expect(out.some((m) => String(m.content ?? "").includes("resumo de"))).toBe(true);
+  expect(out.some((m) => String(m.content ?? "").includes("[summary of "))).toBe(true);
 });
 
 test("E9 — compact contabiliza a chamada de resumo no Spend", async () => {
@@ -260,15 +262,18 @@ test("needsMicrocompaction respeita enabled, teto e 0 = desligado", () => {
 
 test("D6 — prompt do resumidor pede as 6 seções", () => {
   for (const rotulo of [
-    "Objetivo",
-    "Restrições e preferências",
-    "Progresso",
-    "Decisões-chave",
-    "Próximos passos",
-    "Contexto crítico",
+    "Goal",
+    "Constraints and preferences",
+    "Progress",
+    "Key decisions (and why)",
+    "Next steps",
+    "Critical context",
   ]) {
     expect(SUMMARIZER_SYSTEM).toContain(rotulo);
   }
+  // o resumidor sabe que o resumo substitui o histórico e é a memória de trabalho
+  expect(SUMMARIZER_SYSTEM).toContain("REPLACES");
+  expect(SUMMARIZER_SYSTEM).toContain("working memory");
 });
 
 // --- SPEC-0013 Q35: compactação que preserva o essencial ---
@@ -322,7 +327,7 @@ test("Q35.1 — com só skill_open no meio, microcompact não muda nada", () => 
   expect(microcompact(msgs, cfg({ keepLastTurns: 2 }))).toBe(msgs);
 });
 
-test("Q35.2 — o resumo traz 'Arquivos tocados' com os caminhos escritos/editados, sem duplicar", async () => {
+test("Q35.2 — o resumo traz 'Files touched' com os caminhos escritos/editados, sem duplicar", async () => {
   const msgs = buildWith([
     turnTool(1, "write_file", { path: "src/a.ts", content: "x" }, "ok: src/a.ts gravado"),
     turnTool(2, "edit_file", { path: "src/b.ts", old: "a", new: "b" }, "ok"),
@@ -339,14 +344,14 @@ test("Q35.2 — o resumo traz 'Arquivos tocados' com os caminhos escritos/editad
   );
   const summary = String(out[2]!.content);
   expect(summary).toContain("resumo sem arquivos");
-  expect(summary).toContain("Arquivos tocados");
+  expect(summary).toContain("Files touched");
   expect(summary).toContain("src/a.ts");
   expect(summary).toContain("src/b.ts");
   expect(summary).not.toContain("src/lido.ts");
   expect(summary.split("src/a.ts").length - 1).toBe(1);
 });
 
-test("Q35.2 — sem escrita no trecho resumido, não há seção 'Arquivos tocados'", async () => {
+test("Q35.2 — sem escrita no trecho resumido, não há seção 'Files touched'", async () => {
   const out = await compact(
     buildMessages(10),
     new FakeSummarizer(),
@@ -355,7 +360,7 @@ test("Q35.2 — sem escrita no trecho resumido, não há seção 'Arquivos tocad
     new EventLog(tmp(), { echo: false }),
     "x",
   );
-  expect(String(out[2]!.content)).not.toContain("Arquivos tocados");
+  expect(String(out[2]!.content)).not.toContain("Files touched");
 });
 
 test("Q35.2 — a lista de arquivos tocados sobrevive à re-compactação do resumo", async () => {
@@ -509,4 +514,33 @@ test("S5.3 — skill reaberta não duplica e sobrevive à re-compactação", asy
   const text = second.map((m) => String(m.content ?? "")).join("\n");
   expect(text.split("FIMDASKILL").length - 1).toBe(1);
   expect(text).toContain(SKILL_BODY);
+});
+
+test("S5.3 — a skill preservada vai num bloco <open_skill key=...> e resultado ERROR: não é preservado", async () => {
+  const out = await compact(
+    buildWith([
+      turnTool(1, "skill_open", { name: "tdd" }, SKILL_BODY),
+      turnTool(2, "skill_open", { name: "nada" }, "ERROR: skill 'nada' does not exist."),
+    ]),
+    new FakeSummarizer("r"),
+    new Spend(),
+    cfg({ keepLastTurns: 3 }),
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  const summary = String(out[2]!.content);
+  expect(summary).toContain('<open_skill key="tdd">');
+  expect(summary).toContain("</open_skill>");
+  expect(summary).not.toContain('key="nada"');
+});
+
+test("resumo legado em português (sessão retomada) ainda é lido: arquivos tocados e skill", () => {
+  const legacy: Message = {
+    role: "user",
+    content:
+      "[resumo de 9 mensagens anteriores, compactadas automaticamente]\nr\n\nArquivos tocados: src/velho.ts\n\n" +
+      'Skills abertas (procedimento integral, preservado da compactação):\n<skill_aberta chave="adr">\ncorpo adr\n</skill_aberta>',
+  };
+  expect(touchedFiles([legacy])).toEqual(["src/velho.ts"]);
+  expect(openedSkills([legacy]).get("adr")).toBe("corpo adr");
 });

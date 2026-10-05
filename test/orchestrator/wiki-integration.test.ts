@@ -90,7 +90,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     const first = fake.coder()[0] ?? "";
     expect(first).toContain("<wiki>");
     expect(first).toContain("ADR-0001");
-    expect(first).toContain("<pagina caminho=");
+    expect(first).toContain("<page path=");
     expect(first).toContain("docs/spec/SPEC-0001-fiacao.md");
   });
 
@@ -217,7 +217,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     const s = await (await orch(fake)).run("mude o loop");
     expect(s.outcome).toBe("completed");
     const review = fake.reviewer()[0] ?? "";
-    expect(review).toContain("Páginas da wiki que citam arquivos alterados");
+    expect(review).toContain("Wiki pages that cite files changed");
     expect(review).toContain("docs/adr/ADR-0001-um-loop.md");
   });
 
@@ -230,7 +230,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
       reply({ content: "APROVADO\nok" }),
     ]);
     await (await orch(fake)).run("crie novo");
-    expect(fake.reviewer()[0]).not.toContain("Páginas da wiki");
+    expect(fake.reviewer()[0]).not.toContain("Wiki pages that cite");
   });
 
   test("edições de docs/ na run viram entrada de log automática", async () => {

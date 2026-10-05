@@ -100,7 +100,8 @@ export class MemoryExporter {
       return fields;
     }
     const resultText = typeof record.result === "string" ? record.result : "";
-    const ok = !(resultText.startsWith("ERRO") || resultText.startsWith("BLOQUEADO"));
+    // `ERROR`/`BLOCKED` (PROMPTING.md); `ERRO`/`BLOQUEADO` legados (o prefixo `ERRO` cobre `ERROR`).
+    const ok = !["ERRO", "BLOCKED", "BLOQUEADO"].some((p) => resultText.startsWith(p));
     const fields: Record<string, unknown> = {
       tool: record.tool,
       ok,

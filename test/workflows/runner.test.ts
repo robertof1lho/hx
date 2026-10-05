@@ -305,7 +305,7 @@ test("Q08: preflight reprovado encerra antes da 1ª fase com failureClass", asyn
 
 // ---------- SPEC-0013 Q22 ----------
 
-test("Q22.1: a instrução do CORRECT contém o diff atual (com teto)", async () => {
+test("Q22.1: o handoff do CORRECT contém o diff atual (com teto)", async () => {
   const calls: string[] = [];
   let gateRuns = 0;
   const hugeDiff = `diff --git a/src/soma.ts b/src/soma.ts\n+export const soma = 1;\n${"+x\n".repeat(20_000)}`;
@@ -321,8 +321,8 @@ test("Q22.1: a instrução do CORRECT contém o diff atual (com teto)", async ()
   });
   const c: Ctx = {
     ...ctx,
-    agent: async (_p, instruction) => {
-      calls.push(instruction);
+    agent: async (_p, instruction, opts = {}) => {
+      calls.push(opts.handoff ?? instruction);
       return { ok: true, output: "", iterations: 1, reason: "completed" };
     },
     sh: async (cmd) => {
@@ -339,6 +339,6 @@ test("Q22.1: a instrução do CORRECT contém o diff atual (com teto)", async ()
   expect(correct).toContain("expected 4");
   expect(correct).toContain("src/soma.ts | 2 +-");
   expect(correct).toContain("+export const soma = 1;");
-  expect(correct).toContain("[truncado");
+  expect(correct).toContain("[truncated");
   expect(correct.length).toBeLessThan(20_000);
 });

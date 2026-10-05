@@ -41,7 +41,7 @@ export function loadSkills(roots: string[]): Record<string, Skill> {
 
 export function catalog(skills: Record<string, Skill>): string {
   const entries = Object.values(skills);
-  if (!entries.length) return "(nenhuma skill disponível)";
+  if (!entries.length) return "(no skills available)";
   return entries.map((s) => `- ${s.name}: ${s.description}`).join("\n");
 }
 
@@ -62,17 +62,17 @@ export function skillTools(
     const name = String(args.name ?? "");
     const s = skills[name];
     if (!s)
-      return `ERRO: skill '${name}' não existe. Disponíveis: ${JSON.stringify(Object.keys(skills).sort())}`;
+      return `ERROR: skill '${name}' does not exist. Available: ${JSON.stringify(Object.keys(skills).sort())}`;
     const dir = resolve(dirname(s.path));
     if (args.file !== undefined && args.file !== null && String(args.file) !== "") {
       const target = resolve(dir, String(args.file));
       const rel = relative(dir, target);
       if (rel === "" || rel.startsWith("..") || isAbsolute(rel))
-        return `ERRO: '${String(args.file)}' está fora da pasta da skill '${name}'`;
+        return `ERROR: '${String(args.file)}' is outside the folder of skill '${name}'; pass a path relative to that folder.`;
       try {
         return readFileSync(target, "utf8");
       } catch {
-        return `ERRO: arquivo de apoio não encontrado: ${String(args.file)}`;
+        return `ERROR: support file not found: ${String(args.file)}; call skill_open with only the name to list the skill's files.`;
       }
     }
     const extras = [...new Bun.Glob("**/*").scanSync({ cwd: dir, onlyFiles: true })]
@@ -81,26 +81,26 @@ export function skillTools(
     const inside = insideProject(dir);
     const shown = extras.map((p) => (inside ? relative(root, join(dir, p)) : join(dir, p)));
     const how = inside
-      ? "caminhos relativos à raiz do projeto: abra com read_file, execute com run_command"
-      : "skill fora do projeto: leia com skill_open(name, file=<caminho relativo à skill>)";
+      ? "paths relative to the project root: open with read_file, run with run_command"
+      : "skill outside the project: read with skill_open(name, file=<path relative to the skill>)";
     const tail = extras.length
-      ? `\n\n[arquivos de apoio nesta skill: ${JSON.stringify(shown)}]\n(${how})`
+      ? `\n\n[support files in this skill: ${JSON.stringify(shown)}]\n(${how})`
       : "";
-    return `# SKILL: ${s.name}\n(origem: ${s.path})\n\n${s.body}${tail}`;
+    return `# SKILL: ${s.name}\n(source: ${s.path})\n\n${s.body}${tail}`;
   };
   return [
     {
       name: "skill_open",
       description:
-        "Carrega o procedimento completo de uma skill listada no catálogo. " +
-        "Use antes de executar tarefas que a skill cobre.",
+        "Load the full procedure of a skill from the skill catalog. " +
+        "Call it before starting work the skill covers, then follow its steps.",
       parameters: {
         type: "object",
         properties: {
-          name: { type: "string" },
+          name: { type: "string", description: "Skill name, as listed in the catalog." },
           file: {
             type: "string",
-            description: "Opcional: arquivo de apoio (relativo à pasta da skill) a ler.",
+            description: "Optional: support file to read, relative to the skill's folder.",
           },
         },
         required: ["name"],

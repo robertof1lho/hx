@@ -74,6 +74,6 @@ test("S5.1 feedback de portão reprovado mostra o comando real do portão", asyn
   const cmd = "echo 'bun test src server' >/dev/null; false";
   const rep = await runGates([{ name: "testes", cmd }], tmp());
   const fb = rep.feedback();
-  expect(fb).toContain(`Comando: ${cmd}\n`);
-  expect(fb).not.toMatch(/Comando: corrija/);
+  expect(fb).toContain(`Command: ${cmd}\n`);
+  expect(fb).not.toMatch(/Command: corrija/);
 });

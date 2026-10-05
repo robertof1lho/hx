@@ -67,15 +67,15 @@ export function secretReason(rel: string): string | null {
   const parts = segments(rel);
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i] ?? "";
-    if (part === ".git") return "diretório .git (config e credenciais do repositório)";
-    if (SECRET_DIRS.has(part)) return `diretório de credenciais ${part}`;
+    if (part === ".git") return ".git directory (repository config and credentials)";
+    if (SECRET_DIRS.has(part)) return `credentials directory ${part}`;
     const next = parts[i + 1];
     if (next !== undefined && RUN_LOG_DIRS.some(([a, b]) => a === part && b === next)) {
-      return `logs de run (${part}/${next}) podem conter segredos vistos por outros agentes`;
+      return `run logs (${part}/${next}) may hold secrets seen by other agents`;
     }
   }
   const last = parts[parts.length - 1];
-  if (last !== undefined && secretName(last)) return `arquivo de segredo (${last})`;
+  if (last !== undefined && secretName(last)) return `secret file (${last})`;
   return null;
 }
 

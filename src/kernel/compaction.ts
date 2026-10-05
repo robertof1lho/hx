@@ -22,13 +22,31 @@ const MAX_SUMMARY_CHARS = 4_000;
 const MICRO_KEEP_TOOLS = new Set(["skill_open"]);
 // Q35.2: ferramentas cujo argumento `path` conta como arquivo tocado.
 const WRITE_TOOLS = new Set(["write_file", "edit_file"]);
-const TOUCHED_LABEL = "Arquivos tocados";
+const TOUCHED_LABEL = "Files touched";
 const MAX_TOUCHED_FILES = 50;
-const SUMMARY_PREFIX = "[resumo de ";
+const SUMMARY_PREFIX = "[summary of ";
 // Trilha S5: a compactação completa não pode resumir o procedimento de uma skill
 // aberta — o corpo volta inteiro dentro da mensagem de resumo.
-const SKILLS_LABEL = "Skills abertas (procedimento integral, preservado da compactação):";
-const SKILL_BLOCK_RE = /<skill_aberta chave="([^"]*)">\n([\s\S]*?)\n<\/skill_aberta>/g;
+const SKILLS_LABEL = "Open skills (full procedure, preserved from compaction):";
+// Rótulos em português de resumos gravados antes da troca de idioma (sessão
+// retomada): o parser ainda os reconhece; o produtor só emite os ingleses.
+const LEGACY_TOUCHED_LABEL = "Arquivos tocados";
+const LEGACY_SUMMARY_PREFIX = "[resumo de ";
+const LEGACY_SKILLS_LABEL = "Skills abertas (procedimento integral, preservado da compactação):";
+const SKILL_BLOCK_RE = /<(open_skill|skill_aberta) (?:key|chave)="([^"]*)">\n([\s\S]*?)\n<\/\1>/g;
+
+function isSummary(m: Message): m is Message & { content: string } {
+  return (
+    m.role === "user" &&
+    typeof m.content === "string" &&
+    (m.content.startsWith(SUMMARY_PREFIX) || m.content.startsWith(LEGACY_SUMMARY_PREFIX))
+  );
+}
+
+/** Resultado de ferramenta que é erro (prefixo do protocolo, ou o legado `ERRO`). */
+function isErrorResult(content: string): boolean {
+  return content.startsWith("ERROR:") || content.startsWith("ERRO:");
+}
 
 export interface CompactionConfig {
   enabled: boolean;
@@ -51,7 +69,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   keepLastTurns: 6,
   summarizerModel: null,
   microThresholdTokens: 150_000,
-  microPlaceholder: "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
+  microPlaceholder: "[output elided by microcompaction; rerun the tool if you need it]",
   explorationNudgeAfter: 12,
   explorationStopAfter: 20,
 };
@@ -85,13 +103,13 @@ function render(messages: Message[]): string {
     const toolCalls = m.tool_calls as { function?: { name?: string } }[] | undefined;
     if (role === "assistant" && toolCalls && toolCalls.length > 0) {
       const names = toolCalls.map((c) => c.function?.name ?? "?").join(", ");
-      lines.push(`[assistant chamou ferramentas: ${names}]`);
+      lines.push(`[assistant called tools: ${names}]`);
       if (m.content) {
         lines.push(`assistant: ${String(m.content).slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
       }
     } else if (role === "tool") {
       const content = String(m.content ?? "").slice(0, MAX_RENDER_CHARS_PER_MSG);
-      lines.push(`[resultado de ${String((m as { name?: string }).name ?? "?")}]: ${content}`);
+      lines.push(`[result of ${String((m as { name?: string }).name ?? "?")}]: ${content}`);
     } else {
       lines.push(`${role}: ${String(m.content ?? "").slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
     }
@@ -131,16 +149,16 @@ export function microcompact(messages: Message[], cfg: CompactionConfig): Messag
 // SPEC-0004 §5.2: as 6 seções, nesta ordem — o resumo vira mensagem sintética
 // que a próxima compactação re-resume, então a estrutura fixa ajuda a re-resumir.
 export const SUMMARIZER_SYSTEM =
-  "Você resume o histórico de uma execução de agente de engenharia de software " +
-  "para SUBSTITUIR o histórico bruto — não é um resumo para humano ler por " +
-  "prazer, é a memória de trabalho que o próprio agente vai usar para continuar " +
-  "a tarefa. Organize o resumo nestas 6 seções, nesta ordem, cada uma com o " +
-  "rótulo como título: 1) Objetivo; 2) Restrições e preferências; 3) Progresso; " +
-  "4) Decisões-chave (e por quê); 5) Próximos passos; 6) Contexto crítico " +
-  "(arquivos/módulos tocados, erros encontrados e como foram resolvidos ou não, " +
-  "fatos necessários para não repetir trabalho). Descarte: saídas de ferramenta " +
-  "que já cumpriram seu papel, exploração que não levou a nada. Seja denso. " +
-  "Responda só com o resumo, sem preâmbulo.";
+  "You summarize part of a software-engineering agent's run history. Your summary " +
+  "REPLACES that raw history: the agent will not see the original messages again, " +
+  "so the summary is its working memory for continuing the task, not a report for a " +
+  "human. Write these 6 sections, in this order, each headed by its label: " +
+  "1) Goal; 2) Constraints and preferences; 3) Progress (what is done, with file " +
+  "paths); 4) Key decisions (and why); 5) Next steps (the concrete next action " +
+  "first); 6) Critical context (files/modules touched, errors hit and whether they " +
+  "were resolved, facts needed to avoid repeating work). Drop tool outputs that " +
+  "already served their purpose and exploration that led nowhere. Be dense. " +
+  "Reply with the summary only, no preamble.";
 
 function callPath(args: unknown): string | null {
   let parsed: unknown = args;
@@ -161,15 +179,12 @@ function callPath(args: unknown): string | null {
 // herda a lista de resumos anteriores, que a re-compactação traz no meio.
 export function touchedFiles(messages: Message[]): string[] {
   const seen = new Set<string>();
-  const labelRe = new RegExp(`^${TOUCHED_LABEL}: (.*)$`, "m");
+  const labelRe = new RegExp(`^(?:${TOUCHED_LABEL}|${LEGACY_TOUCHED_LABEL}): (.*)$`, "m");
   for (const m of messages) {
-    if (
-      m.role === "user" &&
-      typeof m.content === "string" &&
-      m.content.startsWith(SUMMARY_PREFIX)
-    ) {
+    if (isSummary(m)) {
       // Só antes das skills preservadas: o corpo de uma skill não vira arquivo tocado.
-      const found = labelRe.exec(m.content.split(SKILLS_LABEL)[0] ?? "")?.[1];
+      const head = m.content.split(SKILLS_LABEL)[0]?.split(LEGACY_SKILLS_LABEL)[0] ?? "";
+      const found = labelRe.exec(head)?.[1];
       if (found) {
         for (const f of found.replace(/ \(\+\d+\)$/, "").split(", ")) if (f) seen.add(f);
       }
@@ -220,12 +235,8 @@ export function openedSkills(messages: Message[]): Map<string, string> {
   const out = new Map<string, string>();
   const keyById = new Map<string, string>();
   for (const m of messages) {
-    if (
-      m.role === "user" &&
-      typeof m.content === "string" &&
-      m.content.startsWith(SUMMARY_PREFIX)
-    ) {
-      for (const [, key, body] of m.content.matchAll(SKILL_BLOCK_RE)) {
+    if (isSummary(m)) {
+      for (const [, , key, body] of m.content.matchAll(SKILL_BLOCK_RE)) {
         if (key && body !== undefined) out.set(key, body);
       }
     }
@@ -241,7 +252,7 @@ export function openedSkills(messages: Message[]): Map<string, string> {
     }
     if (m.role !== "tool" || typeof m.content !== "string") continue;
     const key = keyById.get(String((m as { tool_call_id?: unknown }).tool_call_id ?? ""));
-    if (key && !m.content.startsWith("ERRO:")) out.set(key, m.content);
+    if (key && !isErrorResult(m.content)) out.set(key, m.content);
   }
   return out;
 }
@@ -249,7 +260,7 @@ export function openedSkills(messages: Message[]): Map<string, string> {
 function skillsSection(skills: Map<string, string>): string {
   if (skills.size === 0) return "";
   const blocks = [...skills].map(
-    ([key, body]) => `<skill_aberta chave="${key}">\n${body}\n</skill_aberta>`,
+    ([key, body]) => `<open_skill key="${key}">\n${body}\n</open_skill>`,
   );
   return `\n\n${SKILLS_LABEL}\n${blocks.join("\n")}`;
 }
@@ -359,7 +370,7 @@ export async function compact(
   const summaryText = (reply.content ?? "").trim().slice(0, MAX_SUMMARY_CHARS);
   const summaryMsg: Message = {
     role: "user",
-    content: `${SUMMARY_PREFIX}${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}${touchedSection(files)}${skillsSection(skills)}`,
+    content: `${SUMMARY_PREFIX}${middle.length} earlier messages, compacted automatically; it replaces them and is your working memory]\n${summaryText}${touchedSection(files)}${skillsSection(skills)}`,
   };
   log.emit("compaction", {
     droppedMessages: middle.length,

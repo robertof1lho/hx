@@ -150,28 +150,30 @@ function diagnosticsText(c: DesignContract): string {
 /** Catálogo (divulgação progressiva): existência, título, resumo e diagnósticos.
  *  Nunca o corpo das seções. */
 export function designCatalog(c: DesignContract): string {
-  const lines = [`caminho: ${c.path}`, `titulo: ${c.title || "(sem título)"}`];
-  if (c.summary) lines.push(`resumo: ${c.summary}`);
-  if (c.diagnostics.length) lines.push(`diagnosticos:\n${diagnosticsText(c)}`);
-  lines.push("Use o contrato completo somente em tarefas marcadas como UI.");
-  return `<design_disponivel>\n${lines.join("\n")}\n</design_disponivel>`;
+  const lines = [`path: ${c.path}`, `title: ${c.title || "(untitled)"}`];
+  if (c.summary) lines.push(`summary: ${c.summary}`);
+  if (c.diagnostics.length) lines.push(`diagnostics:\n${diagnosticsText(c)}`);
+  lines.push(
+    "This run is not a UI task (hx run --ui), so the full contract is not loaded. Read it with read_file only if the task touches the UI.",
+  );
+  return `<design_available>\n${lines.join("\n")}\n</design_available>`;
 }
 
 /** Contrato inteiro para tarefas de UI. Limitado a 32 KiB pelo parser. */
 export function designContext(c: DesignContract): string {
   const body = DESIGN_SECTIONS.map((s) => `## ${s}\n${c.sections.get(s) ?? ""}`).join("\n\n");
-  return `<contrato_de_design caminho="${c.path}">\n# ${c.title}\n\n${body}\n</contrato_de_design>`;
+  return `<design_contract path="${c.path}">\n# ${c.title}\n\n${body}\n</design_contract>`;
 }
 
 /** SPEC-0012 §6: instrução adicional do reviewer de uma tarefa de UI. */
 export function uiReviewChecklist(): string {
   return [
-    "Esta é uma tarefa de UI. Além da revisão normal, leia a mudança (git diff) e verifique contra o contrato de design acima:",
-    "1. aderência às seções Critérios de revisão e Restrições (regras negativas);",
-    "2. cobertura dos estados declarados em Componentes e estados para o fluxo alterado;",
-    "3. semântica, foco por teclado e contraste onde a seção Acessibilidade os exige;",
-    "4. inconsistências entre a UI alterada e os tokens/layout documentados.",
-    "Reprove violações concretas do contrato citando arquivo:linha e a regra violada.",
+    "This is a UI task. Besides the normal review, check the diff against <design_contract> above:",
+    "1. compliance with the sections Critérios de revisão and Restrições (negative rules);",
+    "2. coverage of the states declared in Componentes e estados for the changed flow;",
+    "3. semantics, keyboard focus and contrast wherever the Acessibilidade section requires them;",
+    "4. inconsistencies between the changed UI and the documented tokens/layout.",
+    "REJECT concrete contract violations, citing file:line and the rule violated.",
   ].join("\n");
 }
 

@@ -50,10 +50,15 @@ export class RepetitionDetector {
   }
 }
 
-export function repetitionWarning(name: string, count: number): string {
+export function repetitionWarning(name: string, count: number, stopAfter = 0): string {
+  const ending =
+    stopAfter > 0
+      ? `If you repeat it again, your run ends with repetition_limit at ${stopAfter} identical calls.`
+      : "If the repetition continues, your run will be ended.";
   return [
-    `[repetição] Você chamou '${name}' ${count} vezes seguidas com os mesmos argumentos.`,
-    "Repetir não muda o resultado: mude a abordagem (outros argumentos, outra ferramenta)",
-    "ou encerre. Se a repetição continuar, o run deste agente será encerrado.",
+    `[repetition] You called '${name}' ${count} times in a row with the same arguments.`,
+    "Repeating it will not change the result: change the approach now (different arguments,",
+    "another tool) or finish the task.",
+    ending,
   ].join(" ");
 }

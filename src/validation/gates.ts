@@ -86,9 +86,9 @@ export class ValidationReport {
 
   feedback(): string {
     const f = this.firstFailure;
-    if (!f) return "todas as validações passaram";
-    const cmd = f.cmd ? `Comando: ${f.cmd}\n` : "";
-    return `O portão '${f.name}' falhou (exit=${f.exitCode}).\n${cmd}Corrija a causa raiz, não o sintoma.\n\n${f.output}`;
+    if (!f) return "all gates passed";
+    const cmd = f.cmd ? `Command: ${f.cmd}\n` : "";
+    return `Gate '${f.name}' failed (exit=${f.exitCode}).\n${cmd}Fix the root cause, not the symptom (only the first failing gate is shown).\n\nOutput:\n${f.output}`;
   }
 
   summary(): string {

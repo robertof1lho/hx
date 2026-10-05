@@ -146,8 +146,8 @@ test("Q44.3 escrita fora de write_paths é negada pelas ferramentas do worker (l
   expect(out.names).not.toContain("run_command");
   expect(existsSync(join(root, "docs", "x.md"))).toBe(true);
   expect(existsSync(join(root, "src", "oops.ts"))).toBe(false);
-  expect(out.src).toMatch(/não concedido para write/);
-  expect(out.edit).toMatch(/não concedido para write/);
+  expect(out.src).toMatch(/not granted for write/);
+  expect(out.edit).toMatch(/not granted for write/);
   expect(readFileSync(join(root, "src", "a.ts"), "utf8")).toContain("a = 1");
   expect(out.read).toContain("a = 1");
 });
@@ -298,17 +298,17 @@ test.skipIf(!aiJail)(
     expect(readFileSync(join(root, "docs", "SPEC-9.md"), "utf8")).toBe("# SPEC\n");
     expect(readFileSync(join(root, "docs", "novo", "dir", "p.md"), "utf8")).toBe("# p\n");
     expect(out.write).toMatch(/^ok:/);
-    expect(out.edit).toMatch(/editado/);
+    expect(out.edit).toMatch(/edited/);
     // negações, na política (mensagem clara) e no disco
-    expect(out.src).toMatch(/não concedido para write/);
-    expect(out.root).toMatch(/não concedido para write/);
-    expect(out.envWrite).toMatch(/segredo/);
-    expect(out.envRead).toMatch(/não concedido para read|segredo/);
-    expect(out.envReadDocs).toMatch(/segredo/);
+    expect(out.src).toMatch(/not granted for write/);
+    expect(out.root).toMatch(/not granted for write/);
+    expect(out.envWrite).toMatch(/secret/);
+    expect(out.envRead).toMatch(/not granted for read|secret/);
+    expect(out.envReadDocs).toMatch(/secret/);
     expect(out.envReadDocs).not.toContain("TOKEN=docs");
-    expect(out.symWrite).toMatch(/fora do sandbox/);
-    expect(out.symRead).toMatch(/fora do sandbox/);
-    expect(out.symSrc).toMatch(/não concedido para write/); // symlink para src/: fora do write_paths
+    expect(out.symWrite).toMatch(/outside the sandbox/);
+    expect(out.symRead).toMatch(/outside the sandbox/);
+    expect(out.symSrc).toMatch(/not granted for write/); // symlink para src/: fora do write_paths
     expect(existsSync(join(root, "src", "oops.ts"))).toBe(false);
     expect(existsSync(join(root, "oops-na-raiz.txt"))).toBe(false);
     expect(existsSync(join(fora, "pwned.txt"))).toBe(false);
@@ -330,7 +330,9 @@ test.skipIf(!aiJail)(
     const caps = { ...curatorCaps, writePaths: ["docs/**", "solto.md"] };
     const jail = workerOperations(new LocalOperations(root), caps);
     const fileOps = new WorkerFileOps(new LocalOperations(root), jail);
-    expect(() => fileOps.writeText(join(root, "solto.md"), "x\n")).toThrow(/não chegou ao disco/);
+    expect(() => fileOps.writeText(join(root, "solto.md"), "x\n")).toThrow(
+      /did not reach the disk/,
+    );
     expect(existsSync(join(root, "solto.md"))).toBe(false);
     fileOps.writeText(join(root, "docs", "ok.md"), "ok\n"); // controle
     expect(readFileSync(join(root, "docs", "ok.md"), "utf8")).toBe("ok\n");

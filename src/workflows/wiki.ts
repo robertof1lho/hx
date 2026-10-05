@@ -83,7 +83,7 @@ export async function withWikiGate(ctx: Ctx, report: ValidationReport): Promise<
 }
 
 const UNKNOWN_IMPACT =
-  "Impacto na wiki desconhecido: o git não respondeu nesta run, então não há lista de arquivos alterados. Confira à mão se alguma página de docs/ descreve o que mudou.";
+  "Wiki impact unknown: git did not answer in this run, so there is no list of changed files. Check by hand whether any page under docs/ describes what changed.";
 
 function recordImpact(ctx: Ctx, root: string, changed: string[]): void {
   ctx.state.data.wikiImpactUnknown = false;

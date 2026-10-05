@@ -295,7 +295,7 @@ function isRecursiveOrForce(arg: string): boolean {
 
 /** Motivo da negação, ou `null` se o comando passa. */
 export function destructiveReason(command: string, depth = 0): string | null {
-  if (depth > MAX_DEPTH) return "aninhamento de shell excessivo";
+  if (depth > MAX_DEPTH) return "shell nesting too deep";
   const parsed = parseCommand(command);
   if ("error" in parsed) return parsed.error;
   for (const { tokens } of parsed.parts) {
@@ -305,10 +305,10 @@ export function destructiveReason(command: string, depth = 0): string | null {
         if (inner !== null) return inner;
         continue;
       }
-      if (cmd.name === "rm" && cmd.args.some(isRecursiveOrForce)) return "rm recursivo/forçado";
-      if (KILLERS.has(cmd.name)) return `${cmd.name} encerra processos`;
+      if (cmd.name === "rm" && cmd.args.some(isRecursiveOrForce)) return "recursive/forced rm";
+      if (KILLERS.has(cmd.name)) return `${cmd.name} terminates processes`;
       if (cmd.name === "find" && cmd.args.some((a) => a === "-delete" || a === "-exec")) {
-        return "find com -delete/-exec";
+        return "find with -delete/-exec";
       }
     }
   }
@@ -323,7 +323,7 @@ export function register(hooks: HookRegistry): void {
     if (why === null) return null;
     return {
       allow: false,
-      reason: `Comando potencialmente destrutivo detectado (${why}): '${command}'. Por favor, execute manualmente ou autorize explicitamente.`,
+      reason: `BLOCKED: run_command '${command}': potentially destructive (${why}) (.ai/hooks/security_monitor.ts). Do not retry it in another form; reach the goal with a non-destructive command, or, if it is really needed, say in your final report that a human must run it.`,
     } satisfies ToolCallDecision;
   });
 }

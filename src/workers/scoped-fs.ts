@@ -61,7 +61,7 @@ export class WorkerFileOps implements Operations {
     }
     if (landed === undefined || !landed.equals(Buffer.from(content, "utf8"))) {
       throw new Error(
-        `escrita não chegou ao disco: ${path} está fora dos write_paths que o jail monta (use um caminho dentro do escopo de escrita)`,
+        `write did not reach the disk: ${path} is outside the write_paths the jail mounts (use a path inside your write scope)`,
       );
     }
   }
@@ -173,7 +173,7 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
     try {
       rx = ere(pattern);
     } catch (e) {
-      return `ERRO: regex inválida: ${String(e)}`;
+      return `ERROR: invalid regex: ${String(e)}`;
     }
     const include = fnmatchToRegex(glob);
     const hits: string[] = [];
@@ -190,10 +190,10 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
         if (hits.length >= MAX_HITS) break scan;
       }
     }
-    if (hits.length === 0) return "(nenhuma ocorrência)";
+    if (hits.length === 0) return "(no matches)";
     const result = hits.join("\n");
     return result.length > MAX_RESULT_CHARS
-      ? `${result.slice(0, MAX_RESULT_CHARS)}\n…(resultado truncado, ${result.length} chars no total)`
+      ? `${result.slice(0, MAX_RESULT_CHARS)}\n…(result truncated, ${result.length} chars in total)`
       : result;
   };
 
@@ -202,33 +202,53 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
     try {
       rx = fnmatchToRegex(String(args.glob ?? ""));
     } catch (e) {
-      return `ERRO: glob inválido: ${String(e)}`;
+      return `ERROR: invalid glob: ${String(e)}`;
     }
     const found = walkReadable(sandbox)
       .map((f) => f.rel)
       .filter((rel) => rx.test(rel))
       .sort()
       .slice(0, MAX_FOUND);
-    return found.join("\n") || "(nenhum arquivo)";
+    return found.join("\n") || "(no files)";
   };
 
   return [
     {
       name: "grep",
-      description: "Busca por regex POSIX estendida (grep -E) no conteúdo dos arquivos do projeto.",
+      description:
+        "Search the contents of the files you may read with a POSIX extended regex (grep -E); " +
+        "returns `path:line:text` hits. At most 60 hits, each line cut at 500 chars; skips " +
+        ".git, node_modules, .venv, __pycache__, binary files and .ai. Use it to locate code " +
+        "before read_file; to find files by name, use find_files.",
       parameters: {
         type: "object",
-        properties: { pattern: { type: "string" }, glob: { type: "string" } },
+        properties: {
+          pattern: {
+            type: "string",
+            description: "POSIX ERE, e.g. `export (function|const) foo`.",
+          },
+          glob: {
+            type: "string",
+            description: "File-name filter, e.g. `*.ts` (matches the base name). Default `*`.",
+          },
+        },
         required: ["pattern"],
       },
       fn: grep,
     },
     {
       name: "find_files",
-      description: "Lista arquivos do projeto que casam com um glob (ex.: '**/*.ts').",
+      description:
+        "List the files you may read whose relative path matches a glob, sorted, at most 200. " +
+        "To search file contents, use grep.",
       parameters: {
         type: "object",
-        properties: { glob: { type: "string" } },
+        properties: {
+          glob: {
+            type: "string",
+            description: "Glob over the relative path, e.g. `src/**/*.ts` or `*.md`.",
+          },
+        },
         required: ["glob"],
       },
       fn: findFiles,

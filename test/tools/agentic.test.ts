@@ -31,7 +31,7 @@ test.skipIf(!hasGit)("commit: portão vermelho RECUSA o commit e devolve o feedb
     new EventLog(dir, { echo: false }),
   );
   const out = await commit!.fn({ message: "x" });
-  expect(out).toMatch(/^RECUSADO/);
+  expect(out).toMatch(/^BLOCKED: validation failed, commit refused/);
   const log = Buffer.from(
     Bun.spawnSync(["git", "log", "--oneline"], { cwd: dir }).stdout,
   ).toString();
@@ -49,7 +49,7 @@ test.skipIf(!hasGit)("commit: erro no git commit vira texto (exit != 0)", async 
     new EventLog(mkdtempSync(join(tmpdir(), "hx-agentic-log-")), { echo: false }),
   );
   const out = await commit!.fn({ message: "sem nada" });
-  expect(out).toMatch(/^ERRO no git commit \(exit=/);
+  expect(out).toMatch(/^ERROR: git commit failed \(exit=/);
 });
 
 test.skipIf(!hasGit)("commit: portão verde → git add -A && git commit", async () => {
@@ -60,7 +60,7 @@ test.skipIf(!hasGit)("commit: portão verde → git add -A && git commit", async
     new EventLog(dir, { echo: false }),
   );
   expect(await validate!.fn({})).toMatch(/^ok:/);
-  expect(await commit!.fn({ message: "feat: novo" })).toMatch(/^ok: commit realizado/);
+  expect(await commit!.fn({ message: "feat: novo" })).toMatch(/^ok: committed/);
   const log = Buffer.from(
     Bun.spawnSync(["git", "log", "--oneline"], { cwd: dir }).stdout,
   ).toString();
@@ -77,7 +77,7 @@ test("D11: commit e portões passam pelo Operations configurado", async () => {
   );
   expect(await validate!.fn({})).toMatch(/^ok/);
   const out = await commit!.fn({ message: "it's ok" });
-  expect(out).toMatch(/^ok: commit realizado/);
+  expect(out).toMatch(/^ok: committed/);
   expect(ops.cmds).toEqual([
     "bun test",
     "bun test",
@@ -91,7 +91,29 @@ test("D11: falha do git pelo Operations vira texto de erro", async () => {
   const ops = fakeOps((c) => (c.startsWith("git commit") ? { exitCode: 1, stderr: "nada" } : {}));
   const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
   const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
-  expect(await commit!.fn({ message: "m" })).toBe("ERRO no git commit (exit=1):\nnada");
+  expect(await commit!.fn({ message: "m" })).toBe("ERROR: git commit failed (exit=1):\nnada");
+});
+
+test("run_validation: portão vermelho devolve 'gates failed:' (não é erro da ferramenta)", async () => {
+  const ops = fakeOps((c) => (c === "false" ? { exitCode: 1, stderr: "quebrou" } : {}));
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-val-"));
+  const log = new EventLog(dir, { echo: false });
+  const [red] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "false" }]), log, { ops });
+  expect(await red!.fn({})).toMatch(/^gates failed: /);
+  const [green] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "true" }]), log, { ops });
+  expect(await green!.fn({})).toMatch(/^ok: /);
+});
+
+test("commit: portão vermelho via Operations devolve BLOCKED: e não chama o git", async () => {
+  const ops = fakeOps((c) => (c === "false" ? { exitCode: 1 } : {}));
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-blk-"));
+  const [, commit] = agenticTools(
+    cfgFor(dir, [{ name: "t", cmd: "false" }]),
+    new EventLog(dir, { echo: false }),
+    { ops },
+  );
+  expect(await commit!.fn({ message: "m" })).toMatch(/^BLOCKED: validation failed, commit refused/);
+  expect(ops.cmds.some((c) => c.startsWith("git"))).toBe(false);
 });
 
 // ---- S1b: commit_done grava o sha do commit (Keep Rate casa por sha) --------
@@ -109,7 +131,7 @@ test.skipIf(!hasGit)("S1b.1: commit_done grava o sha real do HEAD (git de verdad
   await Bun.sleep(20);
   const { log, events } = captureEvents(mkdtempSync(join(tmpdir(), "hx-agentic-log-")));
   const [, commit] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "true" }]), log);
-  expect(await commit!.fn({ message: "feat: sha" })).toMatch(/^ok: commit realizado/);
+  expect(await commit!.fn({ message: "feat: sha" })).toMatch(/^ok: committed/);
   const head = Buffer.from(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout)
     .toString()
     .trim();
@@ -134,7 +156,7 @@ test("S1b.3: rev-parse falho ou com lixo não derruba o commit; o evento sai sem
     const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
     const { log, events } = captureEvents(dir);
     const [, commit] = agenticTools(cfgFor(dir, []), log, { ops });
-    expect(await commit!.fn({ message: "m" })).toMatch(/^ok: commit realizado/);
+    expect(await commit!.fn({ message: "m" })).toMatch(/^ok: committed/);
     const done = events.find((e) => e.kind === "commit_done");
     expect(done).toBeDefined();
     expect(done && "sha" in done).toBe(false);

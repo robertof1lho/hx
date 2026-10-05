@@ -84,7 +84,7 @@ async function runWith(dir: string, cwd?: string): Promise<SpyLLM> {
 
 test("CONTEXT.md do projeto chega ao prompt do modelo", async () => {
   const spy = await runWith(projeto({ context: "# Vocabulário\nPerfil: arquivo .md" }));
-  expect(spy.text).toContain("contexto_do_projeto");
+  expect(spy.text).toContain("project_context");
   expect(spy.text).toContain("Perfil: arquivo .md");
 }, 15_000);
 
@@ -92,36 +92,36 @@ test("AGENTS.md e CONTEXT.md coexistem, cada um na sua tag", async () => {
   const spy = await runWith(
     projeto({ agents: "sempre rode os testes", context: "Runtime: model ou claude_agent" }),
   );
-  expect(spy.text).toContain("instrucoes_do_projeto");
+  expect(spy.text).toContain("project_instructions");
   expect(spy.text).toContain("sempre rode os testes");
-  expect(spy.text).toContain("contexto_do_projeto");
+  expect(spy.text).toContain("project_context");
   expect(spy.text).toContain("Runtime: model ou claude_agent");
 });
 
 test("sem CONTEXT.md não emite a tag (caso normal, não quebra)", async () => {
   const spy = await runWith(projeto({ agents: "só instruções" }));
-  expect(spy.text).toContain("instrucoes_do_projeto");
-  expect(spy.text).not.toContain("contexto_do_projeto");
+  expect(spy.text).toContain("project_instructions");
+  expect(spy.text).not.toContain("project_context");
 });
 
 test("CONTEXT.md vazio ou só espaços não vira tag oca", async () => {
   const spy = await runWith(projeto({ context: "   \n\n  " }));
-  expect(spy.text).not.toContain("contexto_do_projeto");
+  expect(spy.text).not.toContain("project_context");
 });
 
 test("projeto sem nenhum doc roda sem erro", async () => {
   const spy = await runWith(projeto());
-  expect(spy.text).not.toContain("instrucoes_do_projeto");
-  expect(spy.text).not.toContain("contexto_do_projeto");
+  expect(spy.text).not.toContain("project_instructions");
+  expect(spy.text).not.toContain("project_context");
   // o resto do bloco continua presente
-  expect(spy.text).toContain("portoes_de_validacao");
+  expect(spy.text).toContain("validation_gates");
 });
 
 test("um diretório chamado CONTEXT.md é ignorado em vez de estourar", async () => {
   const d = projeto();
   mkdirSync(join(d, ".ai", "CONTEXT.md"), { recursive: true });
   const spy = await runWith(d);
-  expect(spy.text).not.toContain("contexto_do_projeto");
+  expect(spy.text).not.toContain("project_context");
 });
 
 // SPEC-0013 Q37: AGENTS.md hierárquico (raiz → cwd) com teto de 32 KiB e aviso.
@@ -174,7 +174,7 @@ test("Q37.1: > 32 KiB emite instructions_truncated e corta no teto", async () =>
   expect(ev.length).toBe(1);
   expect(ev[0]?.limit).toBe(32 * 1024);
   expect(ev[0]?.bytes as number).toBeGreaterThan(32 * 1024);
-  expect(spy.text).toContain("instrucoes_do_projeto");
+  expect(spy.text).toContain("project_instructions");
 }, 15_000);
 
 test("Q37.2: acima do teto o corte sai do mais GERAL; o AGENTS.md mais específico fica inteiro", async () => {
@@ -193,7 +193,7 @@ test("Q37.2: acima do teto o corte sai do mais GERAL; o AGENTS.md mais específi
   // o mais geral é o que perde texto (mantém o começo dele, perde o fim)
   expect(t).toContain("INICIODOAI");
   expect(t).not.toContain("FIMDOAI");
-  expect(t).toContain("truncadas");
+  expect(t).toContain("truncated");
   // ordem geral → específico preservada
   expect(t.indexOf("FIMDARAIZ")).toBeLessThan(t.indexOf("INICIODOWEB"));
   const ev = spy.events
@@ -211,7 +211,7 @@ test("Q37.2: mais específico sozinho acima do teto é mantido no teto (os gerai
   const spy = await runWith(d);
   expect(spy.text).toContain("INICIODARAIZ");
   expect(spy.text).not.toContain("REGRAGERALDOAI");
-  expect(spy.text).toContain("truncadas");
+  expect(spy.text).toContain("truncated");
   const ev = spy.events
     .split("\n")
     .filter((l) => l.includes('"kind":"instructions_truncated"'))
@@ -221,12 +221,12 @@ test("Q37.2: mais específico sozinho acima do teto é mantido no teto (os gerai
   expect(ev[0]?.omitted).toEqual([join(".ai", "AGENTS.md")]);
 }, 15_000);
 
-/** Blocos <instrucoes_do_projeto> que chegaram ao modelo, como texto cru (sem escape JSON). */
+/** Blocos <project_instructions> que chegaram ao modelo, como texto cru (sem escape JSON). */
 function instructionBlocks(spy: SpyLLM): string[] {
   const out: string[] = [];
   for (const m of spy.seen.flat()) {
     const found = (m.content ?? "").match(
-      /<instrucoes_do_projeto>[\s\S]*?<\/instrucoes_do_projeto>/g,
+      /<project_instructions>[\s\S]*?<\/project_instructions>/g,
     );
     if (found) out.push(...found);
   }
@@ -243,7 +243,7 @@ test("S5.2: bloco de instruções truncado, com a nota e as tags, fica ≤ 32 Ki
   const blocks = instructionBlocks(spy);
   expect(blocks.length).toBeGreaterThan(0);
   for (const b of blocks) {
-    expect(b).toContain("truncadas");
+    expect(b).toContain("truncated");
     expect(Buffer.byteLength(b)).toBeLessThanOrEqual(32 * 1024);
   }
 }, 15_000);

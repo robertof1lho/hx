@@ -65,14 +65,14 @@ export function register(hooks: HookRegistry, cfg?: { projectRoot?: string }): v
     if (rel === null) {
       return {
         allow: false,
-        reason: `'${path}' está fora da raiz do projeto (.ai/hooks/protected_paths.ts). Se a mudança for legítima, peça para um humano editar diretamente.`,
+        reason: `BLOCKED: ${name} on '${path}': the path is outside the project root (.ai/hooks/protected_paths.ts). Write only inside the project; if this change is really needed, leave the file untouched and say in your final report that a human must make it.`,
       } satisfies ToolCallDecision;
     }
     for (const { pattern, glob } of COMPILED) {
       if (glob.match(rel)) {
         return {
           allow: false,
-          reason: `'${path}' casa com o padrão protegido '${pattern}' (.ai/hooks/protected_paths.ts). Se a mudança for legítima, peça para um humano editar diretamente.`,
+          reason: `BLOCKED: ${name} on '${path}': the path matches the protected pattern '${pattern}' (.ai/hooks/protected_paths.ts). Do not retry; leave the file untouched and, if this change is really needed, say in your final report that a human must make it.`,
         } satisfies ToolCallDecision;
       }
     }

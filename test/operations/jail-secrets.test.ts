@@ -47,7 +47,7 @@ test("F31.8 isSecretPath: modelos, chave pública e código comum seguem legíve
   ]) {
     expect(isSecretPath(p)).toBe(false);
   }
-  expect(secretReason("a/.env")).toMatch(/arquivo de segredo/);
+  expect(secretReason("a/.env")).toMatch(/secret file/);
   expect(secretReason(".git/config")).toMatch(/\.git/);
   expect(secretReason("ok.md")).toBeNull();
 });

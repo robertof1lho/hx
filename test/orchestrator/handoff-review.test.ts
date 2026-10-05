@@ -93,7 +93,7 @@ test("Q23.4: sem git, o reviewer recebe 'diff indisponível' e o run emite event
   const dir = projeto(); // diretório temporário fora de qualquer repo git
   const { orch, spy } = await orchFor(dir);
   const s = await orch.run("tarefa");
-  expect(spy.reviewerPrompt()).toContain("diff indisponível");
+  expect(spy.reviewerPrompt()).toContain("diff unavailable");
   const ev = events(s.runDir).find((e) => e.kind === "review_diff_unavailable");
   expect(ev).toBeDefined();
   expect(String(ev?.error ?? "")).toContain("exit");

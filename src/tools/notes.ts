@@ -11,31 +11,33 @@ export function noteTools(runDir: string): Tool[] {
     const text = String(args.text ?? "");
     mkdirSync(dirname(notes), { recursive: true });
     appendFileSync(notes, `${text.replace(/\s+$/, "")}\n`, "utf8");
-    return `ok: nota registrada (${text.length} chars)`;
+    return `ok: note saved (${text.length} chars)`;
   };
 
   const noteRead = (): string => {
     return existsSync(notes) && statSync(notes).isFile()
       ? readFileSync(notes, "utf8")
-      : "(sem notas)";
+      : "(no notes)";
   };
 
   return [
     {
       name: "note_append",
       description:
-        "Registra uma decisão, descoberta ou pendência no scratchpad da execução. " +
-        "Use para não depender da janela de contexto.",
+        "Append a decision, finding or open item to this run's scratchpad, which survives " +
+        "context compaction. Use it for anything you will need later in the run.",
       parameters: {
         type: "object",
-        properties: { text: { type: "string" } },
+        properties: {
+          text: { type: "string", description: "Note to append, ideally one self-contained line." },
+        },
         required: ["text"],
       },
       fn: noteAppend,
     },
     {
       name: "note_read",
-      description: "Relê o scratchpad da execução.",
+      description: "Read this run's whole scratchpad (everything note_append saved).",
       parameters: { type: "object", properties: {} },
       fn: noteRead,
     },

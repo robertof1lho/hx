@@ -32,17 +32,17 @@ export function parseCommand(cmd: string): Parsed {
     const c = cmd[i] ?? "";
     if (c === "'") {
       const j = cmd.indexOf("'", i + 1);
-      if (j < 0) return { error: "aspas simples sem fechamento" };
+      if (j < 0) return { error: "unclosed single quote" };
       cur = (cur ?? "") + cmd.slice(i + 1, j);
       i = j + 1;
       continue;
     }
     if (c === '"') {
       const j = cmd.indexOf('"', i + 1);
-      if (j < 0) return { error: "aspas duplas sem fechamento" };
+      if (j < 0) return { error: "unclosed double quote" };
       const inner = cmd.slice(i + 1, j);
       if (inner.includes("`") || inner.includes("$(")) {
-        return { error: "substituição de comando (` ou $() não é permitida" };
+        return { error: "command substitution (` or $() is not allowed" };
       }
       cur = (cur ?? "") + inner;
       i = j + 1;
@@ -57,17 +57,17 @@ export function parseCommand(cmd: string): Parsed {
       }
     }
     if (c === "`" || cmd.startsWith("$(", i)) {
-      return { error: "substituição de comando (` ou $() não é permitida" };
+      return { error: "command substitution (` or $() is not allowed" };
     }
-    if (c === ">" || c === "<") return { error: `redirecionamento '${c}' não é permitido` };
-    if (c === "\n" || c === "\r") return { error: "quebra de linha não é permitida" };
+    if (c === ">" || c === "<") return { error: `redirection '${c}' is not allowed` };
+    if (c === "\n" || c === "\r") return { error: "newline is not allowed" };
     if (c === "&" || c === "|") {
       if (cmd[i + 1] === c) {
         endPart(false);
         i += 2;
         continue;
       }
-      if (c === "&") return { error: "'&' isolado (segundo plano) não é permitido" };
+      if (c === "&") return { error: "lone '&' (background) is not allowed" };
       endPart(true);
       i += 1;
       continue;
@@ -111,7 +111,7 @@ function startsWithTokens(tokens: string[], prefix: string[]): boolean {
 
 /** Trilha S5: rótulo da linha que o run_command acrescenta ao resultado com os
  *  arquivos que o comando alterou; a compactação lê essa linha (arquivos tocados). */
-export const RUN_CHANGED_LABEL = "[arquivos alterados pelo comando: ";
+export const RUN_CHANGED_LABEL = "[files changed by the command: ";
 const MAX_CHANGED_SHOWN = 50;
 // -uall: arquivo novo dentro de diretório novo aparece pelo caminho, não pelo diretório.
 const GIT_STATUS = "git status --porcelain -uall";
@@ -173,20 +173,20 @@ export function shellTools(
     for (const { tokens: raw, afterPipe } of parsed.parts) {
       const tokens = raw.filter((t) => t !== "2>&1");
       const part = raw.join(" ");
-      if (tokens.length === 0) return `parte vazia em '${cmd}'`;
+      if (tokens.length === 0) return `empty part in '${cmd}'`;
       if (tokens[0] === "cd") {
         const dest = tokens[1] ?? "";
         const abs = posix.normalize(
           dest.startsWith("/") ? dest : posix.join(rootNorm, dest.replace(/\\/g, "/")),
         );
         if (tokens.length !== 2 || (abs !== rootNorm && !abs.startsWith(`${rootNorm}/`))) {
-          return `'${part}' sai do diretório do projeto`;
+          return `'${part}' leaves the project directory`;
         }
         continue;
       }
       if (afterPipe && PIPE_FILTERS.includes(tokens[0] ?? "")) continue;
       if (!prefixes.some((p) => startsWithTokens(tokens, p))) {
-        return `'${part}' não está na allowlist`;
+        return `'${part}' is not in the allowlist`;
       }
     }
     return null;
@@ -199,8 +199,8 @@ export function shellTools(
     const motivo = blocked(command);
     if (motivo !== null) {
       return (
-        `BLOQUEADO: ${motivo} (comando: '${command}'). ` +
-        `Permitidos: ${JSON.stringify(allowPrefixes)}. Peça ao humano para autorizar.`
+        `BLOCKED: ${motivo} (command: '${command}'). ` +
+        `Allowed prefixes: ${JSON.stringify(allowPrefixes)}. Ask the human to authorize it.`
       );
     }
     // Q03.3: o efeito vem do que mudou de fato (hash do `git status`), não do
@@ -208,7 +208,7 @@ export function shellTools(
     // Q20: o timeout efetivo é min(timeoutS, deadline restante do run).
     const left = secondsLeft(ctx);
     if (left !== undefined && left <= 0) {
-      return "ERRO: tempo do run esgotado (max_wall_seconds); comando não executado.";
+      return "ERROR: run time exhausted (max_wall_seconds); command not executed.";
     }
     const effTimeout =
       left === undefined ? timeoutS : Math.max(1, Math.min(timeoutS, Math.ceil(left)));
@@ -217,7 +217,7 @@ export function shellTools(
     const r = await sandbox.ops.run(command, effTimeout, signal);
     if (r.aborted) {
       lastEffect = "write"; // pode ter mudado algo antes de morrer
-      return `${ABORTED_PREFIX} comando cancelado (grupo encerrado): '${command}'`;
+      return `${ABORTED_PREFIX} command cancelled (process group killed): '${command}'`;
     }
     let changed: string[] = [];
     if (before.exitCode === 0) {
@@ -229,26 +229,38 @@ export function shellTools(
       const leitura = READ_COMMANDS.some((c) => head === c || head.startsWith(`${c} `));
       lastEffect = r.exitCode === 0 && !leitura ? "write" : "read";
     }
-    if (r.timedOut) return `ERRO: ${r.stderr}`;
+    if (r.timedOut) return `ERROR: command timed out after ${effTimeout}s: '${command}'`;
     let out = (r.stdout || "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
     if (out.length > MAX_OUTPUT) {
-      out = `${out.slice(0, MAX_OUTPUT / 2)}\n…[truncado]…\n${out.slice(-MAX_OUTPUT / 2)}`;
+      out = `${out.slice(0, MAX_OUTPUT / 2)}\n…[truncated]…\n${out.slice(-MAX_OUTPUT / 2)}`;
     }
     const extra =
       changed.length > MAX_CHANGED_SHOWN ? ` (+${changed.length - MAX_CHANGED_SHOWN})` : "";
     const changedLine = changed.length
       ? `\n${RUN_CHANGED_LABEL}${changed.slice(0, MAX_CHANGED_SHOWN).join(", ")}${extra}]`
       : "";
-    return `exit=${r.exitCode}\n${out.trim() || "(sem saída)"}${changedLine}`;
+    return `exit=${r.exitCode}\n${out.trim() || "(no output)"}${changedLine}`;
   };
 
   return [
     {
       name: "run_command",
-      description: "Executa um comando de shell no diretório do projeto (allowlist).",
+      description:
+        "Run a shell command in the project directory; returns `exit=<code>` then stdout " +
+        "(stderr after `[stderr]`), capped at 8000 chars, plus the files the command changed. " +
+        "Runs only when every part's leading tokens match an allowed prefix; parts may be " +
+        "joined with `&&`, `||`, `;` and piped only into head, tail, grep or wc. Redirection " +
+        "(`>`, `<`, except `2>&1`), `$(`, backticks, newlines and background `&` are blocked. " +
+        "The command is killed at its timeout or at the end of the run's time budget. To read " +
+        "or search files, prefer read_file and grep.",
       parameters: {
         type: "object",
-        properties: { command: { type: "string" } },
+        properties: {
+          command: {
+            type: "string",
+            description: "Single-line command, e.g. `bun test test/foo.test.ts 2>&1 | tail -n 40`.",
+          },
+        },
         required: ["command"],
       },
       fn: runCommand,

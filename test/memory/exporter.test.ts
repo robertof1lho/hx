@@ -124,10 +124,26 @@ test("tool_call detecta falha a partir do resultado (ERRO/BLOQUEADO)", async () 
     args: "{}",
     result: "BLOQUEADO por hook: negado",
   });
+  exporter.subscriber({
+    kind: "tool_call",
+    runId: "r1",
+    tool: "edit_file",
+    args: "{}",
+    result: "ERROR: file not found: a.ts",
+  });
+  exporter.subscriber({
+    kind: "tool_call",
+    runId: "r1",
+    tool: "run_command",
+    args: "{}",
+    result: "BLOCKED: 'rm' is not in the allowlist",
+  });
   await Promise.resolve();
   expect(client.observations.map((o) => o.fields)).toEqual([
     { tool: "write_file", ok: false },
     { tool: "shell", ok: false },
+    { tool: "edit_file", ok: false },
+    { tool: "run_command", ok: false },
   ]);
 });
 

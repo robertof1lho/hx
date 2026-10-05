@@ -28,7 +28,7 @@ const schema = {
   additionalProperties: false,
 };
 
-type Call = { task: string; extra?: string };
+type Call = { task: string; extra?: string; handoff?: string };
 
 async function baseCtx(root: string, runId: string, calls: Call[], failAt = 0) {
   const runDir = join(root, ".hx", "runs", runId);
@@ -52,6 +52,7 @@ async function baseCtx(root: string, runId: string, calls: Call[], failAt = 0) {
       calls.push({
         task,
         ...(opts.extraContext !== undefined ? { extra: opts.extraContext } : {}),
+        ...(opts.handoff !== undefined ? { handoff: opts.handoff } : {}),
       });
       return { ok: true, output: "", iterations: n, reason: "completed" };
     },
@@ -115,10 +116,11 @@ test("Q24.1: run interrompido em IMPLEMENT retoma em IMPLEMENT com handoff", asy
   // reabre no INÍCIO da fase gravada: PLAN não roda de novo; IMPLEMENT roda inteira
   expect(calls.map((c) => c.task)).toEqual(["implemente", "termine"]);
   // só a 1ª chamada recebe o handoff
-  expect(calls[0]?.extra).toContain("Retomada do run r1");
-  expect(calls[0]?.extra).toContain("fase IMPLEMENT");
-  expect(calls[0]?.extra).toContain("src/a.ts | 2 +-");
-  expect(calls[1]?.extra).toBeUndefined();
+  expect(calls[0]?.handoff).toContain("Resuming run r1");
+  expect(calls[0]?.handoff).toContain("phase IMPLEMENT");
+  expect(calls[0]?.handoff).toContain("src/a.ts | 2 +-");
+  expect(calls[0]?.task).toBe("implemente");
+  expect(calls[1]?.handoff).toBeUndefined();
 });
 
 test("Q24.2: run concluído recusa resume", async () => {
@@ -151,8 +153,10 @@ test("Q24.6: a retomada entrega o handoff ao worker na 1ª chamada, uma vez só 
   const saved = loadResumeState(ctx.runDir);
   const tasks: string[] = [];
   const base = await baseCtx(root, "r2", []);
-  base.worker = async (_name, task) => {
+  const handoffs: (string | undefined)[] = [];
+  base.worker = async (_name, task, opts = {}) => {
     tasks.push(task);
+    handoffs.push(opts.handoff);
     return { ok: true, output: "", iterations: 1, reason: "completed" };
   };
   const wf: Workflow = {
@@ -179,11 +183,10 @@ test("Q24.6: a retomada entrega o handoff ao worker na 1ª chamada, uma vez só 
       profiles: {},
     },
   );
-  expect(tasks).toHaveLength(2);
-  expect(tasks[0]).toContain("Retomada do run r1");
-  expect(tasks[0]).toContain("src/a.ts | 2 +-");
-  expect(tasks[0]).toContain("redija a spec"); // a tarefa original segue inteira, depois do handoff
-  expect(tasks[1]).toBe("corrija");
+  expect(tasks).toEqual(["redija a spec", "corrija"]); // a tarefa segue intacta
+  expect(handoffs[0]).toContain("Resuming run r1");
+  expect(handoffs[0]).toContain("src/a.ts | 2 +-");
+  expect(handoffs[1]).toBeUndefined();
 });
 
 test("Q24.6: o handoff consumido por um agent não se repete no worker seguinte", async () => {
@@ -220,7 +223,7 @@ test("Q24.6: o handoff consumido por um agent não se repete no worker seguinte"
       profiles: {},
     },
   );
-  expect(calls[0]?.extra).toContain("Retomada do run r1");
+  expect(calls[0]?.handoff).toContain("Resuming run r1");
   expect(tasks).toEqual(["depois"]);
 });
 
@@ -301,8 +304,8 @@ test("Q24 auditoria: CORRECT retomado de state.json usa o feedback do Validation
   if (!phase) throw new Error("fase CORRECT ausente");
   const result = await phase.run({ ...ctx2, state: saved.state });
   expect(result.ok).toBe(true);
-  expect(calls[0]?.task).toContain("O portão 'testes' falhou (exit=1)");
-  expect(calls[0]?.task).toContain("1 fail: soma");
+  expect(calls[0]?.handoff).toContain("Gate 'testes' failed (exit=1)");
+  expect(calls[0]?.handoff).toContain("1 fail: soma");
 });
 
 test("Q24 auditoria: exceção em IMPLEMENT (failed_exception) retoma na fase IMPLEMENT", async () => {

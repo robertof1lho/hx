@@ -101,8 +101,8 @@ test("Q30.8 produção: ferramentas do filho presas ao worktree; o resultado vol
   // `..` é negado; o caminho absoluto é rebaseado na raiz do Sandbox (fica dentro do
   // worktree), nunca no repo principal. R7: o node_modules do filho é cópia própria — a
   // escrita fica nele e não volta pelo patch.
-  expect(toolMsgs[1]).toContain("fora do sandbox");
-  expect(toolMsgs[3]).toContain("gravado");
+  expect(toolMsgs[1]).toContain("outside the sandbox");
+  expect(toolMsgs[3]).toContain("written");
   // o worktree foi removido
   const list = (await git(dir, ["worktree", "list", "--porcelain"])).stdout;
   expect(list.split("\n").filter((l) => l.startsWith("worktree "))).toHaveLength(1);
@@ -136,7 +136,7 @@ test("R7.3 o shell do filho não escreve no node_modules do pai", async () => {
     .filter((m) => m.role === "tool")
     .map((m) => String(m.content));
   expect(toolMsgs).toHaveLength(2);
-  expect(toolMsgs.join("\n")).not.toContain("BLOQUEADO");
+  expect(toolMsgs.join("\n")).not.toContain("BLOCKED");
   expect(existsSync(join(dir, "node_modules", "do-filho.txt"))).toBe(false);
   expect(readFileSync(join(dir, "node_modules", "dep.js"), "utf8")).toBe("orig\n");
 });

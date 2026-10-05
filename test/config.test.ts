@@ -430,7 +430,7 @@ test("[context] microcompactação: snake_case do TOML e defaults conservadores"
   const padrao = await loadConfig(withToml('[models]\nmain = "m"\n'));
   expect(padrao.compaction.microThresholdTokens).toBe(150_000); // abaixo do teto cheio (200k)
   expect(padrao.compaction.microPlaceholder).toBe(
-    "[saída elidida por microcompactação — reexecute a ferramenta se precisar]",
+    "[output elided by microcompaction; rerun the tool if you need it]",
   );
 });
 

@@ -12,7 +12,7 @@ export interface ToolContext {
 }
 
 /** Prefixo do resultado de uma chamada cancelada; o loop emite `tool_aborted`. */
-export const ABORTED_PREFIX = "ABORTADO:";
+export const ABORTED_PREFIX = "ABORTED:";
 
 export function isAborted(result: string): boolean {
   return result.startsWith(ABORTED_PREFIX);
@@ -41,7 +41,7 @@ export type ToolEffect = "read" | "write" | "neutral";
 
 /**
  * Padrão do efeito (SPEC-0013 D3/Q03): só `mutates` com resultado `ok:` é
- * escrita; `ERRO`/`BLOQUEADO` ou qualquer outro resultado conta como leitura.
+ * escrita; `ERROR`/`BLOCKED` ou qualquer outro resultado conta como leitura.
  */
 export function defaultEffect(tool: Tool | undefined, result: string): ToolEffect {
   return tool?.mutates === true && result.startsWith("ok:") ? "write" : "read";
@@ -114,16 +114,16 @@ export class ToolRegistry {
   ): Promise<string> {
     const tool = this.tools.get(name);
     if (!tool) {
-      return `ERRO: ferramenta desconhecida '${name}'. Disponíveis: ${JSON.stringify(this.names())}`;
+      return `ERROR: unknown tool '${name}'. Available: ${JSON.stringify(this.names())}`;
     }
     let parsed: Record<string, unknown>;
     try {
       parsed = typeof args === "string" ? JSON.parse(args) : args;
     } catch (e) {
-      return `ERRO: argumentos não são JSON válido (${String(e)})`;
+      return `ERROR: arguments are not valid JSON (${String(e)})`;
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      return `ERRO: argumentos inválidos para '${name}': esperava um objeto JSON`;
+      return `ERROR: invalid arguments for '${name}': expected a JSON object`;
     }
     // valida o mínimo do schema: chaves obrigatórias presentes (equivale ao
     // TypeError de `fn(**args)` no Python quando falta um parâmetro).
@@ -131,17 +131,17 @@ export class ToolRegistry {
     if (Array.isArray(req)) {
       const missing = req.filter((k) => typeof k === "string" && !Object.hasOwn(parsed, k));
       if (missing.length) {
-        return `ERRO: argumentos inválidos para '${name}': faltam ${JSON.stringify(missing)}`;
+        return `ERROR: invalid arguments for '${name}': missing ${JSON.stringify(missing)}`;
       }
     }
-    if (ctx?.signal?.aborted) return `${ABORTED_PREFIX} '${name}' cancelada antes de executar`;
+    if (ctx?.signal?.aborted) return `${ABORTED_PREFIX} '${name}' cancelled before running`;
     try {
       const out = String(await tool.fn(parsed, ctx));
-      if (ctx?.signal?.aborted && !isAborted(out)) return `${ABORTED_PREFIX} '${name}' cancelada`;
+      if (ctx?.signal?.aborted && !isAborted(out)) return `${ABORTED_PREFIX} '${name}' cancelled`;
       return out;
     } catch (e) {
       const kind = e instanceof Error ? e.name : "Error";
-      return `ERRO ao executar '${name}': ${kind}: ${e instanceof Error ? e.message : String(e)}`;
+      return `ERROR: running '${name}' failed: ${kind}: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
 }

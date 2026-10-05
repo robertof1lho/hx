@@ -69,13 +69,20 @@ export interface Ctx {
   agent(
     profileName: string,
     task: string,
-    opts?: { extraContext?: string; fraction?: number; budget?: Budget; model?: string | null },
+    opts?: {
+      extraContext?: string;
+      fraction?: number;
+      budget?: Budget;
+      model?: string | null;
+      /** O que já aconteceu (falha de portão, notas do revisor, diff): vira `<handoff>`. */
+      handoff?: string;
+    },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */
   worker(
     name: string,
     task: string,
-    opts?: { grant?: WorkerGrant; model?: string },
+    opts?: { grant?: WorkerGrant; model?: string; handoff?: string },
   ): Promise<AgentResult>;
   gates(): Promise<ValidationReport>;
   sh(cmd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;

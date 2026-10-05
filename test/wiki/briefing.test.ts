@@ -31,7 +31,7 @@ describe("wiki/briefing", () => {
       "docs/adr/ADR-0001-um-loop.md",
       "docs/spec/SPEC-0001-fiacao.md",
     ]);
-    expect(b?.block).toContain('<pagina caminho="docs/adr/ADR-0001-um-loop.md" status="aceito">');
+    expect(b?.block).toContain('<page path="docs/adr/ADR-0001-um-loop.md" status="aceito">');
     expect(b?.block).toContain("Texto. Implementado em SPEC-0001.");
   });
 
@@ -49,7 +49,7 @@ describe("wiki/briefing", () => {
     );
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "SPEC-0001", maxPreloadBytes: 600 });
-    expect(b?.block).toContain("[truncado");
+    expect(b?.block).toContain("[truncated");
     expect(Buffer.byteLength(b?.block ?? "")).toBeLessThan(4000);
   });
 
@@ -62,7 +62,7 @@ describe("wiki/briefing", () => {
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x" });
     expect(b?.block).not.toContain("- ADR-0002");
-    expect(b?.block).toContain("1 substituída(s)/obsoleta(s) omitida(s)");
+    expect(b?.block).toContain("1 superseded/obsolete page(s) left out");
   });
 
   it("propostas em aberto aparecem em destaque", () => {
@@ -70,7 +70,7 @@ describe("wiki/briefing", () => {
     fx.write("docs/spec/SPEC-0002-aberta.md", SPEC_1.replace("0001", "0002"));
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x" });
-    expect(b?.block).toContain("Propostas em aberto: SPEC-0002");
+    expect(b?.block).toContain("Open proposals: SPEC-0002");
   });
 
   it("palavras do título que coincidem com a tarefa viram 'possivelmente relevantes' (só caminho)", () => {
@@ -81,7 +81,7 @@ describe("wiki/briefing", () => {
     );
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "ajustar o contrato de design da interface" });
-    expect(b?.block).toContain("Possivelmente relevantes: docs/adr/ADR-0003-contrato-de-design.md");
+    expect(b?.block).toContain("Possibly relevant: docs/adr/ADR-0003-contrato-de-design.md");
     expect(b?.block).not.toContain("Corpo secreto");
   });
 
@@ -92,6 +92,6 @@ describe("wiki/briefing", () => {
     }
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x", maxCatalog: 3 });
-    expect(b?.block).toMatch(/\+\d+ página\(s\) em docs\/index\.md/);
+    expect(b?.block).toMatch(/\+\d+ more page\(s\) in docs\/index\.md/);
   });
 });

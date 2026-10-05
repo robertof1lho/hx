@@ -1,0 +1,309 @@
+// .ai/PROMPTING.md "Run context": o bloco `<run_context>` que o orquestrador injeta na
+// primeira mensagem de usuário de todo agente, montado da configuração REAL do run
+// (workflow, fase, papel, ambiente, allowlist, portões, orçamento, handoff). Os perfis e as
+// skills referem-se a ele pelo nome e não repetem os fatos. Texto para o modelo: inglês.
+import type { Budget } from "../kernel/budget.ts";
+import type { OperationsConfig } from "../operations/factory.ts";
+import type { GateSpec } from "../validation/gates.ts";
+
+/** Portão do run: comando do config.toml ou checagem embutida do harness (`builtin`). */
+export interface RunGate {
+  name: string;
+  cmd?: string;
+  builtin?: string;
+}
+
+export interface RunEnvironment {
+  backend: string;
+  network: string;
+  writable: string;
+  readable: string;
+}
+
+export interface RunBudget {
+  maxIterations: number;
+  maxLlmCalls: number;
+  maxWallSeconds: number;
+  maxUsd: number;
+}
+
+/** Onde o agente está e o que o orquestrador faz depois dele. */
+export interface RunPosition {
+  /** O que o agente faz nesta fase. */
+  now: string;
+  /** O que o orquestrador faz quando o agente termina. */
+  next: string;
+  /** O que o orquestrador espera de volta (forma da mensagem final). */
+  expects: string;
+}
+
+export interface RunContext {
+  workflow: string;
+  phase: string;
+  role: string;
+  position: RunPosition;
+  environment: RunEnvironment;
+  /** Allowlist do `run_command`, literal; `"any"` com `--unsafe-yolo`; `null` = sem run_command. */
+  commands: readonly string[] | "any" | null;
+  gates: readonly RunGate[];
+  budget: RunBudget;
+  handoff?: string;
+}
+
+const PIPE_NOTE =
+  "a command runs only when its leading tokens match one entry; after `|` the filters head, tail, grep and wc are also allowed";
+
+function limit(value: number, unit: string): string {
+  return value > 0 ? `${value} ${unit}` : "no limit";
+}
+
+/** `<budget>` com os tetos deste agente (0 = sem teto). */
+export function budgetBlock(b: RunBudget): string {
+  const usd = b.maxUsd > 0 ? `USD ${b.maxUsd.toFixed(2)}` : "no limit";
+  return `<budget>iterations: ${limit(b.maxIterations, "for this agent")}; LLM calls: ${limit(b.maxLlmCalls, "for the run")}; wall clock: ${limit(b.maxWallSeconds, "s for the run")}; cost: ${usd}. Past half of the iterations a <budget>i/N iterations</budget> reminder is appended; at the limit this agent stops and the phase fails.</budget>`;
+}
+
+/** `<validation_gates>`: nome e comando literais, na ordem em que rodam. */
+export function gatesBlock(gates: readonly RunGate[]): string {
+  const lines = gates.map((g) =>
+    g.cmd !== undefined ? `- ${g.name}: ${g.cmd}` : `- ${g.name}: (built-in) ${g.builtin ?? ""}`,
+  );
+  return `<validation_gates>\n${lines.join("\n") || "(none configured)"}\n</validation_gates>`;
+}
+
+/** `<task>`: o pedido original do operador, intacto. */
+export function taskBlock(task: string): string {
+  return `<task>\n${task.trim()}\n</task>`;
+}
+
+function commandsText(commands: RunContext["commands"]): string {
+  if (commands === null) return "commands: none (this agent has no run_command tool)";
+  if (commands === "any") {
+    return "commands: any command (the operator disabled the run_command allowlist with --unsafe-yolo)";
+  }
+  if (commands.length === 0) return "commands: none allowed (the run_command allowlist is empty)";
+  return `commands (run_command allowlist, verbatim; ${PIPE_NOTE}):\n${commands.map((c) => `- ${c}`).join("\n")}`;
+}
+
+export function buildRunContext(c: RunContext): string {
+  const parts = [
+    "<run_context>",
+    `workflow: ${c.workflow}`,
+    `phase: ${c.phase} — ${c.position.now}`,
+    `after_this_phase: ${c.position.next}`,
+    `role: ${c.role} — ${c.position.expects}`,
+    "environment:",
+    `- backend: ${c.environment.backend}`,
+    `- network: ${c.environment.network}`,
+    `- writable: ${c.environment.writable}`,
+    `- readable: ${c.environment.readable}`,
+    commandsText(c.commands),
+    gatesBlock(c.gates),
+    budgetBlock(c.budget),
+  ];
+  const handoff = c.handoff?.trim();
+  if (handoff) parts.push(`<handoff>\n${handoff}\n</handoff>`);
+  parts.push("</run_context>");
+  return parts.join("\n");
+}
+
+// ---------- fatos do run → campos ----------
+
+/** Ambiente do agente em processo, a partir de `[operations]`. Caminhos relativos à raiz do
+ *  projeto (o que as ferramentas recebem); sem o caminho absoluto local, o prompt não muda
+ *  de uma máquina para outra. */
+export function environmentOf(ops: OperationsConfig): RunEnvironment {
+  switch (ops.backend) {
+    case "local":
+      return {
+        backend:
+          "local — no sandbox: tools and commands run directly on the operator's machine, in the project root",
+        network: "not restricted by hx",
+        writable: "the whole project; tool paths are relative to the project root",
+        readable: "the whole project",
+      };
+    case "jail":
+      return {
+        backend: "jail — every command runs inside ai-jail, with the project root mounted",
+        network: "not restricted by hx (ai-jail defaults for the operator's machine)",
+        writable:
+          "the project root; tool paths are relative to it. Writes outside it do not reach the host",
+        readable: "the project root",
+      };
+    case "ssh":
+      return {
+        backend: `ssh — files and commands live on the remote host ${ops.sshHost}, under ${ops.root}`,
+        network: "whatever the remote host allows",
+        writable: "the project root on the remote host; tool paths are relative to it",
+        readable: "the project root on the remote host",
+      };
+    case "container":
+      return {
+        backend: `container — files and commands live inside the container ${ops.containerName}, under ${ops.root}`,
+        network: "whatever the container allows",
+        writable: "the project root inside the container; tool paths are relative to it",
+        readable: "the project root inside the container",
+      };
+  }
+}
+
+/** Ambiente de um worker: jail por caminho com a capacidade efetiva (ADR-0016). */
+export function workerEnvironment(cap: {
+  readPaths: readonly string[];
+  writePaths: readonly string[];
+  network: readonly string[];
+}): RunEnvironment {
+  const list = (paths: readonly string[]) => (paths.length ? paths.join(", ") : "nothing");
+  return {
+    backend:
+      "worker jail — file tools enforce the paths below in hx; run_command runs inside ai-jail with only these paths mounted; secrets (.env, keys, .git internals, run logs) are denied",
+    network: cap.network.length
+      ? `only these hosts: ${cap.network.join(", ")}`
+      : "none (no network access)",
+    writable: list(cap.writePaths),
+    readable: list(cap.readPaths),
+  };
+}
+
+/** Gates do config.toml que rodam (os `enabled = false` ficam de fora). */
+export function configGates(gates: readonly GateSpec[]): RunGate[] {
+  return gates.filter((g) => g.enabled !== false).map((g) => ({ name: g.name, cmd: g.cmd }));
+}
+
+export const WIKI_GATE: RunGate = {
+  name: "wiki-regressao",
+  builtin:
+    "runs after the gates above pass; fails when wiki lint finds errors that did not exist at the start of the run, or when the target SPEC (hx run --spec) is still `proposta`",
+};
+
+/** Portões que o workflow `spec` roda no lugar dos do config.toml. */
+export const SPEC_GATES: readonly RunGate[] = [
+  { name: "escopo-docs", builtin: "fails when any file outside docs/ changed during the run" },
+  {
+    name: "spec-completa",
+    builtin:
+      "fails when the target SPEC lacks a required section, still contains template text, or has an empty criteria table",
+  },
+  WIKI_GATE,
+];
+
+/** Orçamento visível do agente: iterações do perfil e tetos do `Budget` que o runner usa. */
+export function runBudget(maxIterations: number, budget: Budget): RunBudget {
+  return {
+    maxIterations,
+    maxLlmCalls: budget.maxLlmCalls,
+    maxWallSeconds: budget.maxWallSeconds,
+    maxUsd: budget.maxUsd,
+  };
+}
+
+// ---------- posição: fase → o que fazer agora e o que vem depois ----------
+
+export interface PositionInput {
+  workflow: string;
+  phase: string;
+  /** Nome do perfil/worker. */
+  role: string;
+  reviewEnabled: boolean;
+  maxCorrectionLoops: number;
+  /** Laços de correção já usados neste ciclo (CORRECT). */
+  correctionLoops?: number;
+}
+
+const REPORT =
+  "your final message (no tool calls) ends your turn and is the report: in Brazilian Portuguese, each criterion of the task with its state (done, with file:line and how you verified it, or already satisfied, with file:line), the files you changed and the assumptions you made";
+
+function afterImplement(p: PositionInput): string {
+  const review = p.reviewEnabled
+    ? "If all pass, an independent reviewer reads your diff against <task>: APPROVED completes the run; REJECTED sends its notes back to you in a CORRECT phase."
+    : "If all pass, the run completes (review is disabled for this run).";
+  return `the orchestrator runs every gate in <validation_gates>, in order, on the repository as you left it. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops, then one retry on a stronger model, then the run halts). Stopping without finishing (iteration, exploration or repetition limit) halts the run.`;
+}
+
+function afterSpec(p: PositionInput): string {
+  const review = p.reviewEnabled
+    ? "If all pass, an independent reviewer judges the SPEC: APPROVED completes the run; REJECTED sends its notes back to you in a CORRECT phase."
+    : "If all pass, the run completes (review is disabled for this run).";
+  return `the orchestrator runs the gates in <validation_gates>. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops).`;
+}
+
+/** Fase → instrução de posição. Fase desconhecida (workflow do projeto) → texto genérico. */
+export function describePosition(p: PositionInput): RunPosition {
+  const key = `${p.workflow}:${p.phase}`;
+  switch (key) {
+    case "implement:IMPLEMENT":
+      return {
+        now: "implement the change that <task> asks for in the repository",
+        next: afterImplement(p),
+        expects: REPORT,
+      };
+    case "implement:CORRECT":
+      return {
+        now: `fix exactly what <handoff> reports (failing gate output or reviewer notes), starting from the repository state shown in its diff; keep the work already done (correction loop ${p.correctionLoops ?? 1} of ${p.maxCorrectionLoops})`,
+        next: afterImplement(p),
+        expects: REPORT,
+      };
+    case "spec:DRAFT":
+      return {
+        now: "write or revise the SPEC that <task> asks for, under docs/ only; code stays untouched",
+        next: afterSpec(p),
+        expects:
+          "your final message (no tool calls) ends your turn: in Brazilian Portuguese, the SPEC id and path, the decisions recorded and any open question",
+      };
+    case "spec:CORRECT":
+      return {
+        now: `fix exactly what <handoff> reports in the SPEC (failing gate output or reviewer notes); stay under docs/ (correction loop ${p.correctionLoops ?? 1} of ${p.maxCorrectionLoops})`,
+        next: afterSpec(p),
+        expects:
+          "your final message (no tool calls) ends your turn: in Brazilian Portuguese, what you changed in the SPEC and why",
+      };
+    case "agentic:RUN":
+      return {
+        now: "deliver <task> end to end: you decide when to research, delegate, validate and commit",
+        next: "there are no fixed phases. `run_validation` runs the gates and reports; `commit` runs them again and refuses unless all pass. The run ends when you send a final message without tool calls.",
+        expects:
+          "your final message ends the run: in Brazilian Portuguese, what was delivered, the commit(s) made and anything left open",
+      };
+    case "session:TURN":
+      return {
+        now: "answer the operator's messages in this interactive session; each message is one turn",
+        next: `after a turn in which you changed files, the orchestrator runs the gates; a failure comes back as a "[validation failed]" message, up to ${p.maxCorrectionLoops} times per turn.`,
+        expects: "a reply to the operator in Brazilian Portuguese",
+      };
+  }
+  if (p.phase === "REVIEW") {
+    return {
+      now: "independently review the current diff of the repository against <task>",
+      next: "APPROVED completes the run. REJECTED sends your notes verbatim to the implementing agent in a CORRECT phase; then the gates and this review run again.",
+      expects:
+        "the first line is exactly APPROVED or REJECTED; below it, the justification in Brazilian Portuguese. On REJECTED, list each problem with file:line and what must change",
+    };
+  }
+  return {
+    now: `phase ${p.phase} of the ${p.workflow} workflow: follow the instruction in this message`,
+    next: "the orchestrator chooses the next phase from your result.",
+    expects: "your final message (no tool calls) is your result, in Brazilian Portuguese",
+  };
+}
+
+/** Posição de um agente filho (`delegate`/`spawn_team`) dentro da fase do pai. */
+export function childPosition(
+  kind: "delegate" | "team",
+  parent: { workflow: string; phase: string; agent: string },
+  isolation?: "worktree",
+): RunPosition {
+  const where =
+    kind === "delegate"
+      ? `you are a subagent that ${parent.agent} started with delegate`
+      : `you are one member of a team that ${parent.agent} started with spawn_team, running in parallel with siblings you cannot talk to`;
+  const tree =
+    isolation === "worktree"
+      ? " You work in your own git worktree; when the team finishes, your diff is applied back to the shared repository in order, and a conflicting patch is refused whole."
+      : "";
+  return {
+    now: `${where}, during phase ${parent.phase} of the ${parent.workflow} workflow. Do only the task in <task>; you do not see the parent's history.${tree}`,
+    next: `only your final message returns to ${parent.agent}, as your report; it does not see your tool calls. The parent's phase continues from there.`,
+    expects:
+      "a self-contained final report: what you found or changed, with file:line evidence, and what is left open",
+  };
+}

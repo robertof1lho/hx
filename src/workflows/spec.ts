@@ -3,12 +3,19 @@
 // O orquestrador decide por código: se a spec existe, está completa, a wiki não regrediu e o
 // curador ficou dentro de docs/. O LLM só redige (curador) e julga o mérito (revisor).
 import type { AgentResult } from "../kernel/loop.ts";
+import { taskBlock } from "../prompts/run-context.ts";
 import { type GateResult, ValidationReport } from "../validation/gates.ts";
 import { loadDocs } from "../wiki/docs.ts";
 import { loadTemplate, nextNumber } from "../wiki/scaffold.ts";
 import { checkSpecComplete } from "../wiki/spec-check.ts";
 import { workerDeclared } from "../workers/config.ts";
-import { agentOutcome, implementWorkflow, reviewPhase } from "./implement.ts";
+import {
+  agentOutcome,
+  correctionFeedback,
+  correctionInstruction,
+  implementWorkflow,
+  reviewPhase,
+} from "./implement.ts";
 import type { Ctx, PhaseResult, Workflow } from "./types.ts";
 import {
   changedFiles,
@@ -64,14 +71,15 @@ function workerMode(root: string): CuratorMode {
   };
 }
 
-function creationSteps(existing: string | undefined, mode: CuratorMode): string[] {
-  if (existing) return ["2. Edite a spec existente."];
+function creationStep(existing: string | undefined, mode: CuratorMode): string[] {
+  if (existing) return [`2. Edit ${existing} in place. Done when the file holds your revision.`];
   if (mode.kind === "agent") {
-    return ['2. Crie a página com `hx wiki new spec "<título>"` e edite o arquivo gerado.'];
+    return [
+      '2. Create the page with `hx wiki new spec "<title>"` (via run_command) and edit the generated file. Done when the file exists under docs/spec/.',
+    ];
   }
   return [
-    `2. Crie \`docs/spec/SPEC-${mode.specNumber}-<slug-do-titulo>.md\` com write_file (número já reservado; slug em minúsculas, sem acento, com hífens).`,
-    "   Parta deste esqueleto — troque `{{TITLE}}` pelo título e mantenha o cabeçalho:",
+    `2. Create \`docs/spec/SPEC-${mode.specNumber}-<title-slug>.md\` with write_file (the number is reserved for you; slug lowercase, no accents, hyphens). Start from this skeleton: replace \`{{TITLE}}\` with the title and keep the header. Done when the file exists.`,
     "```markdown",
     mode.skeleton.trimEnd(),
     "```",
@@ -80,8 +88,8 @@ function creationSteps(existing: string | undefined, mode: CuratorMode): string[
 
 function adrStep(mode: CuratorMode): string {
   return mode.kind === "agent"
-    ? '4. Decisão cara de reverter vira ADR (`hx wiki new adr "<título>"`) e a spec a cita.'
-    : `4. Decisão cara de reverter vira ADR em \`docs/adr/ADR-${mode.adrNumber}-<slug>.md\` (número reservado; copie o formato de uma ADR existente) e a spec a cita.`;
+    ? '4. A decision that is expensive to reverse becomes an ADR (`hx wiki new adr "<title>"`) and the SPEC cites it. Done when every such decision has an ADR, or there is none.'
+    : `4. A decision that is expensive to reverse becomes an ADR at \`docs/adr/ADR-${mode.adrNumber}-<slug>.md\` (number reserved; copy the format of an existing ADR) and the SPEC cites it. Done when every such decision has an ADR, or there is none.`;
 }
 
 function draftInstruction(
@@ -89,23 +97,22 @@ function draftInstruction(
   existing: string | undefined,
   mode: CuratorMode,
 ): string {
-  const head = existing
-    ? `Revise a ${existing} conforme o pedido abaixo, sem criar outra spec.`
-    : "Desenvolva uma SPEC para o pedido abaixo.";
-  const closing =
+  const goal = existing
+    ? `Revise ${existing} as the request in <task> asks, without creating another SPEC.`
+    : "Write one new SPEC for the request in <task>.";
+  const limits =
     mode.kind === "agent"
-      ? "5. O status continua `proposta`. Escreva só em docs/; não altere código."
-      : "5. O status continua `proposta`. Você só consegue escrever em docs/ e não tem a CLI `hx`: o índice, o log e o lint são do harness; não os edite. Fonte bruta entra por `wiki_ingest`, não por write_file.";
+      ? "5. Keep the status `proposta` and write only under docs/; code stays untouched. Done when `git status` shows changes only under docs/."
+      : "5. Keep the status `proposta`. You can write only under docs/ and you have no `hx` CLI: the harness regenerates docs/index.md and docs/log.md and runs the wiki lint, so leave those files alone. Add raw sources with `wiki_ingest`, not write_file. Done when your changes are only the SPEC (and any ADR) files.";
   return [
-    `${head} Siga a skill \`wiki\` (fluxo de spec).`,
-    "1. Investigue o código com as ferramentas de leitura e cite evidência (arquivo:linha) no Problema.",
-    ...creationSteps(existing, mode),
-    "3. Preencha TODAS as seções: Problema, Decisões (IDs D1…, com o porquê), Critérios de aceite",
-    "   (tabela `| # | Critério | Como se verifica |`, cada critério verificável), Fora de escopo e Riscos.",
-    adrStep(mode),
-    closing,
+    taskBlock(request),
     "",
-    `Pedido:\n${request}`,
+    `${goal} Follow the \`wiki\` skill (SPEC flow); open it with skill_open if it is not already in your context.`,
+    "1. Investigate the code with the read tools and collect evidence (file:line) for the Problem section. Done when each claim in the Problem has a file:line.",
+    ...creationStep(existing, mode),
+    "3. Fill EVERY section: Problem, Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Critério | Como se verifica |`, each criterion verifiable), Out of scope and Risks. Done when no template text is left and every criterion has a `Como se verifica` cell.",
+    adrStep(mode),
+    limits,
   ].join("\n");
 }
 
@@ -117,11 +124,15 @@ function draftInstruction(
 async function runCurator(
   ctx: Ctx,
   instruction: (mode: CuratorMode) => string,
-  opts: { model?: string | null } = {},
+  opts: { model?: string | null; handoff?: string } = {},
 ): Promise<AgentResult> {
   const root = ctx.cfg.projectRoot;
   if (await workerDeclared(root, CURATOR_WORKER)) {
-    return ctx.worker(CURATOR_WORKER, instruction(workerMode(root)));
+    return ctx.worker(
+      CURATOR_WORKER,
+      instruction(workerMode(root)),
+      opts.handoff ? { handoff: opts.handoff } : {},
+    );
   }
   ctx.log.emit("wiki_curator_fallback", {
     reason: `worker '${CURATOR_WORKER}' ausente ou desabilitado na política de workers`,
@@ -129,6 +140,7 @@ async function runCurator(
   return ctx.agent("curator", instruction({ kind: "agent" }), {
     extraContext: ctx.state.data.context as string,
     ...(opts.model !== undefined ? { model: opts.model } : {}),
+    ...(opts.handoff ? { handoff: opts.handoff } : {}),
   });
 }
 
@@ -141,7 +153,7 @@ export function scopeGate(start: string[] | null, now: string[] | null): GateRes
       passed: false,
       exitCode: 1,
       output:
-        "git indisponível nesta run: não dá para verificar que só docs/ mudou. Rode o workflow spec num repositório git acessível (no ai-jail, o .git de um worktree precisa estar montado).",
+        "git is unavailable in this run, so the gate cannot verify that only docs/ changed. Run the spec workflow in a reachable git repository (inside ai-jail, a worktree's .git must be mounted).",
       skipped: false,
     };
   }
@@ -151,13 +163,13 @@ export function scopeGate(start: string[] | null, now: string[] | null): GateRes
     name: "escopo-docs",
     passed: outside.length === 0,
     exitCode: outside.length === 0 ? 0 : 1,
-    output: `O curador alterou arquivos fora de docs/: ${outside.join(", ")}. Reverta-os; esta run só escreve documentação.`,
+    output: `Files outside docs/ changed: ${outside.join(", ")}. Revert them; this run writes documentation only.`,
     skipped: false,
   };
 }
 
 const REVIEW_GUIDE = (id: string): string =>
-  `Esta mudança é uma SPEC (${id}), não código. Julgue: o problema é real e tem evidência? Cada decisão tem o porquê? Cada critério é verificável pela coluna 'Como se verifica'? O que fica de fora está dito? Reprove apontando a seção, ou aprove.`;
+  `This change is a SPEC (${id}), not code. Judge it on four questions: is the problem real and backed by file:line evidence? Does each decision state its why? Is each criterion verifiable through its 'Como se verifica' cell? Is what stays out of scope stated? REJECT naming the section that fails a question, or APPROVE.`;
 
 export const specWorkflow: Workflow = {
   name: "spec",
@@ -209,7 +221,7 @@ export const specWorkflow: Workflow = {
             name: "spec-completa",
             passed: issues.length === 0,
             exitCode: issues.length === 0 ? 0 : 1,
-            output: `A ${target} está incompleta:\n- ${issues.join("\n- ")}`,
+            output: `${target} is incomplete:\n- ${issues.join("\n- ")}`,
             skipped: false,
           },
           ...wiki.results,
@@ -227,15 +239,16 @@ export const specWorkflow: Workflow = {
     },
     CORRECT: {
       async run(ctx): Promise<PhaseResult> {
-        const report = ctx.state.data.validation as { feedback(): string } | undefined;
-        const reviewNotes = ctx.state.data.reviewNotes as string | undefined;
-        const instruction = reviewNotes
-          ? `Um revisor independente reprovou a spec:\n\n${reviewNotes}\n\nCorrija os pontos apontados.`
-          : `A spec falhou na validação determinística.\n\n${report?.feedback() ?? ""}\n\nCorrija e reexecute.`;
-        ctx.state.data.instruction = instruction;
+        const handoff = correctionFeedback(ctx, "SPEC");
         ctx.state.data.reviewNotes = undefined;
+        const target = ctx.state.data.specTarget as string | undefined;
+        const instruction = correctionInstruction(
+          task(ctx),
+          ` (the SPEC is ${target ?? "the one you drafted"}; stay under docs/)`,
+        );
         const result = await runCurator(ctx, () => instruction, {
           model: (ctx.state.data.model as string | null | undefined) ?? null,
+          handoff,
         });
         return agentOutcome(result); // SPEC-0013 Q01: só `completed` avança
       },

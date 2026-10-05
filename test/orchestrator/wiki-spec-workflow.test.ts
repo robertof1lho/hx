@@ -149,7 +149,7 @@ describe("workflow spec (ADR-0020)", () => {
     const s = await run(await orch(fake));
     expect(s.outcome).toBe("completed");
     expect(s.correctionLoops).toBe(1);
-    const correction = fake.of("fake/coder").find((t) => t.includes("está incompleta")) ?? "";
+    const correction = fake.of("fake/coder").find((t) => t.includes("is incomplete")) ?? "";
     expect(correction).toContain("sem 'Como se verifica'");
   });
 
@@ -164,7 +164,8 @@ describe("workflow spec (ADR-0020)", () => {
     ]);
     const s = await run(await orch(fake));
     expect(s.outcome).toBe("halted_max_corrections");
-    const feedback = fake.of("fake/coder").find((t) => t.includes("fora de docs/")) ?? "";
+    const feedback =
+      fake.of("fake/coder").find((t) => t.includes("Files outside docs/ changed")) ?? "";
     expect(feedback).toContain("src/oops.ts");
   });
 
@@ -195,7 +196,7 @@ describe("workflow spec (ADR-0020)", () => {
     expect(s.outcome).toBe("completed");
     // o texto das chamadas é JSON: as aspas do atributo chegam escapadas
     expect(fake.of("fake/coder")[0]).toContain(
-      '<pagina caminho=\\"docs/spec/SPEC-0002-fluxo-de-revisao.md\\"',
+      '<page path=\\"docs/spec/SPEC-0002-fluxo-de-revisao.md\\"',
     );
   });
 });

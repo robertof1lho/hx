@@ -5,10 +5,16 @@ export function memoryTools(client: MemoryClient, project: string): Tool[] {
   return [
     {
       name: "memory_search",
-      description: "Busca memórias duráveis do projeto.",
+      description:
+        "Search this project's durable memory (decisions, facts and notes from earlier runs); " +
+        "returns the hits as JSON. Use it before re-deriving something a past run may have " +
+        "settled; for files in the repository, use grep.",
       parameters: {
         type: "object",
-        properties: { query: { type: "string" }, limit: { type: "number" } },
+        properties: {
+          query: { type: "string", description: "Natural-language search query." },
+          limit: { type: "number", description: "Maximum number of hits." },
+        },
         required: ["query"],
         additionalProperties: false,
       },
@@ -21,13 +27,19 @@ export function memoryTools(client: MemoryClient, project: string): Tool[] {
     },
     {
       name: "memory_handoff_create",
-      description: "Cria um handoff de memória para o próximo agente.",
+      description:
+        "Leave a handoff for the next agent on this project: what was done and the next " +
+        "step. Returns the handoff id as JSON.",
       parameters: {
         type: "object",
         properties: {
-          title: { type: "string" },
-          body: { type: "string" },
-          tags: { type: "array", items: { type: "string" } },
+          title: { type: "string", description: "One-line summary of the state handed over." },
+          body: { type: "string", description: "Next step and anything the next agent needs." },
+          tags: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional labels.",
+          },
         },
         required: ["title", "body"],
         additionalProperties: false,
@@ -46,10 +58,14 @@ export function memoryTools(client: MemoryClient, project: string): Tool[] {
     },
     {
       name: "memory_handoff_claim",
-      description: "Reivindica o handoff pendente do projeto.",
+      description:
+        "Claim the pending handoff for this project and return it as JSON (`null` if none). " +
+        "Use it at the start of work that continues an earlier session.",
       parameters: {
         type: "object",
-        properties: { id: { type: "string" } },
+        properties: {
+          id: { type: "string", description: "Handoff id; omit to claim the latest pending one." },
+        },
         additionalProperties: false,
       },
       async fn(args) {

@@ -198,31 +198,28 @@ export async function runWorkflow(
     return summary;
   };
 
-  // SPEC-0013 Q24: na retomada, a 1ª chamada de agente OU de worker recebe o handoff, uma vez só.
-  // Agente: somado ao contexto que ele receberia (o `extraContext` explícito ou
-  // `state.data.context`). Worker (ex.: o curador do `spec`): `ctx.worker` não tem canal de
-  // contexto, então o handoff abre a tarefa dele.
+  // SPEC-0013 Q24: na retomada, a 1ª chamada de agente OU de worker recebe o handoff, uma vez só,
+  // em `opts.handoff` (somado ao handoff que a fase já passe). Quem monta o prompt (o
+  // Orchestrator) o põe no `<handoff>` do `<run_context>`.
   let pendingHandoff = options.resumeHandoff;
   const baseAgent = ctx.agent;
   const baseWorker = ctx.worker;
+  const takeHandoff = (own: string | undefined): string | undefined => {
+    const resume = pendingHandoff;
+    if (!resume) return own;
+    pendingHandoff = undefined;
+    return [resume, own].filter(Boolean).join("\n\n");
+  };
   if (pendingHandoff) {
     ctx = {
       ...ctx,
       agent: (profile, task, opts = {}) => {
-        const handoff = pendingHandoff;
-        if (!handoff) return baseAgent(profile, task, opts);
-        pendingHandoff = undefined;
-        const context = opts.extraContext ?? ctx.state.data.context;
-        const extraContext = [typeof context === "string" ? context : "", handoff]
-          .filter(Boolean)
-          .join("\n\n");
-        return baseAgent(profile, task, { ...opts, extraContext });
+        const handoff = takeHandoff(opts.handoff);
+        return baseAgent(profile, task, handoff ? { ...opts, handoff } : opts);
       },
-      worker: (name, task, opts) => {
-        const handoff = pendingHandoff;
-        if (!handoff) return baseWorker(name, task, opts);
-        pendingHandoff = undefined;
-        return baseWorker(name, `${handoff}\n\n---\n\n${task}`, opts);
+      worker: (name, task, opts = {}) => {
+        const handoff = takeHandoff(opts.handoff);
+        return baseWorker(name, task, handoff ? { ...opts, handoff } : opts);
       },
     };
   }
@@ -479,10 +476,10 @@ export function seedSpend(spend: Spend, prior: Record<string, unknown>): void {
   }
 }
 
-/** Bloco de handoff da retomada: origem, fase e o diff atual (Q22). */
+/** Handoff da retomada (texto para o modelo): origem, fase e o diff atual (Q22). */
 export async function resumeHandoff(sh: Ctx["sh"], origin: string, phase: string): Promise<string> {
   const diff = await diffBlock(sh);
-  const head = `## Retomada do run ${origin}\nO run anterior foi interrompido na fase ${phase}. Ela recomeça do início: o repositório já contém o trabalho abaixo; continue a partir dele em vez de refazê-lo.`;
+  const head = `## Resuming run ${origin}\nThe previous run was interrupted in phase ${phase}. The phase restarts from its beginning, but the repository already holds the work shown below: continue from it instead of redoing it.`;
   return diff ? `${head}\n\n${diff}` : head;
 }
 

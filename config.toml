@@ -110,7 +110,7 @@ keep_last_turns      = 6
 # Microcompactação (SPEC-0004 §5.1): entre este teto e o threshold_tokens, elide
 # saídas de ferramenta antigas SEM chamar LLM. 0 desliga.
 # micro_threshold_tokens = 150000
-# micro_placeholder      = "[saída elidida por microcompactação — reexecute a ferramenta se precisar]"
+# micro_placeholder      = "[output elided by microcompaction; rerun the tool if you need it]"
 # Limite de exploração (emenda ADR-0007): leituras seguidas sem nenhuma escrita.
 # Após nudge_after o loop injeta UM aviso; após stop_after encerra o agente com
 # reason "exploration_limit". note_append é neutro. Agente sem ferramenta de
