@@ -93,6 +93,16 @@ test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
   expect(json.precos.catalogo).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
+test("Q54.7: hx doctor avisa modelo em uso sem cadeia de fallback", async () => {
+  const dir = projeto(); // models.main = "m", sem [fallback_models] para ele
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  expect(await new Response(proc.stdout).text()).toMatch(/fallback:.*sem cadeia: m\b/);
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).toBe(0);
+  expect(JSON.parse(await new Response(pj.stdout).text()).fallback.semCadeia).toEqual(["m"]);
+});
+
 test("hx doctor mostra observabilidade e cota", async () => {
   const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });

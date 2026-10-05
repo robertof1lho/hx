@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 
 const hasGit = !!Bun.which("git");
@@ -210,6 +210,37 @@ test("AG.3 delegação que falhou e nova tentativa ok do mesmo agente → comple
     read(), // filho 1 estoura (teto 4)
     delegate("de novo, menor"),
     done("feito"), // filho 2 conclui
+    done(),
+  ]);
+  expect(summary.outcome).toBe("completed");
+});
+
+// SPEC-0013 Q54.6: run real 20261005T203037-248ba4 (observatório) — o filho estourou com
+// `LLMError: HTTP 429 … usage_limit_reached`, a ferramenta `delegate` virou `ERROR: running
+// 'delegate' failed` sem `delegate_done`, e o run terminou `completed`.
+const throwsLlm = (): LLMReply => {
+  throw new LLMError('HTTP 429 do proxy: {"error":{"type":"usage_limit_reached"}}', 429, true);
+};
+
+test("Q54.6 delegação cujo filho lança → delegate_done ok=false e halted_delegation_failed", async () => {
+  const dir = projeto("");
+  const { summary, report, events } = await rodar(dir, [delegate(), throwsLlm, done("feito")]);
+  expect(summary.outcome).toBe("halted_delegation_failed");
+  expect(report.incomplete.delegations).toEqual([{ agent: "implementer", reason: "llm_error" }]);
+  expect(events.find((e) => e.kind === "delegate_done")).toMatchObject({
+    agent: "implementer",
+    ok: false,
+    reason: "llm_error",
+  });
+});
+
+test("Q54.6 filho que lança e nova delegação ok do mesmo agente → completed", async () => {
+  const dir = projeto("");
+  const { summary } = await rodar(dir, [
+    delegate(),
+    throwsLlm,
+    delegate("de novo"),
+    done("feito"),
     done(),
   ]);
   expect(summary.outcome).toBe("completed");

@@ -223,6 +223,18 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   (A41). O desfecho lê os eventos: último commit que falhou → `halted_commit_failed`; delegação com
   `ok=false` sem nova tentativa ok do mesmo agente → `halted_delegation_failed`; `incomplete` e
   `failureClass` no `report.json` (A42, A43). Run sem nenhum commit segue `completed` (risco).
+- **Medição por chamada e ruído do proxy** (SPEC-0013 Q54, journal do CLIProxy e runs do
+  observatório de 2026-10-05). O `llm_call` ganha `requestedModel`, `durationMs` (parede do
+  `complete`, com o streaming), `cachedTokens`/`cacheCreationTokens`; `model` segue sendo o
+  servido, e o evento `model_fallback` marca cada troca. `llm_retry`/`cost_unknown` passaram a
+  chegar ao `events.jsonl`, porque o `onEvent` não estava ligado (A45). O par `400 → 200` do
+  journal era o catálogo do proxy sem `claude-sonnet-5-5`, porque o refresh de modelos falhou no
+  boot, com o hx repedindo o modelo a cada chamada: agora ele fica fora da cadeia por 15 min
+  (A46). Os 401 em trio eram `test/cli.test.ts` batendo no proxy real com chave inválida; agora
+  vão para um proxy falso (A46). O 500 de alias de ferramenta do OAuth do Claude repete, e o
+  alias vazado recebe a dica do nome real (A47). Filho que lança conta como delegação que falhou
+  (A48). Os modelos dos perfis vanilla têm cadeia padrão sob a do projeto, e o `hx doctor` avisa
+  quando um modelo em uso fica sem cadeia (A49).
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.
