@@ -2,7 +2,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
 import { loadConfig, type Config } from "./config.ts";
-import { listRuns, readRun } from "./sources/runs.ts";
+import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
+import { listRuns, readRun, toIso } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
 
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
@@ -26,8 +27,22 @@ function isDir(path: string): boolean {
   }
 }
 
+// Rotas de listagem/detalhe respondem síncronas; a de payload de evento lê o arquivo e devolve Promise.
 export interface Handler {
-  fetch(req: Request): Response;
+  fetch(req: Request): Response | Promise<Response>;
+}
+
+// `event.ts` sai como ISO (mesmo contrato da linha do tempo); sem data válida vira null.
+async function eventResponse(file: string, seq: number, full: boolean): Promise<Response> {
+  let result: PayloadResult | null;
+  try {
+    result = await readEventPayload(file, seq, { full });
+  } catch {
+    result = null;
+  }
+  if (result === null) return fail(404, `evento não encontrado: ${seq}`);
+  const event = { ...result.event, ts: toIso(result.event.ts) };
+  return json({ ...result, event });
 }
 
 const DEFAULT_PUBLIC_DIR = join(import.meta.dir, "..", "public");
@@ -69,7 +84,7 @@ function serveStatic(rawPath: string, publicDir: string): Response {
 export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_DIR): Handler {
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
 
-  function handle(req: Request): Response {
+  function handle(req: Request): Response | Promise<Response> {
     if (req.method !== "GET") return fail(405, "método não permitido");
     // Caminho cru: `new URL` normalizaria `.`/`..`/`%2E%2E` e esconderia o runId inválido.
     const rawPath = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
@@ -86,8 +101,10 @@ export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_
     } catch {
       return fail(400, "caminho inválido");
     }
-    const [api, projects, name, runsSeg, runId, ...rest] = parts;
+    const [api, projects, name, runsSeg, runId, eventsSeg, seqSeg, ...rest] = parts;
     if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");
+    if (eventsSeg !== undefined && (eventsSeg !== "events" || seqSeg === undefined)) return fail(404, "rota não encontrada");
+    if (seqSeg !== undefined && runsSeg !== "runs") return fail(404, "rota não encontrada");
 
     if (name === undefined) {
       return json(config.projects.map((p) => ({ name: p.name, runs: listRuns(p.root).length })));
@@ -101,6 +118,11 @@ export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_
     if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
     const runDir = join(root, ".ai", "runs", runId);
     if (!isDir(runDir)) return fail(404, `run não encontrado: ${runId}`);
+    if (seqSeg !== undefined) {
+      if (!/^[0-9]+$/.test(seqSeg)) return fail(404, `evento não encontrado: ${seqSeg}`);
+      const full = new URL(req.url).searchParams.get("full") === "1";
+      return eventResponse(join(runDir, "events.jsonl"), Number(seqSeg), full);
+    }
     return json({ summary: readRun(runDir), timeline: readTimeline(runDir) });
   }
 

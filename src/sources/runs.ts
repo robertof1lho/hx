@@ -122,8 +122,9 @@ export function readRun(runDir: string): RunSummary {
   const hasReport = existsSync(join(runDir, "report.json"));
   const events = readEvents(runDir, warnings);
 
-  const runStart = events.find((e) => e.kind === "run_start");
-  const runEnd = events.find((e) => e.kind === "run_end");
+  // Runs --agentic gravam agentic_run_start/agentic_run_end no lugar de run_start/run_end.
+  const runStart = events.find((e) => e.kind === "run_start" || e.kind === "agentic_run_start");
+  const runEnd = events.find((e) => e.kind === "run_end" || e.kind === "agentic_run_end");
   const phases = events
     .filter((e): e is RunEvent & { phase: string } => e.kind === "phase_done" && typeof e.phase === "string")
     .map((e) => e.phase);

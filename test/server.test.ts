@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, type Config } from "../src/config.ts";
-import { createServer, startServer } from "../src/server.ts";
+import { createServer, startServer, type Handler } from "../src/server.ts";
 import { readRun } from "../src/sources/runs.ts";
 import { readTimeline } from "../src/sources/timeline.ts";
 
@@ -11,12 +11,15 @@ const ROOT = join(import.meta.dir, "fixtures", "runs-reais");
 const RUN_ID = "20261004T230900-ad4f55";
 const config: Config = { port: 0, projects: [{ name: "real", root: ROOT }] };
 const app = createServer(config);
-const get = (path: string): Response => app.fetch(new Request(`http://localhost${path}`));
+// Rotas fora de `/events/:seq` respondem síncronas (o cast só estreita o tipo `Response | Promise`).
+const get = (path: string): Response => app.fetch(new Request(`http://localhost${path}`)) as Response;
+const getAsync = async (path: string, handler: Handler = app): Promise<Response> =>
+  await handler.fetch(new Request(`http://localhost${path}`));
 // `new Request` normaliza `.`/`..`; aqui simulamos a URL crua que um cliente pode enviar.
 const getRaw = (path: string): Response => {
   const req = new Request("http://localhost/");
   Object.defineProperty(req, "url", { value: `http://localhost${path}` });
-  return app.fetch(req);
+  return app.fetch(req) as Response;
 };
 
 const tmp = mkdtempSync(join(tmpdir(), "obs-cfg-"));
@@ -99,6 +102,44 @@ describe("API", () => {
     expect(r.status).toBe(404);
     expect(r.headers.get("content-type")).toBe("application/json; charset=utf-8");
     expect(((await r.json()) as { error: string }).error).toContain("run não encontrado");
+  });
+
+  describe("GET /events/:seq", () => {
+    const runId = "20261005T000000-payload";
+    const root = join(tmp, "proj-payload");
+    mkdirSync(join(root, ".ai", "runs", runId), { recursive: true });
+    copyFileSync(join(ROOT, "payload", "events.jsonl"), join(root, ".ai", "runs", runId, "events.jsonl"));
+    const pApp = createServer({ port: 0, projects: [{ name: "pl", root }] });
+    const base = `/api/projects/pl/runs/${runId}/events`;
+
+    test("#107: 5 newMessages, previousSeq 103, ts ISO", async () => {
+      const res = await getAsync(`${base}/107`, pApp);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { newMessages: unknown[]; previousSeq: number; messages?: unknown; event: { seq: number; ts: string } };
+      expect(body.newMessages).toHaveLength(5);
+      expect(body.previousSeq).toBe(103);
+      expect(body.messages).toBeUndefined();
+      expect(body.event.seq).toBe(107);
+      expect(body.event.ts).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
+    });
+
+    test("?full=1 devolve as 108 mensagens", async () => {
+      const body = (await (await getAsync(`${base}/107?full=1`, pApp)).json()) as { messages: unknown[] };
+      expect(body.messages).toHaveLength(108);
+    });
+
+    test("seq inexistente ou não numérico → 404 JSON", async () => {
+      for (const seq of ["9999", "abc", "-1", "1.5"]) {
+        const res = await getAsync(`${base}/${seq}`, pApp);
+        expect(res.status).toBe(404);
+        expect(typeof ((await res.json()) as { error: string }).error).toBe("string");
+      }
+    });
+
+    test("run inexistente → 404 e runId inválido → 400", async () => {
+      expect((await getAsync("/api/projects/pl/runs/nada/events/1", pApp)).status).toBe(404);
+      expect((await getAsync("/api/projects/pl/runs/a$b/events/1", pApp)).status).toBe(400);
+    });
   });
 
   test("400 para runId inválido", async () => {

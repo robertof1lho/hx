@@ -36,6 +36,59 @@ type TimelineEvent struct {
 	Detail string `json:"detail"`
 }
 
+// PayloadEventInfo é o campo `event` de `GET /api/projects/:name/runs/:runId/events/:seq`.
+type PayloadEventInfo struct {
+	Seq       int     `json:"seq"`
+	Ts        string  `json:"ts"`
+	Agent     string  `json:"agent"`
+	Model     string  `json:"model"`
+	Iteration int     `json:"iteration"`
+	InTokens  int     `json:"inTokens"`
+	OutTokens int     `json:"outTokens"`
+	Usd       float64 `json:"usd"`
+}
+
+// PayloadSystem é o prompt de sistema de uma llm_call.
+type PayloadSystem struct {
+	Chars int    `json:"chars"`
+	Text  string `json:"text"`
+}
+
+// PayloadMessage é uma mensagem da conversa enviada ao modelo.
+type PayloadMessage struct {
+	Role       string `json:"role"`
+	Content    string `json:"content"`
+	Name       string `json:"name,omitempty"`
+	ToolCallID string `json:"tool_call_id,omitempty"`
+}
+
+// PayloadToolCall é uma ferramenta pedida pelo modelo (arguments já vem formatado).
+type PayloadToolCall struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// EventPayload é o corpo de `GET /api/projects/:name/runs/:runId/events/:seq[?full=1]`:
+// llm_call (system, newMessages, output, toolCalls, messages com full=1), tool_call (tool,
+// args, result, truncated) ou só `event`. `payload: false` = run gravado sem payloads.
+type EventPayload struct {
+	Payload            *bool             `json:"payload,omitempty"`
+	Event              PayloadEventInfo  `json:"event"`
+	System             *PayloadSystem    `json:"system,omitempty"`
+	NewMessages        []PayloadMessage  `json:"newMessages,omitempty"`
+	PreviousSeq        *int              `json:"previousSeq"`
+	ConversationLength int               `json:"conversationLength"`
+	Output             string            `json:"output"`
+	ToolCalls          []PayloadToolCall `json:"toolCalls,omitempty"`
+	Messages           []PayloadMessage  `json:"messages,omitempty"`
+	Tool               string            `json:"tool,omitempty"`
+	Args               string            `json:"args,omitempty"`
+	Result             string            `json:"result,omitempty"`
+	Truncated          bool              `json:"truncated,omitempty"`
+	ToolCallID         string            `json:"toolCallId,omitempty"`
+}
+
 // RunDetail é o corpo de `GET /api/projects/:name/runs/:runId`.
 type RunDetail struct {
 	Summary  RunSummary      `json:"summary"`

@@ -117,10 +117,15 @@ func (m model) jumpToError(dir int) model {
 
 // onDetailKey: teclas da tela de detalhe (contrato F3d-2, itens 4, 5 e 8).
 func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
+	if m.payload.open {
+		return m.onPayloadKey(key)
+	}
 	if m.detailFiltering {
 		return m.onDetailFilterKey(key)
 	}
 	switch key {
+	case "enter", "i":
+		return m.openPayload()
 	case "q":
 		return m, tea.Quit
 	case "?":

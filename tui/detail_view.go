@@ -21,6 +21,9 @@ func (m model) currentRunID() string {
 }
 
 func (m model) renderDetailScreen() string {
+	if m.payload.open {
+		return m.renderPayloadScreen()
+	}
 	header := m.renderDetailHeader()
 	footer := m.renderDetailFooter()
 	var body string
@@ -76,7 +79,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · j/k · g/G · ctrl+d/u · [/] 1-6 abas · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-6 abas · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
 	return styleDim.Render(truncate(keys, m.width))
 }
 

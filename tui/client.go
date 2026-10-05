@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -67,6 +68,20 @@ func (c *Client) RunDetail(project, runID string) (RunDetail, error) {
 	path := "/api/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(runID)
 	if err := c.get(path, &out); err != nil {
 		return RunDetail{}, err
+	}
+	return out, nil
+}
+
+// EventPayload lê `GET /api/projects/:name/runs/:runId/events/:seq[?full=1]`.
+func (c *Client) EventPayload(project, runID string, seq int, full bool) (EventPayload, error) {
+	var out EventPayload
+	path := "/api/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(runID) +
+		"/events/" + strconv.Itoa(seq)
+	if full {
+		path += "?full=1"
+	}
+	if err := c.get(path, &out); err != nil {
+		return EventPayload{}, err
 	}
 	return out, nil
 }

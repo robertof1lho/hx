@@ -79,6 +79,9 @@ type model struct {
 	// detalhe; o tick só recarrega quando passaram ≥ refreshInterval desde então.
 	detailRequestedAt time.Time
 
+	// payload: tela de entrada/saída de um llm_call/tool_call aberta do detalhe (F3d-3).
+	payload payloadState
+
 	activity *activityTracker
 }
 
@@ -214,6 +217,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onRuns(msg)
 	case runDetailMsg:
 		return m.onRunDetail(msg)
+	case payloadMsg:
+		return m.onPayload(msg)
 	case tickMsg:
 		return m.onTick()
 	case tea.KeyMsg:

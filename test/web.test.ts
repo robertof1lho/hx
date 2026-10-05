@@ -8,12 +8,12 @@ const PUBLIC = join(import.meta.dir, "..", "public");
 const ROOT = join(import.meta.dir, "fixtures", "runs-reais");
 const config: Config = { port: 0, projects: [{ name: "real", root: ROOT }] };
 const app = createServer(config);
-const get = (path: string): Response => app.fetch(new Request(`http://localhost${path}`));
+const get = (path: string): Response => app.fetch(new Request(`http://localhost${path}`)) as Response;
 // `new Request` normaliza `..`; aqui simulamos a URL crua que um cliente pode enviar.
 const getRaw = (path: string): Response => {
   const req = new Request("http://localhost/");
   Object.defineProperty(req, "url", { value: `http://localhost${path}` });
-  return app.fetch(req);
+  return app.fetch(req) as Response;
 };
 
 interface Formato {

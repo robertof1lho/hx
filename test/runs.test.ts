@@ -135,6 +135,43 @@ describe("readRun com dados reais do hx", () => {
   });
 });
 
+describe("readRun com run agêntico (--agentic)", () => {
+  const dir = join(reaisRoot, "agentico");
+
+  test("tarefa, início e desfecho vêm de agentic_run_start/agentic_run_end", () => {
+    const summary = readRun(dir);
+    expect(summary.task.startsWith("Tarefa F3d-2b: ")).toBe(true);
+    expect(summary.startedAt).toBe("2026-10-05T19:58:27.720Z");
+    expect(summary.endedAt).toBe("2026-10-05T20:16:52.330Z");
+    expect(summary.outcome).toBe("completed");
+    expect(summary.usdEquivalent).toBe(2.44945);
+    expect(summary.warnings).toEqual([]);
+  });
+
+  test("sem report.json, o desfecho e o gasto vêm do agentic_run_end", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "obs-runs-"));
+    try {
+      const run = join(tmp, "run-agentico");
+      mkdirSync(run);
+      const start = JSON.stringify({ kind: "agentic_run_start", ts: 1791230307.72, task: "# Tarefa Y\n\ncorpo" });
+      const end = JSON.stringify({
+        kind: "agentic_run_end",
+        ts: 1791231412.33,
+        outcome: "failed",
+        spend: { usdEquivalent: 1.5, tokens: 10 },
+      });
+      writeFileSync(join(run, "events.jsonl"), `${start}\n${end}\n`);
+      const summary = readRun(run);
+      expect(summary.task).toBe("Tarefa Y");
+      expect(summary.outcome).toBe("failed");
+      expect(summary.usdEquivalent).toBe(1.5);
+      expect(summary.endedAt).toBe("2026-10-05T20:16:52.330Z");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("listRuns com dados reais do hx", () => {
   test("ordena pelo início; sem run_start usa a data do runId", () => {
     const summaries = listRuns(reaisRoot);
