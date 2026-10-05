@@ -73,10 +73,10 @@ describe("config [[vms]]", () => {
     expect(cfg.warnings?.length).toBe(4);
   });
 
-  test("observatorio.toml do repositório tem a VM planner", () => {
+  test("observatorio.toml do repositório tem a VM vitrine (ex-planner)", () => {
     const cfg = loadConfig(join(import.meta.dir, "..", "observatorio.toml"));
-    const planner = cfg.vms?.find((v) => v.name === "planner");
-    expect(planner?.projects.map((p) => p.service)).toEqual(["os-study-planner", "cliproxy"]);
+    const planner = cfg.vms?.find((v) => v.name === "vitrine");
+    expect(planner?.projects.map((p) => p.service)).toEqual(["estante-livros", "cliproxy"]);
     expect(planner?.projects[0]?.health).toBe("http://127.0.0.1:3001/");
     expect(planner?.projects[1]?.health).toBeUndefined();
   });

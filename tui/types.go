@@ -102,6 +102,68 @@ type EvalCompare struct {
 	Casos  []EvalCompareCase  `json:"casos"`
 }
 
+// DiaAgg é um item de `porDia` em `GET /api/aggregates`.
+type DiaAgg struct {
+	Dia        string  `json:"dia"`
+	Usd        float64 `json:"usd"`
+	Tokens     int     `json:"tokens"`
+	Runs       int     `json:"runs"`
+	Concluidos int     `json:"concluidos"`
+	Falhos     int     `json:"falhos"`
+}
+
+// ModeloAgg é um item de `porModelo`; DuracaoMediaMs é nil quando o servidor manda null.
+type ModeloAgg struct {
+	Modelo         string   `json:"modelo"`
+	Chamadas       int      `json:"chamadas"`
+	Usd            float64  `json:"usd"`
+	Tokens         int      `json:"tokens"`
+	CacheHitRate   float64  `json:"cacheHitRate"`
+	DuracaoMediaMs *float64 `json:"duracaoMediaMs"`
+	Fallbacks      int      `json:"fallbacks"`
+}
+
+// PapelAgg é um item de `porPapel`.
+type PapelAgg struct {
+	Agente   string  `json:"agente"`
+	Chamadas int     `json:"chamadas"`
+	Usd      float64 `json:"usd"`
+}
+
+// ProjetoAgg é um item de `porProjeto`.
+type ProjetoAgg struct {
+	Projeto string  `json:"projeto"`
+	Runs    int     `json:"runs"`
+	Usd     float64 `json:"usd"`
+}
+
+// ErroFrequente é um item de `errosFrequentes`.
+type ErroFrequente struct {
+	Chave   string `json:"chave"`
+	N       int    `json:"n"`
+	Exemplo string `json:"exemplo"`
+}
+
+// Aggregates é a resposta de `GET /api/aggregates?dias=N`.
+type Aggregates struct {
+	PorDia          []DiaAgg        `json:"porDia"`
+	PorModelo       []ModeloAgg     `json:"porModelo"`
+	PorPapel        []PapelAgg      `json:"porPapel"`
+	PorProjeto      []ProjetoAgg    `json:"porProjeto"`
+	Desfechos       map[string]int  `json:"desfechos"`
+	ClassesDeFalha  map[string]int  `json:"classesDeFalha"`
+	ErrosFrequentes []ErroFrequente `json:"errosFrequentes"`
+}
+
+// Alert é um item de `GET /api/alerts` (nivel: "critico" | "atencao"; desde: ISO).
+type Alert struct {
+	Nivel  string `json:"nivel"`
+	Tipo   string `json:"tipo"`
+	Alvo   string `json:"alvo"`
+	Motivo string `json:"motivo"`
+	Desde  string `json:"desde"`
+}
+
 // Project é um item de `GET /api/projects`.
 type Project struct {
 	Name string `json:"name"`

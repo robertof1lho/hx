@@ -20,6 +20,13 @@ export interface HxConfig {
   root: string;
 }
 
+export const DEFAULT_USD_DIA = 20;
+
+export interface AlertasConfig {
+  /** Limite de gasto diário (USD) acima do qual o alerta `gasto_dia` dispara. */
+  usdDia: number;
+}
+
 export interface Config {
   port: number;
   projects: ProjectConfig[];
@@ -31,6 +38,8 @@ export interface Config {
   sessions?: SessionsConfig;
   // `[hx] root`: raiz do repositório hx (baselines em `<root>/docs/evals/`); só presente quando válido.
   hx?: HxConfig;
+  // `[alertas]`; só presente quando a tabela existe no arquivo.
+  alertas?: AlertasConfig;
   // Presente só quando o arquivo existe mas não pôde ser lido.
   warnings?: string[];
 }
@@ -74,10 +83,25 @@ export function loadConfig(path: string): Config {
   // `sessions` só aparece quando a tabela existe; ausente = padrões (`resolveSessions`).
   if (table.sessions !== undefined) config.sessions = sessions;
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
+  if (table.alertas !== undefined) config.alertas = parseAlertas(table.alertas, warnings);
   if (vms.length > 0) config.vms = vms;
   if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
   return config;
+}
+
+// `[alertas]`: `usd_dia` inválido vira aviso e o padrão (20) é aplicado.
+function parseAlertas(raw: unknown, warnings: string[]): AlertasConfig {
+  const out: AlertasConfig = { usdDia: DEFAULT_USD_DIA };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[alertas] malformado: esperava uma tabela; padrões aplicados");
+    return out;
+  }
+  const v = (raw as Record<string, unknown>).usd_dia;
+  if (v === undefined) return out;
+  if (typeof v === "number" && Number.isFinite(v) && v >= 0) out.usdDia = v;
+  else warnings.push(`alertas.usd_dia malformado: padrão ${DEFAULT_USD_DIA} aplicado`);
+  return out;
 }
 
 export const DEFAULT_ACTIVE_WINDOW_S = 300;

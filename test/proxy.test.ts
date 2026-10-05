@@ -108,9 +108,9 @@ describe("config [[proxies]] (critério 1)", () => {
 
   test("observatorio.toml do repositório declara os dois proxies do contrato", () => {
     const cfg = loadConfig(join(import.meta.dir, "..", "observatorio.toml"));
-    expect(cfg.proxies?.map((p) => p.name)).toEqual(["local", "planner"]);
+    expect(cfg.proxies?.map((p) => p.name)).toEqual(["local", "vitrine"]);
     expect(cfg.proxies?.[0]).toMatchObject({ keyEnv: "CLIPROXY_MANAGEMENT_KEY", usageQueue: false, journal: { scope: "user", unit: "cliproxy" } });
-    expect(cfg.proxies?.[1]).toMatchObject({ vm: "planner", journal: { scope: "system", unit: "cliproxy" } });
+    expect(cfg.proxies?.[1]).toMatchObject({ vm: "vitrine", journal: { scope: "system", unit: "cliproxy" } });
   });
 
   test("sem a variável de ambiente: sem chave e nenhuma chamada a /v0/management", async () => {

@@ -231,6 +231,16 @@ func (m model) renderBox(i, w, h int) []string {
 			}
 		}
 	}
+	if i == m.firstVisible() {
+		if n := m.alertCount(); n > 0 {
+			selo := colorS(colBad, fmt.Sprintf("⚠ %d", n))
+			if top.right == "" {
+				top.right = selo
+			} else {
+				top.right = selo + dimS("─") + top.right
+			}
+		}
+	}
 	if i == m.lastVisible() {
 		bottomRight = append(bottomRight, colorS(colLabel, "- "+fmt.Sprintf("%dms", p.interval.Milliseconds())+" +"))
 	}
@@ -366,6 +376,7 @@ func (m model) painelHelpLines() []string {
 		" +/-          intervalo de atualização: 1s · 2s · 5s · 10s (VMs e proxy: no mínimo 10s)",
 		" p            pausa/retoma a atualização",
 		" r            abre a tela de runs; Esc volta ao painel",
+		" g / a        abre a tela de gastos (7 dias) / a lista de alertas; Esc volta ao painel",
 		" ³ f / s      filtra por VM/nome (Enter/Esc sai) · ordena CPU → mem → nome",
 		" ³ Enter / c  detalhe com log (Esc volta) · copia o comando ssh (OSC 52, não executa)",
 		" ⁴ Enter / !  detalhe do run (sessão hx) · alterna sessões/runs concluídos",

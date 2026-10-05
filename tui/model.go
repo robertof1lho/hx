@@ -28,6 +28,10 @@ const (
 	screenPainel
 	// screenEvals: baselines de evals (tui/evals_*.go), aberta com `e` no painel.
 	screenEvals
+	// screenGastos / screenAlertas: telas da F6 (tui/agregados_*.go), abertas do painel com
+	// `g` e `a`; Esc volta ao painel.
+	screenGastos
+	screenAlertas
 )
 
 const refreshInterval = 2 * time.Second
@@ -99,6 +103,8 @@ type model struct {
 
 	// evals: estado da tela de evals (tui/evals_model.go).
 	evals evalsState
+	// gastos: dados da tela de gastos (F6).
+	gastos gastosState
 }
 
 func newModel(client *Client, clock func() time.Time) model {
@@ -267,8 +273,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onEvalDetail(msg)
 	case evalCompareMsg:
 		return m.onEvalCompare(msg)
+	case aggregatesMsg:
+		return m.onAggregates(msg)
+	case alertsMsg:
+		return m.onAlerts(msg)
 	case tickMsg:
-		if m.screen == screenPainel || m.screen == screenEvals {
+		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas {
 			return m.onPainelTick()
 		}
 		return m.onTick()
@@ -423,6 +433,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.onEvalsKey(key)
+	}
+	if m.screen == screenGastos || m.screen == screenAlertas {
+		return m.onAgregadosKey(key)
 	}
 	if m.filtering {
 		return m.onFilterKey(key)
