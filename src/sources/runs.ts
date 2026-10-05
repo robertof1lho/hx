@@ -14,6 +14,8 @@ export interface RunSummary {
   elapsedS: number;
   startedAt: string | null;
   endedAt: string | null;
+  /** Horário (ISO) do último evento do run; base do estado "parado" nas interfaces. */
+  lastEventAt: string | null;
   failureClass: string | null;
   warnings: string[];
 }
@@ -129,6 +131,7 @@ export function readRun(runDir: string): RunSummary {
   const task = typeof runStart?.task === "string" ? deriveTask(runStart.task) : "";
   const startedAt = toIso(runStart?.ts);
   const endedAt = toIso(runEnd?.ts);
+  const lastEventAt = events.length > 0 ? toIso(events[events.length - 1]?.ts) : null;
 
   const report = readReport(runDir, warnings);
   let outcome = report?.outcome ?? runEnd?.outcome ?? "running";
@@ -150,6 +153,7 @@ export function readRun(runDir: string): RunSummary {
     elapsedS: spend?.elapsedS ?? 0,
     startedAt,
     endedAt,
+    lastEventAt,
     failureClass,
     warnings,
   };

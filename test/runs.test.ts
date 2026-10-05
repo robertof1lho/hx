@@ -75,6 +75,11 @@ describe("readRun com dados reais do hx", () => {
     expect(summary.endedAt).toBe("2026-10-04T23:11:58.250Z");
   });
 
+  test("lastEventAt é o horário do último evento do run (base do estado parado)", () => {
+    const summary = readRun(join(reaisDir, runReal));
+    expect(summary.lastEventAt).toBe("2026-10-04T23:11:58.250Z");
+  });
+
   test("ts em texto ISO continua aceito e sai normalizado em ISO", () => {
     const summary = readRun(join(runsDir, "run-completed"));
     expect(typeof summary.startedAt).toBe("string");

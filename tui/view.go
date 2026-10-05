@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -22,6 +23,9 @@ var (
 )
 
 func (m model) View() string {
+	if !m.projectsLoaded && m.projectsErr == nil && m.apiErr == nil {
+		return "observatório — carregando…"
+	}
 	if len(m.projects) == 0 && m.projectsErr == nil && m.apiErr == nil {
 		return m.renderSetupHelp()
 	}
@@ -139,8 +143,13 @@ func (m model) renderProjectsPanel(width int) string {
 	}
 	for i, p := range ps {
 		counts := countOutcomes(m.runsByProject[p.Name])
-		line := fmt.Sprintf("%-20s ✓%d ✗%d ●%d ○%d", truncate(p.Name, 20), counts.completed, counts.failed, counts.running, counts.empty)
-		line = truncate(line, width)
+		// Contagens sempre visíveis; o nome do projeto é que encolhe.
+		cnt := fmt.Sprintf("✓%d ✗%d ●%d ○%d", counts.completed, counts.failed, counts.running, counts.empty)
+		nameW := width - lipgloss.Width(cnt) - 1
+		if nameW < 4 {
+			nameW = 4
+		}
+		line := truncate(padRight(truncate(p.Name, nameW), nameW)+" "+cnt, width)
 		if i == m.projectIdx && m.focus == focusProjects {
 			line = styleSelected.Render(padRight(line, width))
 		}
@@ -152,7 +161,17 @@ func (m model) renderProjectsPanel(width int) string {
 // --- painel de runs --------------------------------------------------------------------
 
 func (m model) runRowStalled(r RunSummary) bool {
-	return r.Outcome == "running" && m.activity.stalled(r.RunID, m.clock())
+	if r.Outcome != "running" {
+		return false
+	}
+	// Inatividade medida desde o último evento do run (API `lastEventAt`); sem o campo
+	// (API antiga), cai no rastreador de mudanças observadas desde a abertura da TUI.
+	if r.LastEventAt != nil {
+		if t, err := time.Parse(time.RFC3339Nano, *r.LastEventAt); err == nil {
+			return m.clock().Sub(t) > stalledAfter
+		}
+	}
+	return m.activity.stalled(r.RunID, m.clock())
 }
 
 func (m model) renderRunsPanel(width int) string {
@@ -192,18 +211,23 @@ func (m model) renderRunsPanel(width int) string {
 		if len(r.Phases) > 0 {
 			lastPhase = r.Phases[len(r.Phases)-1]
 		}
-		line := fmt.Sprintf("%s %s %s %-24s %-10s %6s %6s %6s %4s",
+		// Métricas em colunas fixas; a tarefa vai por último e é a coluna que encolhe.
+		fixed := fmt.Sprintf("%s %-11s %-9s %7s %8s %6s %4s ",
 			sym,
 			formatLocal(r.StartedAt),
-			truncate(r.Task, 24),
-			"",
-			truncate(lastPhase, 10),
+			truncate(lastPhase, 9),
 			formatDuration(r.ElapsedS),
 			formatUSD(r.UsdEquivalent),
 			formatTokens(r.Tokens),
 			formatCachePct(r.CacheHitRate),
 		)
-		line = truncate(line, width)
+		room := width - lipgloss.Width(fixed)
+		if room < 4 {
+			room = 4
+		}
+		// O prefixo "Tarefa " das tarefas no formato TAREFA.md não informa nada numa lista.
+		task := strings.TrimPrefix(r.Task, "Tarefa ")
+		line := truncate(fixed+truncate(task, room), width)
 		if i == m.runIdx && m.focus == focusRuns {
 			line = styleSelected.Render(padRight(line, width))
 		}
@@ -259,8 +283,8 @@ func (m model) renderSummaryPanel(width int) string {
 // --- layouts -----------------------------------------------------------------------------
 
 func (m model) renderWideBody() string {
-	projW := 34
-	sumW := 36
+	projW := 22
+	sumW := 32
 	runW := m.width - projW - sumW - 4
 	if runW < 20 {
 		runW = 20

@@ -28,10 +28,12 @@ type model struct {
 
 	width, height int
 
-	projects      []Project
-	projectsErr   error
-	projectIdx    int
-	projectFilter string
+	projects []Project
+	// projectsLoaded: a 1ª resposta de /api/projects já chegou (antes disso, "carregando…").
+	projectsLoaded bool
+	projectsErr    error
+	projectIdx     int
+	projectFilter  string
 
 	// runsByProject é o cache de runs por projeto; alimenta tanto o painel de runs do
 	// projeto selecionado quanto as contagens por desfecho do painel de projetos.
@@ -203,6 +205,7 @@ func (m model) onProjects(msg projectsMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		return m, nil
 	}
+	m.projectsLoaded = true
 	m.projects = msg.projects
 	if len(m.projects) == 0 {
 		return m, nil
@@ -303,7 +306,10 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.onFilterKey(key)
 	}
 	if m.showHelp {
-		if key == "?" || key == "esc" || key == "q" {
+		switch key {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "?", "esc":
 			m.showHelp = false
 		}
 		return m, nil

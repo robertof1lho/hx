@@ -21,8 +21,10 @@ type RunSummary struct {
 	ElapsedS      float64  `json:"elapsedS"`
 	StartedAt     *string  `json:"startedAt"`
 	EndedAt       *string  `json:"endedAt"`
-	FailureClass  *string  `json:"failureClass"`
-	Warnings      []string `json:"warnings"`
+	// LastEventAt: horário (ISO) do último evento do run; base do estado "parado".
+	LastEventAt  *string  `json:"lastEventAt"`
+	FailureClass *string  `json:"failureClass"`
+	Warnings     []string `json:"warnings"`
 }
 
 // TimelineEvent é um item de `timeline` em `GET /api/projects/:name/runs/:runId`.

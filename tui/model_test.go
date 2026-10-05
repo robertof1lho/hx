@@ -331,7 +331,9 @@ func TestHelpShowsAllKeys(t *testing.T) {
 
 func TestEmptyProjectsShowsSetupInstructions(t *testing.T) {
 	m := newModel(NewClient(DefaultAPIURL), time.Now)
-	view := m.View()
+	// A 1ª resposta chegou e veio vazia (antes dela a tela diz "carregando…").
+	tm, _ := m.onProjects(projectsMsg{projects: nil})
+	view := tm.(model).View()
 	if !strings.Contains(view, "observatorio.toml") {
 		t.Fatalf("sem projetos deveria instruir a configurar observatorio.toml:\n%s", view)
 	}
