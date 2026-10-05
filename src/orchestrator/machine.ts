@@ -36,6 +36,8 @@ import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
+import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
+import type { PermissionMode } from "../permissions/mode.ts";
 import { parseVerdict, reviewRequest } from "../prompts/review.ts";
 import {
   type RunContext,
@@ -196,6 +198,10 @@ export class Orchestrator {
    */
   budget: Budget;
   readonly yolo: boolean;
+  /** SPEC-0013 Q55: modo de permissão efetivo (`[permissions].mode` ou `--permission-mode`). */
+  readonly permissionMode: PermissionMode;
+  /** Q55: política do modo auto (piso, classes, autorizações do gerente); ausente no strict. */
+  readonly autoPolicy?: AutoPolicy;
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
   /** NET (Q50): `web_access` do run, resumido no report. */
@@ -235,6 +241,8 @@ export class Orchestrator {
       workerDeps?: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
       /** SPEC-0013 Q48: governo de recursos do comando (só `hx run`/`resume` passam). */
       resources?: ResourceGuard;
+      /** SPEC-0013 Q55: `hx run --permission-mode` sobrepõe `[permissions].mode`. */
+      permissionMode?: PermissionMode;
     } = {},
   ) {
     this.cfg = cfg;
@@ -264,6 +272,16 @@ export class Orchestrator {
         : []),
     ];
     this.hooks = opts.hooks ?? new HookRegistry();
+    this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
+    if (this.permissionMode === "auto") {
+      this.autoPolicy = new AutoPolicy(this.log, {
+        allowPrefixes: this.yolo ? [] : cfg.allowCommands,
+        // no ssh/container, a raiz onde os comandos rodam é a remota
+        projectRoot: cfg.operations.root || cfg.projectRoot,
+      });
+      // Q55 (A51): fora do jail a barreira é só o piso.
+      if (cfg.operations.backend !== "jail") this.warnings.push("auto_without_jail");
+    }
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
     if (selection) this.log.emit("model_selected", { ...selection });
@@ -295,6 +313,7 @@ export class Orchestrator {
       echo?: boolean;
       subscribers?: EventSubscriber[];
       resources?: ResourceGuard;
+      permissionMode?: PermissionMode;
     } = {},
   ): Promise<Orchestrator> {
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
@@ -362,6 +381,21 @@ export class Orchestrator {
     });
   }
 
+  /**
+   * Ferramentas do perfil; no modo auto, perfil com `authority: true` ganha `authorize`
+   * (Q55) — fora do frontmatter, porque só existe nesse modo.
+   */
+  toolsOf(profile: AgentProfile): ToolRegistry {
+    const tools = profileTools(this.registry, profile);
+    if (!this.autoPolicy || profile.authority !== true || profile.runtime !== "model") return tools;
+    const out =
+      tools === this.registry
+        ? new ToolRegistry(this.registry.names().map((n) => this.registry.get(n) as Tool))
+        : tools;
+    out.add(authorizeTool(this.autoPolicy, profile.name));
+    return out;
+  }
+
   // ---------- fiação ----------
   withEagerSkills(profile: AgentProfile): AgentProfile {
     if (!profile.eagerSkills.length) return profile;
@@ -389,7 +423,13 @@ export class Orchestrator {
   runnerFor(
     profile: AgentProfile,
     depth = 0,
-    opts: { fraction?: number; budget?: Budget; deadline?: number } = {},
+    opts: {
+      fraction?: number;
+      budget?: Budget;
+      deadline?: number;
+      /** Q55: worker usa a política do auto sem gerente (o texto do bloqueio muda). */
+      worker?: boolean;
+    } = {},
   ): Runner {
     const budget =
       opts.budget ??
@@ -418,6 +458,10 @@ export class Orchestrator {
       // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
       cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
+      // Q55: o modo auto vale para o agente principal, o gerente, os filhos e os workers.
+      ...(this.autoPolicy
+        ? { permissions: opts.worker ? this.autoPolicy.withAllowlist([]) : this.autoPolicy }
+        : {}),
       // SPEC-0013 Q20.3: filho de delegate/spawn_team herda o prazo do pai.
       ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
     });
@@ -748,6 +792,15 @@ export class Orchestrator {
       commands: o.commands !== undefined ? o.commands : o.tools ? this.commandsFor(o.tools) : null,
       gates: this.gatesFor(o.workflow),
       budget: runBudget(o.profile.maxIterations, o.budget),
+      ...(this.permissionMode === "auto"
+        ? {
+            permissions: {
+              mode: "auto" as const,
+              authority: o.profile.authority === true,
+              agentic: this.autoPolicy?.agentic === true,
+            },
+          }
+        : {}),
       ...(handoff ? { handoff } : {}),
     });
   }
@@ -846,7 +899,7 @@ export class Orchestrator {
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const budget = this.budgetFor(opts);
         const runner = this.runnerFor(profile, 0, { budget });
-        const tools = profileTools(this.registry, profile);
+        const tools = this.toolsOf(profile);
         const runContext = this.runContextFor({
           workflow: workflow.name,
           phase: state.phase,
@@ -875,7 +928,7 @@ export class Orchestrator {
             profiles: this.profiles,
             skills: this.skills,
             skillsTools: this.skillsToolsList,
-            runnerFor: (profile) => this.runnerFor(profile),
+            runnerFor: (profile) => this.runnerFor(profile, 0, { worker: true }),
             web: { ledger: this.webAccess, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
             runContext: (profile, capability) =>
@@ -1082,7 +1135,7 @@ export class Orchestrator {
     };
     let main = this.withEagerSkills(this.mainProfile());
     let runner: Runner = this.runnerFor(main);
-    const tools = profileTools(this.registry, main);
+    const tools = this.toolsOf(main);
     const context = this.contextBlock();
     let instruction = taskBlock(task);
     let handoff: string | undefined;
@@ -1190,10 +1243,11 @@ export class Orchestrator {
     // SPEC-0013 Q52 (A40): o run agêntico inteiro usa `[budget_agentic]`. Antes só o gerente
     // usava; os filhos tiravam a fatia do `[budget]` normal e paravam no `max_llm_calls` dele.
     this.budget = this.cfg.budgetAgentic;
+    if (this.autoPolicy) this.autoPolicy.agentic = true;
     this.rebuildRegistry();
     const manager = this.withEagerSkills(this.profiles.manager);
     const runner = this.runnerFor(manager, 0, { budget: this.budget });
-    const tools = profileTools(this.registry, manager);
+    const tools = this.toolsOf(manager);
 
     this.log.emit("agentic_run_start", {
       runId: this.runId,
@@ -1286,8 +1340,10 @@ export class Orchestrator {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
+    // Q55: a sessão tem gerente — os filhos pedem autorização a ele.
+    if (this.autoPolicy) this.autoPolicy.agentic = true;
     const manager = this.withEagerSkills(this.profiles.manager);
-    const tools = profileTools(this.registry, manager);
+    const tools = this.toolsOf(manager);
     const channel = new Channel();
     const forward = (rec: Record<string, unknown>) => channel.putEvent(rec);
     this.log.subscribers.push(forward);
@@ -1318,6 +1374,7 @@ export class Orchestrator {
           steering,
           compaction: this.cfg.compaction,
           sessionId,
+          ...(this.autoPolicy ? { permissions: this.autoPolicy } : {}),
         }),
       gates: this.cfg.gates,
       ops: buildOperations(this.cfg.projectRoot, this.cfg.operations),
@@ -1411,7 +1468,7 @@ export class Orchestrator {
     const report = ui ? design?.report : undefined;
     const budget = this.budgetFor({ fraction: 0.5 });
     const child: Runner = this.runnerFor(profile, 1, { budget });
-    const subset = profileTools(this.registry, profile);
+    const subset = this.toolsOf(profile);
     // SPEC-0012 §6 / F42: reviewer de UI recebe contrato + checklist; sem poder ler
     // o contrato, falha antes do modelo em vez de omiti-lo em silêncio.
     if (ui && profile.runtime === "model" && profile.tools.length) {

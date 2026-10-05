@@ -8,6 +8,7 @@ import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
 import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
+import { PERMISSION_MODES, type PermissionMode } from "./permissions/mode.ts";
 import type { GateSpec } from "./validation/gates.ts";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
@@ -106,6 +107,11 @@ export interface Config {
   quota: Record<string, string>;
   gates: GateSpec[];
   allowCommands: string[];
+  /**
+   * SPEC-0013 Q55: `strict` (padrão) = allowlist e hooks negam; `auto` = sem aprovação
+   * humana — piso rígido + jail; destrutivo só com autoridade ou autorização do gerente.
+   */
+  permissions: { mode: PermissionMode };
   reviewEnabled: boolean;
   /** SPEC-0012 §11: piso de iterações do reviewer em tarefa de UI (`max(perfil, piso)`). */
   uiReviewMaxIterations: number;
@@ -198,6 +204,7 @@ interface RawConfig {
     ui_review_max_iterations?: number;
   };
   tools?: { allow_commands?: string[] };
+  permissions?: { mode?: string };
   observability?: {
     enabled?: boolean;
     provider?: string;
@@ -243,6 +250,19 @@ interface RawConfig {
     exploration_nudge_after?: number;
     exploration_stop_after?: number;
   };
+}
+
+/** Valida o modo (falha fechada: valor desconhecido não vira `auto` nem `strict` calado). */
+export function parsePermissionMode(v: unknown): PermissionMode {
+  if (v === undefined) return "strict";
+  if (typeof v === "string" && (PERMISSION_MODES as readonly string[]).includes(v)) {
+    return v as PermissionMode;
+  }
+  throw new Error(`[permissions].mode inválido: ${JSON.stringify(v)} (use "strict" ou "auto")`);
+}
+
+function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
+  return { mode: parsePermissionMode(raw?.mode) };
 }
 
 /**
@@ -487,6 +507,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     quota: raw.quota ?? {},
     gates: raw.validation?.gates ?? [],
     allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
+    permissions: permissionsFromToml(raw.permissions),
     reviewEnabled: raw.validation?.review_enabled ?? true,
     uiReviewMaxIterations: raw.validation?.ui_review_max_iterations ?? 30,
     observability: {

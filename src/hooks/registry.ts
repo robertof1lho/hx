@@ -15,6 +15,12 @@ export interface ToolCallDecision {
   reason?: string;
   /** Q19: o gate lançou e a tool foi negada por falha fechada. */
   failedClosed?: boolean;
+  /**
+   * Q55: com `allow: false`, a negação é "ação destrutiva": no modo strict vira BLOCKED
+   * com `reason`; no modo auto, só um agente com autoridade (ou autorizado pelo gerente)
+   * passa — a política do auto decide.
+   */
+  ask?: boolean;
 }
 
 export const HOOK_FAILED_CLOSED = "hook_failed_closed";
@@ -106,13 +112,20 @@ export class HookRegistry {
     for (const fn of this.filters.get(event) ?? []) fn(payload, ctx);
   }
 
+  /**
+   * O primeiro `allow: false` decide. Com `collectAsk` (modo auto, Q55), um `ask` é
+   * lembrado (o primeiro motivo) e os portões seguintes ainda rodam: uma negação dura
+   * posterior vence, e o resultado `ask` traz os argumentos já reescritos.
+   */
   checkToolCall(
     name: string,
     args: Record<string, unknown>,
     rawCtx: HookCtx = {},
+    opts: { collectAsk?: boolean } = {},
   ): ToolCallDecision {
     const ctx = this.withTrace(rawCtx);
     let current = args;
+    let asked: ToolCallDecision | null = null;
     for (const { fn, failOpen } of this.gates) {
       let out: ToolCallDecision | null | undefined;
       try {
@@ -126,12 +139,17 @@ export class HookRegistry {
         return { allow: false, failedClosed: true, reason: `${HOOK_FAILED_CLOSED}: ${error}` };
       }
       if (out === null || out === undefined) continue;
-      if (!out.allow) return out;
+      if (!out.allow) {
+        if (!(opts.collectAsk === true && out.ask === true)) return out;
+        asked ??= out;
+        continue;
+      }
       // `!= null` (frouxo): um hook devolvendo `{ allow: true }` (sem `arguments`)
       // não deve zerar a reescrita de um gate anterior nem passar `undefined`
       // adiante — bate com o guard de runFilter.
       if (out.arguments != null) current = out.arguments;
     }
+    if (asked !== null) return { ...asked, arguments: current };
     return { allow: true, arguments: current, reason: "" };
   }
 }

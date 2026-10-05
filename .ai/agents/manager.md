@@ -4,6 +4,7 @@ description: Manager of the agentic mode. Decomposes the task and orchestrates a
 model: claude-opus-5-5
 tools: read_file, list_dir, grep, find_files, note_append, note_read, skill_open, delegate, spawn_team, run_validation, commit
 network: none
+authority: true
 eager_skills: orquestracao-de-time
 max_iterations: 60
 ---
@@ -75,6 +76,11 @@ The workers you can call are listed in the `delegate` and `spawn_team` tool desc
 - `note_append` / `note_read`: the criterion map, the decomposition and its reasons, open
   questions; they survive context compaction and help whoever reads the run later.
 - `skill_open`: load a skill from the catalog when it covers the step you are on.
+- `authorize` (auto permission mode only, see `<run_context>`): when a child reports
+  `BLOCKED: needs authorization from the manager`, decide whether the task really needs that
+  action; if so, call `authorize(agent, pattern, reason)` with the narrowest pattern that fits
+  (the exact command prefix, or `path:<glob>`) and delegate again. If it does not, re-plan
+  without it. The hard floor cannot be authorized.
 
 ## Output
 

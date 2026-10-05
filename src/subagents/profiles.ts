@@ -55,6 +55,12 @@ export interface AgentProfile {
   eagerSkills: string[]; // contraste com catálogo lazy
   /** SPEC-0013 Q17.3: só encerra chamando `complete_task{summary}`. */
   requireCompletion?: boolean;
+  /**
+   * SPEC-0013 Q55: `authority: true` no frontmatter — no modo auto, roda o destrutivo sem
+   * autorização e recebe a ferramenta `authorize` para liberar os outros agentes. O piso
+   * continua valendo. Hoje só o `manager`.
+   */
+  authority?: boolean;
   /** SPEC-0013 Q16: limiares do detector de repetição (default em repetition.ts). */
   repetition?: { warnAfter: number; stopAfter: number };
   /** SPEC-0013 Q34: JSON Schema da saída; o filho entrega JSON validado via `complete_task`. */
@@ -113,6 +119,7 @@ function fromFile(path: string): AgentProfile {
     runtime: meta.runtime ?? "model",
     eagerSkills: splitList(meta.eager_skills),
     requireCompletion: meta.require_completion === "true",
+    authority: meta.authority === "true",
     network,
     ...(outputSchema ? { outputSchema } : {}),
     ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined

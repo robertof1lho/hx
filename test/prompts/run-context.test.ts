@@ -3,6 +3,7 @@ import type { OperationsConfig } from "../../src/operations/factory.ts";
 import {
   type RunContext,
   SPEC_GATES,
+  autoPermissionsText,
   buildRunContext,
   childPosition,
   configGates,
@@ -174,4 +175,17 @@ test("posição de filho: delegate e team com worktree citam o pai", () => {
 
 test("taskBlock envolve a tarefa intacta", () => {
   expect(taskBlock("  faça X\n")).toBe("<task>\nfaça X\n</task>");
+});
+
+test("Q55: modo auto acrescenta a linha de permissões conforme a autoridade; strict não muda", () => {
+  const manager = buildRunContext(
+    ctx({ permissions: { mode: "auto", authority: true, agentic: true } }),
+  );
+  expect(manager).toContain(autoPermissionsText({ authority: true, agentic: true }));
+  expect(manager).toContain("authorize(agent, pattern, reason)");
+  const child = autoPermissionsText({ authority: false, agentic: true });
+  expect(child).toContain("BLOCKED: needs authorization from the manager");
+  expect(child).toContain("Hard floor");
+  expect(autoPermissionsText({ authority: false, agentic: false })).toContain("no manager");
+  expect(buildRunContext(ctx())).not.toContain("permissions:");
 });
