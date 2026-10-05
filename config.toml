@@ -15,13 +15,15 @@ claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 
 [budget]
 max_llm_calls = 80
-max_wall_seconds = 1800
+max_wall_seconds = 10800   # 3 h no total; parado 1 h sem atividade (max_idle_seconds)
+max_idle_seconds = 3600
 max_correction_loops = 2
 
 [budget_agentic]
 # Modo agêntico (hx run --agentic; manager no Opus 5.5): teto de custo e tempo por run.
 max_usd = 5.0
-max_wall_seconds = 3600
+max_wall_seconds = 10800
+max_idle_seconds = 3600
 max_subagent_depth = 3
 warn_usd = 2.0
 
