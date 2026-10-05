@@ -21,6 +21,21 @@ test("call: ferramenta desconhecida vira ERRO, nao throw", async () => {
   expect(await r.call("nada", {})).toMatch(/^ERROR: unknown tool 'nada'/);
 });
 
+// SPEC-0013 Q54.4: o CLIProxy troca nomes de ferramenta por aliases (`meadow_read_file`,
+// `mcp__economy_require`) para o OAuth do Claude e às vezes devolve o alias sem desfazer.
+test("Q54.4: nome desconhecido com cara de alias do proxy aponta o nome real", async () => {
+  const r = new ToolRegistry();
+  r.add({ ...echo, name: "read_file" });
+  r.add({ ...echo, name: "list_dir" });
+  const prefixed = await r.call("meadow_read_file", {});
+  expect(prefixed).toMatch(/^ERROR: unknown tool 'meadow_read_file'/);
+  expect(prefixed).toContain("`read_file`");
+  expect(prefixed).toMatch(/proxy/i);
+  const mcp = await r.call("mcp__economy_require", {});
+  expect(mcp).toMatch(/proxy/i);
+  expect(await r.call("nada", {})).not.toMatch(/proxy/i);
+});
+
 test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () => {
   const r = new ToolRegistry();
   let chamou = false;

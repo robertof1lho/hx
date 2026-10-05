@@ -100,6 +100,22 @@ export class ToolRegistry {
     return new ToolRegistry([...this.tools.values()].filter((t) => !names.includes(t.name)));
   }
 
+  /**
+   * SPEC-0013 Q54.4: o CLIProxy reescreve nomes de ferramenta em aliases (`meadow_read_file`,
+   * `mcp__economy_require__…`) para o OAuth do Claude e às vezes não os desfaz na resposta.
+   * Não executa pelo alias (seria adivinhar); diz ao modelo qual nome usar.
+   */
+  #aliasHint(name: string): string {
+    const real = this.names().find((n) => name.endsWith(`_${n}`));
+    if (real) {
+      return ` This name looks like a proxy-rewritten alias of \`${real}\`; call the tool by its exact name \`${real}\`.`;
+    }
+    if (name.startsWith("mcp__")) {
+      return " This name looks like a proxy-rewritten alias; call one of the tools above by its exact name.";
+    }
+    return "";
+  }
+
   names(): string[] {
     return [...this.tools.keys()].sort();
   }
@@ -120,7 +136,7 @@ export class ToolRegistry {
   ): Promise<string> {
     const tool = this.tools.get(name);
     if (!tool) {
-      return `ERROR: unknown tool '${name}'. Available: ${JSON.stringify(this.names())}`;
+      return `ERROR: unknown tool '${name}'. Available: ${JSON.stringify(this.names())}${this.#aliasHint(name)}`;
     }
     let parsed: Record<string, unknown>;
     try {

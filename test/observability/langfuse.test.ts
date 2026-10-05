@@ -109,6 +109,35 @@ test("subscriber mapeia os campos rec.* nos payloads de trace/generation/update"
   expect(updateArgs[0]?.metadata).toEqual({ usd: 0.001 });
 });
 
+test("Q54.3: generation leva duração, modelo pedido e cache no metadata; usage intacto", () => {
+  const { client, genArgs } = fakeClient();
+  const sub = new LangfuseExporter(client).subscriber;
+  sub({ kind: "run_start", runId: "r1", task: "faça X" });
+  sub({
+    kind: "llm_call",
+    runId: "r1",
+    agent: "main",
+    iteration: 1,
+    model: "servido",
+    requestedModel: "pedido",
+    durationMs: 1500,
+    inTokens: 100,
+    outTokens: 20,
+    cachedTokens: 80,
+    cacheCreationTokens: 10,
+    usd: 0.001,
+  });
+  expect(genArgs[0]?.model).toBe("servido");
+  expect(genArgs[0]?.usageDetails).toEqual({ input: 100, output: 20 });
+  expect(genArgs[0]?.metadata).toEqual({
+    usdEstimado: 0.001,
+    requestedModel: "pedido",
+    durationMs: 1500,
+    cachedTokens: 80,
+    cacheCreationTokens: 10,
+  });
+});
+
 test("llm_call sem run_start correspondente é ignorado (não lança)", () => {
   const { client, calls } = fakeClient();
   const sub = new LangfuseExporter(client).subscriber;
