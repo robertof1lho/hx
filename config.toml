@@ -18,6 +18,13 @@ max_llm_calls = 80
 max_wall_seconds = 1800
 max_correction_loops = 2
 
+[budget_agentic]
+# Modo agêntico (hx run --agentic; manager no Opus 5.5): teto de custo e tempo por run.
+max_usd = 5.0
+max_wall_seconds = 3600
+max_subagent_depth = 3
+warn_usd = 2.0
+
 [context]
 # Tarefas que criam um módulo do zero (ex.: a TUI em Go) precisam ler mais antes de escrever:
 # o padrão (aviso em 12, parada em 20 leituras sem escrita) cortou a F3d-1 antes da 1ª escrita.
