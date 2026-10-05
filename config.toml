@@ -31,3 +31,5 @@ cmd = "bun run typecheck"
 
 [observability]
 enabled = true
+# Prompts e respostas (redigidos) no Langfuse local: dados do próprio operador.
+log_payloads = true

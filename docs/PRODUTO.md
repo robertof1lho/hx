@@ -19,14 +19,15 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 
 Eventos relevantes de `events.jsonl`: `run_start` (`task`), `phase_done` (`phase`, `ok`),
 `llm_call` (`model`, `inTokens`, `outTokens`, `usd`), `tool_call` (`tool`, `result` começando
-com `ERRO`/`BLOQUEADO`), `validation` (`passed`), `review` (`approved`), `run_interrupted`,
+com `ERROR:`/`BLOCKED:`; runs antigos usam `ERRO`/`BLOQUEADO`), `validation` (`passed`), `review` (`approved`), `run_interrupted`,
 `run_end` (`outcome`, `spend` com `usdEquivalent`, `tokens`, `cacheHitRate`, `elapsedS`).
 Um run sem `run_end` está em andamento ou foi morto.
 
 ## Arquitetura
 
-- **Bun puro, sem dependência de runtime.** `Bun.serve` serve a API e a interface; a
-  interface é HTML/CSS/JS sem build em `public/`.
+- **Bun puro.** `Bun.serve` serve a API e a interface web; a interface web é HTML/CSS/JS sem
+  build em `public/`. Única exceção de dependência de runtime: `ink` + `react` para a TUI
+  (`src/tui/`), a mesma exceção que o hx abre para a TUI dele.
 - `src/sources/` — leitores puros de arquivos (recebem caminhos; nada de caminho fixo).
 - `src/health/` — sondas com `fetch` e leitor de `/proc` **injetáveis** (testáveis sem rede).
 - `src/server.ts` — rotas `GET /api/...` e arquivos estáticos; porta padrão `4317`.
@@ -48,7 +49,8 @@ Um run sem `run_end` está em andamento ou foi morto.
 |---|---|
 | F1 | Leitor de runs: `RunSummary` a partir de `events.jsonl`/`report.json` + `bun src/cli.ts runs <raiz>` |
 | F2 | API: `GET /api/runs`, `GET /api/runs/:id` (linha do tempo de eventos) |
-| F3 | Interface: lista de runs e detalhe com linha do tempo |
+| F3 | Interface web: lista de runs e detalhe com linha do tempo |
+| F3b | TUI em Ink: projetos → runs → linha do tempo no terminal (também por `ssh`/`tmux` num servidor) |
 | F4 | Evals: tentativas, taxa de aprovação por caso, `oracleFailures`, comparação entre baselines |
-| F5 | Saúde do ambiente: sondas do CLIProxy, Langfuse, ai-memory e sistema; `GET /api/health`; cartão na interface |
+| F5 | Saúde do ambiente: sondas do CLIProxy, Langfuse, ai-memory e sistema; VMs da Oracle (`planner`, `oficina`) pela Tailscale com SSH somente leitura (carga, memória, disco, serviços) e alerta de risco de recuperação por ociosidade do Always Free (CPU, rede e memória < 20% no p95 por 7 dias); `GET /api/health`; cartão na web e na TUI |
 | F6 | Agregados e alertas: custo por dia, falhas mais comuns, run sem `run_end` há mais de 30 min |
