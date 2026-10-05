@@ -42,6 +42,7 @@ falhas do upstream. Esta tarefa entrega a coleta e a API; o painel é a F5b.
   de janelas, redação), `test/proxy.test.ts`.
 - Altere: `src/config.ts` (`[[proxies]]`), `src/server.ts` (rotas), `src/vms/` só para incluir
   no script da VM o trecho do journal do `cliproxy` desde a última coleta, `observatorio.toml`.
+- Altere também `src/vms/redact.ts`/`src/vms/parse.ts` e `test/vms.test.ts` só para o critério 9.
 - Permanece: `tui/**`, `public/**`, `test/fixtures/**` (exceto os arquivos novos de `proxy/`).
 
 ## Contrato
@@ -89,10 +90,11 @@ falhas do upstream. Esta tarefa entrega a coleta e a API; o painel é a F5b.
 | 6 | Primeiro `401` da gerência → `chave recusada` e nenhuma chamada seguinte | teste com `fetch` que devolve 401 |
 | 7 | Estados `ok`/`degradado`/`fora`/`chave recusada`/`sem chave` com motivo | teste do coletor |
 | 8 | Rotas `/api/proxies*` com cache de 10 s; proxy desconhecido → 404 | teste do servidor |
-| 9 | Portões verdes | `bun test`, `bun run typecheck`, `bun run tui:vet`, `bun run tui:test` |
+| 9 | Defeito da F5a visto ao vivo: a redação de e-mail transforma nomes de unidade systemd (`user@1000.service`, `getty@tty1.service`) em `<email>` na lista `runningUnits`. A redação vale só para logs e rótulos (contrato da F5a); unidades com `@` aparecem com o nome real | teste em `test/vms.test.ts` com `user@1000.service` e um e-mail de verdade num log |
+| 10 | Portões verdes | `bun test`, `bun run typecheck`, `bun run tui:vet`, `bun run tui:test` |
 
 ## Pronto quando
-Os 9 critérios verificados com teste e os portões verdes. Nenhum teste chama o proxy real.
+Os 10 critérios verificados com teste e os portões verdes. Nenhum teste chama o proxy real.
 
 ## Relatório
 Tabela critério → estado → evidência (arquivo:linha); arquivos criados/alterados; suposições;
