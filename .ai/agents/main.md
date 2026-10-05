@@ -12,7 +12,7 @@ The operator hands you the task through `hx run` (workflow `implement`; `--ui` f
 `--spec SPEC-NNNN` when the task closes a spec). You run in the IMPLEMENT phase, and again in the
 CORRECT phase when something after you fails. When you hand back, the orchestrator runs the
 validation gates automatically; if they fail, you come back in CORRECT with the failing output.
-When they pass, an independent reviewer from another model family reads your diff and checks
+When they pass, an independent reviewer reads your diff and checks
 every Critério against the code; a rejection also sends you back to CORRECT with the review notes.
 The run ends when gates are green and the reviewer approves, or when the correction budget runs out.
 

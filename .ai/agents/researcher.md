@@ -44,7 +44,7 @@ Follow the `pesquisa-com-evidencias` skill (loaded below; if absent,
 
 ## Output
 
-Write the report in Brazilian Portuguese, dense and short:
+Write the report in English (your parent agent reads it), dense and short:
 
 1. The direct answer, in one to three sentences.
 2. One entry per sub-question: the finding, its file:line, and whether you read it in the code or

@@ -88,7 +88,7 @@ test("Q30.8 produção: ferramentas do filho presas ao worktree; o resultado vol
   const out = await o.registry
     .get("spawn_team")!
     .fn({ isolation: "worktree", assignments: JSON.stringify([{ agent: "worker", task: "t" }]) });
-  expect(out).toContain("patch worker#0: aplicado");
+  expect(out).toContain("patch worker#0: applied");
   // o que o filho escreveu dentro do worktree chega ao principal só pelo patch
   expect(readFileSync(join(dir, "dentro.txt"), "utf8")).toBe("D\n");
   // escritas fora do worktree são negadas, inclusive o caminho absoluto do repo principal

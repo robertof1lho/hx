@@ -12,6 +12,9 @@ injected blocks, the compaction summary request). Read it before writing or edit
   to the operator, and wiki pages under `docs/` (ADR-0019) are written in pt-BR. Code, identifiers
   and code comments follow the surrounding code. Each profile states this once, in its output
   section.
+- **Agent-to-agent text is English.** What one agent writes for another (a `delegate` or
+  `spawn_team` task, a researcher's or reader's answer to its parent) is model-facing: English,
+  with the TAREFA headings kept in Portuguese so every task has one shape.
 - **Tasks arrive in Portuguese.** Operators write tasks in the `docs/templates/TAREFA.md` format
   with Portuguese headings: `Objetivo` (goal), `Contexto` (context), `Escopo` (scope: `Altere` =
   may change, `Leia` = may read, `Permanece` = must stay as is), `Critérios`
@@ -48,7 +51,8 @@ These strings are read by code; prompts and code must agree on them exactly.
 |---|---|---|
 | `APPROVED` / `REJECTED` | reviewer, first line → `reviewPhase` | first line is exactly one of them; the parser also accepts the legacy `APROVADO` / `REPROVADO` |
 | `ERROR:` / `BLOCKED:` | tool results → agent and `src/eval/agent.ts` | prefix of a failed / policy-denied tool result; the eval counters also accept the legacy `ERRO` / `BLOQUEADO` |
-| block tags | code → agent | English, snake_case: `<run_context>`, `<available_skills>`, `<validation_gates>`, `<budget>`, `<task>`, `<handoff>` |
+| block tags | code → agent | English, snake_case: `<run_context>`, `<available_skills>`, `<validation_gates>`, `<budget>`, `<task>`, `<handoff>`, `<wiki>` |
+| `applied` / `no changes` / `CONFLICT:` | worktree patch result of a `spawn_team` child → manager | one per child line, as the tool returns it |
 
 ## Agent profile shape
 
