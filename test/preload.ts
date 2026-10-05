@@ -28,6 +28,9 @@ process.env.TMPDIR = base;
 // Piso de perfis/skills do checkout (src/config.ts `vanillaFloor`): desligado nos testes —
 // cada teste monta os perfis que usa; sem isto os do hx entrariam em todo projeto temporário.
 process.env.HX_VANILLA_DIR ??= "";
+// SPEC-0013 Q48: a suíte sobe vários `hx run`/`hx check` em paralelo (e roda enquanto o operador
+// tem um run aberto); a trava de um run por máquina fica para os testes que a exercitam.
+process.env.HX_ALLOW_PARALLEL ??= "1";
 
 // Bun.spawn/spawnSync herdam o env *original* do processo, não as mudanças em
 // process.env; sem env explícito, injeta o process.env atual (com TMPDIR novo).

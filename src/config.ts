@@ -6,6 +6,7 @@ import { basename, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
+import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
 import type { GateSpec } from "./validation/gates.ts";
 
@@ -158,6 +159,8 @@ export interface Config {
   };
   budgetAgentic: Budget;
   compaction: CompactionConfig;
+  /** SPEC-0013 Q48: tetos de memória/CPU e admissão dos comandos pesados. */
+  resources: ResourcesConfig;
 }
 
 interface RawConfig {
@@ -217,6 +220,7 @@ interface RawConfig {
     max_workflow_calls?: number;
   };
   budget_agentic?: Record<string, unknown>;
+  resources?: Record<string, unknown>;
   context?: {
     enabled?: boolean;
     threshold_tokens?: number;
@@ -468,5 +472,6 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     },
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
+    resources: resourcesFromToml(raw.resources ?? {}),
   };
 }

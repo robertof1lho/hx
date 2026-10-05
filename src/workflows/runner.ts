@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { BudgetExceeded, type Spend } from "../kernel/budget.ts";
 import { LLMError } from "../kernel/llm.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
+import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
 import { diffBlock } from "../orchestrator/handoff.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { type GateResult, ValidationReport } from "../validation/gates.ts";
@@ -96,6 +97,11 @@ export interface RunWorkflowOptions {
   onFinish?: (summary: WorkflowSummary) => void;
   /** SPEC-0013 Q08: checagem barata do provedor antes da 1ª fase. */
   preflight?: () => Promise<PreflightResult>;
+  /**
+   * SPEC-0013 Q48: admissão por memória/load antes do preflight e do 1º LLM; OOM do cgroup do
+   * run, visto a cada fase, encerra em `halted_resources` (classe `env`).
+   */
+  resources?: ResourceGuard;
   /** SPEC-0013 Q24: run de origem quando este é uma retomada (`hx resume`). */
   resumedFrom?: string;
   /** SPEC-0013 Q24: handoff injetado no `extraContext` da 1ª chamada de agente. */
@@ -194,6 +200,7 @@ export async function runWorkflow(
       ...(reviewStatus ? { review: { status: reviewStatus } } : {}),
       ...(options.resumedFrom ? { resumedFrom: options.resumedFrom } : {}),
       ...(options.warnings?.length ? { warnings: [...options.warnings] } : {}),
+      ...(options.resources ? { resources: { ...options.resources.report } } : {}),
     };
     untrackHead();
     writeFileSync(join(ctx.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
@@ -239,6 +246,18 @@ export async function runWorkflow(
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
   // Trilha R8: estado gravado já no início — um run morto na 1ª fase é retomável dela.
   checkpoint();
+  const resources = options.resources;
+  if (resources && !admitRun(resources, (kind, fields) => ctx.log.emit(kind, fields))) {
+    checkpoint();
+    return finish("halted_resources", "env");
+  }
+  // Q48.4: um filho morto pelo OOM do cgroup não é falha do agente nem exceção genérica.
+  const oomHalt = (): RunWorkflowSummary | null => {
+    if (!resources?.oomKilled()) return null;
+    ctx.log.emit("resources_oom", { phase: ctx.state.phase, ...resources.report });
+    ctx.state.history.push({ phase: ctx.state.phase, ok: false, reason: "halted_resources" });
+    return finish("halted_resources", "env");
+  };
   if (options.preflight) {
     const check = await options.preflight();
     if (!check.ok) {
@@ -265,6 +284,8 @@ export async function runWorkflow(
         throw new Error(`fase '${ctx.state.phase}' não encontrada no workflow '${workflow.name}'`);
       const result = await phase.run(ctx);
       if (options.signal?.aborted) return interrupted();
+      const oom = oomHalt();
+      if (oom) return oom;
       ctx.state.history.push({
         phase: ctx.state.phase,
         ok: result.ok,
@@ -298,6 +319,8 @@ export async function runWorkflow(
         ctx.log.emit("llm_error", { message: error.message });
         return finish("halted_llm_error", llmFailureClass(error.status));
       }
+      const oom = oomHalt();
+      if (oom) return oom;
       // SPEC-0013 Q08.4: exceção não tratada (gate, hook, tool) deixa report.json
       // com a classe de falha antes de propagar.
       ctx.log.emit("workflow_exception", { message: String(error) });
@@ -327,6 +350,7 @@ const RESUMABLE = new Set([
   "halted_llm_error",
   "failed_exception",
   "halted_budget",
+  "halted_resources",
 ]);
 
 /** Estado salvo de um run interrompido: o `state.json` e o spend acumulado. */
