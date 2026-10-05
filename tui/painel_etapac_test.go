@@ -180,7 +180,7 @@ func TestPainelSessoesTotalSparklinesELinhas(t *testing.T) {
 	rows, _, _ := m.sessView(170)
 	v := m.View() + "\n" + strings.Join(rows, "\n")
 	for _, s := range []string{
-		"3 ativas · ", " tok/min · US$ 67.42 · CPU 121% · mem 420M/15G",
+		"3 ativas · ", " tok/min · US$ 0.75 + assinatura ≈US$ 66.67 · CPU 121% · mem 420M/15G",
 		"ativas", "tok/min", "CPU", "mem",
 		"hx", "cc", "obs · Painel btop", "llm19", "assinatura", "$0.75", "14m", "13m",
 		"saída/m", "cache/m", "3.0k/300/0",

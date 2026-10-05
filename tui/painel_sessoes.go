@@ -147,7 +147,44 @@ func (m model) sessSummary() string {
 			mem += "/" + fmtMb(tot)
 		}
 	}
-	return fmt.Sprintf("%d ativas · %s tok/min · US$ %.2f · CPU %s · mem %s", t.Ativas, compactN(saida), t.Usd, cpu, mem)
+	return fmt.Sprintf("%d ativas · %s tok/min · %s · CPU %s · mem %s", t.Ativas, compactN(saida), custoTotal(p.sessions.Sessoes, t.Usd), cpu, mem)
+}
+
+// custoTotal separa o gasto real (runs do hx, pagos por chamada) do equivalente em API das sessões
+// do Claude Code, que rodam na assinatura: somar os dois como "US$" fazia US$ 1451 aparecer como
+// gasto (visto em 2026-10-05). Sem tipo por sessão, cai no total da API.
+func custoTotal(sessoes []Sessao, total float64) string {
+	var real, eq float64
+	var temHx, temCc bool
+	for _, s := range sessoes {
+		switch s.Tipo {
+		case "hx":
+			real += s.Usd
+			temHx = true
+		case "claude":
+			temCc = true
+			if s.UsdEquivalente != nil {
+				eq += *s.UsdEquivalente
+			}
+		}
+	}
+	switch {
+	case temHx && temCc:
+		return fmt.Sprintf("US$ %.2f + assinatura ≈%s", real, usdCurto(eq))
+	case temCc:
+		return fmt.Sprintf("assinatura ≈%s", usdCurto(eq))
+	case temHx:
+		return fmt.Sprintf("US$ %.2f", real)
+	default:
+		return fmt.Sprintf("US$ %.2f", total)
+	}
+}
+
+func usdCurto(v float64) string {
+	if v >= 100 {
+		return fmt.Sprintf("US$ %.0f", v)
+	}
+	return fmt.Sprintf("US$ %.2f", v)
 }
 
 // setSparkLines: sparklines do conjunto (ativas, tokens/min de saída, CPU, memória), empacotadas
