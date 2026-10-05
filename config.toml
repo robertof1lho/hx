@@ -70,3 +70,8 @@ log_payloads = true
 allow_parallel = true
 max_memory_mb = 4096
 cpu_quota_pct = 400
+
+[permissions]
+# Modo auto (hx Q55/ADR-0024): o gerente e quem ele autoriza rodam o necessário; a barreira é o
+# ai-jail mais o piso que ninguém libera (fora da raiz, segredos, sudo, push --force/main).
+mode = "auto"
