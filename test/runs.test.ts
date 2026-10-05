@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { listRuns, readRun } from "../src/sources/runs.ts";
 
 const fixturesRoot = join(import.meta.dir, "fixtures", "runs");
@@ -199,6 +199,69 @@ describe("listRuns com dados reais do hx", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("listRuns varre worktrees git", () => {
+  function mkRun(root: string, id: string, ts: number): void {
+    const dir = join(root, ".ai", "runs", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "events.jsonl"), `${JSON.stringify({ kind: "run_start", ts, task: id })}\n`);
+  }
+
+  test("runs dos worktrees entram com worktree (basename) e branch; detached => null", () => {
+    const base = mkdtempSync(join(tmpdir(), "obs-wt-"));
+    try {
+      const main = join(base, "observatorio");
+      const f5a = join(base, "observatorio-f5a");
+      const det = join(base, "observatorio-det");
+      mkRun(main, "20261004T100000-aaaaaa", 1791108000);
+      mkRun(f5a, "20261004T120000-bbbbbb", 1791115200);
+      mkRun(det, "20261004T110000-cccccc", 1791111600);
+      const porcelain =
+        `worktree ${main}\nHEAD 1111\nbranch refs/heads/main\n\n` +
+        `worktree ${f5a}\nHEAD 2222\nbranch refs/heads/feat/f5a\n\n` +
+        `worktree ${det}\nHEAD 3333\ndetached\n`;
+      const calls: string[][] = [];
+      const git = (cmd: string[]): string | null => {
+        calls.push(cmd);
+        return porcelain;
+      };
+      const runs = listRuns(main, git);
+      expect(calls[0]).toEqual(["git", "-C", main, "worktree", "list", "--porcelain"]);
+      expect(runs.map((r) => [r.runId, r.worktree, r.branch])).toEqual([
+        ["20261004T120000-bbbbbb", "observatorio-f5a", "feat/f5a"],
+        ["20261004T110000-cccccc", "observatorio-det", null],
+        ["20261004T100000-aaaaaa", "observatorio", "main"],
+      ]);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("falha do git (null ou exceção) => só a raiz, com worktree = basename da raiz", () => {
+    const base = mkdtempSync(join(tmpdir(), "obs-wt-"));
+    try {
+      const main = join(base, "observatorio");
+      mkRun(main, "20261004T100000-aaaaaa", 1791108000);
+      mkRun(join(base, "outro"), "20261004T120000-bbbbbb", 1791115200);
+      for (const git of [
+        () => null,
+        () => {
+          throw new Error("sem git");
+        },
+      ]) {
+        const runs = listRuns(main, git);
+        expect(runs.map((r) => [r.runId, r.worktree, r.branch])).toEqual([["20261004T100000-aaaaaa", "observatorio", null]]);
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  test("chamada sem git injetado continua válida (pasta sem .git = só a raiz)", () => {
+    const summaries = listRuns(fixturesRoot);
+    expect(summaries.every((s) => s.worktree === basename(fixturesRoot) && s.branch === null)).toBe(true);
   });
 });
 

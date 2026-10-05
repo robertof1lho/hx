@@ -1,9 +1,11 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { loadConfig, type Config } from "./config.ts";
+import { loadConfig, resolveSessions, type Config } from "./config.ts";
+import { createSessionHub } from "./sessions/hub.ts";
+import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
-import { listRuns, readRun, toIso } from "./sources/runs.ts";
+import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
 import { realSsh } from "./vms/collect.ts";
 import { createVmHub } from "./vms/hub.ts";
@@ -85,6 +87,8 @@ function serveStatic(rawPath: string, publicDir: string): Response {
 }
 
 export interface ServerDeps {
+  /** Leitores injetáveis (fs/proc/cgroup, systemctl, git) da coleta de sessões e da varredura de worktrees. */
+  sessions?: SessionDeps;
   ssh?: SshRunner;
   now?: () => number;
 }
@@ -112,7 +116,10 @@ export function createServer(
   deps: ServerDeps = {},
 ): Handler {
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
-  const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, deps.now ?? Date.now);
+  const now = deps.now ?? Date.now;
+  const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
+  const git = deps.sessions?.git ?? realGit;
+  const sessionHub = createSessionHub(config.projects, resolveSessions(config), { ...deps.sessions, git }, now);
 
   function handle(req: Request): Response | Promise<Response> {
     if (req.method !== "GET") return fail(405, "método não permitido");
@@ -138,29 +145,36 @@ export function createServer(
       if (!hub.has(vmName)) return fail(404, `vm não encontrada: ${vmName}`);
       return sub === "series" ? deferredJson(() => hub.series(vmName)) : deferredJson(() => hub.detail(vmName));
     }
+    if (parts[0] === "api" && parts[1] === "sessions") {
+      const [, , sub, ...more] = parts;
+      if (more.length > 0 || (sub !== undefined && sub !== "series")) return fail(404, "rota não encontrada");
+      return sub === "series" ? deferredJson(() => sessionHub.series()) : deferredJson(() => sessionHub.current());
+    }
     const [api, projects, name, runsSeg, runId, eventsSeg, seqSeg, ...rest] = parts;
     if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");
     if (eventsSeg !== undefined && (eventsSeg !== "events" || seqSeg === undefined)) return fail(404, "rota não encontrada");
     if (seqSeg !== undefined && runsSeg !== "runs") return fail(404, "rota não encontrada");
 
     if (name === undefined) {
-      return json(config.projects.map((p) => ({ name: p.name, runs: listRuns(p.root).length })));
+      return json(config.projects.map((p) => ({ name: p.name, runs: listRuns(p.root, git).length })));
     }
     const root = roots.get(name);
     if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
     if (runsSeg === undefined) return fail(404, "rota não encontrada");
     if (runsSeg !== "runs") return fail(404, "rota não encontrada");
-    if (runId === undefined) return json(listRuns(root));
+    if (runId === undefined) return json(listRuns(root, git));
 
     if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
-    const runDir = join(root, ".ai", "runs", runId);
-    if (!isDir(runDir)) return fail(404, `run não encontrado: ${runId}`);
+    // O run pode estar na raiz ou em qualquer worktree do projeto.
+    const found = findRunDir(root, runId, git);
+    if (found === null || !isDir(found.runDir)) return fail(404, `run não encontrado: ${runId}`);
+    const runDir = found.runDir;
     if (seqSeg !== undefined) {
       if (!/^[0-9]+$/.test(seqSeg)) return fail(404, `evento não encontrado: ${seqSeg}`);
       const full = new URL(req.url).searchParams.get("full") === "1";
       return eventResponse(join(runDir, "events.jsonl"), Number(seqSeg), full);
     }
-    return json({ summary: readRun(runDir), timeline: readTimeline(runDir) });
+    return json({ summary: withWorktree(readRun(runDir), found.worktree, found.branch), timeline: readTimeline(runDir) });
   }
 
   return { fetch: handle };

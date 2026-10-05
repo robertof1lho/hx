@@ -1,7 +1,7 @@
 // Leitor puro da pasta de um run do hx (.ai/runs/<runId>/).
 // Nunca escreve; recebe caminhos por parâmetro (sem caminho fixo da máquina).
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
 export interface RunSummary {
   runId: string;
@@ -18,6 +18,10 @@ export interface RunSummary {
   lastEventAt: string | null;
   failureClass: string | null;
   warnings: string[];
+  /** Basename da pasta do worktree em que o run está (da raiz, para o worktree principal). */
+  worktree: string;
+  /** Branch do worktree (`refs/heads/x` → `x`); null se detached/desconhecida. */
+  branch: string | null;
 }
 
 interface RunSpend {
@@ -45,7 +49,7 @@ interface ReportJson {
 
 const TASK_MAX_LEN = 80;
 
-function deriveTask(raw: string): string {
+export function deriveTask(raw: string): string {
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (trimmed.length === 0) continue;
@@ -157,13 +161,78 @@ export function readRun(runDir: string): RunSummary {
     lastEventAt,
     failureClass,
     warnings,
+    // Padrão a partir do caminho `<raiz>/.ai/runs/<runId>`; `listRuns` sobrescreve com o worktree real.
+    worktree: basename(dirname(dirname(dirname(resolve(runDir))))),
+    branch: null,
   };
 }
 
-export function listRuns(projectRoot: string): RunSummary[] {
-  const runsDir = join(projectRoot, ".ai", "runs");
-  if (!existsSync(runsDir)) return [];
+export interface Worktree {
+  path: string;
+  branch: string | null;
+}
 
+/** Executa um comando e devolve o stdout; null em falha. Injetável nos testes. */
+export type GitRunner = (cmd: string[]) => string | null;
+
+export const realGit: GitRunner = (cmd) => {
+  // `git -C <dir> ...` só roda em pasta que é raiz de repositório/worktree (tem `.git`); senão, "falha".
+  const dir = cmd[0] === "git" && cmd[1] === "-C" ? cmd[2] : undefined;
+  if (dir !== undefined && !existsSync(join(dir, ".git"))) return null;
+  try {
+    const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "ignore" });
+    return r.exitCode === 0 ? r.stdout.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
+// Saída de `git worktree list --porcelain`: blocos separados por linha vazia
+// (`worktree <caminho>`, `HEAD ...`, `branch refs/heads/x` | `detached` | `bare`).
+export function parseWorktrees(out: string): Worktree[] {
+  const list: Worktree[] = [];
+  for (const block of out.split(/\n\s*\n/)) {
+    let path: string | null = null;
+    let branch: string | null = null;
+    for (const line of block.split("\n")) {
+      if (line.startsWith("worktree ")) path = line.slice("worktree ".length).trim();
+      else if (line.startsWith("branch ")) branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
+    }
+    if (path !== null && path !== "") list.push({ path, branch });
+  }
+  return list;
+}
+
+function samePath(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return resolve(a) === resolve(b);
+  }
+}
+
+/** Worktrees do projeto; o primeiro é sempre a raiz. Falha do git = só a raiz. */
+export function listWorktrees(projectRoot: string, git: GitRunner = realGit): Worktree[] {
+  let out: string | null = null;
+  try {
+    out = git(["git", "-C", projectRoot, "worktree", "list", "--porcelain"]);
+  } catch {
+    out = null;
+  }
+  const root: Worktree = { path: projectRoot, branch: null };
+  if (out === null) return [root];
+  const parsed = parseWorktrees(out);
+  const main = parsed[0];
+  // Raiz que é só uma subpasta de um repositório (não o topo de um worktree): não varre os do repositório.
+  if (main === undefined || !samePath(main.path, projectRoot)) return [root];
+  root.branch = main.branch;
+  const rest = parsed.slice(1).filter((w) => !samePath(w.path, projectRoot));
+  return [root, ...rest];
+}
+
+function runsOf(root: string, branch: string | null): RunSummary[] {
+  const runsDir = join(root, ".ai", "runs");
+  if (!existsSync(runsDir)) return [];
   const dirs = readdirSync(runsDir).filter((name) => {
     try {
       return statSync(join(runsDir, name)).isDirectory();
@@ -171,12 +240,47 @@ export function listRuns(projectRoot: string): RunSummary[] {
       return false;
     }
   });
+  return dirs.map((name) => ({ ...readRun(join(runsDir, name)), worktree: basename(resolve(root)), branch }));
+}
 
-  const summaries = dirs.map((name) => readRun(join(runsDir, name)));
+/** Pasta de run `<runId>` em algum worktree do projeto, com o worktree a que pertence. */
+export function findRunDir(
+  projectRoot: string,
+  runId: string,
+  git: GitRunner = realGit,
+): { runDir: string; worktree: string; branch: string | null } | null {
+  for (const wt of listWorktrees(projectRoot, git)) {
+    const runDir = join(wt.path, ".ai", "runs", runId);
+    try {
+      if (statSync(runDir).isDirectory()) return { runDir, worktree: basename(resolve(wt.path)), branch: wt.branch };
+    } catch {
+      // segue para o próximo worktree
+    }
+  }
+  return null;
+}
+
+// Inclui as `.ai/runs` de todos os worktrees git do projeto (`git` injetável; falha = só a raiz).
+export function listRuns(projectRoot: string, git: GitRunner = realGit): RunSummary[] {
+  const summaries: RunSummary[] = [];
+  const seen = new Set<string>();
+  for (const wt of listWorktrees(projectRoot, git)) {
+    for (const s of runsOf(wt.path, wt.branch)) {
+      const key = `${s.worktree}/${s.runId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      summaries.push(s);
+    }
+  }
   const sortKey = (s: RunSummary): string => s.startedAt ?? isoFromRunId(s.runId) ?? "";
   summaries.sort((a, b) => {
     const byStart = sortKey(b).localeCompare(sortKey(a));
     return byStart !== 0 ? byStart : b.runId.localeCompare(a.runId);
   });
   return summaries;
+}
+
+/** Aplica worktree/branch a um resumo lido diretamente de `readRun`. */
+export function withWorktree(summary: RunSummary, worktree: string, branch: string | null): RunSummary {
+  return { ...summary, worktree, branch };
 }
