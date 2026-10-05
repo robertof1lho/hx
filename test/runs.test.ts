@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { listRuns, readRun } from "../src/sources/runs.ts";
 
 const fixturesRoot = join(import.meta.dir, "fixtures", "runs");
@@ -285,5 +285,29 @@ describe("cli", () => {
     expect(lines[0]).toContain("run-broken-line");
     expect(lines[1]).toContain("run-running");
     expect(lines[2]).toContain("run-completed");
+  });
+});
+
+describe("readRun de run em andamento (sem run_end)", () => {
+  // Fixture real recortada de um run agêntico em curso: agentic_run_start + 2 llm_call, sem fim.
+  test("custo, tokens e duração saem da soma dos llm_call até agora (não 0)", () => {
+    const src = join(import.meta.dir, "fixtures", "runs-reais", "payload");
+    const dir = join(mkdtempSync(join(tmpdir(), "obs-andamento-")), "20261005T195827-4daede");
+    mkdirSync(dir, { recursive: true });
+    const linhas = readFileSync(join(src, "events.jsonl"), "utf8").trim().split("\n");
+    writeFileSync(join(dir, "events.jsonl"), `${linhas.join("\n")}\n`);
+    const eventos = linhas.map((l) => JSON.parse(l) as Record<string, number | string>);
+    const chamadas = eventos.filter((e) => e.kind === "llm_call");
+    const usd = chamadas.reduce((s, e) => s + Number(e.usd), 0);
+    const tokens = chamadas.reduce((s, e) => s + Number(e.inTokens) + Number(e.outTokens), 0);
+
+    const r = readRun(dir);
+    expect(r.outcome).toBe("running");
+    expect(chamadas.length).toBe(2);
+    expect(r.usdEquivalent).toBeCloseTo(usd, 6);
+    expect(r.usdEquivalent).toBeGreaterThan(0);
+    expect(r.tokens).toBe(tokens);
+    expect(r.elapsedS).toBeCloseTo(Number(eventos.at(-1)?.ts) - Number(eventos[0]?.ts), 3);
+    rmSync(dirname(dir), { recursive: true, force: true });
   });
 });

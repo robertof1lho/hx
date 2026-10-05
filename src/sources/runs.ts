@@ -119,6 +119,34 @@ function isoFromRunId(runId: string): string | null {
   return toIso(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
 }
 
+function num(v: unknown): number {
+  return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/** Gasto parcial de um run sem `spend`: soma dos `llm_call` (cache pelo `cachedTokens` do hx Q54). */
+function partialSpend(events: RunEvent[], startTs: number | string | undefined): RunSpend | undefined {
+  const calls = events.filter((e) => e.kind === "llm_call") as (RunEvent & Record<string, unknown>)[];
+  if (calls.length === 0) return undefined;
+  let usd = 0;
+  let input = 0;
+  let output = 0;
+  let cached = 0;
+  for (const c of calls) {
+    usd += num(c.usd);
+    input += num(c.inTokens);
+    output += num(c.outTokens);
+    cached += num(c.cachedTokens);
+  }
+  const start = typeof startTs === "number" ? startTs : num(events[0]?.ts);
+  const last = num(events[events.length - 1]?.ts);
+  return {
+    usdEquivalent: usd,
+    tokens: input + output,
+    cacheHitRate: input > 0 ? cached / input : 0,
+    elapsedS: start > 0 && last >= start ? last - start : 0,
+  };
+}
+
 export function readRun(runDir: string): RunSummary {
   const runId = basename(runDir);
   const warnings: string[] = [];
@@ -144,7 +172,9 @@ export function readRun(runDir: string): RunSummary {
     outcome = "empty";
     warnings.push("pasta de run vazia: sem events.jsonl e sem report.json");
   }
-  const spend = report?.spend ?? runEnd?.spend;
+  // Run em andamento ainda não tem `spend` (só sai no run_end/report): soma os llm_call até agora,
+  // senão a lista mostra US$ 0,00 e 0 tokens enquanto o run trabalha (visto no terminal real).
+  const spend = report?.spend ?? runEnd?.spend ?? partialSpend(events, runStart?.ts);
   const failureClass = report?.failureClass ?? runEnd?.failureClass ?? null;
 
   return {
