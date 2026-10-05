@@ -129,10 +129,16 @@ function step(s: State, action: Action, configPath: string): State {
   }
 }
 
+// Marcador da linha selecionada: "▸" (U+25B8) + espaço = 2 colunas, a largura do recuo das
+// outras linhas. Não usar "▶" (U+25B6): é de largura ambígua — o Ink (string-width) conta 2 e
+// o terminal desenha 1, então a linha selecionada desalinharia no terminal real.
+export const MARKER = "▸";
+const marker = (selected: boolean): string => (selected ? `${MARKER} ` : "  ");
+
 function Row({ selected, children }: { selected: boolean; children: React.ReactNode }) {
   return (
     <Box>
-      <Text color="cyan" bold={selected}>{selected ? "▶ " : "  "}</Text>
+      <Text color="cyan" bold={selected}>{marker(selected)}</Text>
       <Text bold={selected} inverse={selected} wrap="truncate">{children}</Text>
     </Box>
   );
@@ -166,7 +172,7 @@ function RunsList({ s, size, width }: { s: State; size: number; width: number })
         const selected = start + i === s.runIdx;
         return (
           <Box key={r.runId}>
-            <Text color="cyan" bold={selected}>{selected ? "▶ " : "  "}</Text>
+            <Text color="cyan" bold={selected}>{marker(selected)}</Text>
             <Text inverse={selected}>{fixed}</Text>
             <Text color={color} bold inverse={selected}>{label}</Text>
             <Text inverse={selected} wrap="truncate">{metrics + truncate(r.task, room)}</Text>
@@ -190,7 +196,7 @@ function TimelineList({ s, size, width }: { s: State; size: number; width: numbe
         const room = width - 2 - prefix.length - kind.length - 2;
         return (
           <Box key={`${e.seq}-${start + i}`}>
-            <Text color="cyan" bold={selected}>{selected ? "▶ " : "  "}</Text>
+            <Text color="cyan" bold={selected}>{marker(selected)}</Text>
             <Text color={alert ? "red" : undefined} bold={alert} inverse={selected} wrap="truncate">
               {`${prefix}${kind}  ${truncate(e.detail, room)}`}
             </Text>
