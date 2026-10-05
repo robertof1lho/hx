@@ -1,26 +1,19 @@
 {
   "name": "observatorio",
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "typescript": "5"
+  },
   "private": true,
-  "type": "module",
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "tui": "bun run tui:build && ./tui/observatorio-tui",
     "typecheck": "tsc --noEmit",
     "check": "bun test && tsc --noEmit && bun run tui:vet && bun run tui:test",
-    "tui:ink": "bun src/cli.ts tui",
     "tui:build": "scripts/go.sh build -o observatorio-tui .",
     "tui:test": "scripts/go.sh test ./...",
     "tui:vet": "scripts/go.sh vet ./... && test -z \"$(cd tui && $HOME/.local/share/mise/installs/go/latest/bin/gofmt -l $(ls *.go))\""
   },
-  "devDependencies": {
-    "@types/bun": "^1.4.2",
-    "@types/react": "18",
-    "ink-testing-library": "4",
-    "typescript": "5"
-  },
-  "dependencies": {
-    "ink": "5",
-    "react": "18"
-  }
+  "type": "module"
 }

@@ -20,9 +20,9 @@ async function main(argv: string[]): Promise<void> {
     return;
   }
   if (command === "tui") {
-    // Importação tardia: `runs` não carrega Ink/React.
-    const { runTui } = await import("./tui/index.tsx");
-    await runTui(arg);
+    // A TUI agora é o binário Go em tui/ (Bubble Tea); a versão em Ink saiu.
+    console.error("a TUI é o binário Go: rode `bun run tui` (compila tui/ e abre a TUI)");
+    process.exitCode = 2;
     return;
   }
   console.error("uso: bun src/cli.ts runs <raizDoProjeto> | bun src/cli.ts tui [observatorio.toml]");
