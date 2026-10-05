@@ -74,7 +74,10 @@ type painelState struct {
 
 func newPainelState() painelState {
 	return painelState{
-		visible:     [nBoxes]bool{true, true, true, true},
+		visible: [nBoxes]bool{true, true, true, true},
+		// Abre com o foco em ⁴sessões: ali ↑↓ selecionam e Enter abre o run. Com o foco em ¹vms,
+		// ↑↓ só rolam uma caixa que cabe inteira e as teclas pareciam mortas (visto no terminal real).
+		focus:       boxSessoes,
 		interval:    2 * time.Second,
 		vmDetail:    map[string]VmDetail{},
 		vmSeries:    map[string]VmSeries{},

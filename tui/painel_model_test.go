@@ -49,6 +49,8 @@ func painelModel(t *testing.T, w, h int) model {
 	now := time.Date(2026, 10, 5, 16, 50, 47, 0, time.UTC)
 	m := newPainelModel(NewClient(srv.URL), fixedClock(now))
 	m.width, m.height = w, h
+	// Os testes de navegação contam Tab a partir da ¹; o foco inicial real (⁴) tem teste próprio.
+	m.painel.focus = boxVms
 
 	apply := func(msg tea.Msg) {
 		tm, _ := m.Update(msg)
@@ -135,8 +137,8 @@ func TestPainelQuatroCaixasNumeradasEFoco(t *testing.T) {
 			t.Fatalf("faltou %q:\n%s", s, v)
 		}
 	}
-	if m.painel.focus != boxVms {
-		t.Fatalf("foco inicial deveria ser ¹")
+	if newPainelState().focus != boxSessoes {
+		t.Fatalf("foco inicial deveria ser ⁴sessões (onde ↑↓ selecionam)")
 	}
 	m2 := press(m, "tab")
 	if m2.painel.focus != boxProxy {
