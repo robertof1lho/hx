@@ -92,7 +92,7 @@ function readReport(runDir: string, warnings: string[]): ReportJson | null {
 
 // `ts` real do hx é número (segundos desde a época, com fração); fixtures antigas usam texto ISO.
 // Sempre devolve texto ISO 8601 (UTC) ou null.
-function toIso(ts: unknown): string | null {
+export function toIso(ts: unknown): string | null {
   let ms: number;
   if (typeof ts === "number") {
     ms = Math.round(ts * 1000);
