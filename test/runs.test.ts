@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listRuns, readRun } from "../src/sources/runs.ts";
 
@@ -55,7 +57,121 @@ describe("listRuns", () => {
   });
 });
 
+const reaisRoot = join(import.meta.dir, "fixtures", "runs-reais");
+const reaisDir = join(reaisRoot, ".ai", "runs");
+const runReal = "20261004T230900-ad4f55";
+const runVazio = "20260920T193145-87731a";
+
+interface ReportReal {
+  outcome: string;
+  phases: string[];
+  spend: { usdEquivalent: number; tokens: number; elapsedS: number; cacheHitRate: number };
+}
+
+describe("readRun com dados reais do hx", () => {
+  test("ts numérico (segundos com fração) vira texto ISO 8601 em startedAt/endedAt", () => {
+    const summary = readRun(join(reaisDir, runReal));
+    expect(summary.startedAt).toBe("2026-10-04T23:09:00.960Z");
+    expect(summary.endedAt).toBe("2026-10-04T23:11:58.250Z");
+  });
+
+  test("ts em texto ISO continua aceito e sai normalizado em ISO", () => {
+    const summary = readRun(join(runsDir, "run-completed"));
+    expect(typeof summary.startedAt).toBe("string");
+    expect(summary.startedAt).toBe(new Date(summary.startedAt as string).toISOString());
+  });
+
+  test("run real traz outcome, fases e gasto iguais aos do report.json", () => {
+    const report = JSON.parse(readFileSync(join(reaisDir, runReal, "report.json"), "utf8")) as ReportReal;
+    const summary = readRun(join(reaisDir, runReal));
+    expect(summary.outcome).toBe("completed");
+    expect(summary.outcome).toBe(report.outcome);
+    expect(summary.phases).toEqual(["IMPLEMENT", "VALIDATE", "REVIEW"]);
+    expect(summary.phases).toEqual(report.phases);
+    expect(summary.usdEquivalent).toBe(report.spend.usdEquivalent);
+    expect(summary.tokens).toBe(report.spend.tokens);
+    expect(summary.elapsedS).toBe(report.spend.elapsedS);
+    expect(summary.cacheHitRate).toBe(report.spend.cacheHitRate);
+    expect(summary.warnings).toEqual([]);
+  });
+
+  test("pasta de run vazia sai com outcome empty e um aviso, não running", () => {
+    const summary = readRun(join(reaisDir, runVazio));
+    expect(summary.outcome).toBe("empty");
+    expect(summary.warnings.length).toBe(1);
+    expect(summary.startedAt).toBeNull();
+    expect(summary.usdEquivalent).toBe(0);
+  });
+
+  test("report.json malformado gera aviso e o resumo cai para os eventos", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "obs-runs-"));
+    try {
+      const dir = join(tmp, "run-report-quebrado");
+      mkdirSync(dir);
+      const start = JSON.stringify({ kind: "run_start", ts: 1791155340.96, task: "Tarefa X" });
+      const end = JSON.stringify({
+        kind: "run_end",
+        ts: 1791155400,
+        outcome: "failed",
+        spend: { usdEquivalent: 0.25, tokens: 42, elapsedS: 59.04, cacheHitRate: 0.5 },
+      });
+      writeFileSync(join(dir, "events.jsonl"), `${start}\n${end}\n`);
+      writeFileSync(join(dir, "report.json"), '{"outcome": "completed", "spend": {');
+      const summary = readRun(dir);
+      expect(summary.warnings.length).toBe(1);
+      expect(summary.warnings[0]).toContain("report.json");
+      expect(summary.outcome).toBe("failed");
+      expect(summary.usdEquivalent).toBe(0.25);
+      expect(summary.tokens).toBe(42);
+      expect(summary.elapsedS).toBe(59.04);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("listRuns com dados reais do hx", () => {
+  test("ordena pelo início; sem run_start usa a data do runId", () => {
+    const summaries = listRuns(reaisRoot);
+    expect(summaries.map((s) => s.runId)).toEqual([runReal, runVazio]);
+  });
+
+  test("run sem run_start é ordenado pela data do runId, entre runs com run_start", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "obs-runs-"));
+    try {
+      const runs = join(tmp, ".ai", "runs");
+      // sem eventos: usa o runId (2026-10-04T23:10:00Z), entre os dois com run_start
+      mkdirSync(join(runs, "20261004T231000-aaaaaa"), { recursive: true });
+      for (const [id, ts] of [
+        ["20261004T230900-bbbbbb", 1791155340.96],
+        ["20261004T231100-cccccc", 1791155460],
+      ] as const) {
+        mkdirSync(join(runs, id), { recursive: true });
+        writeFileSync(join(runs, id, "events.jsonl"), `${JSON.stringify({ kind: "run_start", ts, task: "t" })}\n`);
+      }
+      expect(listRuns(tmp).map((s) => s.runId)).toEqual([
+        "20261004T231100-cccccc",
+        "20261004T231000-aaaaaa",
+        "20261004T230900-bbbbbb",
+      ]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("cli", () => {
+  test("bun src/cli.ts runs <raiz> com runs reais roda sem erro e imprime as duas linhas", () => {
+    const result = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "runs", reaisRoot]);
+    expect(result.exitCode).toBe(0);
+    const lines = result.stdout.toString().trim().split("\n").filter((l) => l.length > 0);
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toContain(runReal);
+    expect(lines[0]).toContain("completed");
+    expect(lines[1]).toContain(runVazio);
+    expect(lines[1]).toContain("empty");
+  });
+
   test("bun src/cli.ts runs <raiz> imprime uma linha por run", () => {
     const result = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "cli.ts"), "runs", fixturesRoot]);
     const stdout = result.stdout.toString();

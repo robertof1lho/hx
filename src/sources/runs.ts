@@ -27,7 +27,7 @@ interface RunSpend {
 
 interface RunEvent {
   kind?: string;
-  ts?: string;
+  ts?: number | string;
   task?: string;
   phase?: string;
   outcome?: string;
@@ -74,19 +74,50 @@ function readEvents(runDir: string, warnings: string[]): RunEvent[] {
   return events;
 }
 
-function readReport(runDir: string): ReportJson | null {
+function readReport(runDir: string, warnings: string[]): ReportJson | null {
   const path = join(runDir, "report.json");
   if (!existsSync(path)) return null;
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as ReportJson;
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      warnings.push("report.json: conteúdo não é um objeto, ignorado");
+      return null;
+    }
+    return parsed as ReportJson;
   } catch {
+    warnings.push("report.json: JSON inválido, ignorado");
     return null;
   }
+}
+
+// `ts` real do hx é número (segundos desde a época, com fração); fixtures antigas usam texto ISO.
+// Sempre devolve texto ISO 8601 (UTC) ou null.
+function toIso(ts: unknown): string | null {
+  let ms: number;
+  if (typeof ts === "number") {
+    ms = Math.round(ts * 1000);
+  } else if (typeof ts === "string") {
+    ms = Date.parse(ts);
+  } else {
+    return null;
+  }
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
+// runId começa com AAAAMMDDTHHMMSS (UTC); usado quando não há run_start.
+function isoFromRunId(runId: string): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(runId);
+  if (m === null) return null;
+  return toIso(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
 }
 
 export function readRun(runDir: string): RunSummary {
   const runId = basename(runDir);
   const warnings: string[] = [];
+  const hasEvents = existsSync(join(runDir, "events.jsonl"));
+  const hasReport = existsSync(join(runDir, "report.json"));
   const events = readEvents(runDir, warnings);
 
   const runStart = events.find((e) => e.kind === "run_start");
@@ -96,11 +127,15 @@ export function readRun(runDir: string): RunSummary {
     .map((e) => e.phase);
 
   const task = typeof runStart?.task === "string" ? deriveTask(runStart.task) : "";
-  const startedAt = runStart?.ts ?? null;
-  const endedAt = runEnd?.ts ?? null;
+  const startedAt = toIso(runStart?.ts);
+  const endedAt = toIso(runEnd?.ts);
 
-  const report = readReport(runDir);
-  const outcome = report?.outcome ?? runEnd?.outcome ?? "running";
+  const report = readReport(runDir, warnings);
+  let outcome = report?.outcome ?? runEnd?.outcome ?? "running";
+  if (!hasEvents && !hasReport) {
+    outcome = "empty";
+    warnings.push("pasta de run vazia: sem events.jsonl e sem report.json");
+  }
   const spend = report?.spend ?? runEnd?.spend;
   const failureClass = report?.failureClass ?? runEnd?.failureClass ?? null;
 
@@ -133,6 +168,10 @@ export function listRuns(projectRoot: string): RunSummary[] {
   });
 
   const summaries = dirs.map((name) => readRun(join(runsDir, name)));
-  summaries.sort((a, b) => (b.startedAt ?? "").localeCompare(a.startedAt ?? ""));
+  const sortKey = (s: RunSummary): string => s.startedAt ?? isoFromRunId(s.runId) ?? "";
+  summaries.sort((a, b) => {
+    const byStart = sortKey(b).localeCompare(sortKey(a));
+    return byStart !== 0 ? byStart : b.runId.localeCompare(a.runId);
+  });
   return summaries;
 }
