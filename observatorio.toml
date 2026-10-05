@@ -4,3 +4,19 @@ port = 4317
 [[projects]]
 name = "observatorio"
 root = "."
+
+# VMs da Oracle lidas por ssh (só leitura). `ssh` é o alias do ~/.ssh/config.
+[[vms]]
+name = "planner"
+ssh = "planner"
+
+[[vms.projects]]
+name = "os-study-planner"
+service = "os-study-planner"
+dir = "~/os-study-planner"
+health = "http://127.0.0.1:3001/"
+
+[[vms.projects]]
+name = "cliproxy"
+service = "cliproxy"
+dir = "~/cliproxy"

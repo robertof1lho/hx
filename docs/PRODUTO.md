@@ -16,6 +16,7 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 | Langfuse | `http://localhost:3000/api/public/health` | 200 = de pé |
 | ai-memory | `http://127.0.0.1:49374/healthz` | 200 = de pé |
 | Sistema | `/proc/loadavg`, `/proc/meminfo` | carga e memória disponível |
+| VMs da Oracle | `ssh <alias>` com script de leitura fixo (`[[vms]]` em `observatorio.toml`) | seções `### nome`: `/proc`, `systemctl show`, `ss`, `journalctl`, `docker ps`/`stats`; segredos redigidos |
 
 Eventos relevantes de `events.jsonl`: `run_start` (`task`), `phase_done` (`phase`, `ok`),
 `llm_call` (`model`, `inTokens`, `outTokens`, `usd`), `tool_call` (`tool`, `result` começando
