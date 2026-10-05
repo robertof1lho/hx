@@ -1,6 +1,6 @@
-// SPEC-0013 Q32/Q54: análise de comandos destrutivos, compartilhada pelo hook
+// SPEC-0013 Q32/Q55: análise de comandos destrutivos, compartilhada pelo hook
 // `.ai/hooks/security_monitor.ts` (modo strict: nega) e pelo classificador de permissões
-// (modo auto: pede aprovação). Reaproveita o parser da allowlist (src/tools/shell.ts, Q04):
+// (modo auto: exige autoridade ou autorização). Reaproveita o parser da allowlist (src/tools/shell.ts, Q04):
 // o que ele recusa vira motivo; o que aceita é examinado por token, parte a parte, vendo
 // através de wrappers (`sudo`, `env`, `timeout`…) e de `bash -c "<script>"`.
 import { parseCommand } from "../tools/shell.ts";

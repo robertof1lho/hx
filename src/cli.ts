@@ -3,10 +3,10 @@
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
 // hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
-// hx run "<task>" [--permission-mode strict|auto] · hx approvals [--run <id>] [--json] · hx approve <runId> <id> [--deny] [--reason "…"]
+// hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { approvalsCommand, approveCommand } from "./cli-commands/approvals.ts";
+import { authorizationsCommand } from "./cli-commands/authorizations.ts";
 import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
@@ -103,7 +103,7 @@ function yoloOrExit(): boolean {
   return true;
 }
 
-// SPEC-0013 Q54: `--permission-mode strict|auto` sobrepõe `[permissions].mode` neste run.
+// SPEC-0013 Q55: `--permission-mode strict|auto` sobrepõe `[permissions].mode` neste run.
 function permissionModeOrExit(): PermissionMode | undefined {
   if (!rest.includes("--permission-mode")) return undefined;
   try {
@@ -207,12 +207,9 @@ if (cmd === "init") {
   // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento).
   const { memoryCommand } = await import("./cli-commands/memory.ts");
   process.exit(await memoryCommand(rest, await loadConfig(root)));
-} else if (cmd === "approvals") {
-  // hx approvals [--run <id>] [--json] — SPEC-0013 Q54: pedidos pendentes do modo auto.
-  process.exit(approvalsCommand(rest, await loadConfig(root)));
-} else if (cmd === "approve") {
-  // hx approve <runId> <approvalId> [--deny] [--reason "..."] — SPEC-0013 Q54.
-  process.exit(approveCommand(rest, await loadConfig(root)));
+} else if (cmd === "authorizations") {
+  // hx authorizations [--run <id>] [--json] — SPEC-0013 Q55: auditoria do modo auto.
+  process.exit(authorizationsCommand(rest, await loadConfig(root)));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
@@ -447,7 +444,7 @@ if (cmd === "init") {
       wiki: wikiSummary,
       memoria: memorySummary,
       recursos: resourcesSummary,
-      // SPEC-0013 Q54: modo de permissão e teto da espera pela aprovação.
+      // SPEC-0013 Q55: modo de permissão.
       permissoes: cfg.permissions,
       // SPEC-0013 Q51: tempo de parede e limite ocioso lado a lado.
       orcamento: { budget: cfg.budget, budgetAgentic: cfg.budgetAgentic },
@@ -548,10 +545,9 @@ if (cmd === "init") {
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );
-    // SPEC-0013 Q54
-    const perm = cfg.permissions;
+    // SPEC-0013 Q55
     console.log(
-      `permissões: mode=${perm.mode} approval_timeout_s=${perm.approvalTimeoutS}${perm.mode === "auto" ? ` · destrutivo pede aprovação (hx approvals / hx approve)${cfg.operations.backend === "jail" ? "; benigno fora da allowlist roda no jail" : "; fora da allowlist pede aprovação (backend não é jail)"}` : " · allowlist e hooks negam"}`,
+      `permissões: mode=${cfg.permissions.mode}${cfg.permissions.mode === "auto" ? ` · sem aprovação humana: piso rígido + ${cfg.operations.backend === "jail" ? "ai-jail" : `backend ${cfg.operations.backend} SEM jail (auto_without_jail)`}; destrutivo só com autoridade ou autorização do gerente (hx authorizations)` : " · allowlist e hooks negam"}`,
     );
     console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
     const obs = cfg.observability;

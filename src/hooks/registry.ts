@@ -16,8 +16,9 @@ export interface ToolCallDecision {
   /** Q19: o gate lançou e a tool foi negada por falha fechada. */
   failedClosed?: boolean;
   /**
-   * Q54: com `allow: false`, a negação é "pergunte ao operador" — no modo strict vira
-   * BLOCKED com `reason`; no modo auto, o loop pausa a chamada e pede aprovação.
+   * Q55: com `allow: false`, a negação é "ação destrutiva": no modo strict vira BLOCKED
+   * com `reason`; no modo auto, só um agente com autoridade (ou autorizado pelo gerente)
+   * passa — a política do auto decide.
    */
   ask?: boolean;
 }
@@ -41,7 +42,7 @@ export type GateFn = (
   name: string,
   args: Record<string, unknown>,
   ctx: HookCtx,
-) => ToolCallDecision | null | undefined | Promise<ToolCallDecision | null | undefined>;
+) => ToolCallDecision | null | undefined;
 
 const hex = (bytes: number): string =>
   Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (x) =>
@@ -111,78 +112,41 @@ export class HookRegistry {
     for (const fn of this.filters.get(event) ?? []) fn(payload, ctx);
   }
 
-  private failClosed(name: string, e: unknown): ToolCallDecision {
-    const error = e instanceof Error ? e.message : String(e);
-    this.onFailedClosed?.({ event: HOOK_FAILED_CLOSED, tool: name, error });
-    return { allow: false, failedClosed: true, reason: `${HOOK_FAILED_CLOSED}: ${error}` };
-  }
-
   /**
-   * Variante síncrona: só portões síncronos. Portão que devolve Promise aqui nega a
-   * tool por falha fechada (Q19) — quem tem portão assíncrono usa `checkToolCallAsync`.
-   * O primeiro `allow: false` (inclusive `ask`) decide.
+   * O primeiro `allow: false` decide. Com `collectAsk` (modo auto, Q55), um `ask` é
+   * lembrado (o primeiro motivo) e os portões seguintes ainda rodam: uma negação dura
+   * posterior vence, e o resultado `ask` traz os argumentos já reescritos.
    */
   checkToolCall(
     name: string,
     args: Record<string, unknown>,
     rawCtx: HookCtx = {},
+    opts: { collectAsk?: boolean } = {},
   ): ToolCallDecision {
-    const ctx = this.withTrace(rawCtx);
-    let current = args;
-    for (const { fn, failOpen } of this.gates) {
-      let out: ToolCallDecision | null | undefined;
-      try {
-        const raw = fn(name, current, ctx);
-        if (raw instanceof Promise) {
-          raw.catch(() => {});
-          throw new Error("async gate in checkToolCall; use checkToolCallAsync");
-        }
-        out = raw;
-      } catch (e) {
-        // Q19: gate que abre ao falhar não é gate — exceção nega a tool, salvo
-        // `failOpen` declarado pelo próprio hook.
-        if (failOpen) continue;
-        return this.failClosed(name, e);
-      }
-      if (out === null || out === undefined) continue;
-      if (!out.allow) return out;
-      // `!= null` (frouxo): um hook devolvendo `{ allow: true }` (sem `arguments`)
-      // não deve zerar a reescrita de um gate anterior nem passar `undefined`
-      // adiante — bate com o guard de runFilter.
-      if (out.arguments != null) current = out.arguments;
-    }
-    return { allow: true, arguments: current, reason: "" };
-  }
-
-  /**
-   * Q54: o caminho do loop. Aguarda portões síncronos e assíncronos, na ordem. Negação
-   * dura (`allow: false` sem `ask`) decide na hora; `ask` é lembrado (o primeiro motivo) e
-   * os portões seguintes ainda rodam — uma negação dura posterior vence, e o operador
-   * nunca é consultado sobre o que seria negado de qualquer jeito. Falha fechada como no
-   * síncrono. Com `ask`, `arguments` traz os argumentos já reescritos pelos portões.
-   */
-  async checkToolCallAsync(
-    name: string,
-    args: Record<string, unknown>,
-    rawCtx: HookCtx = {},
-  ): Promise<ToolCallDecision> {
     const ctx = this.withTrace(rawCtx);
     let current = args;
     let asked: ToolCallDecision | null = null;
     for (const { fn, failOpen } of this.gates) {
       let out: ToolCallDecision | null | undefined;
       try {
-        out = await fn(name, current, ctx);
+        out = fn(name, current, ctx);
       } catch (e) {
+        // Q19: gate que abre ao falhar não é gate — exceção nega a tool, salvo
+        // `failOpen` declarado pelo próprio hook.
         if (failOpen) continue;
-        return this.failClosed(name, e);
+        const error = e instanceof Error ? e.message : String(e);
+        this.onFailedClosed?.({ event: HOOK_FAILED_CLOSED, tool: name, error });
+        return { allow: false, failedClosed: true, reason: `${HOOK_FAILED_CLOSED}: ${error}` };
       }
       if (out === null || out === undefined) continue;
       if (!out.allow) {
-        if (out.ask !== true) return out;
+        if (!(opts.collectAsk === true && out.ask === true)) return out;
         asked ??= out;
         continue;
       }
+      // `!= null` (frouxo): um hook devolvendo `{ allow: true }` (sem `arguments`)
+      // não deve zerar a reescrita de um gate anterior nem passar `undefined`
+      // adiante — bate com o guard de runFilter.
       if (out.arguments != null) current = out.arguments;
     }
     if (asked !== null) return { ...asked, arguments: current };

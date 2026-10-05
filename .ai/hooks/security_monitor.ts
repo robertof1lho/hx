@@ -1,9 +1,9 @@
 // SPEC-0013 Q32: vigia `run_command` (a tool de shell real; `bash` não existe)
 // e nega comandos potencialmente destrutivos, pedindo execução humana. A análise
 // (wrappers, `bash -c`, parser da allowlist) vive em src/permissions/commands.ts,
-// compartilhada com o classificador do modo auto (Q54). O hook vale mesmo com `yolo`,
+// compartilhada com o classificador do modo auto (Q55). O hook vale mesmo com `yolo`,
 // quando a allowlist não roda. A negação é `ask`: no modo strict vira BLOCKED; no
-// modo auto, pedido de aprovação ao operador.
+// modo auto, a ação passa só com autoridade ou autorização do gerente.
 import {
   BEFORE_TOOL_CALL,
   type HookRegistry,

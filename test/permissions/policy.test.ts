@@ -1,121 +1,157 @@
-// SPEC-0013 Q54 (critério 2): classificador determinístico do modo auto, por tabela.
+// SPEC-0013 Q55 (critério 2): classificador determinístico do modo auto, por tabela — piso
+// que ninguém autoriza, classe destrutiva (autoridade ou autorização do gerente) e o resto.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type PolicyOptions, classifyToolCall } from "../../src/permissions/policy.ts";
+import { type Caller, type Grant, classifyCall } from "../../src/permissions/policy.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hx-policy-"));
-const ALLOW = ["bun test", "git status", "git diff", "ls", "cat", "rm", "git push", "chmod"];
-const opts = (backend: string): PolicyOptions => ({
-  allowPrefixes: ALLOW,
-  backend,
-  projectRoot: root,
-});
-const cmd = (command: string, backend = "jail") =>
-  classifyToolCall("run_command", { command }, opts(backend)).kind;
+const opts = { allowPrefixes: ["bun test", "git status", "ls", "cat", "rm"], projectRoot: root };
+const worker: Caller = { agent: "implementer", authority: false };
+const manager: Caller = { agent: "manager", authority: true };
+const run = (command: string, who: Caller = worker, grants: Grant[] = []) =>
+  classifyCall("run_command", { command }, who, opts, grants);
 
-describe("Q54.2 run_command", () => {
+describe("Q55.2 piso: ninguém passa, nem com autoridade nem autorizado", () => {
   test.each([
-    ["bun test 2>&1 | tail -n 20", "jail"],
-    ["bun test", "local"],
-    ["git status && git diff -- a.ts", "ssh"],
-    ["ls src", "container"],
-  ])("allowlisted → allow: %s (%s)", (c, backend) => {
-    expect(cmd(c, backend)).toBe("allow");
+    ["rm -rf /etc/x", "outside the project root"],
+    ["rm -rf ../vizinho", "outside the project root"],
+    ["cp a.txt /tmp/b", "outside the project root"],
+    ["cd /tmp", "outside the project root"],
+    ["echo x > /etc/passwd", "outside the project root"],
+    ["cat .env", ".env"],
+    ["cat config/.env.local", ".env"],
+    ["cat ~/.ssh/id_ed25519", "ssh"],
+    ["ls aws/credentials.json", "credentials"],
+    ["cat ~/.local/bin/cliproxy/config.yaml", "cliproxy"],
+    ["sudo ls", "sudo"],
+    ["env FOO=1 sudo rm x", "sudo"],
+    ['bash -c "sudo reboot"', "sudo"],
+    ["mkfs.ext4 disk.img", "disk/system"],
+    ["dd if=a of=b", "dd of="],
+    ["shutdown -h now", "disk/system"],
+    ["reboot", "disk/system"],
+    ["git push --force origin feat/x", "force"],
+    ["git push -f", "force"],
+    ["git push origin +feat/x", "force"],
+    ["git push origin main", "main/master"],
+    ["git push origin HEAD:master", "main/master"],
+  ])("%s", (command, why) => {
+    const grants: Grant[] = [
+      { id: "g1", agent: "*", pattern: command, reason: "r", by: "manager" },
+    ];
+    for (const v of [run(command), run(command, manager), run(command, worker, grants)]) {
+      expect(v.kind).toBe("deny");
+      if (v.kind === "deny") {
+        expect(v.floor).toBe(true);
+        expect(v.reason.toLowerCase()).toContain(why.toLowerCase().split(" ")[0] ?? "");
+      }
+    }
   });
 
-  test.each(["echo hi", "node scripts/x.js", "python3 -c 1"])(
-    "fora da allowlist e benigno: jail → allow, local/ssh/container → ask: %s",
-    (c) => {
-      expect(cmd(c, "jail")).toBe("allow");
-      expect(cmd(c, "local")).toBe("ask");
-      expect(cmd(c, "ssh")).toBe("ask");
-      expect(cmd(c, "container")).toBe("ask");
-    },
-  );
-
-  test.each([
-    ["rm -rf build", "recursive/forced rm"],
-    ["rm -f a.txt", "recursive/forced rm"],
-    ["sudo rm -r x", "recursive/forced rm"],
-    ['bash -c "rm -rf x"', "recursive/forced rm"],
-    ["kill 123", "kill"],
-    ["pkill bun", "pkill"],
-    ["find . -name '*.tmp' -delete", "find"],
-    ["find . -exec touch {} ;", "find"],
-    ["git push origin main", "git push"],
-    ["git -C . push", "git push"],
-    ["git reset --hard HEAD~1", "git reset --hard"],
-    ["git clean -fd", "git clean"],
-    ["git checkout -- .", "git checkout"],
-    ["git checkout .", "git checkout"],
-    ["git restore .", "git restore"],
-    ["git restore a b c d e", "git restore"],
-    ["chmod -R 777 src", "chmod -R"],
-    ["chown --recursive me src", "chown -R"],
-  ])("destrutivo sempre pede aprovação, mesmo allowlisted e no jail: %s", (c, why) => {
-    const v = classifyToolCall("run_command", { command: c }, opts("jail"));
-    expect(v.kind).toBe("ask");
-    if (v.kind === "ask") expect(v.reason).toContain(why);
+  test("piso também em write_file/read_file: fora da raiz e segredos", () => {
+    for (const [tool, path] of [
+      ["write_file", "/etc/x"],
+      ["edit_file", "../x.ts"],
+      ["read_file", ".env"],
+      ["write_file", "src/.env.production"],
+    ] as const) {
+      const v = classifyCall(tool, { path }, manager, opts);
+      expect(v.kind === "deny" && v.floor).toBe(true);
+    }
   });
 
-  test.each(["git clean -n", "git restore a.ts", "git checkout -- a.ts", "rm a.txt"])(
-    "variantes não destrutivas não pedem por serem da família: %s",
-    (c) => {
-      expect(cmd(c, "jail")).toBe("allow");
-    },
-  );
-
-  test.each([
-    "cat /etc/passwd",
-    "ls ../outro",
-    "ls ~/.ssh",
-    "cat src/../../x",
-    "cd /tmp",
-    "git diff --output=/tmp/x",
-  ])("caminho fora da raiz → ask: %s", (c) => {
-    const v = classifyToolCall("run_command", { command: c }, opts("jail"));
-    expect(v.kind).toBe("ask");
-    if (v.kind === "ask") expect(v.reason).toContain("outside the project root");
-  });
-
-  test("caminho absoluto dentro da raiz e /dev/null passam", () => {
-    expect(cmd(`cat ${root}/a.txt`)).toBe("allow");
-    expect(cmd("cat /dev/null")).toBe("allow");
-  });
-
-  test("comando que o parser recusa → ask (não dá para classificar)", () => {
-    const v = classifyToolCall("run_command", { command: "echo x > a.txt" }, opts("jail"));
-    expect(v.kind).toBe("ask");
-  });
-
-  test("yolo não pergunta nada", () => {
-    const v = classifyToolCall(
-      "run_command",
-      { command: "rm -rf /" },
-      { ...opts("local"), yolo: true },
-    );
-    expect(v.kind).toBe("allow");
+  test("leitura fora da raiz com comando só-leitura não é piso; /dev/null passa", () => {
+    expect(run("cat /etc/hostname").kind).toBe("allow");
+    expect(run("ls /usr/include").kind).toBe("allow");
+    expect(run(`cat ${root}/a.txt`).kind).toBe("allow");
+    expect(run("cat /dev/null").kind).toBe("allow");
   });
 });
 
-describe("Q54.2 escrita de arquivo", () => {
-  test.each(["config.toml", ".env.local", "docs/adr/ADR-9.md", ".git/config", ".ai/hooks/x.ts"])(
-    "caminho protegido → ask: %s",
-    (path) => {
-      const v = classifyToolCall("write_file", { path, content: "" }, opts("jail"));
-      expect(v.kind).toBe("ask");
-      if (v.kind === "ask") expect(v.reason).toContain("protected");
-    },
-  );
+describe("Q55.2 destrutivo: autoridade roda; os outros precisam de autorização", () => {
+  test.each([
+    "rm -rf build",
+    "rm -f a.txt",
+    'bash -c "rm -rf x"',
+    "kill 123",
+    "pkill bun",
+    "find . -name '*.tmp' -delete",
+    "git push origin feat/x",
+    "git reset --hard HEAD~1",
+    "git clean -fd",
+    "git checkout -- .",
+    "git restore .",
+    "chmod -R 777 src",
+    "chown --recursive me src",
+    "bun test > out.txt",
+  ])("%s", (command) => {
+    const w = run(command);
+    expect(w.kind).toBe("deny");
+    if (w.kind === "deny") expect(w.floor).toBe(false);
+    const m = run(command, manager);
+    expect(m).toMatchObject({ kind: "allow", authorizedBy: "authority" });
+  });
 
-  test("fora da raiz → ask; dentro → allow; leitura nunca pergunta", () => {
-    expect(classifyToolCall("edit_file", { path: "../x.ts" }, opts("jail")).kind).toBe("ask");
-    expect(classifyToolCall("write_file", { path: "/etc/x" }, opts("jail")).kind).toBe("ask");
-    expect(classifyToolCall("write_file", { path: "src/a.ts" }, opts("local")).kind).toBe("allow");
-    expect(classifyToolCall("read_file", { path: "/etc/passwd" }, opts("local")).kind).toBe(
+  test("autorização do gerente: tokens exatos (`*` final = prefixo), por agente, cada parte", () => {
+    const g: Grant[] = [
+      { id: "g1", agent: "implementer", pattern: "rm -rf build", reason: "r", by: "manager" },
+    ];
+    expect(run("rm -rf build", worker, g)).toMatchObject({
+      kind: "allow",
+      authorizedBy: "manager:g1",
+    });
+    expect(run("rm -rf build src", worker, g).kind).toBe("deny");
+    expect(run("rm -rf build/cache", worker, g).kind).toBe("deny");
+    const star: Grant[] = [
+      { id: "g2", agent: "*", pattern: "git push origin *", reason: "r", by: "manager" },
+    ];
+    expect(run("git push origin feat/x", worker, star).kind).toBe("allow");
+    expect(run("git push origin main", worker, star).kind).toBe("deny"); // piso vence
+    expect(run("ls && rm -rf build", worker, g).kind).toBe("allow");
+    expect(run("rm -rf build && rm -rf src", worker, g).kind).toBe("deny");
+    expect(run("rm -rf src", worker, g).kind).toBe("deny");
+    expect(run("rm -rf build", { agent: "reviewer", authority: false }, g).kind).toBe("deny");
+  });
+
+  test("escrita em caminho protegido: classe destrutiva; path:<glob> autoriza", () => {
+    const w = classifyCall("write_file", { path: "docs/adr/ADR-0099.md" }, worker, opts);
+    expect(w.kind === "deny" && !w.floor).toBe(true);
+    const g: Grant[] = [
+      { id: "g1", agent: "*", pattern: "path:docs/adr/ADR-0099*", reason: "r", by: "manager" },
+    ];
+    expect(classifyCall("write_file", { path: "docs/adr/ADR-0099.md" }, worker, opts, g).kind).toBe(
       "allow",
     );
+    expect(classifyCall("write_file", { path: "config.toml" }, worker, opts, g).kind).toBe("deny");
+  });
+
+  test("ask de hook conta como destrutivo", () => {
+    const v = classifyCall(
+      "run_command",
+      { command: "ls" },
+      { ...worker, escalated: "hook" },
+      opts,
+    );
+    expect(v).toMatchObject({ kind: "deny", reason: "hook", floor: false });
+  });
+});
+
+describe("Q55.2 o resto roda direto", () => {
+  test.each([
+    ["bun test 2>&1 | tail -n 20", "allowlisted"],
+    ["rm a.txt", "allowlisted"],
+    ["echo hi", "benign"],
+    ["node scripts/x.js", "benign"],
+    ["git clean -n", "benign"],
+    ["git checkout -- a.ts", "benign"],
+  ])("%s → %s", (command, classification) => {
+    expect(run(command)).toEqual({ kind: "allow", classification } as never);
+  });
+
+  test("ferramenta comum dentro da raiz", () => {
+    expect(classifyCall("write_file", { path: "src/a.ts" }, worker, opts).kind).toBe("allow");
+    expect(classifyCall("read_file", { path: "src/a.ts" }, worker, opts).kind).toBe("allow");
   });
 });

@@ -1,33 +1,35 @@
-// SPEC-0013 Q54 (critérios 4 e 6): modo auto de ponta a ponta no Orchestrator — workflow e
-// --agentic (chamada do filho incluída), espera que não conta como ociosa (Q51), interrupção
-// durante a espera e o padrão strict intacto. LLM falso; o "operador" decide pelo arquivo.
+// SPEC-0013 Q55 (critérios 3 a 6): modo auto de ponta a ponta no Orchestrator, sem humano no
+// caminho — workflow, --agentic (filho bloqueado → gerente autoriza → nova delegação roda),
+// piso que nem a autoridade passa, workers, eventos de auditoria e o padrão strict intacto.
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { AgentLoop } from "../../src/kernel/loop.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
-import { decideApproval, listPending } from "../../src/permissions/approvals.ts";
+import { AUTHORIZATIONS_FILE, listAuthorizations } from "../../src/permissions/auto.ts";
 
 const hasShell = Bun.which("sh") !== null;
 
-function projeto(mode: "auto" | "strict" | null): string {
+function projeto(mode: "auto" | null, mainAuthority = false): string {
   const d = mkdtempSync(join(tmpdir(), "hx-perm-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   const tools = "write_file, read_file, run_command, delegate";
+  const authority: Record<string, boolean> = { manager: true, main: mainAuthority, worker: false };
   for (const n of ["main", "manager", "worker"]) {
     writeFileSync(
       join(d, ".ai", "agents", `${n}.md`),
-      `---\nname: ${n}\ndescription: d\ntools: ${tools}\n---\nprompt de ${n}\n`,
+      `---\nname: ${n}\ndescription: d\ntools: ${tools}\n${authority[n] ? "authority: true\n" : ""}---\nprompt de ${n}\n`,
     );
   }
-  const budget = "max_wall_seconds = 60\nmax_idle_seconds = 1\n";
-  const perm = mode ? `[permissions]\nmode = "${mode}"\napproval_timeout_s = 30\n` : "";
+  const perm = mode ? `[permissions]\nmode = "${mode}"\n` : "";
   writeFileSync(
     join(d, "config.toml"),
-    `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\n[budget]\n${budget}[budget_agentic]\n${budget}[tools]\nallow_commands = ["ls"]\n[validation]\nreview_enabled = false\n${perm}`,
+    `[operations]\nbackend = "local"\n[models]\nmain = "fake/coder"\n[tools]\nallow_commands = ["ls"]\n[validation]\nreview_enabled = false\n${perm}`,
   );
+  writeFileSync(join(d, "lixo.txt"), "x");
   return d;
 }
 
@@ -44,7 +46,8 @@ const tc = (id: string, name: string, args: object) => ({
   name,
   arguments: JSON.stringify(args),
 });
-const echo = (id: string) => reply({ toolCalls: [tc(id, "run_command", { command: "echo oi" })] });
+const cmd = (id: string, command: string) =>
+  reply({ toolCalls: [tc(id, "run_command", { command })] });
 
 class ScriptedLLM {
   defaultModel = "fake/coder";
@@ -68,94 +71,134 @@ async function orch(dir: string, llm: ScriptedLLM, permissionMode?: "auto" | "st
   return { o, events };
 }
 
-/** O operador: espera um pedido pendente, aguarda `afterMs` e decide. */
-async function operador(
-  o: Orchestrator,
-  afterMs: number,
-  decide: (runDir: string, id: string) => void,
-): Promise<string> {
-  for (;;) {
-    const [p] = listPending(o.cfg.runsDir);
-    if (p) {
-      await Bun.sleep(afterMs);
-      decide(o.runDir, p.approvalId);
-      return p.agent;
-    }
-    await Bun.sleep(20);
+/** Resultado da tool `id` no histórico visto pelo LLM. */
+const resultOf = (llm: ScriptedLLM, id: string): string => {
+  for (const turn of llm.seen) {
+    const m = turn.find((x) => x.role === "tool" && x.tool_call_id === id);
+    if (m) return String(m.content);
   }
-}
-
-const toolResults = (llm: ScriptedLLM): string[] =>
-  (llm.seen.at(-1) ?? []).filter((m) => m.role === "tool").map((m) => String(m.content));
+  return "";
+};
 
 test.skipIf(!hasShell)(
-  "Q54.4/Q54.6 workflow: espera de 2,5 s com max_idle 1 s não dá halted_idle; aprovado roda",
+  "Q55.3 workflow: benigno fora da allowlist roda (auto_command); destrutivo sem autoridade e sem gerente é BLOCKED",
   async () => {
-    const llm = new ScriptedLLM([echo("1"), reply({ content: "pronto" })]);
-    const { o, events } = await orch(projeto("auto"), llm);
-    const [s, agent] = await Promise.all([
-      o.run("diga oi"),
-      operador(o, 2500, (dir, id) => decideApproval(dir, id, { approved: true })),
-    ]);
-    expect(agent).toBe("main");
-    expect(s.outcome).toBe("completed");
-    expect(events.some((e) => e.kind === "idle_limit")).toBe(false);
-    expect(events.some((e) => e.kind === "approval_granted")).toBe(true);
-    expect(toolResults(llm).some((r) => r.startsWith("exit=0") && r.includes("oi"))).toBe(true);
-  },
-  20_000,
-);
-
-test.skipIf(!hasShell)(
-  "Q54.6 --agentic: a chamada do filho delegado pede aprovação; negada vira BLOCKED no filho",
-  async () => {
+    const dir = projeto("auto");
     const llm = new ScriptedLLM([
-      reply({ toolCalls: [tc("1", "delegate", { agent: "worker", task: "t" })] }),
-      echo("w1"), // o worker
-      reply({ content: "não deu" }), // o worker
-      reply({ content: "relatei" }), // o gerente
+      cmd("1", "echo oi"),
+      cmd("2", "rm -f lixo.txt"),
+      reply({ content: "pronto" }),
     ]);
-    const { o, events } = await orch(projeto(null), llm, "auto");
-    const [s, agent] = await Promise.all([
-      o.runAgentic("delegue"),
-      operador(o, 0, (dir, id) =>
-        decideApproval(dir, id, { approved: false, reason: "agora não" }),
-      ),
-    ]);
-    expect(agent).toBe("worker");
-    expect(events.find((e) => e.kind === "approval_denied")).toMatchObject({
-      agent: "worker",
-      reason: "agora não",
+    const { o, events } = await orch(dir, llm);
+    const s = await o.run("diga oi");
+    expect(s.outcome).toBe("completed");
+    expect(resultOf(llm, "1")).toStartWith("exit=0");
+    expect(events.find((e) => e.kind === "auto_command")).toMatchObject({
+      agent: "main",
+      command: "echo oi",
+      classification: "benign",
+      authorizedBy: "auto",
     });
-    const workerTurn = llm.seen[2] ?? [];
-    expect(
-      workerTurn.some(
-        (m) =>
-          m.role === "tool" &&
-          String(m.content).startsWith("BLOCKED: denied by the operator: agora não"),
-      ),
-    ).toBe(true);
-    expect(s.outcome).not.toBe("halted_idle");
+    expect(resultOf(llm, "2")).toContain("this run has no manager to authorize it");
+    expect(existsSync(join(dir, "lixo.txt"))).toBe(true);
+    expect(events.find((e) => e.kind === "auto_blocked")).toMatchObject({
+      agent: "main",
+      floor: false,
+      classification: "destructive",
+    });
+    const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"));
+    expect(report.warnings).toContain("auto_without_jail");
   },
   20_000,
 );
 
-test("Q54.4 interrupção (S1) durante a espera → halted_user, pedido fechado", async () => {
-  const llm = new ScriptedLLM([echo("1")]);
-  const { o, events } = await orch(projeto("auto"), llm);
-  const [s] = await Promise.all([o.run("diga oi"), operador(o, 100, () => o.interrupt("SIGINT"))]);
-  expect(s.outcome).toBe("halted_user");
-  expect(events.find((e) => e.kind === "approval_denied")).toMatchObject({ by: "interrupted" });
-  expect(listPending(o.cfg.runsDir)).toEqual([]);
-}, 20_000);
+test.skipIf(!hasShell)(
+  "Q55.4 autoridade roda o destrutivo; o piso vale até para ela",
+  async () => {
+    const dir = projeto("auto", true);
+    const llm = new ScriptedLLM([
+      cmd("1", "rm -f lixo.txt"),
+      cmd("2", "rm -f /tmp/hx-q55-nao-existe"),
+      cmd("3", "cat .env"),
+      reply({ content: "pronto" }),
+    ]);
+    const { o, events } = await orch(dir, llm);
+    await o.run("limpe");
+    expect(resultOf(llm, "1")).toStartWith("exit=0");
+    expect(existsSync(join(dir, "lixo.txt"))).toBe(false);
+    expect(events.find((e) => e.kind === "auto_command")).toMatchObject({
+      authorizedBy: "authority",
+      classification: "destructive",
+    });
+    expect(resultOf(llm, "2")).toStartWith("BLOCKED: hard floor of auto mode");
+    expect(resultOf(llm, "3")).toStartWith("BLOCKED: hard floor of auto mode");
+    expect(events.filter((e) => e.kind === "auto_blocked" && e.floor === true)).toHaveLength(2);
+  },
+  20_000,
+);
 
-test("Q54.1 padrão strict: fora da allowlist é BLOCKED com o caminho do operador, sem pedido", async () => {
-  const llm = new ScriptedLLM([echo("1"), reply({ content: "pronto" })]);
+test.skipIf(!hasShell)(
+  "Q55.5 --agentic: filho bloqueado pede ao gerente; authorize + nova delegação roda; auditoria",
+  async () => {
+    const dir = projeto(null);
+    const llm = new ScriptedLLM([
+      reply({ toolCalls: [tc("d1", "delegate", { agent: "worker", task: "apague lixo.txt" })] }),
+      cmd("w1", "rm -f lixo.txt"), // worker, 1ª delegação
+      reply({ content: "precisa de autorização: rm -f lixo.txt" }),
+      reply({
+        toolCalls: [
+          tc("a1", "authorize", { agent: "worker", pattern: "rm -f lixo.txt", reason: "tarefa" }),
+          tc("a2", "authorize", { agent: "worker", pattern: "sudo rm x", reason: "não" }),
+        ],
+      }),
+      reply({ toolCalls: [tc("d2", "delegate", { agent: "worker", task: "apague lixo.txt" })] }),
+      cmd("w2", "rm -f lixo.txt"), // worker, 2ª delegação
+      reply({ content: "apagado" }),
+      reply({ content: "entreguei" }), // gerente
+    ]);
+    const { o, events } = await orch(dir, llm, "auto");
+    await o.runAgentic("apague lixo.txt");
+    expect(resultOf(llm, "w1")).toStartWith("BLOCKED: needs authorization from the manager");
+    expect(resultOf(llm, "a1")).toStartWith("ok: g1");
+    expect(resultOf(llm, "a2")).toStartWith("ERROR: authorization refused: hard floor");
+    expect(resultOf(llm, "w2")).toStartWith("exit=0");
+    expect(existsSync(join(dir, "lixo.txt"))).toBe(false);
+    expect(events.find((e) => e.kind === "authorization_granted")).toMatchObject({
+      grantId: "g1",
+      by: "manager",
+      agent: "worker",
+      pattern: "rm -f lixo.txt",
+    });
+    expect(events.find((e) => e.kind === "auto_command" && e.agent === "worker")).toMatchObject({
+      authorizedBy: "manager:g1",
+    });
+    expect(existsSync(join(o.runDir, AUTHORIZATIONS_FILE))).toBe(true);
+    expect(listAuthorizations(o.cfg.runsDir).map((g) => g.pattern)).toEqual(["rm -f lixo.txt"]);
+  },
+  20_000,
+);
+
+test("Q55.5 workers usam a política do auto (sem gerente); strict não liga nada", async () => {
+  const { o } = await orch(projeto("auto"), new ScriptedLLM([]));
+  const profile = o.profiles.worker;
+  if (!profile) throw new Error("sem perfil worker");
+  const loop = o.runnerFor(profile, 0, { worker: true });
+  expect(loop instanceof AgentLoop && loop.permissions !== undefined).toBe(true);
+  const { o: s } = await orch(projeto(null), new ScriptedLLM([]));
+  const strict = s.runnerFor(profile, 0, { worker: true });
+  expect(strict instanceof AgentLoop && strict.permissions === undefined).toBe(true);
+  expect(s.toolsOf(s.profiles.manager ?? profile).get("authorize")).toBeUndefined();
+  expect(o.toolsOf(o.profiles.manager ?? profile).get("authorize")).toBeDefined();
+  expect(o.toolsOf(profile).get("authorize")).toBeUndefined();
+});
+
+test("Q55.1 padrão strict: fora da allowlist é BLOCKED com o caminho do operador, sem evento auto", async () => {
+  const llm = new ScriptedLLM([cmd("1", "echo oi"), reply({ content: "pronto" })]);
   const { o, events } = await orch(projeto(null), llm);
   expect(o.permissionMode).toBe("strict");
   await o.run("diga oi");
-  expect(events.some((e) => e.kind === "approval_requested")).toBe(false);
-  const blocked = toolResults(llm).find((r) => r.startsWith("BLOCKED:"));
+  expect(events.some((e) => String(e.kind).startsWith("auto_"))).toBe(false);
+  const blocked = resultOf(llm, "1");
   expect(blocked).toContain("is not in the allowlist");
   expect(blocked).toContain('[permissions] mode = "auto"');
   expect(blocked).not.toContain("Ask the human to authorize it.");

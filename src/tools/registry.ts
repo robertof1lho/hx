@@ -10,8 +10,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   deadline?: number;
   /**
-   * SPEC-0013 Q54: a chamada passou pela política do modo auto (classificador e, quando
-   * preciso, aprovação do operador). Só o loop marca; sem a marca o `run_command` aplica a
+   * SPEC-0013 Q55: a chamada passou pela política do modo auto (piso, classe de risco,
+   * autoridade ou autorização do gerente). Só o loop marca; sem a marca o `run_command` aplica a
    * allowlist do modo strict — falha fechada para qualquer outro caminho até a tool.
    */
   permitted?: boolean;

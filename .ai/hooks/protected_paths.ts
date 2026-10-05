@@ -1,6 +1,7 @@
 // SPEC-0013 Q32: nega write_file/edit_file em caminho protegido ou fora da raiz do
-// projeto. Os padrões e a normalização vivem em src/permissions/paths.ts (Q54). A
-// negação é `ask`: no modo strict vira BLOCKED; no auto, pedido de aprovação.
+// projeto. Os padrões e a normalização vivem em src/permissions/paths.ts (Q55). A
+// negação é `ask`: no modo strict vira BLOCKED; no auto, passa só com
+// autoridade ou autorização do gerente.
 import {
   BEFORE_TOOL_CALL,
   type HookRegistry,

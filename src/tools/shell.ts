@@ -193,7 +193,7 @@ export function allowlistReason(
 }
 
 /**
- * Q54: o que o modelo lê quando a allowlist bloqueia no modo strict — o caminho real de
+ * Q55: o que o modelo lê quando a allowlist bloqueia no modo strict — o caminho real de
  * autorização é do operador (modo auto ou `[tools].allow_commands`), não um pedido no chat.
  */
 export const STRICT_HINT =
@@ -216,7 +216,7 @@ export function shellTools(
   const runCommand = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const command = String(args.command ?? "");
     lastEffect = "read";
-    // Q54: chamada liberada pela política do modo auto não passa de novo pela allowlist.
+    // Q55: chamada liberada pela política do modo auto não passa de novo pela allowlist.
     const motivo = ctx?.permitted === true ? null : blocked(command);
     if (motivo !== null) {
       return (

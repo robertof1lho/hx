@@ -7,7 +7,7 @@ import {
   BEFORE_LLM_CALL,
   HookRegistry,
 } from "../hooks/registry.ts";
-import type { PermissionGate } from "../permissions/approvals.ts";
+import type { PermissionGate } from "../permissions/auto.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { type ToolContext, type ToolRegistry, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
@@ -180,7 +180,7 @@ export class AgentLoop {
   private nudged = false;
   readonly signal?: AbortSignal;
   readonly deadline?: number;
-  /** SPEC-0013 Q54: modo `auto` — classifica cada chamada e pausa as que pedem aprovação. */
+  /** SPEC-0013 Q55: modo `auto` — a política decide cada chamada (nenhum humano no caminho). */
   readonly permissions?: PermissionGate;
   private repetition = new RepetitionDetector();
 
@@ -202,7 +202,7 @@ export class AgentLoop {
       signal?: AbortSignal;
       /** Q20: prazo absoluto (epoch ms); default = derivado de `budget.maxWallSeconds`. */
       deadline?: number;
-      /** Q54: política do modo auto; ausente = modo strict (`ask` de hook vira BLOCKED). */
+      /** Q55: política do modo auto; ausente = modo strict (`ask` de hook vira BLOCKED). */
       permissions?: PermissionGate;
     } = {},
   ) {
@@ -503,7 +503,14 @@ export class AgentLoop {
       messages.push(assistantTurn(rep));
       let stop: TurnStop | null;
       try {
-        stop = await this.runToolCalls(rep, tools, messages, profile.name, requireCompletion);
+        stop = await this.runToolCalls(
+          rep,
+          tools,
+          messages,
+          profile.name,
+          requireCompletion,
+          profile.authority === true,
+        );
       } catch (error) {
         // Débito #10: o assistant com tool_calls já está no histórico; se algo
         // (hook, ferramenta) lançar antes de todos os role:"tool", fecha o turno
@@ -581,6 +588,8 @@ export class AgentLoop {
     messages: Message[],
     agent: string,
     requireCompletion = false,
+    /** Q55: perfil com `authority: true`. */
+    authority = false,
   ): Promise<TurnStop | null> {
     let warn: { tool: string; count: number } | null = null;
     let completed: string | null = null;
@@ -649,36 +658,33 @@ export class AgentLoop {
         result = invalidJson;
       } else if (gated) {
         const decision = this.hooks.hasGates()
-          ? await this.hooks.checkToolCallAsync(call.name, parsed, { agent, depth: this.depth })
+          ? this.hooks.checkToolCall(
+              call.name,
+              parsed,
+              { agent, depth: this.depth },
+              { collectAsk: this.permissions !== undefined },
+            )
           : { allow: true, arguments: parsed };
-        // Q54: `ask` só vira pedido ao operador no modo auto; no strict é bloqueio.
+        // Q55: `ask` de hook (destrutivo) só segue no modo auto, e lá a política decide.
         if (!decision.allow && !(decision.ask === true && this.permissions)) {
           refuse(blockedResult(decision.reason), decision.reason);
           continue;
         }
         const runArgs = decision.arguments ?? parsed;
         if (this.permissions) {
-          const verdict = this.permissions.classify(call.name, asArgs(runArgs));
-          const why =
-            verdict.kind === "ask" ? verdict.reason : decision.allow ? null : decision.reason;
-          if (why != null) {
-            const outcome = await this.permissions.request(
-              { agent, tool: call.name, args: asArgs(runArgs), reason: why },
-              {
-                ...(this.signal ? { signal: this.signal } : {}),
-                ...(deadline ? { deadline } : {}),
-              },
-            );
-            if (this.cancel?.aborted || this.signal?.aborted) {
-              pushTool(messages, call, deniedResult("interrupted"));
-              this.log.emit("tool_aborted", { agent, tool: call.name });
-              return { ok: false, reason: "interrupted", output: "interrupted by the user" };
-            }
-            if (!outcome.approved) {
-              const reason = outcome.reason ?? "no reason given";
-              refuse(deniedResult(reason), `denied by the operator: ${reason}`);
-              continue;
-            }
+          const gate = this.permissions.check(call.name, asArgs(runArgs), {
+            agent,
+            authority,
+            ...(decision.allow
+              ? {}
+              : {
+                  escalated:
+                    decision.reason?.replace(/^BLOCKED:\s*/, "").trim() || "a hook flagged it",
+                }),
+          });
+          if (!gate.allow) {
+            refuse(gate.result, gate.result);
+            continue;
           }
           ctx.permitted = true;
         }
@@ -748,14 +754,6 @@ export class AgentLoop {
 export function blockedResult(reason: string | undefined): string {
   const why = reason?.trim() || "no reason given";
   return why.startsWith("BLOCKED:") ? why : `BLOCKED: hook: ${why}`;
-}
-
-/**
- * Q54: resultado de uma chamada que o operador negou (ou cuja espera acabou). O agente
- * relata; não contorna por outra forma.
- */
-export function deniedResult(reason: string): string {
-  return `BLOCKED: denied by the operator: ${reason}. Do not retry it in another form or work around it; continue without it if you can, and say in your final report what was denied and why it was needed.`;
 }
 
 function pushTool(messages: Message[], call: { id: string; name: string }, content: string): void {

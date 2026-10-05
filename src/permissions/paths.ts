@@ -1,7 +1,7 @@
-// SPEC-0013 Q32/Q54: caminhos protegidos do projeto, compartilhados pelo hook
+// SPEC-0013 Q32/Q55: caminhos protegidos do projeto, compartilhados pelo hook
 // `.ai/hooks/protected_paths.ts` (modo strict: nega) e pelo classificador do modo auto
-// (pede aprovação). Bun.Glob no lugar de minimatch (T1). O caminho é normalizado ANTES de
-// casar: resolvido contra a raiz, com realpath do maior ancestral existente (symlink para
+// (exige autoridade ou autorização). Bun.Glob no lugar de minimatch (T1). O caminho é
+// normalizado ANTES de casar: resolvido contra a raiz, com realpath do maior ancestral existente (symlink para
 // `.git` não contorna), e casado relativo à raiz. Caminho que sai da raiz → `null`.
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import type { OperationsConfig } from "../../src/operations/factory.ts";
 import {
-  AUTO_PERMISSIONS,
   type RunContext,
   SPEC_GATES,
+  autoPermissionsText,
   buildRunContext,
   childPosition,
   configGates,
@@ -177,9 +177,15 @@ test("taskBlock envolve a tarefa intacta", () => {
   expect(taskBlock("  faça X\n")).toBe("<task>\nfaça X\n</task>");
 });
 
-test("Q54: modo auto acrescenta a linha de permissões; strict e ausente não mudam o texto", () => {
-  const auto = buildRunContext(ctx({ permissions: "auto" }));
-  expect(auto).toContain(AUTO_PERMISSIONS);
-  expect(AUTO_PERMISSIONS).toContain("BLOCKED: denied by the operator");
-  expect(buildRunContext(ctx({ permissions: "strict" }))).toBe(buildRunContext(ctx()));
+test("Q55: modo auto acrescenta a linha de permissões conforme a autoridade; strict não muda", () => {
+  const manager = buildRunContext(
+    ctx({ permissions: { mode: "auto", authority: true, agentic: true } }),
+  );
+  expect(manager).toContain(autoPermissionsText({ authority: true, agentic: true }));
+  expect(manager).toContain("authorize(agent, pattern, reason)");
+  const child = autoPermissionsText({ authority: false, agentic: true });
+  expect(child).toContain("BLOCKED: needs authorization from the manager");
+  expect(child).toContain("Hard floor");
+  expect(autoPermissionsText({ authority: false, agentic: false })).toContain("no manager");
+  expect(buildRunContext(ctx())).not.toContain("permissions:");
 });

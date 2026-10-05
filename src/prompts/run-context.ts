@@ -52,8 +52,8 @@ export interface RunContext {
   gates: readonly RunGate[];
   budget: RunBudget;
   handoff?: string;
-  /** SPEC-0013 Q54: no `auto`, o agente sabe que algumas ações esperam o operador. */
-  permissions?: PermissionMode;
+  /** SPEC-0013 Q55: no `auto`, o agente sabe o que roda sozinho, o piso e quem autoriza. */
+  permissions?: { mode: "auto"; authority: boolean; agentic: boolean };
 }
 
 const PIPE_NOTE =
@@ -91,9 +91,22 @@ function commandsText(commands: RunContext["commands"]): string {
   return `commands (run_command allowlist, verbatim; ${PIPE_NOTE}):\n${commands.map((c) => `- ${c}`).join("\n")}`;
 }
 
-/** Q54: o que muda para o agente no modo auto (no strict, nada é acrescentado). */
-export const AUTO_PERMISSIONS =
-  "permissions: auto — the operator approves risky actions while the run waits. Allowlisted commands run directly; other non-destructive commands run directly only on the jail backend and otherwise wait for approval. Destructive actions (rm -r/-f, kill, find -delete/-exec, git push, git reset --hard, git clean, git checkout/restore over many files, chmod/chown -R), writes to protected paths and anything touching paths outside the project root pause until the operator approves or denies them; the tool result arrives when they decide. A result starting with `BLOCKED: denied by the operator` is final: do not retry it in another form or work around it; continue without it and say in your final report what was denied.";
+const AUTO_FLOOR =
+  "Hard floor, never allowed for anyone: writing or deleting outside the project root; .env*, credentials files, ~/.ssh and the CLIProxy config; sudo and other privilege escalation; disk/system commands (mkfs, dd of=, shutdown, reboot); git push --force and pushes to main/master.";
+const AUTO_DESTRUCTIVE =
+  "Destructive actions are rm -r/-f, kill/pkill/killall, find -delete/-exec, git push, git reset --hard, git clean, git checkout/restore over many files, chmod/chown -R, writes to protected paths, and commands the parser cannot check (redirection, `$(`).";
+
+/** Q55: o que muda para o agente no modo auto (no strict, nada é acrescentado). */
+export function autoPermissionsText(p: { authority: boolean; agentic: boolean }): string {
+  const head =
+    "permissions: auto — no human approves actions during this run; the sandbox and the hard floor are the barrier and you decide inside them. Commands outside the allowlist run directly and are logged.";
+  const role = p.authority
+    ? "You have authority: you may run destructive actions yourself, and you grant them to other agents with `authorize(agent, pattern, reason)` when a child reports `BLOCKED: needs authorization from the manager`; authorize only what the task needs, as narrowly as possible, then delegate again."
+    : p.agentic
+      ? "You do not have authority: a destructive action returns `BLOCKED: needs authorization from the manager`; do not retry it in another form — put the exact command and why it is needed in your final report so the manager can authorize it."
+      : "You do not have authority and this run has no manager: a destructive action returns BLOCKED; reach the goal another way or report that the operator must do it.";
+  return `${head} ${AUTO_DESTRUCTIVE} ${role} ${AUTO_FLOOR}`;
+}
 
 export function buildRunContext(c: RunContext): string {
   const parts = [
@@ -108,7 +121,7 @@ export function buildRunContext(c: RunContext): string {
     `- writable: ${c.environment.writable}`,
     `- readable: ${c.environment.readable}`,
     commandsText(c.commands),
-    ...(c.permissions === "auto" ? [AUTO_PERMISSIONS] : []),
+    ...(c.permissions ? [autoPermissionsText(c.permissions)] : []),
     gatesBlock(c.gates),
     budgetBlock(c.budget),
   ];

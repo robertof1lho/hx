@@ -223,6 +223,16 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   (A41). O desfecho lê os eventos: último commit que falhou → `halted_commit_failed`; delegação com
   `ok=false` sem nova tentativa ok do mesmo agente → `halted_delegation_failed`; `incomplete` e
   `failureClass` no `report.json` (A42, A43). Run sem nenhum commit segue `completed` (risco).
+- **Modo de permissão `auto`** (SPEC-0013 Q55, ADR-0024, decisão do operador de 2026-10-05:
+  sem aprovação humana). `[permissions] mode = "strict"` (padrão, igual a antes) ou `"auto"`
+  (`hx run --permission-mode auto`). No auto a barreira é o jail mais um **piso** que ninguém
+  autoriza (fora da raiz, `.env*`/credenciais/`~/.ssh`/config do CLIProxy, `sudo`, disco/sistema,
+  `git push --force` ou para main/master); o destrutivo (rm -r/-f, kill*, git push/reset
+  --hard/clean, checkout/restore em massa, chmod/chown -R, caminho protegido) roda só para perfil
+  com `authority: true` (o `manager`) ou com `authorize(agent, pattern, reason)` dele — o filho
+  bloqueado relata e a próxima delegação passa; o resto roda direto. Sem gerente (workflow,
+  workers), destrutivo fica BLOCKED. Auditoria: `auto_command`, `auto_blocked`,
+  `authorization_granted`, `hx authorizations --json`. Fora do jail: aviso `auto_without_jail`.
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.

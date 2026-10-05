@@ -108,10 +108,10 @@ export interface Config {
   gates: GateSpec[];
   allowCommands: string[];
   /**
-   * SPEC-0013 Q54: `strict` (padrão) = allowlist e hooks negam; `auto` = o classificador
-   * libera o benigno e pausa o destrutivo para aprovação do operador (`hx approve`).
+   * SPEC-0013 Q55: `strict` (padrão) = allowlist e hooks negam; `auto` = sem aprovação
+   * humana — piso rígido + jail; destrutivo só com autoridade ou autorização do gerente.
    */
-  permissions: { mode: PermissionMode; approvalTimeoutS: number };
+  permissions: { mode: PermissionMode };
   reviewEnabled: boolean;
   /** SPEC-0012 §11: piso de iterações do reviewer em tarefa de UI (`max(perfil, piso)`). */
   uiReviewMaxIterations: number;
@@ -204,7 +204,7 @@ interface RawConfig {
     ui_review_max_iterations?: number;
   };
   tools?: { allow_commands?: string[] };
-  permissions?: { mode?: string; approval_timeout_s?: number };
+  permissions?: { mode?: string };
   observability?: {
     enabled?: boolean;
     provider?: string;
@@ -252,9 +252,6 @@ interface RawConfig {
   };
 }
 
-// SPEC-0013 Q54: 30 min de espera pela decisão do operador; estourou, a ação é negada.
-const DEFAULT_APPROVAL_TIMEOUT_S = 1800;
-
 /** Valida o modo (falha fechada: valor desconhecido não vira `auto` nem `strict` calado). */
 export function parsePermissionMode(v: unknown): PermissionMode {
   if (v === undefined) return "strict";
@@ -265,11 +262,7 @@ export function parsePermissionMode(v: unknown): PermissionMode {
 }
 
 function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
-  const t = raw?.approval_timeout_s;
-  return {
-    mode: parsePermissionMode(raw?.mode),
-    approvalTimeoutS: typeof t === "number" && t > 0 ? t : DEFAULT_APPROVAL_TIMEOUT_S,
-  };
+  return { mode: parsePermissionMode(raw?.mode) };
 }
 
 /**
