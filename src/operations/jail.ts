@@ -41,6 +41,47 @@ export function jailAvailable(): boolean {
   return Bun.which("ai-jail", { PATH: process.env.PATH ?? "" }) !== null;
 }
 
+/**
+ * Versão do ai-jail validada com o hx (flags, máscaras e a postura de rede/credencial medidas
+ * nesta versão). Os padrões mudam entre versões — na 2.x o README lista agent-state
+ * (credencial do harness montada rw) e egress filtrado para registries como ligados por
+ * padrão —, e o modo orquestrador chama o jail sem essas flags explícitas: outra versão
+ * pode mudar rede e credenciais das ferramentas em silêncio. Por isso é aviso.
+ */
+export const VALIDATED_AI_JAIL = "1.21.0";
+
+/** `ai-jail 1.21.0` / `ai-jail v2.6.4` → `1.21.0` / `2.6.4`; outra coisa → null. */
+export function parseAiJailVersion(out: string): string | null {
+  return /ai-jail\s+v?(\d+\.\d+\.\d+)/.exec(out)?.[1] ?? null;
+}
+
+/** Versão do `ai-jail` no PATH (`ai-jail --version`), ou null se ausente/ilegível. */
+export function aiJailVersion(path: string = process.env.PATH ?? ""): string | null {
+  const bin = Bun.which("ai-jail", { PATH: path });
+  if (!bin) return null;
+  try {
+    const r = Bun.spawnSync([bin, "--version"], { stdout: "pipe", stderr: "pipe" });
+    return parseAiJailVersion(`${r.stdout.toString()}${r.stderr.toString()}`);
+  } catch {
+    return null;
+  }
+}
+
+export interface JailVersionStatus {
+  version: string | null;
+  validated: boolean;
+  warning?: string;
+}
+
+export function jailVersionStatus(version: string | null): JailVersionStatus {
+  if (version === VALIDATED_AI_JAIL) return { version, validated: true };
+  return {
+    version,
+    validated: false,
+    warning: `ai-jail ${version ?? "de versão desconhecida"} difere da validada ${VALIDATED_AI_JAIL}: os padrões de rede e credencial mudam entre versões (na 2.x, agent-state e egress para registries vêm ligados); valide antes de usar ou instale a ${VALIDATED_AI_JAIL}`,
+  };
+}
+
 /** Mensagem única de "jail indisponível", com as duas saídas que o operador tem. */
 export const JAIL_UNAVAILABLE =
   "jail indisponível (instale o ai-jail — https://github.com/akitaonrails/ai-jail — ou declare `jail = false` no worker em workers.toml (.hx/ ou .ai/), permitido só a workers sem run_command: as ferramentas de arquivo passam a rodar sem imposição de kernel, só com a política em código)";

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -388,3 +389,26 @@ test("A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e cont
   expect(out).toContain("workflows:");
   expect(out).toContain("proxy:");
 }, 20_000);
+
+// Versão do ai-jail: o doctor mostra e avisa quando não é a validada (1.21.0).
+test("JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada", async () => {
+  const dir = projeto("jail");
+  const bin = mkdtempSync(join(tmpdir(), "hx-jail264-"));
+  writeFileSync(join(bin, "ai-jail"), '#!/bin/sh\necho "ai-jail 2.6.4"\n');
+  chmodSync(join(bin, "ai-jail"), 0o755);
+  for (const tool of ["git", "systemd-run", "busctl"]) {
+    const p = Bun.which(tool);
+    if (p) symlinkSync(p, join(bin, tool));
+  }
+  const env = { ...process.env, PATH: bin };
+  const txt = Bun.spawnSync([BUN, "run", CLI, "doctor", "--root", dir], { env, stdout: "pipe" });
+  const out = txt.stdout.toString();
+  expect(out).toContain("ai-jail:   2.6.4");
+  expect(out).toContain("1.21.0");
+  const js = Bun.spawnSync([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env,
+    stdout: "pipe",
+  });
+  const parsed = JSON.parse(js.stdout.toString());
+  expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
+}, 30_000);

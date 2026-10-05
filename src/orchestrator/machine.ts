@@ -34,6 +34,7 @@ import { MemoryExporter } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
+import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { parseVerdict, reviewRequest } from "../prompts/review.ts";
 import {
   type RunContext,
@@ -237,6 +238,12 @@ export class Orchestrator {
     this.warnings = [
       ...(this.yolo ? ["yolo"] : []),
       ...(cfg.operations.backend === "local" ? ["unsandboxed_run"] : []),
+      // ai-jail fora da versão validada: a postura real de rede/credencial pode ser outra.
+      ...(cfg.operations.backend === "jail" &&
+      jailAvailable() &&
+      !jailVersionStatus(aiJailVersion()).validated
+        ? ["ai_jail_unvalidated"]
+        : []),
     ];
     this.hooks = opts.hooks ?? new HookRegistry();
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.

@@ -23,6 +23,7 @@ import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
+import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
@@ -193,6 +194,9 @@ if (cmd === "init") {
   const jailAusente =
     orchOrNull === null && cfg.operations.backend === "jail" && Bun.which("ai-jail") === null;
   const JAIL_LINE = 'ai-jail: ausente — instale ou declare [operations].backend = "local"';
+  // Versão do ai-jail em uso contra a validada (os padrões de rede/credencial mudam entre versões).
+  const jailStatus = jailAusente ? null : jailVersionStatus(aiJailVersion());
+  const jailPresente = jailStatus !== null && jailStatus.version !== null;
   if (orchOrNull === null && !jailAusente) {
     // Falha que não é o jail: não esconder.
     throw new Error(orchError ?? "falha ao montar o orquestrador");
@@ -370,6 +374,16 @@ if (cmd === "init") {
       memoria: memorySummary,
       recursos: resourcesSummary,
       ...(jailAusente ? { aiJail: { presente: false, aviso: JAIL_LINE } } : {}),
+      ...(jailPresente && jailStatus
+        ? {
+            aiJail: {
+              presente: true,
+              versao: jailStatus.version,
+              validada: jailStatus.validated,
+              ...(jailStatus.warning ? { aviso: jailStatus.warning } : {}),
+            },
+          }
+        : {}),
       eagerAusentes,
       runsRastreado,
       proxy: {
@@ -393,6 +407,11 @@ if (cmd === "init") {
     console.log(
       `  cgroup: ${r.cgroup ? "disponível (systemd --user)" : `indisponível — ${r.reason}; o run segue sem teto (resources_unbounded)`}; agora ${r.availableMb ?? "?"} MB livres, load ${r.load1 ?? "?"}`,
     );
+    if (jailPresente && jailStatus) {
+      console.log(
+        `ai-jail:   ${jailStatus.version}${jailStatus.validated ? " (validada)" : ` — aviso: ${jailStatus.warning}`}`,
+      );
+    }
     console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
     console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
