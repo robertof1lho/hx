@@ -109,6 +109,8 @@ export interface Config {
     hostEnv: string;
     publicKeyEnv: string;
     secretKeyEnv: string;
+    /** Q09: grava prompts e respostas (redigidos) nos eventos e no Langfuse. */
+    logPayloads: boolean;
   };
   memory: {
     enabled: boolean;
@@ -187,6 +189,7 @@ interface RawConfig {
     host_env?: string;
     public_key_env?: string;
     secret_key_env?: string;
+    log_payloads?: boolean;
   };
   wiki?: { enabled?: boolean; max_preload_bytes?: number; max_catalog?: number };
   memory?: {
@@ -409,6 +412,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       hostEnv: raw.observability?.host_env ?? DEFAULT_OBSERVABILITY.hostEnv,
       publicKeyEnv: raw.observability?.public_key_env ?? DEFAULT_OBSERVABILITY.publicKeyEnv,
       secretKeyEnv: raw.observability?.secret_key_env ?? DEFAULT_OBSERVABILITY.secretKeyEnv,
+      logPayloads: raw.observability?.log_payloads ?? false,
     },
     wiki: {
       enabled: raw.wiki?.enabled ?? DEFAULT_WIKI.enabled,

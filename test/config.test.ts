@@ -186,6 +186,7 @@ test("[observability] ausente → default desligado", async () => {
     hostEnv: "LANGFUSE_HOST",
     publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
     secretKeyEnv: "LANGFUSE_SECRET_KEY",
+    logPayloads: false,
   });
 });
 

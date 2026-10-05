@@ -50,7 +50,18 @@ export function redactDeep<T>(value: T): T {
   return walk(value, secretValues()) as T;
 }
 
-/** Opt-in de payload de LLM em eventos/exportadores (`HX_LOG_PAYLOADS=1`). */
+let payloadsFromConfig = false;
+
+/** Liga o payload pelo config do projeto (`[observability] log_payloads`); o Orchestrator chama. */
+export function setLogPayloads(on: boolean): void {
+  payloadsFromConfig = on;
+}
+
+/**
+ * Opt-in de payload de LLM em eventos/exportadores (Q09): `HX_LOG_PAYLOADS=1` ou
+ * `[observability] log_payloads = true` no config. Única fonte da verdade — loop,
+ * compactação e Langfuse perguntam aqui. O conteúdo passa pela redação central.
+ */
 export function logPayloadsEnabled(): boolean {
-  return process.env.HX_LOG_PAYLOADS === "1";
+  return payloadsFromConfig || process.env.HX_LOG_PAYLOADS === "1";
 }
