@@ -100,6 +100,8 @@ test("A4.4: ctx.worker aceita `model` e o worker completa", async () => {
 test("NET.4: report.json resume os web_access do run", async () => {
   const d = projeto("local");
   const orch = new Orchestrator(await loadConfig(d), { echo: false });
+  // LLM falso: sem preflight do proxy real (a fase não chama o modelo).
+  orch.llm = { defaultModel: "fake/coder", complete: async () => reply("feito") } as never;
   orch.workflows.register({
     name: "web",
     describe: "d",
@@ -115,7 +117,8 @@ test("NET.4: report.json resume os web_access do run", async () => {
       },
     },
   });
-  await orch.runWorkflow("web", {});
+  const run = await orch.runWorkflow("web", {});
+  expect(run.outcome).toBe("completed");
   const report = JSON.parse(readFileSync(join(orch.runDir, "report.json"), "utf8"));
   expect(report.webAccess).toMatchObject({ total: 1, blocked: 1 });
   expect(report.webAccess.items[0]).toMatchObject({ tool: "web_fetch", url: "http://10.0.0.1/" });
