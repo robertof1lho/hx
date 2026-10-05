@@ -1,12 +1,19 @@
 // Configuração do observatório (observatorio.toml). Só leitura.
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type { ProxyConfig } from "./proxy/types.ts";
 import type { VmConfig, VmProjectConfig } from "./vms/types.ts";
 
 export interface ProjectConfig {
   name: string;
   root: string;
+}
+
+export interface SessionsConfig {
+  claude_projects_dir?: string;
+  active_window_s?: number;
+  include_claude?: boolean;
 }
 
 export interface Config {
@@ -16,6 +23,8 @@ export interface Config {
   vms?: VmConfig[];
   // CLIProxy observados; ausente = nenhum.
   proxies?: ProxyConfig[];
+  // `[sessions]`; só presente quando a tabela existe no arquivo.
+  sessions?: SessionsConfig;
   // Presente só quando o arquivo existe mas não pôde ser lido.
   warnings?: string[];
 }
@@ -52,12 +61,59 @@ export function loadConfig(path: string): Config {
   const warnings: string[] = [];
   const vms = parseVms(table.vms, warnings);
   const proxies = parseProxies(table.proxies, warnings);
+  const sessions = parseSessions(table.sessions, warnings);
   const config: Config = { port, projects };
+  // `sessions` só aparece quando a tabela existe; ausente = padrões (`resolveSessions`).
+  if (table.sessions !== undefined) config.sessions = sessions;
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
   if (vms.length > 0) config.vms = vms;
   if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
   return config;
+}
+
+export const DEFAULT_ACTIVE_WINDOW_S = 300;
+
+// `[sessions]`: valores malformados viram aviso e o padrão é aplicado.
+function parseSessions(raw: unknown, warnings: string[]): SessionsConfig {
+  const out: SessionsConfig = {};
+  if (raw === undefined) return out;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[sessions] malformado: esperava uma tabela; padrões aplicados");
+    return out;
+  }
+  const t = raw as Record<string, unknown>;
+  if (t.claude_projects_dir !== undefined) {
+    const dir = str(t.claude_projects_dir);
+    if (dir === undefined) warnings.push("sessions.claude_projects_dir malformado: padrão aplicado");
+    else out.claude_projects_dir = dir;
+  }
+  if (t.active_window_s !== undefined) {
+    if (typeof t.active_window_s === "number" && Number.isFinite(t.active_window_s) && t.active_window_s > 0) {
+      out.active_window_s = t.active_window_s;
+    } else {
+      warnings.push(`sessions.active_window_s malformado: padrão ${DEFAULT_ACTIVE_WINDOW_S} aplicado`);
+    }
+  }
+  if (t.include_claude !== undefined) {
+    if (typeof t.include_claude === "boolean") out.include_claude = t.include_claude;
+    else warnings.push("sessions.include_claude malformado: padrão true aplicado");
+  }
+  return out;
+}
+
+/** Valores efetivos de `[sessions]`; o diretório padrão sai de `os.homedir()` em tempo de execução. */
+export function resolveSessions(config: Config): {
+  claudeProjectsDir: string;
+  activeWindowS: number;
+  includeClaude: boolean;
+} {
+  const s = config.sessions ?? {};
+  return {
+    claudeProjectsDir: s.claude_projects_dir ?? join(homedir(), ".claude", "projects"),
+    activeWindowS: s.active_window_s ?? DEFAULT_ACTIVE_WINDOW_S,
+    includeClaude: s.include_claude ?? true,
+  };
 }
 
 function str(v: unknown): string | undefined {
