@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func press(m tea.Model, keys ...string) (tea.Model, tea.Cmd) {
+func pressModel(m tea.Model, keys ...string) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	for _, k := range keys {
 		m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
@@ -31,10 +31,10 @@ func isQuit(cmd tea.Cmd) bool {
 func TestQuitWithHelpOpenOrClosed(t *testing.T) {
 	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
 	m := loadedModel(t, 120, fixedClock(now))
-	if _, cmd := press(m, "?", "?", "q"); !isQuit(cmd) {
+	if _, cmd := pressModel(m, "?", "?", "q"); !isQuit(cmd) {
 		t.Fatal("? ? q deveria encerrar")
 	}
-	if _, cmd := press(m, "?", "q"); !isQuit(cmd) {
+	if _, cmd := pressModel(m, "?", "q"); !isQuit(cmd) {
 		t.Fatal("? q (ajuda aberta) deveria encerrar")
 	}
 }

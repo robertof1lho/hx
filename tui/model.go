@@ -24,6 +24,8 @@ type screenTarget int
 const (
 	screenMain screenTarget = iota
 	screenDetail
+	// screenPainel: o painel btop (tui/painel_*.go), tela inicial de newPainelModel.
+	screenPainel
 )
 
 const refreshInterval = 2 * time.Second
@@ -83,21 +85,45 @@ type model struct {
 	payload payloadState
 
 	activity *activityTracker
+
+	// --- painel btop (F5b) ---------------------------------------------------------------
+	// now: relógio do painel (borda superior da 1ª caixa); injetável nos testes. nil = m.clock.
+	now func() time.Time
+	// painelHome: o painel é a tela inicial (Esc na tela de runs volta a ele).
+	painelHome bool
+	painel     painelState
+	// detailFromPainel: o detalhe do run foi aberto da caixa ⁴; Esc volta ao painel (não à tela de runs).
+	detailFromPainel bool
 }
 
 func newModel(client *Client, clock func() time.Time) model {
 	return model{
 		client:        client,
 		clock:         clock,
+		now:           clock,
 		width:         120,
 		height:        40,
 		runsByProject: map[string][]RunSummary{},
 		runsErr:       map[string]error{},
 		activity:      newActivityTracker(),
+		painel:        newPainelState(),
 	}
 }
 
+// newPainelModel é o modelo da TUI real: abre no painel; a tela de runs (e o detalhe) ficam
+// acessíveis com `r` ou Enter na caixa ⁴ e Esc volta ao painel. newModel abre direto na tela de
+// runs (usado pelos testes dessa tela).
+func newPainelModel(client *Client, clock func() time.Time) model {
+	m := newModel(client, clock)
+	m.screen = screenPainel
+	m.painelHome = true
+	return m
+}
+
 func (m model) Init() tea.Cmd {
+	if m.painelHome {
+		return tea.Batch(m.painelInitCmds()...)
+	}
 	return tea.Batch(fetchProjectsCmd(m.client), tickCmd())
 }
 
@@ -219,7 +245,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onRunDetail(msg)
 	case payloadMsg:
 		return m.onPayload(msg)
+	case vmsMsg:
+		return m.onVms(msg)
+	case vmDetailMsg:
+		return m.onVmDetail(msg)
+	case proxiesMsg:
+		return m.onProxies(msg)
+	case proxyDetailMsg:
+		return m.onProxyDetail(msg)
+	case sessionsMsg:
+		return m.onSessions(msg)
 	case tickMsg:
+		if m.screen == screenPainel {
+			return m.onPainelTick()
+		}
 		return m.onTick()
 	case tea.KeyMsg:
 		return m.onKey(msg)
@@ -354,6 +393,9 @@ func clampIdx(idx, n int) int {
 
 func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
+	if m.screen == screenPainel {
+		return m.onPainelKey(key)
+	}
 	if m.filtering {
 		return m.onFilterKey(key)
 	}
@@ -372,6 +414,11 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q":
 		return m, tea.Quit
+	case "esc":
+		if m.painelHome {
+			m.screen = screenPainel
+		}
+		return m, nil
 	case "?":
 		m.showHelp = true
 		return m, nil

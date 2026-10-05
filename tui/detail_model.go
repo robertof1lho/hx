@@ -115,6 +115,17 @@ func (m model) jumpToError(dir int) model {
 	return m
 }
 
+// leaveDetail fecha o detalhe: volta ao painel se foi aberto dele, senão à tela de runs.
+func (m model) leaveDetail() model {
+	if m.detailFromPainel {
+		m.detailFromPainel = false
+		m.screen = screenPainel
+		return m
+	}
+	m.screen = screenMain
+	return m
+}
+
 // onDetailKey: teclas da tela de detalhe (contrato F3d-2, itens 4, 5 e 8).
 func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	if m.payload.open {
@@ -139,11 +150,9 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 			m.detailFilter = ""
 			return m, nil
 		}
-		m.screen = screenMain
-		return m, nil
+		return m.leaveDetail(), nil
 	case "backspace":
-		m.screen = screenMain
-		return m, nil
+		return m.leaveDetail(), nil
 	case "[":
 		m.detailTab = (m.detailTab - 1 + len(detailTabs)) % len(detailTabs)
 		return m, nil

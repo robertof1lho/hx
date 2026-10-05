@@ -1,0 +1,486 @@
+// Caixa ⁴ do painel (F5b etapa C): sessões ativas (hx e Claude Code) com saída/min como número
+// principal, cache/min à parte, custo, CPU e memória; `!` alterna para os runs recentes concluídos;
+// Enter numa sessão hx abre o detalhe do run (F3d).
+//
+// Escolha dos números por sessão: o `tokensPorMin` da API soma a leitura de cache (~1,9 M/min com
+// 3 sessões) e por isso NÃO é o número principal. A série (/api/sessions/series) só traz esse
+// `tokensPorMin` total por sessão, sem os tokens acumulados por ponto, então não dá para derivar
+// saída/min pela diferença entre pontos. Por isso:
+//   - saída/min = tokens.saida / (duracaoS/60)  (média desde o início da sessão);
+//   - cache/min = (cacheLeitura + cacheCriacao) / (duracaoS/60);
+//   - sparkline de saída/min = série `porSessao[id].tokensPorMin` multiplicada pela fração de saída
+//     da sessão (saida / soma dos 4 tipos de token), isto é, a forma da série com a escala da saída;
+//   - saída/min do conjunto (borda e sparkline) = soma das sessões ativas (idem).
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+
+	"github.com/charmbracelet/lipgloss"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+type sessRow struct {
+	s        Sessao
+	saidaMin float64
+	cacheMin float64
+	spark    []float64
+}
+
+func saidaPorMin(s Sessao) float64 {
+	if s.DuracaoS <= 0 {
+		return 0
+	}
+	return s.Tokens.Saida / (s.DuracaoS / 60)
+}
+
+func cachePorMin(s Sessao) float64 {
+	if s.DuracaoS <= 0 {
+		return 0
+	}
+	return (s.Tokens.CacheLeitura + s.Tokens.CacheCriacao) / (s.DuracaoS / 60)
+}
+
+func saidaShare(s Sessao) float64 {
+	t := s.Tokens
+	tot := t.Entrada + t.Saida + t.CacheLeitura + t.CacheCriacao
+	if tot <= 0 {
+		return 0
+	}
+	return t.Saida / tot
+}
+
+func (m model) sessRows() []sessRow {
+	p := m.painel
+	if p.sessions == nil {
+		return nil
+	}
+	out := make([]sessRow, 0, len(p.sessions.Sessoes))
+	for _, s := range p.sessions.Sessoes {
+		r := sessRow{s: s, saidaMin: saidaPorMin(s), cacheMin: cachePorMin(s)}
+		share := saidaShare(s)
+		for _, pt := range p.sessSeries.Pontos {
+			if v, ok := pt.PorSessao[s.ID]; ok {
+				r.spark = append(r.spark, v.TokensPorMin*share)
+			} else {
+				r.spark = append(r.spark, math.NaN())
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// compactN: contagem compacta (`950`, `3.0k`, `223k`, `25.9M`).
+func compactN(v float64) string {
+	switch {
+	case v >= 1e6:
+		return fmt.Sprintf("%.1fM", v/1e6)
+	case v >= 1e4:
+		return fmt.Sprintf("%.0fk", v/1e3)
+	case v >= 1e3:
+		return fmt.Sprintf("%.1fk", v/1e3)
+	}
+	return fmt.Sprintf("%.0f", v)
+}
+
+// fmtMb: `120M`, `1.2G`, `15G`.
+func fmtMb(mb float64) string {
+	if mb < 1024 {
+		return fmt.Sprintf("%.0fM", mb)
+	}
+	g := mb / 1024
+	if g >= 10 {
+		return fmt.Sprintf("%.0fG", g)
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%.1f", g), ".0") + "G"
+}
+
+// durCompact: `45s`, `48m`, `1h05m`.
+func durCompact(sec float64) string {
+	s := int(sec)
+	switch {
+	case s >= 3600:
+		return fmt.Sprintf("%dh%02dm", s/3600, s/60%60)
+	case s >= 60:
+		return fmt.Sprintf("%dm", s/60)
+	}
+	return fmt.Sprintf("%ds", s)
+}
+
+func floatPtrVals(pts []SessPonto, f func(SessPonto) *float64) []float64 {
+	out := make([]float64, len(pts))
+	for i, pt := range pts {
+		if v, ok := fv(f(pt)); ok {
+			out[i] = v
+		} else {
+			out[i] = math.NaN()
+		}
+	}
+	return out
+}
+
+// sessSummary: texto da borda superior.
+func (m model) sessSummary() string {
+	p := m.painel
+	if p.sessions == nil {
+		return ""
+	}
+	t := p.sessions.Total
+	var saida float64
+	for _, s := range p.sessions.Sessoes {
+		saida += saidaPorMin(s)
+	}
+	cpu, mem := "—", "—"
+	if v, ok := fv(t.CPUPct); ok {
+		cpu = fmt.Sprintf("%.0f%%", v)
+	}
+	if v, ok := fv(t.MemMb); ok {
+		mem = fmtMb(v)
+		if tot, ok := fv(p.sessions.Maquina.MemTotalMb); ok {
+			mem += "/" + fmtMb(tot)
+		}
+	}
+	return fmt.Sprintf("%d ativas · %s tok/min · US$ %.2f · CPU %s · mem %s", t.Ativas, compactN(saida), t.Usd, cpu, mem)
+}
+
+// setSparkLines: sparklines do conjunto (ativas, tokens/min de saída, CPU, memória), empacotadas
+// em quantas linhas couberem na largura.
+func (m model) setSparkLines(cw int) []string {
+	p := m.painel
+	pts := p.sessSeries.Pontos
+	if len(pts) == 0 || p.sessions == nil {
+		return nil
+	}
+	rows := m.sessRows()
+	tok := make([]float64, len(pts))
+	for i := range pts {
+		for _, r := range rows {
+			if i < len(r.spark) && !math.IsNaN(r.spark[i]) {
+				tok[i] += r.spark[i]
+			}
+		}
+	}
+	t := p.sessions.Total
+	cpu, mem := "—", "—"
+	if v, ok := fv(t.CPUPct); ok {
+		cpu = fmt.Sprintf("%.0f%%", v)
+	}
+	if v, ok := fv(t.MemMb); ok {
+		mem = fmtMb(v)
+	}
+	ativas := make([]float64, len(pts))
+	for i, pt := range pts {
+		ativas[i] = float64(pt.Ativas)
+	}
+	var saida float64
+	for _, r := range rows {
+		saida += r.saidaMin
+	}
+	type item struct {
+		label, val string
+		ser        []float64
+	}
+	items := []item{
+		{"ativas", fmt.Sprint(t.Ativas), ativas},
+		{"tok/min", compactN(saida), tok},
+		{"CPU", cpu, floatPtrVals(pts, func(x SessPonto) *float64 { return x.CPUPct })},
+		{"mem", mem, floatPtrVals(pts, func(x SessPonto) *float64 { return x.MemMb })},
+	}
+	sw := clamp((cw-2-4*8-3*2)/4, 6, 20)
+	var out []string
+	cur, curW := "", 0
+	for _, it := range items {
+		s := dimS(it.label) + " " + Sparkline(it.ser, sw) + " " + it.val
+		w := lipgloss.Width(it.label) + 1 + sw + 1 + lipgloss.Width(it.val)
+		if cur != "" && curW+2+w > cw {
+			out = append(out, cur)
+			cur, curW = "", 0
+		}
+		if cur != "" {
+			cur += "  "
+			curW += 2
+		}
+		cur += s
+		curW += w
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
+}
+
+// recentRun: run concluído mostrado no modo `!`.
+type recentRun struct {
+	project string
+	run     RunSummary
+}
+
+func (m model) recentRuns() []recentRun {
+	var out []recentRun
+	for _, pr := range m.projects {
+		for _, r := range m.runsByProject[pr.Name] {
+			if r.Outcome == "completed" {
+				out = append(out, recentRun{project: pr.Name, run: r})
+			}
+		}
+	}
+	key := func(r RunSummary) string {
+		if r.StartedAt != nil {
+			return *r.StartedAt
+		}
+		return ""
+	}
+	sort.SliceStable(out, func(i, j int) bool { return key(out[i].run) > key(out[j].run) })
+	if len(out) > 50 {
+		out = out[:50]
+	}
+	return out
+}
+
+func (m model) sessListLen() int {
+	if m.painel.sessRuns {
+		return len(m.recentRuns())
+	}
+	if m.painel.sessions == nil {
+		return 0
+	}
+	return len(m.painel.sessions.Sessoes)
+}
+
+// sessView: linhas da caixa ⁴; `pinned` = linhas fixas no topo; `sel` = linha do cursor (-1 = nenhuma).
+func (m model) sessView(cw int) (lines []string, pinned, sel int) {
+	p := m.painel
+	if p.sessRuns {
+		return m.recentRunsView(cw)
+	}
+	if p.sessions == nil {
+		if p.sessErr != nil {
+			return []string{colorS(colBad, "erro ao carregar sessões: "+p.sessErr.Error())}, 0, -1
+		}
+		return []string{dimS("carregando…")}, 0, -1
+	}
+	lines = m.setSparkLines(cw)
+	if len(p.sessions.Sessoes) == 0 {
+		return append(lines, dimS("(nenhuma sessão ativa)")), len(lines), -1
+	}
+	cols := layoutCols([]tcol{
+		{id: 0, w: 2},
+		{id: 1, flex: true},
+		{id: 2, w: 5, right: true, drop: 3},
+		{id: 3, w: 7, right: true},
+		{id: 4, w: 8, drop: 5},
+		{id: 5, w: 8, right: true, drop: 4},
+		{id: 6, w: 18, drop: 6},
+		{id: 7, w: 10, right: true, drop: 2},
+		{id: 8, w: 5, right: true},
+		{id: 9, w: 10, right: true},
+	}, cw-2)
+	hdr := []string{"", "sessão", "dur", "saída/m", "", "cache/m", "tok e/s/c", "custo", "CPU", "mem"}
+	hc := make([]tcell, len(hdr))
+	for i, h := range hdr {
+		hc[i] = tcell{text: h, style: dimS}
+	}
+	lines = append(lines, "  "+renderRow(cols, hc, false))
+	pinned = len(lines)
+	rows := m.sessRows()
+	idx := clampIdx(p.sessIdx, len(rows))
+	sel = -1
+	for i, r := range rows {
+		s := r.s
+		tipo := "hx"
+		if s.Tipo == "claude" {
+			tipo = "cc"
+		}
+		name := orDash("")
+		base := ""
+		if s.Projeto != nil {
+			base = *s.Projeto
+		}
+		if base == "" && s.Worktree != nil {
+			base = *s.Worktree
+		}
+		title := s.Tarefa
+		if s.Tipo != "hx" {
+			title = s.Titulo
+		}
+		switch {
+		case base != "" && title != "" && title != base:
+			name = base + " · " + title
+		case base != "":
+			name = base
+		case title != "":
+			name = title
+		}
+		usd := "assinatura"
+		if s.Tipo == "hx" {
+			usd = fmt.Sprintf("$%.2f", s.Usd)
+		}
+		cpu, mem := "—", "—"
+		if rc := s.Recursos; rc != nil {
+			if v, ok := fv(rc.CPUPct); ok {
+				cpu = fmt.Sprintf("%.0f%%", v)
+			}
+			if v, ok := fv(rc.MemMb); ok {
+				mem = fmtMb(v)
+				if mx, ok := fv(rc.MemMaxMb); ok {
+					mem += "/" + fmtMb(mx)
+				}
+			}
+		}
+		t := s.Tokens
+		cells := []tcell{
+			{text: tipo, style: dimS}, {text: name}, {text: durCompact(s.DuracaoS)},
+			{text: compactN(r.saidaMin), style: func(x string) string { return lipgloss.NewStyle().Bold(true).Render(x) }},
+			{text: Sparkline(r.spark, 8)},
+			{text: compactN(r.cacheMin), style: dimS},
+			{text: compactN(t.Entrada) + "/" + compactN(t.Saida) + "/" + compactN(t.CacheLeitura+t.CacheCriacao), style: dimS},
+			{text: usd, style: dimS}, {text: cpu}, {text: mem},
+		}
+		if i == idx {
+			mark := " "
+			if p.focus == boxSessoes {
+				mark = "›"
+			}
+			lines = append(lines, styleSelected.Render(mark+" "+renderRow(cols, cells, true)))
+			sel = len(lines) - 1
+		} else {
+			lines = append(lines, "  "+renderRow(cols, cells, false))
+		}
+	}
+	return lines, pinned, sel
+}
+
+func (m model) recentRunsView(cw int) (lines []string, pinned, sel int) {
+	p := m.painel
+	runs := m.recentRuns()
+	if len(runs) == 0 {
+		if !m.projectsLoaded {
+			return []string{dimS("carregando runs…")}, 0, -1
+		}
+		return []string{dimS("(nenhum run concluído)")}, 0, -1
+	}
+	cols := layoutCols([]tcol{
+		{id: 0, w: 2},
+		{id: 1, w: 12, drop: 4},
+		{id: 2, w: 11, drop: 3},
+		{id: 3, w: 7, right: true, drop: 2},
+		{id: 4, w: 9, right: true},
+		{id: 5, w: 7, right: true, drop: 1},
+		{id: 6, flex: true},
+	}, cw-2)
+	hdr := []string{"", "projeto", "início", "dur", "custo", "tokens", "tarefa"}
+	hc := make([]tcell, len(hdr))
+	for i, h := range hdr {
+		hc[i] = tcell{text: h, style: dimS}
+	}
+	lines = append(lines, "  "+renderRow(cols, hc, false))
+	idx := clampIdx(p.sessIdx, len(runs))
+	sel = -1
+	for i, r := range runs {
+		cells := []tcell{
+			{text: "✓", style: styleFn(colLabel)}, {text: r.project, style: dimS}, {text: formatLocal(r.run.StartedAt)},
+			{text: durCompact(r.run.ElapsedS)}, {text: formatUSD(r.run.UsdEquivalent)}, {text: formatTokens(r.run.Tokens), style: dimS},
+			{text: strings.TrimPrefix(r.run.Task, "Tarefa ")},
+		}
+		if i == idx {
+			mark := " "
+			if p.focus == boxSessoes {
+				mark = "›"
+			}
+			lines = append(lines, styleSelected.Render(mark+" "+renderRow(cols, cells, true)))
+			sel = len(lines) - 1
+		} else {
+			lines = append(lines, "  "+renderRow(cols, cells, false))
+		}
+	}
+	return lines, 1, sel
+}
+
+func (m model) sessoesLines(cw int) []string {
+	l, _, _ := m.sessView(cw)
+	return l
+}
+
+func (m model) sessoesCount() string {
+	if m.painel.sessRuns {
+		return colorS(colLabel, fmt.Sprintf("%d concluídos", len(m.recentRuns())))
+	}
+	return colorS(colLabel, m.sessSummary())
+}
+
+func (m model) sessCursorLabel() string {
+	n := m.sessListLen()
+	sel := 0
+	if n > 0 {
+		sel = clampIdx(m.painel.sessIdx, n) + 1
+	}
+	return colorS(colLabel, fmt.Sprintf("%d/%d", sel, n))
+}
+
+// openRunDetailFor abre o detalhe F3d do run (a tela de runs fica atrás; Esc volta ao painel).
+func (m model) openRunDetailFor(project, runID string) (tea.Model, tea.Cmd) {
+	pi := -1
+	for i, pr := range m.projects {
+		if pr.Name == project {
+			pi = i
+		}
+	}
+	if pi < 0 {
+		m.painel.footer = "projeto " + project + " não encontrado na API de runs"
+		return m, nil
+	}
+	m.projectFilter, m.runFilter, m.onlyFailures = "", "", false
+	m.projectIdx = pi
+	ri := -1
+	for i, r := range m.runsByProject[project] {
+		if r.RunID == runID {
+			ri = i
+		}
+	}
+	if ri < 0 {
+		m.painel.footer = "run " + runID + " ainda não carregado em " + project + " (r abre a tela de runs)"
+		return m, nil
+	}
+	m.runIdx = ri
+	m.focus = focusRuns
+	m.screen = screenDetail
+	m.detailFromPainel = true
+	m.detailTab = 0
+	m.detailFilter, m.detailFiltering, m.detailFilterDraft = "", false, ""
+	m.detailSelectedSeq = 0
+	m.detailRequestedAt = m.painelNow()
+	m.detail, m.detailFor, m.detailErr = nil, "", nil
+	return m, m.fetchDetailForSelection()
+}
+
+// onSessaoEnter: Enter na caixa ⁴. Sessão hx → detalhe do run; sessão cc → aviso.
+func (m model) onSessaoEnter() (tea.Model, tea.Cmd) {
+	p := m.painel
+	if p.sessRuns {
+		runs := m.recentRuns()
+		if len(runs) == 0 {
+			return m, nil
+		}
+		r := runs[clampIdx(p.sessIdx, len(runs))]
+		return m.openRunDetailFor(r.project, r.run.RunID)
+	}
+	rows := m.sessRows()
+	if len(rows) == 0 {
+		return m, nil
+	}
+	s := rows[clampIdx(p.sessIdx, len(rows))].s
+	if s.Tipo != "hx" {
+		m.painel.footer = "sessão Claude Code: sem run para detalhar (Enter só abre sessões hx; r abre a tela de runs)"
+		return m, nil
+	}
+	if s.Projeto == nil {
+		m.painel.footer = "sessão hx " + s.ID + " sem projeto: não dá para abrir o run"
+		return m, nil
+	}
+	return m.openRunDetailFor(*s.Projeto, s.ID)
+}

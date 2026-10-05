@@ -28,7 +28,7 @@ func main() {
 	stop, apiErr := EnsureAPI(client, BunServerLauncher{}, repoRoot, *spawn, spawnWait)
 	defer stop()
 
-	m := newModel(client, time.Now)
+	m := newPainelModel(client, time.Now)
 	m.apiErr = apiErr
 
 	if _, err := tea.NewProgram(m).Run(); err != nil {

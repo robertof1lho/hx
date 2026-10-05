@@ -1,0 +1,305 @@
+{
+  "name": "local",
+  "estado": "degradado",
+  "motivo": "conta(s) indisponível(is): codex#0f9e8d7c6b5a4321 (cooldown); 4xx em 41% das gerações (5 min)",
+  "reqPorMin": 5,
+  "p95Ms": 254000,
+  "erroPct": 44,
+  "provedores": [
+    {
+      "provedor": "claude",
+      "contas": 1,
+      "indisponiveis": 0
+    },
+    {
+      "provedor": "codex",
+      "contas": 1,
+      "indisponiveis": 1
+    }
+  ],
+  "coletadoEm": "2026-10-05T19:53:00.000Z",
+  "janelas": [
+    {
+      "janelaMin": 1,
+      "total": 4,
+      "reqPorMin": 4,
+      "porRota": {
+        "/v1/chat/completions": {
+          "total": 2,
+          "reqPorMin": 2
+        },
+        "/v1/models": {
+          "total": 1,
+          "reqPorMin": 1
+        },
+        "/v1/messages": {
+          "total": 1,
+          "reqPorMin": 1
+        }
+      },
+      "geracao": {
+        "n": 3,
+        "p50": 2295,
+        "p95": 110000,
+        "max": 110000
+      },
+      "rapidas": {
+        "n": 1,
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "status": {
+        "499": 0,
+        "2xx": 3,
+        "4xx": 1,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 25,
+      "geracao4xxPct": 33.33333333333333,
+      "falhasUpstream": 0
+    },
+    {
+      "janelaMin": 5,
+      "total": 25,
+      "reqPorMin": 5,
+      "porRota": {
+        "/v1/chat/completions": {
+          "total": 14,
+          "reqPorMin": 2.8
+        },
+        "/v1/models": {
+          "total": 5,
+          "reqPorMin": 1
+        },
+        "/v1/messages": {
+          "total": 3,
+          "reqPorMin": 0.6
+        },
+        "/v0/management/usage": {
+          "total": 1,
+          "reqPorMin": 0.2
+        },
+        "/v0/management/auth-files": {
+          "total": 1,
+          "reqPorMin": 0.2
+        },
+        "/v0/management/config": {
+          "total": 1,
+          "reqPorMin": 0.2
+        }
+      },
+      "geracao": {
+        "n": 17,
+        "p50": 2308,
+        "p95": 254000,
+        "max": 254000
+      },
+      "rapidas": {
+        "n": 5,
+        "p50": 0,
+        "p95": 1,
+        "max": 1
+      },
+      "status": {
+        "499": 0,
+        "2xx": 14,
+        "4xx": 11,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 44,
+      "geracao4xxPct": 41.17647058823529,
+      "falhasUpstream": 0
+    },
+    {
+      "janelaMin": 60,
+      "total": 210,
+      "reqPorMin": 3.5,
+      "porRota": {
+        "/v1/models": {
+          "total": 103,
+          "reqPorMin": 1.7166666666666666
+        },
+        "/v1/chat/completions": {
+          "total": 89,
+          "reqPorMin": 1.4833333333333334
+        },
+        "/v1/messages": {
+          "total": 15,
+          "reqPorMin": 0.25
+        },
+        "/v0/management/usage": {
+          "total": 1,
+          "reqPorMin": 0.016666666666666666
+        },
+        "/v0/management/auth-files": {
+          "total": 1,
+          "reqPorMin": 0.016666666666666666
+        },
+        "/v0/management/config": {
+          "total": 1,
+          "reqPorMin": 0.016666666666666666
+        }
+      },
+      "geracao": {
+        "n": 104,
+        "p50": 1972,
+        "p95": 175000,
+        "max": 329000
+      },
+      "rapidas": {
+        "n": 103,
+        "p50": 0,
+        "p95": 0,
+        "max": 1
+      },
+      "status": {
+        "499": 1,
+        "2xx": 154,
+        "4xx": 55,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 26.666666666666668,
+      "geracao4xxPct": 44.230769230769226,
+      "falhasUpstream": 2
+    }
+  ],
+  "contas": [
+    {
+      "conta": "claude#a1b2c3d4e5f67890",
+      "provedor": "claude",
+      "status": "ready",
+      "mensagem": "ok",
+      "desativada": false,
+      "indisponivel": false,
+      "success": 612,
+      "failed": 3,
+      "serie": [
+        {
+          "janela": "16:00-16:10",
+          "success": 41,
+          "failed": 0
+        },
+        {
+          "janela": "16:10-16:20",
+          "success": 52,
+          "failed": 2
+        },
+        {
+          "janela": "16:20-16:30",
+          "success": 38,
+          "failed": 0
+        },
+        {
+          "janela": "16:30-16:40",
+          "success": 60,
+          "failed": 1
+        },
+        {
+          "janela": "16:40-16:50",
+          "success": 47,
+          "failed": 0
+        }
+      ],
+      "ultimaRenovacao": "2026-10-05T19:37:58Z"
+    },
+    {
+      "conta": "codex#0f9e8d7c6b5a4321",
+      "provedor": "codex",
+      "status": "cooldown",
+      "mensagem": "quota exceeded",
+      "desativada": false,
+      "indisponivel": true,
+      "success": 88,
+      "failed": 9,
+      "serie": [
+        {
+          "janela": "16:30-16:40",
+          "success": 4,
+          "failed": 5
+        },
+        {
+          "janela": "16:40-16:50",
+          "success": 0,
+          "failed": 4
+        }
+      ],
+      "ultimaRenovacao": "2026-10-05T18:00:00Z"
+    }
+  ],
+  "modelos": [
+    {
+      "provedor": "claude",
+      "modelo": "claude-opus-5-5",
+      "chamadas": 1,
+      "falhas": 0,
+      "tokensEntrada": 9509,
+      "tokensSaida": 198,
+      "tokensCache": 8200,
+      "tokensPorSegundo": {
+        "n": 1,
+        "p50": 59.17513448894202,
+        "p95": 59.17513448894202
+      },
+      "latenciaMs": {
+        "p50": 3346,
+        "p95": 3346
+      }
+    },
+    {
+      "provedor": "claude",
+      "modelo": "claude-sonnet-5",
+      "chamadas": 1,
+      "falhas": 0,
+      "tokensEntrada": 93498,
+      "tokensSaida": 16531,
+      "tokensCache": 90000,
+      "tokensPorSegundo": {
+        "n": 1,
+        "p50": 266.6290322580645,
+        "p95": 266.6290322580645
+      },
+      "latenciaMs": {
+        "p50": 62000,
+        "p95": 62000
+      }
+    },
+    {
+      "provedor": "codex",
+      "modelo": "gpt-5.6-terra",
+      "chamadas": 1,
+      "falhas": 1,
+      "tokensEntrada": 1200,
+      "tokensSaida": 0,
+      "tokensCache": 0,
+      "tokensPorSegundo": {
+        "n": 0,
+        "p50": null,
+        "p95": null
+      },
+      "latenciaMs": {
+        "p50": 4375,
+        "p95": 4375
+      }
+    }
+  ],
+  "falhasUpstream": [
+    {
+      "t": 1791228002000,
+      "provider": "claude",
+      "model": "claude-sonnet-5",
+      "durationMs": 275201,
+      "erro": "read tcp [<ip>]:57212->[<ip>]:443: read: connection timed out"
+    },
+    {
+      "t": 1791227994000,
+      "provider": "claude",
+      "model": "claude-sonnet-5",
+      "durationMs": 121437,
+      "erro": "Post \"https://api.anthropic.com/v1/messages?beta=true\": EOF"
+    }
+  ]
+}

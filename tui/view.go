@@ -23,6 +23,9 @@ var (
 )
 
 func (m model) View() string {
+	if m.screen == screenPainel && m.apiErr == nil {
+		return m.renderPainel()
+	}
 	if !m.projectsLoaded && m.projectsErr == nil && m.apiErr == nil {
 		return "observatório — carregando…"
 	}

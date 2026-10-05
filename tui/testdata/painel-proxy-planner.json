@@ -1,0 +1,114 @@
+{
+  "name": "planner",
+  "estado": "sem chave",
+  "motivo": "key_env não configurado: só o log é lido",
+  "reqPorMin": 0.4,
+  "p95Ms": 1000,
+  "erroPct": 0,
+  "provedores": [],
+  "coletadoEm": "2026-10-05T19:53:00.000Z",
+  "janelas": [
+    {
+      "janelaMin": 1,
+      "total": 2,
+      "reqPorMin": 2,
+      "porRota": {
+        "/v1/messages": {
+          "total": 2,
+          "reqPorMin": 2
+        }
+      },
+      "geracao": {
+        "n": 2,
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "rapidas": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "status": {
+        "499": 0,
+        "2xx": 2,
+        "4xx": 0,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 0,
+      "geracao4xxPct": 0,
+      "falhasUpstream": 0
+    },
+    {
+      "janelaMin": 5,
+      "total": 2,
+      "reqPorMin": 0.4,
+      "porRota": {
+        "/v1/messages": {
+          "total": 2,
+          "reqPorMin": 0.4
+        }
+      },
+      "geracao": {
+        "n": 2,
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "rapidas": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "status": {
+        "499": 0,
+        "2xx": 2,
+        "4xx": 0,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 0,
+      "geracao4xxPct": 0,
+      "falhasUpstream": 0
+    },
+    {
+      "janelaMin": 60,
+      "total": 2,
+      "reqPorMin": 0.03333333333333333,
+      "porRota": {
+        "/v1/messages": {
+          "total": 2,
+          "reqPorMin": 0.03333333333333333
+        }
+      },
+      "geracao": {
+        "n": 2,
+        "p50": 1000,
+        "p95": 1000,
+        "max": 1000
+      },
+      "rapidas": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "max": null
+      },
+      "status": {
+        "499": 0,
+        "2xx": 2,
+        "4xx": 0,
+        "5xx": 0,
+        "outros": 0
+      },
+      "erroPct": 0,
+      "geracao4xxPct": 0,
+      "falhasUpstream": 0
+    }
+  ],
+  "contas": [],
+  "modelos": [],
+  "falhasUpstream": []
+}
