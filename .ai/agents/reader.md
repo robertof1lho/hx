@@ -32,7 +32,7 @@ so return exactly what was asked, in as few words as carry it.
 
 ## Output
 
-Answer in Brazilian Portuguese, briefly: paths, relevant excerpts with file:line, or the command
+Answer in English (your parent agent reads it), briefly: paths, relevant excerpts with file:line, or the command
 output summarized with failures first. Add no interpretation beyond the request.
 
 ## Boundaries

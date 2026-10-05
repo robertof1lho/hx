@@ -293,19 +293,19 @@ export async function applyPatches(
   const out: ApplyOutcome[] = [];
   for (const { label, patch } of patches) {
     if (!patch.trim()) {
-      out.push({ label, ok: true, detail: "sem mudanças" });
+      out.push({ label, ok: true, detail: "no changes" });
       continue;
     }
     const check = await git(repoRoot, ["apply", "--check", "--binary", "-"], patch);
     if (check.code !== 0) {
-      out.push({ label, ok: false, detail: `CONFLITO: ${check.stderr.trim()}` });
+      out.push({ label, ok: false, detail: `CONFLICT: ${check.stderr.trim()}` });
       continue;
     }
     const a = await git(repoRoot, ["apply", "--binary", "-"], patch);
     out.push(
       a.code === 0
-        ? { label, ok: true, detail: "aplicado" }
-        : { label, ok: false, detail: `CONFLITO: ${a.stderr.trim()}` },
+        ? { label, ok: true, detail: "applied" }
+        : { label, ok: false, detail: `CONFLICT: ${a.stderr.trim()}` },
     );
   }
   return out;

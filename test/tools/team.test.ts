@@ -307,7 +307,7 @@ test("Q30.1 cada filho recebe worktree próprio e devolve patch", async () => {
   for (const s of seen) expect(s).not.toBe(repo);
   expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("A\n");
   expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("B\n");
-  expect(out).toContain("patch a#0: aplicado");
+  expect(out).toContain("patch a#0: applied");
 });
 
 test("Q30.2 dois filhos no mesmo arquivo: conflito reportado sem corromper o principal", async () => {
@@ -320,7 +320,7 @@ test("Q30.2 dois filhos no mesmo arquivo: conflito reportado sem corromper o pri
       { agent: "b", task: "y" },
     ]),
   });
-  expect(out).toContain("CONFLITO");
+  expect(out).toContain("CONFLICT");
   const f = readFileSync(join(repo, "f.txt"), "utf8");
   expect(f).toBe("de a\n");
   expect(f).not.toContain("<<<<<<<");
@@ -408,7 +408,7 @@ test("Q30.5 filho que commita no worktree não perde o trabalho", async () => {
     isolation: "worktree",
     assignments: JSON.stringify([{ agent: "a", task: "x" }]),
   });
-  expect(out).toContain("patch a#0: aplicado");
+  expect(out).toContain("patch a#0: applied");
   expect(readFileSync(join(repo, "commitado.txt"), "utf8")).toBe("C\n");
   expect(readFileSync(join(repo, "f.txt"), "utf8")).toBe("linha\nmais\n");
   expect(readFileSync(join(repo, "solto.txt"), "utf8")).toBe("S\n");
@@ -440,7 +440,7 @@ test("Q30.6 filho parte do working tree sujo do pai (modificado e não rastreado
     assignments: JSON.stringify([{ agent: "a", task: "x" }]),
   });
   expect(seen).toEqual({ f: "pai-sujo\n", novo: "N\n" });
-  expect(out).toContain("patch a#0: aplicado");
+  expect(out).toContain("patch a#0: applied");
   expect(readFileSync(join(repo, "f.txt"), "utf8")).toBe("pai-sujo\nfilho\n");
   // o índice e o HEAD do pai ficam intactos: nada foi commitado nem adicionado
   expect((await git(repo, ["status", "--porcelain"])).stdout).toBe(

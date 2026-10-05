@@ -5,7 +5,7 @@
 - After all children finish, each child's diff is applied to the shared repository as a
   patch, in the order of `assignments`. A patch that conflicts is rejected whole; the others
   still apply. The result ends with one line per child: `patch <agent>#<index>: <detail>`,
-  where `<detail>` is `aplicado`, `sem mudanças` or `CONFLITO: <git output>`.
+  where `<detail>` is `applied`, `no changes` or `CONFLICT: <git output>`.
 - Worktrees are removed afterwards, on success, error or abort.
 - When the run has no local git repository or the operations backend is not local, the call
   returns an error and starts no child; repeat without `isolation` only if the subtasks write
@@ -18,5 +18,5 @@
    contain the other subtasks' changes; integrate with them".
 3. `run_validation` before moving on.
 
-**Done when:** every `patch` line reads `aplicado` or `sem mudanças`, or its subtask was re-delegated and
+**Done when:** every `patch` line reads `applied` or `no changes`, or its subtask was re-delegated and
 validated.

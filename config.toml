@@ -26,6 +26,9 @@ reviewer = ""
 [fallback_models]
 claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
+# Papéis de leitura (reader/researcher). O gpt-oss estava instável no provedor em 2026-10-04
+# (timeouts e 400 intermitente): timeout/5xx caem para o haiku.
+gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
 
 # Roteamento opt-in: com [model_pools].executor, o executor sai do pool pelo
 # catálogo (tier/coding/context_window) em vez de models.main.
