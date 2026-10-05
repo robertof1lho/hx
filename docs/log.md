@@ -9,3 +9,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-03] decision | ADR-0004 substituído por ADR-0013; ADR-0010 emendado por ADR-0013; caminhos citados atualizados (zera avisos do lint)
 ## [2026-10-03] edit | criada docs/concepts/publicar-uma-release-estavel.md
 ## [2026-10-05] edit | criada docs/adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md
+## [2026-10-05] edit | SPEC-0013 ganha Q49 (onda 8, fim da run fecha a memória) e A25–A32
