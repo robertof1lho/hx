@@ -241,6 +241,57 @@ describe("janelas 1/5/60 min (critério 3)", () => {
     expect(w60.rapidas.n).toBeGreaterThan(0);
   });
 
+  test("erroPct conta só gerações; sonda /v1/models e /v0/management/* não entram; sem geração → null", () => {
+    const gin = (ts: string, status: number, method: string, path: string): string =>
+      `${ts} h p[1]: [x] [id] [${status >= 400 ? "warn " : "info "}] [gin_logger.go:103] ${status} |  1s | 127.0.0.1 | ${method.padEnd(7)} "${path}"`;
+    const ev = parseLog(
+      [
+        gin("2026-10-05T16:52:10-03:00", 401, "GET", "/v1/models"),
+        gin("2026-10-05T16:52:11-03:00", 401, "GET", "/v1/models"),
+        gin("2026-10-05T16:52:12-03:00", 200, "GET", "/v0/management/auth-files"),
+        gin("2026-10-05T16:52:13-03:00", 401, "GET", "/v0/management/usage-queue?count=100"),
+      ].join("\n"),
+    );
+    const entries = ev.flatMap((e) => (e.kind === "gin" ? [e.entry] : []));
+    expect(entries.length).toBe(4);
+    for (const m of [1, 5, 60]) expect(windowStats(entries, [], NOW, m).erroPct).toBeNull();
+    expect(windowStats(entries, [], NOW, 5).status["4xx"]).toBe(3);
+
+    const withGen = parseLog(
+      [
+        gin("2026-10-05T16:52:10-03:00", 401, "GET", "/v1/models"),
+        gin("2026-10-05T16:52:20-03:00", 200, "POST", "/v1/messages?beta=true"),
+        gin("2026-10-05T16:52:21-03:00", 200, "POST", "/v1/responses"),
+        gin("2026-10-05T16:52:22-03:00", 200, "POST", "/v1/chat/completions"),
+        gin("2026-10-05T16:52:23-03:00", 500, "POST", "/v1/messages"),
+      ].join("\n"),
+    ).flatMap((e) => (e.kind === "gin" ? [e.entry] : []));
+    expect(windowStats(withGen, [], NOW, 5).erroPct).toBe(25);
+  });
+
+  test("API: só sonda 401 e gerência não degradam nem dão erroPct; conta unavailable continua degradando", async () => {
+    const gin = (s: number, p: string): string =>
+      `2026-10-05T16:52:30-03:00 h p[1]: [x] [id] [warn ] [gin_logger.go:103] ${s} |  1s | 127.0.0.1 | GET     "${p}"`;
+    const lines = [gin(401, "/v1/models"), gin(401, "/v1/models"), gin(200, "/v0/management/auth-files")].join("\n");
+    const okAuth = JSON.stringify({ files: [JSON.parse(AUTH).files[0]] });
+    const mk = (auth: string, dir: string) =>
+      createServer(config(), join(tmp, "pub"), {
+        fetch: async (u) => json(u.includes("auth-files") ? auth : "{}"),
+        env: { CLIPROXY_MANAGEMENT_KEY: KEY },
+        stateDir: join(tmp, dir),
+        journal: async () => lines,
+        now: () => NOW,
+      });
+    const ok = (await body(mk(okAuth, "se1"), "/api/proxies/local")).data as Obj;
+    expect(ok.estado).toBe("ok");
+    expect(ok.janelas[1].erroPct).toBeNull();
+    const list = (await body(mk(okAuth, "se1b"), "/api/proxies")).data as Obj;
+    expect(list[0].erroPct).toBeNull();
+    const bad = (await body(mk(AUTH, "se2"), "/api/proxies/local")).data as Obj;
+    expect(bad.estado).toBe("degradado");
+    expect(bad.motivo).toContain("codex#0f9e8d7c6b5a4321");
+  });
+
   test("relógio injetável: janela vazia no futuro", () => {
     expect(windowStats(gin, fails, Date.parse("2027-01-01T00:00:00Z"), 60).total).toBe(0);
   });

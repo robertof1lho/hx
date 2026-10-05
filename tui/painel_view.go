@@ -205,8 +205,8 @@ func (m model) renderBox(i, w, h int) []string {
 		bottom.left = dimS("↑ select ↓ ─ info ↵ ─ copy c")
 		if p.svcFiltering {
 			bottom.left = dimS("digite para filtrar ─ ↵/esc sai")
-		} else if p.footer != "" && p.focus == i {
-			bottom.left = colorS(colWarn, p.footer)
+		} else if f := m.footerText(); f != "" && p.focus == i {
+			bottom.left = colorS(colWarn, f)
 		}
 		top.right = m.svcTopRight()
 		bottomRight = append(bottomRight, m.svcCount())
@@ -216,8 +216,8 @@ func (m model) renderBox(i, w, h int) []string {
 		if p.sessRuns {
 			bottom.left = dimS("↑ select ↓ ─ run ↵ ─ ! sessões ─ r runs")
 		}
-		if p.footer != "" && p.focus == i {
-			bottom.left = colorS(colWarn, p.footer)
+		if f := m.footerText(); f != "" && p.focus == i {
+			bottom.left = colorS(colWarn, f)
 		}
 		top.right = m.sessoesCount()
 		bottomRight = append(bottomRight, m.sessCursorLabel())
@@ -276,7 +276,31 @@ func (m model) renderBox(i, w, h int) []string {
 	return frameBox(w, h, top, bottom, body, p.focus == i)
 }
 
-func (m model) renderColumn(idx []int, w, h int) []string {
+// topRowHeight: altura da linha de cima (¹ e ²) = maior conteúdo entre as duas + bordas, no mínimo
+// 6 e no máximo metade da tela; o resto vai para ³ e ⁴. wVms/wProxy são as larguras das caixas.
+func (m model) topRowHeight(h, wVms, wProxy int) int {
+	need := 0
+	if m.painel.visible[boxVms] {
+		if n := len(m.vmsLines(wVms - 3)); n > need {
+			need = n
+		}
+	}
+	if m.painel.visible[boxProxy] {
+		if n := len(m.proxyLines(wProxy - 3)); n > need {
+			need = n
+		}
+	}
+	top := need + 2
+	if top < 6 {
+		top = 6
+	}
+	if max := h / 2; top > max {
+		top = max
+	}
+	return top
+}
+
+func (m model) renderColumn(idx []int, w, h, top int) []string {
 	var vis []int
 	for _, i := range idx {
 		if m.painel.visible[i] {
@@ -289,7 +313,6 @@ func (m model) renderColumn(idx []int, w, h int) []string {
 	case 1:
 		return m.renderBox(vis[0], w, h)
 	}
-	top := h * 3 / 5
 	if top < 4 {
 		top = 4
 	}
@@ -323,13 +346,14 @@ func (m model) renderPainel() string {
 	if m.width >= narrowWidth {
 		leftW := w / 2
 		rightW := w - leftW
-		left := m.renderColumn([]int{boxVms, boxServicos}, leftW, h)
-		right := m.renderColumn([]int{boxProxy, boxSessoes}, rightW, h)
+		top := m.topRowHeight(h, leftW, rightW)
+		left := m.renderColumn([]int{boxVms, boxServicos}, leftW, h, top)
+		right := m.renderColumn([]int{boxProxy, boxSessoes}, rightW, h, top)
 		switch {
 		case left == nil:
-			lines = m.renderColumn([]int{boxProxy, boxSessoes}, w, h)
+			lines = m.renderColumn([]int{boxProxy, boxSessoes}, w, h, m.topRowHeight(h, w, w))
 		case right == nil:
-			lines = m.renderColumn([]int{boxVms, boxServicos}, w, h)
+			lines = m.renderColumn([]int{boxVms, boxServicos}, w, h, m.topRowHeight(h, w, w))
 		default:
 			for k := range left {
 				lines = append(lines, left[k]+right[k])
@@ -586,6 +610,15 @@ func fmtSeconds(ms *float64) string {
 	return "—"
 }
 
+func janelaDe(js []ProxyJanela, min int) (ProxyJanela, bool) {
+	for _, j := range js {
+		if j.JanelaMin == min {
+			return j, true
+		}
+	}
+	return ProxyJanela{}, false
+}
+
 func (m model) proxyLines(cw int) []string {
 	p := m.painel
 	if !p.proxiesLoaded {
@@ -612,7 +645,18 @@ func (m model) proxyLines(cw int) []string {
 	if e, ok := fv(px.ErroPct); ok {
 		erro = colorS(CargaColor(e/50), fmt.Sprintf("%.0f%%", e))
 	}
-	out = append(out, "  "+dimS("p95")+" "+fmt.Sprintf("%7s", fmtSeconds(px.P95Ms))+"   "+dimS("erro")+" "+erro)
+	p95Label, p95 := "p95", px.P95Ms
+	semGeracao := ""
+	if has {
+		if j5, ok := janelaDe(d.Janelas, 5); ok && j5.Geracao.N == 0 {
+			semGeracao = "  " + dimS("sem gerações em 5 min")
+			p95Label, p95 = "p95 1h", nil
+			if j60, ok := janelaDe(d.Janelas, 60); ok {
+				p95 = j60.Geracao.P95
+			}
+		}
+	}
+	out = append(out, "  "+dimS(p95Label)+" "+fmt.Sprintf("%7s", fmtSeconds(p95))+"   "+dimS("erro")+" "+erro+semGeracao)
 	if !has {
 		if err := p.proxyErr[px.Name]; err != nil {
 			out = append(out, colorS(colBad, "erro ao carregar detalhe: "+err.Error()))

@@ -36,7 +36,8 @@
       ],
       "inicio": "2026-10-05T20:32:14.558Z",
       "ultimaAtividade": "2026-10-05T20:45:02.089Z",
-      "duracaoS": 898,
+      "duracaoS": 897,
+      "inicioSessao": "2026-10-05T20:32:14.558Z",
       "tokens": {
         "entrada": 216,
         "saida": 61321,
@@ -45,6 +46,7 @@
       },
       "tokensPorMin": 24061.4,
       "usdEquivalente": 21.90492225,
+      "modelosSemPreco": [],
       "recursos": {
         "cpuPct": 32.99999999999999,
         "memMb": 120.41015625,
@@ -67,6 +69,7 @@
       "inicio": "2026-10-05T20:32:13.082Z",
       "ultimaAtividade": "2026-10-05T20:44:50.318Z",
       "duracaoS": 899,
+      "inicioSessao": "2026-10-05T20:32:13.082Z",
       "tokens": {
         "entrada": 234,
         "saida": 161746,
@@ -75,6 +78,7 @@
       },
       "tokensPorMin": 390990.8,
       "usdEquivalente": 44.76406725,
+      "modelosSemPreco": [],
       "recursos": {
         "cpuPct": 57.99999999999999,
         "memMb": 151.85546875,

@@ -74,9 +74,12 @@ func (m model) svcItems() []svcItem {
 			case pr.Unit != nil && pr.Unit.Active == "failed":
 				it.estado, it.estadoCol = "✗ falhou", colBad
 			case pr.Unit != nil:
-				it.estado, it.estadoCol = "○ "+pr.Unit.Active, colWarn
+				it.estado, it.estadoCol = "○ "+shortUnitState(pr.Unit.Active), colWarn
 			default:
 				it.estado, it.estadoCol = "? "+orDash(pr.Estado), colWarn
+				if pr.Estado == "degradado" {
+					it.estado = "▲ degradado"
+				}
 			}
 			if pr.Health != nil {
 				it.saude = fmt.Sprintf("HTTP %d", *pr.Health)
@@ -112,6 +115,14 @@ func (m model) svcItems() []svcItem {
 		}
 	}
 	return out
+}
+
+// shortUnitState encurta `deactivating` (12) para caber em estadoW junto do símbolo.
+func shortUnitState(s string) string {
+	if s == "deactivating" {
+		return "stopping"
+	}
+	return s
 }
 
 func orDash(s string) string {
@@ -189,6 +200,9 @@ type tcell struct {
 }
 
 const minFlexW = 10
+
+// estadoW: largura da coluna `estado` da ³; cabe `▲ degradado` e `○ activating` sem truncar.
+const estadoW = 12
 
 // layoutCols descarta colunas (por `drop`) até a coluna flexível ter minFlexW; ela recebe o resto.
 func layoutCols(cols []tcol, cw int) []tcol {
@@ -306,7 +320,7 @@ func (m model) svcView(cw int) (lines []string, pinned, sel int) {
 		{id: 0, w: vmW, drop: 5},
 		{id: 1, flex: true},
 		{id: 2, w: 9, drop: 3},
-		{id: 3, w: 9},
+		{id: 3, w: estadoW},
 		{id: 4, w: 9, drop: 4},
 		{id: 5, w: 5, right: true},
 		{id: 6, w: 6, right: true, drop: 2},
@@ -389,8 +403,8 @@ func (m model) renderSvcDetail(w, h int) string {
 	it, ok := m.svcFind(*p.svcDetail)
 	top := borderLabels{left: lipgloss.NewStyle().Bold(true).Foreground(colFocus).Render("³ " + p.svcDetail.vm + "/" + p.svcDetail.name)}
 	hint := "↑↓ rolar ─ c copy ─ esc voltar"
-	if p.footer != "" {
-		hint = p.footer
+	if f := m.footerText(); f != "" {
+		hint = f
 	}
 	bottom := borderLabels{left: dimS(hint)}
 	if !ok {
@@ -446,7 +460,8 @@ func (m model) renderSvcDetail(w, h int) string {
 // --- teclas ------------------------------------------------------------------------------
 
 func (m model) copyCmd(cmd string) (tea.Model, tea.Cmd) {
-	m.painel.footer = "copiado: " + cmd
+	m.setFooter("copiado: " + cmd)
+	// sem tick próprio: o tick periódico do painel (≤10 s) também redesenha e reavalia a expiração.
 	return m, writeClipboardCmd(osc52(cmd))
 }
 

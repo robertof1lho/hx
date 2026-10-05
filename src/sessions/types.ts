@@ -42,6 +42,10 @@ export interface SessaoClaude extends SessaoBase {
   tipo: "claude";
   titulo: string;
   usdEquivalente: number | null;
+  /** Modelos usados sem preço (fora do total). `<synthetic>` (custo zero) não entra na lista. */
+  modelosSemPreco: string[];
+  /** Timestamp da primeira linha do transcrito; `duracaoS` conta só do trecho ativo atual (gap > 30 min reinicia). */
+  inicioSessao: string | null;
 }
 
 export type Sessao = SessaoHx | SessaoClaude;

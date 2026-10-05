@@ -297,6 +297,8 @@ type Sessao struct {
 	Branch          *string       `json:"branch"`
 	Modelos         []string      `json:"modelos"`
 	Inicio          *string       `json:"inicio"`
+	InicioSessao    *string       `json:"inicioSessao"`
+	ModelosSemPreco []string      `json:"modelosSemPreco"`
 	UltimaAtividade *string       `json:"ultimaAtividade"`
 	DuracaoS        float64       `json:"duracaoS"`
 	Tokens          SessTokens    `json:"tokens"`

@@ -5,7 +5,7 @@
     "motivo": "conta(s) indisponível(is): codex#0f9e8d7c6b5a4321 (cooldown); 4xx em 41% das gerações (5 min)",
     "reqPorMin": 5,
     "p95Ms": 254000,
-    "erroPct": 44,
+    "erroPct": 41.17647058823529,
     "provedores": [
       {
         "provedor": "claude",

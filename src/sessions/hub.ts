@@ -95,10 +95,12 @@ export function createSessionHub(
         modelos: [...c.usage.models].sort(),
         inicio: c.usage.firstMs === null ? null : new Date(c.usage.firstMs).toISOString(),
         ultimaAtividade: c.usage.lastMs === null ? null : new Date(c.usage.lastMs).toISOString(),
-        duracaoS: c.usage.firstMs === null ? 0 : Math.max(0, Math.round((t - c.usage.firstMs) / 1000)),
+        duracaoS: c.inicioAtivoMs === null ? 0 : Math.max(0, Math.round((t - c.inicioAtivoMs) / 1000)),
+        inicioSessao: c.usage.firstMs === null ? null : new Date(c.usage.firstMs).toISOString(),
         tokens: { ...c.usage.tokens },
         tokensPorMin: c.tokensPorMin,
         usdEquivalente: c.usdEquivalente,
+        modelosSemPreco: c.modelosSemPreco,
         recursos: rec.recursos,
       };
       if (rec.recursos === null) sessao.recursosMotivo = rec.motivo ?? "sem recursos";

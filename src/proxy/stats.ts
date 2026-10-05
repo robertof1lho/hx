@@ -39,19 +39,21 @@ export function windowStats(
   const gen: number[] = [];
   const fast: number[] = [];
   let gen4xx = 0;
+  let genBad = 0;
   for (const e of es) {
     status[statusClass(e.status)]++;
     rotas.set(e.route, (rotas.get(e.route) ?? 0) + 1);
     if (GENERATION_ROUTES.has(e.route)) {
       gen.push(e.latencyMs);
-      if (statusClass(e.status) === "4xx") gen4xx++;
+      const cls = statusClass(e.status);
+      if (cls === "4xx") gen4xx++;
+      if (cls === "4xx" || cls === "5xx" || cls === "499") genBad++;
     } else if (FAST_ROUTES.has(e.route)) {
       fast.push(e.latencyMs);
     }
   }
   const porRota: WindowStats["porRota"] = {};
   for (const [r, n] of [...rotas.entries()].sort((a, b) => b[1] - a[1])) porRota[r] = { total: n, reqPorMin: n / minutes };
-  const bad = status["4xx"] + status["5xx"] + status["499"];
   return {
     janelaMin: minutes,
     total: es.length,
@@ -60,7 +62,8 @@ export function windowStats(
     geracao: latencyStats(gen),
     rapidas: latencyStats(fast),
     status,
-    erroPct: es.length === 0 ? 0 : (bad / es.length) * 100,
+    // Só gerações: a sonda /v1/models e /v0/management/* não medem a saúde do proxy. Sem geração → null.
+    erroPct: gen.length === 0 ? null : (genBad / gen.length) * 100,
     geracao4xxPct: gen.length === 0 ? 0 : (gen4xx / gen.length) * 100,
     falhasUpstream: failures.filter((f) => inWindow(f.t, now, minutes)).length,
   };

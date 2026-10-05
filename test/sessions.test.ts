@@ -200,6 +200,61 @@ describe("sessões Claude das fixtures", () => {
     const res = await collectAt(deps, Date.parse("2026-10-05T20:01:00Z"));
     const s = res.sessoes[0];
     expect(s?.tipo === "claude" ? s.usdEquivalente : "x").toBeNull();
+    expect(s?.tipo === "claude" ? s.modelosSemPreco : "x").toEqual(["modelo-x"]);
+  });
+
+  test("<synthetic> e modelo sem preço não anulam o total; sem preço ficam em modelosSemPreco", async () => {
+    const SYNTH = readFileSync(join(FIX, "claude-auto-synthetic.jsonl"), "utf8");
+    const unknown = JSON.stringify({
+      timestamp: "2026-10-05T20:44:52.000Z",
+      sessionId: AUTO_ID,
+      message: { id: "m-x", model: "modelo-x", usage: { input_tokens: 5, output_tokens: 5 } },
+      requestId: "r-x",
+    });
+    const { fs, deps } = makeEnv();
+    claudeSession(fs, "auto", AUTO_ID, `${AUTO}${SYNTH}${unknown}\n`, AUTO_LAST);
+    const res = await collectAt(deps, Date.parse("2026-10-05T20:46:00Z"));
+    const s = res.sessoes[0];
+    if (s === undefined || s.tipo !== "claude") throw new Error("esperava sessão claude");
+    expect(s.modelos).toEqual(["<synthetic>", "claude-opus-5-5", "modelo-x"]);
+    expect(s.usdEquivalente).toBeGreaterThan(0);
+    expect(s.usdEquivalente).toBeCloseTo(44.76406725, 6);
+    expect(s.modelosSemPreco).toEqual(["modelo-x"]);
+    expect(res.total.usd).toBeCloseTo(44.76406725, 6);
+  });
+
+  test("só <synthetic> => usdEquivalente null e modelosSemPreco vazio", async () => {
+    const SYNTH = readFileSync(join(FIX, "claude-auto-synthetic.jsonl"), "utf8");
+    const { fs, deps } = makeEnv();
+    claudeSession(fs, "auto", AUTO_ID, SYNTH, Date.parse("2026-10-05T20:44:51Z"));
+    const res = await collectAt(deps, Date.parse("2026-10-05T20:46:00Z"));
+    const s = res.sessoes[0];
+    if (s === undefined || s.tipo !== "claude") throw new Error("esperava sessão claude");
+    expect(s.usdEquivalente).toBeNull();
+    expect(s.modelosSemPreco).toEqual([]);
+  });
+
+  test("duracaoS conta só o trecho ativo atual (gap > 30 min reinicia); inicioSessao = primeira linha", async () => {
+    const linha = (ts: string): string =>
+      `${JSON.stringify({ timestamp: ts, sessionId: "g", cwd: "/w/g", message: { id: `m${ts}`, model: "claude-opus-5-5", usage: { input_tokens: 1, output_tokens: 1 } }, requestId: `r${ts}` })}\n`;
+    const content =
+      linha("2026-10-01T10:00:00.000Z") +
+      linha("2026-10-01T10:10:00.000Z") + // 10 min: mesmo trecho
+      linha("2026-10-05T12:10:00.000Z") + // dias depois: reinicia
+      linha("2026-10-05T12:20:00.000Z");
+    const { fs, deps } = makeEnv();
+    claudeSession(fs, "g", "g", content, Date.parse("2026-10-05T12:20:00Z"));
+    const now = Date.parse("2026-10-05T12:22:00Z");
+    const s = (await collectAt(deps, now)).sessoes[0];
+    if (s === undefined || s.tipo !== "claude") throw new Error("esperava sessão claude");
+    expect(s.inicioSessao).toBe("2026-10-01T10:00:00.000Z");
+    expect(s.duracaoS).toBe(12 * 60);
+    // sem gap: conta desde a primeira linha
+    const { fs: fs2, deps: deps2 } = makeEnv();
+    claudeSession(fs2, "g", "g", linha("2026-10-05T12:00:00.000Z") + linha("2026-10-05T12:29:00.000Z") + linha("2026-10-05T12:58:00.000Z"), Date.parse("2026-10-05T12:58:00Z"));
+    const s2 = (await collectAt(deps2, Date.parse("2026-10-05T13:00:00Z"))).sessoes[0];
+    expect(s2?.duracaoS).toBe(3600);
+    expect(s2?.tipo === "claude" ? s2.inicioSessao : "x").toBe("2026-10-05T12:00:00.000Z");
   });
 
   test("include_claude = false não lê sessões", async () => {
@@ -292,6 +347,7 @@ describe("nenhum conteúdo de mensagem na API", () => {
     const allowed = new Set([
       "tipo", "id", "projeto", "worktree", "branch", "titulo", "modelos", "inicio", "ultimaAtividade",
       "duracaoS", "tokens", "tokensPorMin", "usdEquivalente", "recursos", "recursosMotivo",
+      "modelosSemPreco", "inicioSessao",
     ]);
     for (const k of Object.keys(body.sessoes[0] ?? {})) expect(allowed.has(k)).toBe(true);
     expect(body.sessoes[0]?.tokens).toEqual({ entrada: 3, saida: 4, cacheLeitura: 0, cacheCriacao: 0 });
