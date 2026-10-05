@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -73,7 +73,17 @@ test("a",()=>{const d=mkdtempSync(join(tmpdir(),"hx-lixo-"));writeFileSync(join(
 // S6: o afterAll global roda ao fim de CADA passada do `--rerun-each`, mas o preload roda uma
 // vez só; apagar o base ali deixava as passadas seguintes sem TMPDIR (ENOENT no mkdtemp,
 // inclusive no topo do módulo, que roda antes de qualquer beforeAll).
-test("--rerun-each: o base continua utilizável em todas as passadas e termina vazio", async () => {
+// A detecção do `--rerun-each` lê /proc (Linux) ou, sem ele, o `ps` (macOS). As duas rotas
+// rodam aqui, para o caminho do macOS não depender de um runner macOS para ser exercitado.
+describe.each([
+  ["/proc", {}],
+  ["ps (sem /proc, como no macOS)", { HX_TEST_NO_PROC: "1" }],
+])("--rerun-each via %s", (_rota, extraEnv) => {
+  test("o base continua utilizável em todas as passadas e termina vazio", () =>
+    rerunEachScenario(extraEnv));
+});
+
+async function rerunEachScenario(extraEnv: Record<string, string>): Promise<void> {
   const root = join(import.meta.dir, "..");
   const real = mkdtempSync(join(tmpdir(), "real-"));
   const sample = join(real, "rerun.test.ts");
@@ -90,7 +100,7 @@ test("a",()=>{mkdtempSync(join(topo,"x-"));console.log("BASE="+process.env.HX_TE
         cwd: root,
         stdout: "pipe",
         stderr: "pipe",
-        env: { ...process.env, HX_TEST_REAL_TMPDIR: real },
+        env: { ...process.env, HX_TEST_REAL_TMPDIR: real, ...extraEnv },
       },
     );
     const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
@@ -105,4 +115,4 @@ test("a",()=>{mkdtempSync(join(topo,"x-"));console.log("BASE="+process.env.HX_TE
   } finally {
     rmSync(real, { recursive: true, force: true });
   }
-});
+}

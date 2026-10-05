@@ -73,12 +73,24 @@ function removeBase(): void {
 // `--rerun-each` roda o afterAll global ao fim de CADA passada, mas o preload uma vez só, e o
 // topo dos módulos de teste (mkdtemp em tmpdir()) roda antes de qualquer beforeAll da passada
 // seguinte. Nesse modo o afterAll só esvazia o base; sobra um diretório vazio, que o
-// `clean:tmp` varre. O Bun não expõe a flag em process.argv: lê a linha de comando (Linux).
+// `clean:tmp` varre. O Bun não expõe a flag em process.argv: lê a linha de comando do
+// processo. `/proc` só existe no Linux; no macOS (onde o Build Portable gera os binários) a
+// leitura falhava, `rerun` virava false e a 2ª passada quebrava com ENOENT. O `ps` serve aos
+// dois. `HX_TEST_NO_PROC=1` força esse caminho para testá-lo no Linux.
+function hasRerunFlag(args: string[]): boolean {
+  return args.some((a) => a.startsWith("--rerun-each"));
+}
 function rerunEach(): boolean {
+  if (!process.env.HX_TEST_NO_PROC) {
+    try {
+      return hasRerunFlag(readFileSync("/proc/self/cmdline", "utf8").split("\0"));
+    } catch {
+      // sem /proc (macOS): cai no ps
+    }
+  }
   try {
-    return readFileSync("/proc/self/cmdline", "utf8")
-      .split("\0")
-      .some((a) => a.startsWith("--rerun-each"));
+    const ps = Bun.spawnSync(["ps", "-o", "command=", "-p", String(process.pid)]);
+    return hasRerunFlag(new TextDecoder().decode(ps.stdout).trim().split(/\s+/));
   } catch {
     return false;
   }
