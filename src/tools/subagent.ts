@@ -3,7 +3,7 @@
 // reduzidas e uma fatia do orçamento. Só o texto final volta ao pai.
 import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
-import type { Message } from "../kernel/llm.ts";
+import { LLMError, type Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
@@ -59,6 +59,14 @@ export function budgetWithDeadline(b: Budget, spend: Spend, deadline?: number): 
 export const FAILED_NOTE =
   "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pendente.";
 
+/**
+ * Motivo de uma delegação cujo filho lançou em vez de devolver resultado (SPEC-0013 Q54.6): o
+ * desfecho do `--agentic` precisa ver a falha, e não só os `ok=false` que o filho relata.
+ */
+export function thrownReason(e: unknown): string {
+  return e instanceof LLMError ? "llm_error" : "exception";
+}
+
 export function subagentTools(deps: SubagentDeps): Tool[] {
   const { llm, log, spend, budget, depth, profiles, toolRegistry, skillsTools } = deps;
   const delegable: Record<string, AgentProfile> = {};
@@ -95,7 +103,14 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     const message = deps.runContext
       ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
       : task;
-    const result = await runStructured(child, profile, subset, message, log);
+    let result: AgentResult;
+    try {
+      result = await runStructured(child, profile, subset, message, log);
+    } catch (e) {
+      // Q54.6: filho que lança também é delegação que falhou; o erro segue para a ferramenta.
+      log.emit("delegate_done", { parentDepth: depth, agent, ok: false, reason: thrownReason(e) });
+      throw e;
+    }
     // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
     // tentativa ok do mesmo agente não termina `completed`).
     log.emit("delegate_done", { parentDepth: depth, agent, ok: result.ok, reason: result.reason });

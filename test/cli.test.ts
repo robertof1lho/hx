@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
 import {
   chmodSync,
@@ -15,6 +15,24 @@ import { basename, join } from "node:path";
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const BUN = process.execPath; // o binário bun em execução — não depende do $PATH
 
+// SPEC-0013 Q54.5: o journal do CLIProxy mostrava 401 em trios (`GET /models`, `POST
+// /chat/completions`, `GET /models`) a cada `bun test` — eram estes testes, que sobem `hx` com
+// `HX_PROXY_KEY=invalida` sem `base_url` e caíam no proxy real (os `doctor`, com a chave real,
+// somavam dezenas de `GET /models`). O proxy falso responde 401 como o CLIProxy e conta os hits.
+const proxyHits: { path: string; auth: string }[] = [];
+const fakeProxy = Bun.serve({
+  port: 0,
+  fetch(req) {
+    proxyHits.push({
+      path: new URL(req.url).pathname,
+      auth: req.headers.get("authorization") ?? "",
+    });
+    return Response.json({ error: "Invalid API key" }, { status: 401 });
+  },
+});
+afterAll(() => fakeProxy.stop(true));
+const FAKE_PROXY_URL = `http://127.0.0.1:${fakeProxy.port}/v1`;
+
 function projeto(backend = "local"): string {
   const d = mkdtempSync(join(tmpdir(), "hx-cli-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
@@ -25,7 +43,7 @@ function projeto(backend = "local"): string {
   );
   writeFileSync(
     join(d, "config.toml"),
-    `[models]\nmain = "m"\n[operations]\nbackend = "${backend}"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n[mcp]\nmax_session_usd = 1.5\nmax_session_tokens = 2000\nmax_workflow_calls = 3\n`,
+    `[models]\nmain = "m"\n[operations]\nbackend = "${backend}"\n[validation]\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n[mcp]\nmax_session_usd = 1.5\nmax_session_tokens = 2000\nmax_workflow_calls = 3\n[llm]\nbase_url = "${FAKE_PROXY_URL}"\n`,
   );
   return d;
 }
@@ -75,6 +93,16 @@ test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
   expect(json.precos.catalogo).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
+test("Q54.7: hx doctor avisa modelo em uso sem cadeia de fallback", async () => {
+  const dir = projeto(); // models.main = "m", sem [fallback_models] para ele
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await proc.exited).toBe(0);
+  expect(await new Response(proc.stdout).text()).toMatch(/fallback:.*sem cadeia: m\b/);
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await pj.exited).toBe(0);
+  expect(JSON.parse(await new Response(pj.stdout).text()).fallback.semCadeia).toEqual(["m"]);
+});
+
 test("hx doctor mostra observabilidade e cota", async () => {
   const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
@@ -107,6 +135,20 @@ test("hx run: flag antes da tarefa não vira a tarefa; erro de proxy é limpo", 
   expect(code).toBe(1);
   expect(`${err}${out}`).toContain('"task":"minha tarefa real"'); // #4: não pegou "0.10"
   expect(out).toContain('"outcome": "halted_llm_error"'); // #6: sem stack crua
+});
+
+test("Q54.5: hx run com chave inválida bate no proxy falso, nunca no real", async () => {
+  const dir = projeto();
+  const before = proxyHits.length;
+  const proc = Bun.spawn([BUN, "run", CLI, "run", "tarefa", "--root", dir, "--no-review"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env, HX_PROXY_KEY: "invalida" },
+  });
+  expect(await proc.exited).toBe(1);
+  const hits = proxyHits.slice(before);
+  expect(hits.length).toBeGreaterThan(0);
+  expect(hits.every((h) => h.auth === "Bearer invalida")).toBe(true);
 });
 
 test("hx run --agentic usa o modo orquestrador-é-o-modelo", async () => {
@@ -359,7 +401,10 @@ function projetoSemProxy(): string {
   const dir = projeto();
   writeFileSync(
     join(dir, "config.toml"),
-    `${readFileSync(join(dir, "config.toml"), "utf8")}[llm]\nbase_url = "http://127.0.0.1:9/v1"\n`,
+    readFileSync(join(dir, "config.toml"), "utf8").replace(
+      /base_url = "[^"]+"/,
+      'base_url = "http://127.0.0.1:9/v1"',
+    ),
   );
   return dir;
 }

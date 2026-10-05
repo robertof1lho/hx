@@ -12,7 +12,7 @@ import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
-import { FAILED_NOTE } from "./subagent.ts";
+import { FAILED_NOTE, thrownReason } from "./subagent.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
 export function newSpanId(): string {
@@ -124,8 +124,15 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const message = deps.runContext
       ? `${deps.runContext(profile, subset, wt ? "worktree" : undefined)}\n\n${taskBlock(task)}`
       : task;
-    const res = await runStructured(child, profile, subset, message, log);
-    return [agent, task, res.ok, res.output, span, res.reason];
+    try {
+      const res = await runStructured(child, profile, subset, message, log);
+      return [agent, task, res.ok, res.output, span, res.reason];
+    } catch (e) {
+      // Q54.6: um filho que lança vira resultado com falha (e `child_done ok=false`), em vez de
+      // derrubar o `spawn_team` inteiro sem nenhum `child_done` para o desfecho do run.
+      const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+      return [agent, task, false, `ERROR: ${why}`, span, thrownReason(e)];
+    }
   };
 
   const spawnTeam = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { LLMClient, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import type { Workflow } from "../../src/workflows/types.ts";
 
@@ -389,4 +389,15 @@ test("Q06.16: report.json de run no runtime model traz spend.usdEquivalent > 0 i
     spend: Record<string, number>;
   };
   expect(state.spend.usdEquivalent).toBeCloseTo(report.spend.usdEquivalent as number, 9);
+});
+
+// SPEC-0013 Q54: sem sink, `llm_retry`/`model_fallback`/`cost_unknown` nunca saíam do LLMClient
+// (nenhum dos três aparece nos events.jsonl dos runs do observatório).
+test("Q54.1: eventos do LLMClient chegam ao EventLog do run", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const cfg = await loadConfig(projeto());
+  const orch = new Orchestrator(cfg, { echo: false, subscribers: [(e) => seen.push(e)] });
+  expect(orch.llm).toBeInstanceOf(LLMClient);
+  (orch.llm as LLMClient).onEvent?.("model_fallback", { from: "a", to: "b", status: 400 });
+  expect(seen.find((e) => e.kind === "model_fallback")).toMatchObject({ from: "a", to: "b" });
 });

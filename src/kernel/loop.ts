@@ -425,9 +425,16 @@ export class AgentLoop {
         iteration: i,
         // O que respondeu de fato: com fallback por 429 difere do pedido.
         model: rep.model ?? model,
+        // Q54: pedido × servido, duração e cache por chamada (antes só no agregado do run_end).
+        requestedModel: rep.requestedModel ?? model,
+        ...(rep.durationMs !== undefined ? { durationMs: rep.durationMs } : {}),
         provider: rep.provider,
         inTokens: rep.usage.inputTokens,
         outTokens: rep.usage.outputTokens,
+        ...(rep.usage.cachedInputTokens ? { cachedTokens: rep.usage.cachedInputTokens } : {}),
+        ...(rep.usage.cacheCreationInputTokens
+          ? { cacheCreationTokens: rep.usage.cacheCreationInputTokens }
+          : {}),
         usd: Math.round(rep.usage.costUsd * 1e6) / 1e6,
         toolCalls: rep.toolCalls.map((c) => c.name),
         toolCallDetails: rep.toolCalls.map((c) => ({
