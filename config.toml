@@ -15,6 +15,12 @@ max_llm_calls = 80
 max_wall_seconds = 1800
 max_correction_loops = 2
 
+[context]
+# Tarefas que criam um módulo do zero (ex.: a TUI em Go) precisam ler mais antes de escrever:
+# o padrão (aviso em 12, parada em 20 leituras sem escrita) cortou a F3d-1 antes da 1ª escrita.
+exploration_nudge_after = 20
+exploration_stop_after = 40
+
 [tools]
 allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "bun run tui:test", "bun run tui:vet", "bun run tui:build", "scripts/go.sh", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
 
