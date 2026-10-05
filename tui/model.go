@@ -26,6 +26,10 @@ const (
 	screenDetail
 	// screenPainel: o painel btop (tui/painel_*.go), tela inicial de newPainelModel.
 	screenPainel
+	// screenGastos / screenAlertas: telas da F6 (tui/agregados_*.go), abertas do painel com
+	// `g` e `a`; Esc volta ao painel.
+	screenGastos
+	screenAlertas
 )
 
 const refreshInterval = 2 * time.Second
@@ -94,6 +98,9 @@ type model struct {
 	painel     painelState
 	// detailFromPainel: o detalhe do run foi aberto da caixa ⁴; Esc volta ao painel (não à tela de runs).
 	detailFromPainel bool
+
+	// gastos: dados da tela de gastos (F6).
+	gastos gastosState
 }
 
 func newModel(client *Client, clock func() time.Time) model {
@@ -255,8 +262,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onProxyDetail(msg)
 	case sessionsMsg:
 		return m.onSessions(msg)
+	case aggregatesMsg:
+		return m.onAggregates(msg)
+	case alertsMsg:
+		return m.onAlerts(msg)
 	case tickMsg:
-		if m.screen == screenPainel {
+		if m.screen == screenPainel || m.screen == screenGastos || m.screen == screenAlertas {
 			return m.onPainelTick()
 		}
 		return m.onTick()
@@ -395,6 +406,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if m.screen == screenPainel {
 		return m.onPainelKey(key)
+	}
+	if m.screen == screenGastos || m.screen == screenAlertas {
+		return m.onAgregadosKey(key)
 	}
 	if m.filtering {
 		return m.onFilterKey(key)

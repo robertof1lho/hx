@@ -26,6 +26,12 @@ func (m model) View() string {
 	if m.screen == screenPainel && m.apiErr == nil {
 		return m.renderPainel()
 	}
+	if m.screen == screenGastos {
+		return m.renderGastos()
+	}
+	if m.screen == screenAlertas {
+		return m.renderAlertas()
+	}
 	if !m.projectsLoaded && m.projectsErr == nil && m.apiErr == nil {
 		return "observatório — carregando…"
 	}

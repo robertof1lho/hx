@@ -1,0 +1,34 @@
+{
+  "porDia": [
+    {"dia":"2026-09-29","usd":12.4,"tokens":2100000,"runs":6,"concluidos":5,"falhos":1},
+    {"dia":"2026-09-30","usd":18.75,"tokens":3050000,"runs":9,"concluidos":7,"falhos":2},
+    {"dia":"2026-10-01","usd":9.1,"tokens":1400000,"runs":4,"concluidos":4,"falhos":0},
+    {"dia":"2026-10-02","usd":22.3,"tokens":3900000,"runs":11,"concluidos":8,"falhos":3},
+    {"dia":"2026-10-03","usd":3.2,"tokens":510000,"runs":2,"concluidos":2,"falhos":0},
+    {"dia":"2026-10-04","usd":0.0,"tokens":0,"runs":0,"concluidos":0,"falhos":0},
+    {"dia":"2026-10-05","usd":41.2,"tokens":6800000,"runs":14,"concluidos":10,"falhos":4}
+  ],
+  "porModelo": [
+    {"modelo":"claude-opus-4-1","chamadas":120,"usd":58.9,"tokens":9100000,"cacheHitRate":0.82,"duracaoMediaMs":41250,"fallbacks":2},
+    {"modelo":"claude-sonnet-4-5","chamadas":410,"usd":31.4,"tokens":8800000,"cacheHitRate":0.18,"duracaoMediaMs":12800,"fallbacks":11},
+    {"modelo":"gpt-5-codex","chamadas":64,"usd":14.2,"tokens":2300000,"cacheHitRate":0.5,"duracaoMediaMs":null,"fallbacks":0},
+    {"modelo":"claude-haiku-4-5-com-um-nome-extremamente-longo-para-testar-truncamento","chamadas":35,"usd":2.45,"tokens":560000,"cacheHitRate":0.9,"duracaoMediaMs":3100,"fallbacks":1}
+  ],
+  "porPapel": [
+    {"agente":"implementer","chamadas":300,"usd":61.0},
+    {"agente":"reviewer","chamadas":150,"usd":24.3},
+    {"agente":"manager","chamadas":120,"usd":15.7},
+    {"agente":"planner","chamadas":59,"usd":5.95}
+  ],
+  "porProjeto": [
+    {"projeto":"observatorio","runs":38,"usd":92.4},
+    {"projeto":"hx","runs":8,"usd":14.55}
+  ],
+  "desfechos": {"completed":36,"failed":8,"empty":1,"running":1},
+  "classesDeFalha": {"validacao":4,"timeout":2,"rede":1,"orcamento":1},
+  "errosFrequentes": [
+    {"chave":"validation_failed","n":9,"exemplo":"bun test: 3 failing (test/alerts.test.ts) — expected 2 received 3"},
+    {"chave":"timeout","n":4,"exemplo":"LLM call exceeded 600000ms waiting for first token from provider upstream"},
+    {"chave":"ECONNRESET","n":2,"exemplo":"read ECONNRESET at TLSWrap.onStreamRead (node:internal/stream_base_commons:217:20)"}
+  ]
+}

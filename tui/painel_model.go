@@ -65,6 +65,11 @@ type painelState struct {
 	sessIdx  int
 	sessRuns bool
 
+	// alertas (F6): último /api/alerts; a contagem vira o selo `⚠ N` na borda superior.
+	alerts       []Alert
+	alertsLoaded bool
+	alertsErr    error
+
 	// footer: mensagem (comando copiado, aviso) mostrada na borda de baixo da caixa focada.
 	footer string
 
@@ -184,7 +189,7 @@ func (m model) painelNow() time.Time {
 func (m model) painelInitCmds() []tea.Cmd {
 	return []tea.Cmd{
 		fetchVmsCmd(m.client), fetchProxiesCmd(m.client), fetchSessionsCmd(m.client),
-		fetchProjectsCmd(m.client), tickEvery(m.painel.interval),
+		fetchProjectsCmd(m.client), fetchAlertsCmd(m.client), tickEvery(m.painel.interval),
 	}
 }
 
@@ -265,7 +270,7 @@ func (m model) onPainelTick() (tea.Model, tea.Cmd) {
 	if m.paused {
 		return m, next
 	}
-	cmds := []tea.Cmd{next, fetchSessionsCmd(m.client)}
+	cmds := []tea.Cmd{next, fetchSessionsCmd(m.client), fetchAlertsCmd(m.client)}
 	now := m.painelNow()
 	gap := m.painel.interval
 	if gap < painelMinFetch {
@@ -401,6 +406,10 @@ func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 		p.scroll[p.focus] = m.clampScroll(p.focus, p.scroll[p.focus]+1)
 	case "r":
 		return m.openRuns()
+	case "g":
+		return m.openGastos()
+	case "a":
+		return m.openAlertas()
 	}
 	return m, nil
 }

@@ -1,7 +1,8 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join, resolve, sep } from "node:path";
-import { loadConfig, resolveSessions, type Config } from "./config.ts";
+import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
+import { DEFAULT_USD_DIA, loadConfig, resolveSessions, type Config } from "./config.ts";
 import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
@@ -13,6 +14,7 @@ import type { FetchFn } from "./proxy/mgmt.ts";
 import { createVmHub } from "./vms/hub.ts";
 import type { SshRunner } from "./vms/types.ts";
 
+const DEFAULT_DIAS = 7;
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
 
 function json(body: unknown, status = 200): Response {
@@ -117,11 +119,36 @@ function deferredJson(produce: () => Promise<unknown>): Response {
   return new Response(body, { status: 200, headers: { "content-type": "application/json; charset=utf-8" } });
 }
 
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
+// Item de `hub.list()` (VM ou proxy) reduzido ao que as regras de alerta leem.
+function isStatusItem(v: unknown): v is { name: string; estado: string; motivo: string; contas?: unknown } {
+  return isRecord(v) && typeof v.name === "string" && typeof v.estado === "string" && typeof v.motivo === "string";
+}
+
+function toContas(v: unknown): AlertConta[] {
+  if (!Array.isArray(v)) return [];
+  const out: AlertConta[] = [];
+  for (const c of v as unknown[]) {
+    if (!isRecord(c) || typeof c.conta !== "string") continue;
+    out.push({
+      conta: c.conta,
+      status: typeof c.status === "string" ? c.status : "",
+      mensagem: typeof c.mensagem === "string" ? c.mensagem : "",
+      indisponivel: c.indisponivel === true,
+    });
+  }
+  return out;
+}
+
 export function createServer(
   config: Config,
   publicDir: string = DEFAULT_PUBLIC_DIR,
   deps: ServerDeps = {},
 ): Handler {
+  const aggCache = createAggCache();
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
@@ -152,6 +179,43 @@ export function createServer(
       parts = segments.map((s) => decodeURIComponent(s));
     } catch {
       return fail(400, "caminho inválido");
+    }
+    if (parts[0] === "api" && parts[1] === "aggregates" && parts.length === 2) {
+      const raw = new URL(req.url).searchParams.get("dias");
+      const n = raw !== null && /^[0-9]+$/.test(raw) ? Number(raw) : DEFAULT_DIAS;
+      const dias = n >= 1 && n <= 90 ? n : DEFAULT_DIAS;
+      return json(computeAggregates(config.projects, { dias, now: now(), git, cache: aggCache }));
+    }
+    if (parts[0] === "api" && parts[1] === "alerts" && parts.length === 2) {
+      return deferredJson(async () => {
+        const t = now();
+        const safe = async <T>(p: () => Promise<T[]>): Promise<T[]> => {
+          try {
+            return await p();
+          } catch {
+            return [];
+          }
+        };
+        const [rawVms, rawProxies] = await Promise.all([safe(() => hub.list()), safe(() => proxyHub.list())]);
+        const vms = rawVms.filter(isStatusItem);
+        // `list()` é um resumo sem contas; elas vêm de `detail(name)` (falha → sem contas).
+        const proxies = await Promise.all(
+          rawProxies.filter(isStatusItem).map(async (p) => {
+            const d = await proxyHub.detail(p.name).catch((): null => null);
+            return { ...p, contas: toContas(isRecord(d) ? d.contas : undefined) };
+          }),
+        );
+        const runs = listRunStats(config.projects, { git, cache: aggCache });
+        const hoje = computeAggregates(config.projects, { dias: 1, now: t, git, cache: aggCache }).porDia.at(-1);
+        return computeAlerts({
+          runs,
+          vms,
+          proxies,
+          usdHoje: hoje?.usd ?? 0,
+          usdDia: config.alertas?.usdDia ?? DEFAULT_USD_DIA,
+          now: t,
+        });
+      });
     }
     if (parts[0] === "api" && parts[1] === "vms") {
       const [, , vmName, sub, ...more] = parts;

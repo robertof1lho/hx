@@ -43,6 +43,24 @@ func (c *Client) get(path string, out interface{}) error {
 	return nil
 }
 
+// Aggregates lê `GET /api/aggregates?dias=N`.
+func (c *Client) Aggregates(dias int) (Aggregates, error) {
+	var out Aggregates
+	if err := c.get("/api/aggregates?dias="+strconv.Itoa(dias), &out); err != nil {
+		return Aggregates{}, err
+	}
+	return out, nil
+}
+
+// Alerts lê `GET /api/alerts`.
+func (c *Client) Alerts() ([]Alert, error) {
+	var out []Alert
+	if err := c.get("/api/alerts", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Projects lê `GET /api/projects`.
 func (c *Client) Projects() ([]Project, error) {
 	var out []Project

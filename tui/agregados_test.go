@@ -1,0 +1,219 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+func agregadosServer(t *testing.T, aggFile, alertsFile string) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	serve := func(route, file string) {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("lendo %s: %v", file, err)
+			}
+			w.Header().Set("content-type", "application/json; charset=utf-8")
+			w.Write(data)
+		})
+	}
+	serve("/api/aggregates", aggFile)
+	serve("/api/alerts", alertsFile)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func emptyAlertsFile(t *testing.T) string {
+	t.Helper()
+	p := t.TempDir() + "/alerts.json"
+	if err := os.WriteFile(p, []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// runCmd executa o comando e devolve a mensagem (nil-safe).
+func runCmd(c tea.Cmd) tea.Msg {
+	if c == nil {
+		return nil
+	}
+	return c()
+}
+
+func keyMsg(k string) tea.KeyMsg {
+	switch k {
+	case "esc":
+		return tea.KeyMsg{Type: tea.KeyEsc}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+}
+
+func press1(m model, k string) (model, tea.Cmd) {
+	tm, cmd := m.Update(keyMsg(k))
+	return tm.(model), cmd
+}
+
+func apply1(m model, msg tea.Msg) model {
+	tm, _ := m.Update(msg)
+	return tm.(model)
+}
+
+func agModel(t *testing.T, alertsFile string, w, h int) model {
+	t.Helper()
+	srv := agregadosServer(t, "testdata/aggregates.json", alertsFile)
+	m := newPainelModel(NewClient(srv.URL), fixedClock(time.Date(2026, 10, 5, 16, 50, 47, 0, time.UTC)))
+	m.width, m.height = w, h
+	return m
+}
+
+func agAssertWidths(t *testing.T, name, view string, w int) {
+	t.Helper()
+	for i, l := range strings.Split(view, "\n") {
+		if lw := lipgloss.Width(l); lw > w {
+			t.Errorf("%s: linha %d com largura %d > %d: %q", name, i, lw, w, l)
+		}
+	}
+}
+
+func TestGastosAbreComGEVoltaComEsc(t *testing.T) {
+	m := agModel(t, "testdata/alerts.json", 120, 60)
+	m, cmd := press1(m, "g")
+	if m.screen != screenGastos {
+		t.Fatalf("g deveria abrir gastos, screen=%v", m.screen)
+	}
+	msg := runCmd(cmd)
+	if _, ok := msg.(aggregatesMsg); !ok {
+		t.Fatalf("g deveria buscar aggregates, veio %T", msg)
+	}
+	m = apply1(m, msg)
+	v := m.View()
+	for _, want := range []string{"claude-opus-4-1", "por papel", "implementer", "—", "validation_failed", "ECONNRESET", "total US$106.95", "10-05"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("gastos sem %q:\n%s", want, v)
+		}
+	}
+	m, _ = press1(m, "esc")
+	if m.screen != screenPainel {
+		t.Fatalf("Esc deveria voltar ao painel, screen=%v", m.screen)
+	}
+}
+
+func TestAlertasAbreComAEVoltaComEsc(t *testing.T) {
+	m := agModel(t, "testdata/alerts.json", 120, 40)
+	m, cmd := press1(m, "a")
+	if m.screen != screenAlertas {
+		t.Fatalf("a deveria abrir alertas, screen=%v", m.screen)
+	}
+	m = apply1(m, runCmd(cmd))
+	v := m.View()
+	for _, want := range []string{"crítico", "atenção", "vm_inacessivel", "vm-inacessivel", "custo_diario", "cache hit de 18%"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("alertas sem %q:\n%s", want, v)
+		}
+	}
+	m, _ = press1(m, "esc")
+	if m.screen != screenPainel {
+		t.Fatalf("Esc deveria voltar ao painel, screen=%v", m.screen)
+	}
+}
+
+func TestAlertasVazioMostraNenhumAlerta(t *testing.T) {
+	m := agModel(t, emptyAlertsFile(t), 120, 40)
+	m, cmd := press1(m, "a")
+	m = apply1(m, runCmd(cmd))
+	if !strings.Contains(m.View(), "nenhum alerta") {
+		t.Errorf("esperava 'nenhum alerta':\n%s", m.View())
+	}
+}
+
+func TestSeloDeAlertasNaBordaDoPainel(t *testing.T) {
+	m := agModel(t, "testdata/alerts.json", 120, 40)
+	m = apply1(m, runCmd(fetchAlertsCmd(m.client)))
+	if m.alertCount() != 4 {
+		t.Fatalf("contagem de alertas = %d, quer 4", m.alertCount())
+	}
+	top := strings.Split(m.View(), "\n")[0]
+	if !strings.Contains(top, "⚠ 4") {
+		t.Errorf("borda superior sem selo '⚠ 4': %q", top)
+	}
+
+	m2 := agModel(t, emptyAlertsFile(t), 120, 40)
+	m2 = apply1(m2, runCmd(fetchAlertsCmd(m2.client)))
+	if strings.Contains(m2.View(), "⚠") {
+		t.Errorf("selo deveria sumir com 0 alertas")
+	}
+}
+
+func TestPainelBuscaAlertasNoRefresh(t *testing.T) {
+	m := agModel(t, "testdata/alerts.json", 120, 40)
+	m.painel.lastSlowFetch = m.painelNow()
+	tm, cmd := m.Update(tickMsg{})
+	_ = tm
+	if cmd == nil {
+		t.Fatal("tick sem comando")
+	}
+	found := false
+	var walk func(msg tea.Msg)
+	walk = func(msg tea.Msg) {
+		switch v := msg.(type) {
+		case alertsMsg:
+			found = len(v.alerts) == 4
+		case tea.BatchMsg:
+			for _, c := range v {
+				if c != nil {
+					// ticks dormem; só roda os que respondem rápido o bastante
+					done := make(chan tea.Msg, 1)
+					go func() { done <- c() }()
+					select {
+					case r := <-done:
+						walk(r)
+					case <-time.After(300 * time.Millisecond):
+					}
+				}
+			}
+		}
+	}
+	walk(cmd())
+	if !found {
+		t.Error("o tick do painel deveria buscar /api/alerts")
+	}
+}
+
+func TestAgregadosLarguras(t *testing.T) {
+	for _, w := range []int{90, 200} {
+		m := agModel(t, "testdata/alerts.json", w, 60)
+		m = apply1(m, runCmd(fetchAlertsCmd(m.client)))
+		m = apply1(m, runCmd(fetchAggregatesCmd(m.client)))
+
+		agAssertWidths(t, "painel", m.View(), w)
+
+		g, _ := press1(m, "g")
+		agAssertWidths(t, "gastos", g.View(), w)
+
+		a, _ := press1(m, "a")
+		agAssertWidths(t, "alertas", a.View(), w)
+	}
+}
+
+func TestGastosCarregandoEErro(t *testing.T) {
+	m := agModel(t, "testdata/alerts.json", 90, 30)
+	m, _ = press1(m, "g")
+	if !strings.Contains(m.View(), "carregando") {
+		t.Errorf("esperava 'carregando'")
+	}
+	m = apply1(m, aggregatesMsg{err: os.ErrNotExist})
+	v := m.View()
+	if !strings.Contains(v, "erro") {
+		t.Errorf("esperava erro:\n%s", v)
+	}
+	agAssertWidths(t, "gastos-erro", v, 90)
+}
