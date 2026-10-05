@@ -8,9 +8,17 @@ import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
-import { loadConfig } from "./config.ts";
+import { type Config, loadConfig } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
+import {
+  EXIT_RESOURCES,
+  type ResourceGuard,
+  cgroupProbe,
+  govern,
+  readPressure,
+  runLockPath,
+} from "./kernel/resources.ts";
 import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
@@ -62,6 +70,36 @@ function yoloOrExit(): boolean {
     process.exit(2);
   }
   return true;
+}
+
+// SPEC-0013 Q48: comandos pesados (run, resume, check, eval) passam pelo governo de recursos —
+// trava de um por máquina e scope com teto. doctor, wiki, version e os demais não passam.
+function governOrExit(cfg: Config, command: string): ResourceGuard {
+  const governed = govern(cfg.resources, command, cfg.projectRoot);
+  if (!governed.ok) {
+    console.error(`hx: ${governed.message}`);
+    process.exit(governed.exitCode);
+  }
+  process.on("exit", () => governed.release());
+  return governed.guard;
+}
+
+// check/eval não têm diretório de run: a admissão e a falta de teto vão ao stderr.
+function admitOrExit(guard: ResourceGuard): void {
+  const admission = guard.admission();
+  if (!admission.ok) {
+    console.error(`hx: ${admission.message}`);
+    process.exit(EXIT_RESOURCES);
+  }
+  if (!guard.report.cgroup) {
+    console.error(`hx: sem teto de memória/CPU (${guard.report.reason})`);
+  }
+}
+
+/** Desfecho do run → código de saída: recurso esgotado é 75 (tente de novo depois). */
+function outcomeExit(outcome: string): number {
+  if (outcome === "completed") return 0;
+  return outcome === "halted_resources" ? EXIT_RESOURCES : 1;
 }
 
 if (cmd === "init") {
@@ -116,6 +154,7 @@ if (cmd === "init") {
   process.exit(runWikiCommand(rest, root));
 } else if (cmd === "eval") {
   // hx eval smoke --repeat 3 [--only ids] [--baseline f] · hx eval --compare A B (SPEC-0013 Q11)
+  if (!rest.includes("--compare")) admitOrExit(governOrExit(await loadConfig(root), "eval"));
   const { evalCommand } = await import("./cli-commands/eval.ts");
   process.exit(await evalCommand(rest));
 } else if (cmd === "stats") {
@@ -126,11 +165,19 @@ if (cmd === "init") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
   const cfg = await loadConfig(root);
+  const guard = governOrExit(cfg, "check");
+  admitOrExit(guard);
   const rep = await runGates(cfg.gates, cfg.projectRoot, {
     stopOnFirstFailure: false,
     ops: buildOperations(cfg.projectRoot, cfg.operations),
   });
   console.log(rep.summary());
+  if (guard.oomKilled()) {
+    console.error(
+      `hx: o OOM do cgroup matou um processo dos portões (teto ${guard.report.maxMemoryMb} MB, [resources].max_memory_mb)`,
+    );
+    process.exit(EXIT_RESOURCES);
+  }
   process.exit(rep.passed ? 0 : 1);
 } else if (cmd === "doctor") {
   const cfg = await loadConfig(root);
@@ -283,6 +330,19 @@ if (cmd === "init") {
     }
   }
 
+  // SPEC-0013 Q48: teto efetivo que um run teria e se o cgroup está disponível aqui.
+  const cgroupError = cgroupProbe();
+  const pressure = readPressure();
+  const resourcesSummary = {
+    ...cfg.resources,
+    swapMaxMb: 0,
+    cgroup: cgroupError === null,
+    reason: cgroupError,
+    availableMb: pressure.availableMb,
+    load1: pressure.load1,
+    lock: runLockPath(),
+  };
+
   if (useJson) {
     const output = {
       modelos: cfg.models,
@@ -308,6 +368,7 @@ if (cmd === "init") {
       design: designSummary,
       wiki: wikiSummary,
       memoria: memorySummary,
+      recursos: resourcesSummary,
       ...(jailAusente ? { aiJail: { presente: false, aviso: JAIL_LINE } } : {}),
       eagerAusentes,
       runsRastreado,
@@ -325,6 +386,13 @@ if (cmd === "init") {
       `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
+    const r = resourcesSummary;
+    console.log(
+      `recursos:  teto ${r.maxMemoryMb || "∞"} MB (sem swap) · CPU ${r.cpuQuotaPct || "∞"}% · tarefas ${r.maxTasks || "∞"} · admissão ≥${r.minAvailableMb} MB livres e load ≤${r.maxLoad || "∞"} · ${r.allowParallel ? "runs em paralelo permitidos" : "1 run pesado por vez"}`,
+    );
+    console.log(
+      `  cgroup: ${r.cgroup ? "disponível (systemd --user)" : `indisponível — ${r.reason}; o run segue sem teto (resources_unbounded)`}; agora ${r.availableMb ?? "?"} MB livres, load ${r.load1 ?? "?"}`,
+    );
     console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
     console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
@@ -405,7 +473,8 @@ if (cmd === "init") {
   }
   const yolo = yoloOrExit();
   const cfg = await loadConfig(root);
-  const orch = await Orchestrator.create(cfg, { yolo });
+  const resources = governOrExit(cfg, "resume");
+  const orch = await Orchestrator.create(cfg, { yolo, resources });
   const code = await withInterruptTrap(orch, async (trap) => {
     let summary: Awaited<ReturnType<typeof orch.resume>>;
     try {
@@ -415,7 +484,7 @@ if (cmd === "init") {
       return trap.exitCode(1);
     }
     console.log(`\n${JSON.stringify(summary, null, 2)}`);
-    return trap.exitCode(summary.outcome === "completed" ? 0 : 1);
+    return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
 } else if (cmd === "run" && rest.includes("--revert")) {
@@ -466,7 +535,8 @@ if (cmd === "init") {
   const budgetFlag = flag("--budget-usd");
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
-  const orch = await Orchestrator.create(cfg, { yolo });
+  const resources = governOrExit(cfg, "run");
+  const orch = await Orchestrator.create(cfg, { yolo, resources });
   // ADR-0020: --spec SPEC-NNNN (implement: fecha a spec; spec: revisa a existente) e
   // --workflow <nome> (ex.: spec). O modo agêntico não passa por workflows.
   const specFlag = flag("--spec");
@@ -502,7 +572,7 @@ if (cmd === "init") {
     if (orchWithExporter.exporter?.waitForPending) {
       await orchWithExporter.exporter.waitForPending();
     }
-    return trap.exitCode(summary.outcome === "completed" ? 0 : 1);
+    return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
 } else {

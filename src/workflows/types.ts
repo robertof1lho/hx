@@ -3,6 +3,7 @@ import type { HookRegistry } from "../hooks/registry.ts";
 import type { Budget, Spend } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
+import type { ResourcesReport } from "../kernel/resources.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import type { ValidationReport } from "../validation/gates.ts";
 import type { WorkerGrant } from "../workers/capabilities.ts";
@@ -119,6 +120,8 @@ export interface WorkflowSummary {
   failureClass?: FailureClass;
   /** SPEC-0013 Q02: status da revisão (`approved`, `skipped`, `disabled`, `inconclusive`…). */
   review?: { status: string };
+  /** SPEC-0013 Q48: teto efetivo e se há cgroup (ausente sem governo de recursos). */
+  resources?: ResourcesReport;
 }
 
 /** SPEC-0013 Q08: classe de falha de um run que não terminou `completed`. */
@@ -129,6 +132,7 @@ export function failureClassOf(outcome: string): FailureClass | undefined {
   if (outcome === "completed") return undefined;
   if (outcome === "halted_budget" || outcome === "time_limit") return "budget";
   if (outcome === "halted_user") return "user";
+  if (outcome === "halted_resources") return "env";
   return "agent";
 }
 

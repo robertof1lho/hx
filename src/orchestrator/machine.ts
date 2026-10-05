@@ -26,6 +26,7 @@ import { type PreflightResult, preflight } from "../kernel/preflight.ts";
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
 import { setLogPayloads } from "../kernel/redact.ts";
+import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
@@ -122,6 +123,8 @@ export interface RunSummary {
   phases?: string[];
   /** Mensagem da exceção quando o run falhou antes de o workflow decidir um desfecho. */
   error?: string;
+  /** SPEC-0013 Q48: teto efetivo de memória/CPU e se há cgroup. */
+  resources?: ResourcesReport;
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -140,6 +143,9 @@ export interface AgenticSummary {
   managerIterations: number;
   spend: Record<string, unknown>;
   runDir: string;
+  /** SPEC-0013 Q48: só em `halted_resources` (classe `env`). */
+  failureClass?: FailureClass;
+  resources?: ResourcesReport;
 }
 
 interface RunState {
@@ -177,6 +183,7 @@ export class Orchestrator {
   readonly yolo: boolean;
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
+  private readonly resources?: ResourceGuard;
   private resumedFrom?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
@@ -207,9 +214,12 @@ export class Orchestrator {
       hooks?: HookRegistry;
       /** Costura de teste/integração: sandbox e backoff dos workers (default ai-jail). */
       workerDeps?: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
+      /** SPEC-0013 Q48: governo de recursos do comando (só `hx run`/`resume` passam). */
+      resources?: ResourceGuard;
     } = {},
   ) {
     this.cfg = cfg;
+    this.resources = opts.resources;
     // Q09: payload de LLM pelo config do projeto (a variável de ambiente continua valendo).
     if (cfg.observability.logPayloads) setLogPayloads(true);
     this.workerDeps = opts.workerDeps ?? {};
@@ -252,7 +262,12 @@ export class Orchestrator {
 
   static async create(
     cfg: Config,
-    opts: { yolo?: boolean; echo?: boolean; subscribers?: EventSubscriber[] } = {},
+    opts: {
+      yolo?: boolean;
+      echo?: boolean;
+      subscribers?: EventSubscriber[];
+      resources?: ResourceGuard;
+    } = {},
   ): Promise<Orchestrator> {
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
     let langfuseExporter:
@@ -732,6 +747,7 @@ export class Orchestrator {
         profiles: this.profiles,
         checkpoint: (current) => this.checkpointWorkflow(current),
         preflight: () => this.preflight(),
+        ...(this.resources ? { resources: this.resources } : {}),
         signal: this.interruption.signal,
         ...(this.warnings.length ? { warnings: this.warnings } : {}),
       });
@@ -940,6 +956,7 @@ export class Orchestrator {
         profiles: this.profiles,
         checkpoint: (current) => this.checkpointWorkflow(current),
         preflight: () => this.preflight(),
+        ...(this.resources ? { resources: this.resources } : {}),
         signal: this.interruption.signal,
         ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
         ...(this.warnings.length ? { warnings: this.warnings } : {}),
@@ -1121,6 +1138,9 @@ export class Orchestrator {
       safetyNet: { ...this.cfg.budgetAgentic },
     });
     if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
+    if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
+      return this.finishAgentic("halted_resources", 0);
+    }
 
     // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
@@ -1140,6 +1160,10 @@ export class Orchestrator {
       if (this.interruption.signal.aborted) {
         return this.finishAgentic("halted_user", result.iterations);
       }
+      if (this.resources?.oomKilled()) {
+        this.log.emit("resources_oom", { phase: "RUN", ...this.resources.report });
+        return this.finishAgentic("halted_resources", result.iterations);
+      }
       return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
     } catch (e) {
       if (this.interruption.signal.aborted) return this.finishAgentic("halted_user", 0);
@@ -1158,6 +1182,8 @@ export class Orchestrator {
       managerIterations,
       spend: this.spend.toJSON(),
       runDir: this.runDir,
+      ...(outcome === "halted_resources" ? { failureClass: "env" as const } : {}),
+      ...(this.resources ? { resources: { ...this.resources.report } } : {}),
     };
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("agentic_run_end", { ...summary });
@@ -1513,6 +1539,7 @@ export class Orchestrator {
   private decorate(summary: RunSummary): void {
     if (this.resumedFrom) summary.resumedFrom = this.resumedFrom;
     if (this.warnings.length) summary.warnings = [...this.warnings];
+    if (this.resources) summary.resources = { ...this.resources.report };
   }
 
   /**
