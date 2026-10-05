@@ -95,3 +95,28 @@ test("A4.4: ctx.worker aceita `model` e o worker completa", async () => {
   expect(report.outcome).toBeDefined();
   expect(report.workers.completed).toBe(1);
 });
+
+// NET.4: acesso à internet aparece no report.json (aqui recusado: endereço privado, sem rede real).
+test("NET.4: report.json resume os web_access do run", async () => {
+  const d = projeto("local");
+  const orch = new Orchestrator(await loadConfig(d), { echo: false });
+  orch.workflows.register({
+    name: "web",
+    describe: "d",
+    input: { type: "object", properties: {}, additionalProperties: true },
+    initial: "WORK",
+    phases: {
+      WORK: {
+        async run(ctx) {
+          const out = await ctx.registry.call("web_fetch", { url: "http://10.0.0.1/" });
+          return { ok: out.startsWith("BLOCKED:") };
+        },
+        next: () => "DONE",
+      },
+    },
+  });
+  await orch.runWorkflow("web", {});
+  const report = JSON.parse(readFileSync(join(orch.runDir, "report.json"), "utf8"));
+  expect(report.webAccess).toMatchObject({ total: 1, blocked: 1 });
+  expect(report.webAccess.items[0]).toMatchObject({ tool: "web_fetch", url: "http://10.0.0.1/" });
+});

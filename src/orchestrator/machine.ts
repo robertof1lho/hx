@@ -68,7 +68,7 @@ import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
-import { proxyPorts, webTools } from "../tools/web.ts";
+import { WebAccessLedger, type WebAccessSummary, proxyPorts, webTools } from "../tools/web.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
@@ -128,6 +128,8 @@ export interface RunSummary {
   error?: string;
   /** SPEC-0013 Q48: teto efetivo de memória/CPU e se há cgroup. */
   resources?: ResourcesReport;
+  /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
+  webAccess?: WebAccessSummary;
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -149,6 +151,8 @@ export interface AgenticSummary {
   /** SPEC-0013 Q48: só em `halted_resources` (classe `env`). */
   failureClass?: FailureClass;
   resources?: ResourcesReport;
+  /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
+  webAccess?: WebAccessSummary;
 }
 
 interface RunState {
@@ -186,6 +190,8 @@ export class Orchestrator {
   readonly yolo: boolean;
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
+  /** NET (Q50): `web_access` do run, resumido no report. */
+  private readonly webAccess = new WebAccessLedger();
   private readonly resources?: ResourceGuard;
   private resumedFrom?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
@@ -409,7 +415,11 @@ export class Orchestrator {
       for (const t of memoryTools(client, this.cfg.memory.project)) reg.add(t);
     }
     // NET: no registry do run, mas `profileTools` só as entrega a perfil com `network: open`.
-    for (const t of webTools({ log: this.log, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) }))
+    for (const t of webTools({
+      log: this.log,
+      ledger: this.webAccess,
+      blockedPorts: proxyPorts(this.cfg.llm.baseUrl),
+    }))
       reg.add(t);
     this.skillsToolsList = skillTools(this.skills, this.cfg.projectRoot);
     for (const t of this.skillsToolsList) reg.add(t);
@@ -779,6 +789,7 @@ export class Orchestrator {
     } finally {
       untrack();
       this.writeWorkersReport(state);
+      this.writeWebAccessReport();
     }
   }
 
@@ -839,7 +850,7 @@ export class Orchestrator {
             skills: this.skills,
             skillsTools: this.skillsToolsList,
             runnerFor: (profile) => this.runnerFor(profile),
-            web: { blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
+            web: { ledger: this.webAccess, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
             runContext: (profile, capability) =>
               this.runContextFor({
@@ -1196,6 +1207,7 @@ export class Orchestrator {
   }
 
   private finishAgentic(outcome: string, managerIterations: number): AgenticSummary {
+    const web = this.webAccess.summary();
     const summary: AgenticSummary = {
       runId: this.runId,
       outcome,
@@ -1204,6 +1216,7 @@ export class Orchestrator {
       runDir: this.runDir,
       ...(outcome === "halted_resources" ? { failureClass: "env" as const } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
+      ...(web ? { webAccess: web } : {}),
     };
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("agentic_run_end", { ...summary });
@@ -1489,6 +1502,16 @@ export class Orchestrator {
     });
   }
 
+  /** NET (Q50): o report de um workflow genérico também resume os acessos à internet. */
+  private writeWebAccessReport(): void {
+    const path = join(this.runDir, "report.json");
+    const web = this.webAccess.summary();
+    if (!web || !existsSync(path)) return;
+    const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    report.webAccess = web;
+    writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
+  }
+
   // SPEC-0011 §7: resumo de workers numa chave própria do report.json (mescla com
   // o que já foi escrito, para não disputar o formato com outras chaves).
   private writeWorkersReport(st: WorkflowRunState): void {
@@ -1557,6 +1580,8 @@ export class Orchestrator {
     if (this.resumedFrom) summary.resumedFrom = this.resumedFrom;
     if (this.warnings.length) summary.warnings = [...this.warnings];
     if (this.resources) summary.resources = { ...this.resources.report };
+    const web = this.webAccess.summary();
+    if (web) summary.webAccess = web;
   }
 
   /**

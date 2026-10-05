@@ -427,3 +427,30 @@ test("JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada
   const parsed = JSON.parse(js.stdout.toString());
   expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
 }, 30_000);
+
+// NET: a rede é permissão do perfil; o doctor mostra quem tem internet (texto e JSON).
+test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, ".ai", "agents", "web.md"),
+    "---\nname: web\ndescription: d\nnetwork: open\ntools: read_file, web_fetch\n---\np\n",
+  );
+  writeFileSync(
+    join(dir, ".ai", "workers.toml"),
+    '[workers.researcher]\nbase = "researcher"\nnetwork = "open"\nread_paths = ["src/**"]\ntools = ["read_file", "web_search"]\n\n[workers.reader]\nbase = "reader"\nread_paths = ["src/**"]\ntools = ["read_file"]\n',
+  );
+  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  expect(await json.exited).toBe(0);
+  const data = JSON.parse(await new Response(json.stdout).text());
+  expect(data.rede.agentes.web).toBe("open");
+  expect(data.rede.agentes.main).toBe("none");
+  expect(data.rede.agentes.manager).toBe("none");
+  expect(data.rede.workers).toEqual({ researcher: "open", reader: "none" });
+  expect(data.rede.shell).toContain("backend local"); // projeto() declara local
+  const text = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  expect(await text.exited).toBe(0);
+  const out = await new Response(text.stdout).text();
+  expect(out).toMatch(/rede: +internet \(web_fetch\/web_search\) → agentes: [^\n]*\bweb\b/);
+  expect(out).toContain("workers: researcher");
+  expect(out).not.toMatch(/rede: [^\n]*agentes: [^;]*\bmain\b/);
+}, 20_000);

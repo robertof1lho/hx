@@ -6,7 +6,13 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
-import { type WebOptions, htmlToText, parseDuckDuckGo, webTools } from "../../src/tools/web.ts";
+import {
+  WebAccessLedger,
+  type WebOptions,
+  htmlToText,
+  parseDuckDuckGo,
+  webTools,
+} from "../../src/tools/web.ts";
 
 const PUBLIC = "93.184.216.34";
 const DNS: Record<string, string[]> = {
@@ -230,4 +236,39 @@ test("NET.3: htmlToText e parseDuckDuckGo são puros", () => {
       snippet: "Bundle, install & run JavaScript.",
     },
   ]);
+});
+
+test("NET.4: WebAccessLedger resume os acessos para o report", () => {
+  const ledger = new WebAccessLedger();
+  expect(ledger.summary()).toBeNull();
+  ledger.add({
+    kind: "web_access",
+    tool: "web_fetch",
+    url: "https://a/",
+    status: 200,
+    bytes: 3,
+    ms: 2,
+    outcome: "ok",
+  });
+  ledger.add({
+    kind: "web_access",
+    tool: "web_search",
+    query: "q",
+    status: null,
+    bytes: 0,
+    ms: 1,
+    outcome: "blocked",
+    reason: "r",
+  });
+  const s = ledger.summary();
+  expect(s).toMatchObject({ total: 2, ok: 1, blocked: 1, error: 0, bytes: 3 });
+  expect(s?.items[0]).toEqual({
+    tool: "web_fetch",
+    url: "https://a/",
+    status: 200,
+    bytes: 3,
+    ms: 2,
+    outcome: "ok",
+  });
+  expect(s?.items[1]).toMatchObject({ tool: "web_search", query: "q", outcome: "blocked" });
 });

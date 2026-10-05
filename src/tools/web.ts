@@ -15,6 +15,8 @@ import { type Tool, type ToolContext, secondsLeft } from "./registry.ts";
 export interface WebOptions {
   /** Onde registrar `web_access` (o EventLog do run). */
   log?: { emit(kind: string, fields: Record<string, unknown>): void };
+  /** Resumo do run para o `report.json` (o orquestrador passa o seu). */
+  ledger?: WebAccessLedger;
   /** Campos extras de cada evento (ex.: `workerId` e `profile` de um worker). */
   eventFields?: Record<string, unknown>;
   /** Portas recusadas em qualquer host (a do CLIProxy). */
@@ -348,8 +350,10 @@ function isTextual(contentType: string): "html" | "text" | null {
 /** As duas ferramentas de internet; o registry só as entrega a perfil `network: open`. */
 export function webTools(o: WebOptions = {}): Tool[] {
   const maxChars = o.maxChars ?? DEFAULT_MAX_CHARS;
-  const record = (fields: Record<string, unknown>) =>
+  const record = (fields: Record<string, unknown>) => {
     o.log?.emit("web_access", { ...(o.eventFields ?? {}), ...fields });
+    o.ledger?.add(fields);
+  };
 
   async function run(
     tool: string,
@@ -472,4 +476,58 @@ export function webTools(o: WebOptions = {}): Tool[] {
   };
 
   return [webFetch, webSearch];
+}
+
+// ---------- resumo para o report ----------
+
+export interface WebAccessItem {
+  tool: string;
+  url?: string;
+  query?: string;
+  status: number | null;
+  bytes: number;
+  ms: number;
+  outcome: string;
+}
+
+export interface WebAccessSummary {
+  total: number;
+  ok: number;
+  blocked: number;
+  error: number;
+  bytes: number;
+  /** Os primeiros acessos (teto `MAX_REPORT_ITEMS`); o `events.jsonl` tem todos. */
+  items: WebAccessItem[];
+}
+
+const MAX_REPORT_ITEMS = 50;
+
+/** Acumula os acessos do run para o `report.json` (alimentado pelas próprias ferramentas). */
+export class WebAccessLedger {
+  private readonly items: WebAccessItem[] = [];
+  private counts = { total: 0, ok: 0, blocked: 0, error: 0, bytes: 0 };
+
+  add(rec: Record<string, unknown>): void {
+    const outcome = String(rec.outcome ?? "error");
+    const bytes = typeof rec.bytes === "number" ? rec.bytes : 0;
+    this.counts.total += 1;
+    this.counts.bytes += bytes;
+    if (outcome === "ok" || outcome === "blocked") this.counts[outcome] += 1;
+    else this.counts.error += 1;
+    if (this.items.length >= MAX_REPORT_ITEMS) return;
+    this.items.push({
+      tool: String(rec.tool ?? ""),
+      ...(typeof rec.url === "string" ? { url: rec.url } : {}),
+      ...(typeof rec.query === "string" ? { query: rec.query } : {}),
+      status: typeof rec.status === "number" ? rec.status : null,
+      bytes,
+      ms: typeof rec.ms === "number" ? rec.ms : 0,
+      outcome,
+    });
+  }
+
+  /** `null` sem nenhum acesso (o report não ganha a chave). */
+  summary(): WebAccessSummary | null {
+    return this.counts.total ? { ...this.counts, items: [...this.items] } : null;
+  }
 }

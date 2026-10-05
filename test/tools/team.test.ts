@@ -275,7 +275,9 @@ function writerDeps(repo: string, plan: Record<string, [string, string]>, seen: 
   return deps({
     runnerFactory: (p: AgentProfile) => ({
       run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
-        const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+        // Sem o worktree, `cwd` vazio escreveria (e commitaria) no repositório real do processo.
+        if (!(tools instanceof CwdRegistry)) throw new Error("filho sem o registry do worktree");
+        const cwd = tools.cwd;
         seen.push(cwd);
         const [file, content] = plan[p.name] ?? ["x", ""];
         writeFileSync(join(cwd, file), content);
@@ -392,7 +394,8 @@ test("Q30.5 filho que commita no worktree não perde o trabalho", async () => {
     deps({
       runnerFactory: () => ({
         run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
-          const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+          if (!(tools instanceof CwdRegistry)) throw new Error("filho sem o registry do worktree");
+          const cwd = tools.cwd;
           writeFileSync(join(cwd, "commitado.txt"), "C\n");
           writeFileSync(join(cwd, "f.txt"), "linha\nmais\n");
           await git(cwd, ["add", "-A"]);
@@ -423,7 +426,8 @@ test("Q30.6 filho parte do working tree sujo do pai (modificado e não rastreado
     deps({
       runnerFactory: () => ({
         run: async (_p: AgentProfile, tools: ToolRegistry): Promise<AgentResult> => {
-          const cwd = tools instanceof CwdRegistry ? tools.cwd : "";
+          if (!(tools instanceof CwdRegistry)) throw new Error("filho sem o registry do worktree");
+          const cwd = tools.cwd;
           seen.f = readFileSync(join(cwd, "f.txt"), "utf8");
           seen.novo = existsSync(join(cwd, "novo-do-pai.txt"))
             ? readFileSync(join(cwd, "novo-do-pai.txt"), "utf8")

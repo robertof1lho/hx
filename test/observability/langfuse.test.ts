@@ -256,3 +256,38 @@ test("llm_call com tool calls vira mensagem assistant com tool_calls", () => {
     },
   ]);
 });
+
+// NET.4: cada acesso à internet vira um span sob o run (URL/consulta, status, bytes, ms).
+test("NET.4: web_access vira observação sob o trace do run", () => {
+  const { client, calls, genArgs } = fakeClient();
+  const exp = new LangfuseExporter(client, "hx");
+  exp.subscriber({ kind: "run_start", runId: "r1", task: "t" });
+  exp.subscriber({
+    kind: "web_access",
+    runId: "r1",
+    tool: "web_fetch",
+    url: "https://example.org/",
+    status: 200,
+    bytes: 10,
+    ms: 5,
+    outcome: "ok",
+  });
+  exp.subscriber({
+    kind: "web_access",
+    runId: "r1",
+    tool: "web_search",
+    query: "q",
+    status: null,
+    bytes: 0,
+    ms: 1,
+    outcome: "blocked",
+    reason: "x",
+  });
+  expect(calls).toContain("gen:web_fetch:undefined");
+  expect(calls).toContain("gen:web_search:undefined");
+  expect(genArgs.at(-2)).toMatchObject({
+    input: { url: "https://example.org/" },
+    output: { status: 200, bytes: 10, ms: 5, outcome: "ok" },
+  });
+  expect(genArgs.at(-1)).toMatchObject({ input: { query: "q" }, level: "WARNING" });
+});
