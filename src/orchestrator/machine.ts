@@ -1,6 +1,3 @@
-// paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
-// A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
-//   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config.ts";
@@ -25,6 +22,10 @@ import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
 import { type PreflightResult, preflight } from "../kernel/preflight.ts";
+// paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
+// A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
+//   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
+import { setLogPayloads } from "../kernel/redact.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
@@ -209,6 +210,8 @@ export class Orchestrator {
     } = {},
   ) {
     this.cfg = cfg;
+    // Q09: payload de LLM pelo config do projeto (a variável de ambiente continua valendo).
+    if (cfg.observability.logPayloads) setLogPayloads(true);
     this.workerDeps = opts.workerDeps ?? {};
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
     this.runId = `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
@@ -255,6 +258,8 @@ export class Orchestrator {
     let langfuseExporter:
       | { subscriber: EventSubscriber; waitForPending(): Promise<void> }
       | undefined;
+    // Antes do exportador: ele decide na construção se manda prompts e respostas.
+    if (cfg.observability.logPayloads) setLogPayloads(true);
     if (cfg.observability.enabled) {
       langfuseExporter = await LangfuseExporter.fromConfig(cfg);
       subscribers.push(langfuseExporter.subscriber);

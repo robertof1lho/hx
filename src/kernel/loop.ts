@@ -1,5 +1,3 @@
-// paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, com hooks, sem compaction)
-// O loop do agente. É UM só: agente principal e sub-agentes usam este código.
 import { createHash } from "node:crypto";
 import {
   AFTER_LLM_REPLY,
@@ -22,6 +20,9 @@ import {
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
 import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
+// paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, com hooks, sem compaction)
+// O loop do agente. É UM só: agente principal e sub-agentes usam este código.
+import { logPayloadsEnabled } from "./redact.ts";
 import { DEFAULT_REPETITION, RepetitionDetector, repetitionWarning } from "./repetition.ts";
 
 export type CancelLike = { readonly aborted: boolean };
@@ -766,7 +767,7 @@ function payloadFields(messages: Message[], output?: string | null): Record<stri
     inputChars: serialized.length,
   };
   if (output !== undefined) fields.outputChars = output?.length ?? 0;
-  if (process.env.HX_LOG_PAYLOADS === "1") {
+  if (logPayloadsEnabled()) {
     fields.input = messages;
     if (output !== undefined) fields.output = output;
   }

@@ -8,6 +8,7 @@ import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { type AgentLike, AgentLoop, blockedResult } from "../../src/kernel/loop.ts";
+import { setLogPayloads } from "../../src/kernel/redact.ts";
 import type { ToolContext } from "../../src/tools/registry.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 
@@ -969,6 +970,20 @@ test("Q09.3: HX_LOG_PAYLOADS=1 grava payload", async () => {
   } finally {
     if (prev === undefined) Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
     else process.env.HX_LOG_PAYLOADS = prev;
+  }
+});
+
+test("LP.3: [observability] log_payloads (sem a variável de ambiente) grava payload", async () => {
+  const prev = process.env.HX_LOG_PAYLOADS;
+  Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  setLogPayloads(true);
+  try {
+    const { loop, events } = payloadRun([reply({ content: "pronto" })]);
+    await loop.run(profile(), new ToolRegistry(), "faça");
+    expect(kinds(events, "llm_call")[0]?.output).toBe("pronto");
+  } finally {
+    setLogPayloads(false);
+    if (prev !== undefined) process.env.HX_LOG_PAYLOADS = prev;
   }
 });
 
