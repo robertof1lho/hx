@@ -18,7 +18,7 @@ interface Workflow {
       name?: string;
       "runs-on": string;
       "timeout-minutes"?: number;
-      strategy?: { "fail-fast"?: boolean; matrix?: { os?: string[] } };
+      strategy?: unknown;
       steps: Step[];
     }
   >;
@@ -51,21 +51,12 @@ describe("ci.yml", () => {
     }
   });
 
-  it("roda em matriz: Ubuntu fixo e macOS, que é onde os binários de release são gerados", () => {
+  it("roda só no Ubuntu fixo, sem matriz de SO (só Ubuntu é suportado, ADR-0023)", () => {
     const job = ci.jobs.check;
-    expect(job?.["runs-on"]).toBe("${{ matrix.os }}");
-    const os = job?.strategy?.matrix?.os ?? [];
     // `ubuntu-latest` mudaria o ambiente sem nenhum commit
-    expect(os.filter((o) => o.startsWith("ubuntu"))).toEqual([
-      expect.stringMatching(/^ubuntu-\d{2}\.\d{2}$/),
-    ]);
-    // a mesma plataforma do build-portable: um teste só-macOS (preload.test.ts) passou 8 merges em branco
-    expect(os).toContain("macos-latest");
-    expect(read("scripts/ci-build-matrix.mjs")).toContain('os: "macos-latest"');
-  });
-
-  it("uma perna vermelha não esconde o resultado da outra (fail-fast desligado)", () => {
-    expect(ci.jobs.check?.strategy?.["fail-fast"]).toBe(false);
+    expect(job?.["runs-on"]).toMatch(/^ubuntu-\d{2}\.\d{2}$/);
+    expect(job?.strategy).toBeUndefined();
+    expect(read(".github/workflows/ci.yml")).not.toMatch(/macos/i);
   });
 
   it("usa a versão do Bun de .bun-version, nunca `latest`", () => {

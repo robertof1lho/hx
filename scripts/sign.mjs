@@ -37,7 +37,7 @@ async function sign() {
 
     // Calcula checksum SHA256
     console.log(`   ${binary}`);
-    // node:crypto em vez de `sha256sum`, que não existe no macOS (jobs darwin).
+    // node:crypto em vez de `sha256sum`: o mesmo hash sem depender de um binário externo.
     const digest = createHash("sha256").update(readFileSync(filePath)).digest("hex");
     const checksum = `${digest}  ${basename(filePath)}`;
     checksums.push(checksum);

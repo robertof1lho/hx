@@ -11,7 +11,7 @@ yarn global add hx
 ```
 
 Ele automaticamente:
-1. Detecta sua plataforma (macOS ou Linux, ARM64 ou x64)
+1. Detecta sua plataforma (Linux, ARM64 ou x64)
 2. Baixa o binário apropriado
 3. Torna executável
 
@@ -33,16 +33,15 @@ hx run "workflow.yml"
 
 ## Plataformas suportadas
 
-- ✅ macOS 11+ (Apple Silicon)
-- ✅ macOS 11+ (Intel x86-64)
 - ✅ Linux (x86-64)
 - ✅ Linux (ARM64)
+
+Só Linux (Ubuntu): não há binários para macOS (ADR-0023).
 
 ## Alternativas de instalação
 
 Se preferir não usar NPM, use:
 
-- **Homebrew**: `brew install robertof1lho/hx/hx`
 - **Direto**: Ver [INSTALL.md](../INSTALL.md)
 
 ## Verificar versão

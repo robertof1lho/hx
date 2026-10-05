@@ -38,13 +38,8 @@ if (!existsSync(buildDir)) {
 
 console.log(`📦 Gerando manifesto de release para v${version}`);
 
-// Binários esperados
-const binaries = [
-  "hx-darwin-arm64",
-  "hx-darwin-x64",
-  "hx-linux-arm64",
-  "hx-linux-x64",
-];
+// Binários esperados (só Linux: ADR-0023)
+const binaries = ["hx-linux-arm64", "hx-linux-x64"];
 
 // git fora de um repositório (ex.: teste com dist/ falso) não derruba o manifesto.
 function git(args) {
@@ -87,7 +82,7 @@ for (const binary of binaries) {
     name: binary,
     size: stats.size,
     sha256,
-    platform: binary.includes("darwin") ? "macos" : "linux",
+    platform: "linux",
     arch: binary.includes("arm64") ? "arm64" : "x64",
     url: `https://github.com/${REPO}/releases/download/v${version}/${binary}`,
   });
@@ -133,29 +128,6 @@ writeFileSync(join(manifestDir, `manifest-${version}.json`), JSON.stringify(mani
 console.log(`\n📋 Manifesto gerado:`);
 console.log(`   Checksums: ${manifestDir}/CHECKSUMS-${version}.txt`);
 console.log(`   Manifest: ${manifestDir}/manifest-${version}.json`);
-
-// Cria arquivo de compatibilidade Homebrew
-const homebrewChecksum = Object.entries(checksums).reduce((acc, [name, hash]) => {
-  if (name === "hx-darwin-arm64") acc.darwinArm64 = hash;
-  if (name === "hx-darwin-x64") acc.darwinX64 = hash;
-  if (name === "hx-linux-arm64") acc.linuxArm64 = hash;
-  if (name === "hx-linux-x64") acc.linuxX64 = hash;
-  return acc;
-}, {});
-
-const homebrewInfo = `# Gerado automaticamente - NÃO EDITE
-# Versão: ${version}
-# Data: ${new Date().toISOString()}
-
-# Para atualizar Homebrew formula, use estes checksums:
-SHA256_DARWIN_ARM64=${homebrewChecksum.darwinArm64 || ""}
-SHA256_DARWIN_X64=${homebrewChecksum.darwinX64 || ""}
-SHA256_LINUX_ARM64=${homebrewChecksum.linuxArm64 || ""}
-SHA256_LINUX_X64=${homebrewChecksum.linuxX64 || ""}
-`;
-
-writeFileSync(join(manifestDir, `.homebrew-checksums-${version}`), homebrewInfo);
-console.log(`   Homebrew: ${manifestDir}/.homebrew-checksums-${version}`);
 
 console.log("\n✅ Manifesto criado com sucesso!");
 console.log("\nPróximos passos:");

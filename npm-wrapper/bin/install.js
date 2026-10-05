@@ -25,12 +25,8 @@ const version = JSON.parse(
   readFileSync(join(rootDir, "package.json"), "utf-8"),
 ).version;
 
-// Mapa de plataformas para nomes de binários
+// Mapa de plataformas para nomes de binários (só Linux: ADR-0023)
 const binaryMap = {
-  darwin: {
-    arm64: "hx-darwin-arm64",
-    x64: "hx-darwin-x64",
-  },
   linux: {
     arm64: "hx-linux-arm64",
     x64: "hx-linux-x64",
@@ -40,7 +36,7 @@ const binaryMap = {
 const binary = binaryMap[platform]?.[arch];
 if (!binary) {
   console.warn(`⚠️  Plataforma não suportada: ${platform} ${arch}`);
-  console.warn("Disponíveis: darwin (arm64/x64), linux (arm64/x64)");
+  console.warn("Disponíveis: linux (arm64/x64)");
   process.exit(0); // Não falha, só avisa
 }
 
@@ -75,7 +71,6 @@ try {
 } catch (e) {
   console.error(`✗ Erro ao instalar: ${e.message}`);
   console.error("\n💡 Alternativas:");
-  console.error(`  - Instale com Homebrew: brew install ${REPO}/hx`);
-  console.error(`  - Ou baixe manualmente de: https://github.com/${REPO}/releases`);
+  console.error(`  - Baixe manualmente de: https://github.com/${REPO}/releases`);
   process.exit(1);
 }

@@ -77,9 +77,9 @@ function removeBase(): void {
 // topo dos módulos de teste (mkdtemp em tmpdir()) roda antes de qualquer beforeAll da passada
 // seguinte. Nesse modo o afterAll só esvazia o base; sobra um diretório vazio, que o
 // `clean:tmp` varre. O Bun não expõe a flag em process.argv: lê a linha de comando do
-// processo. `/proc` só existe no Linux; no macOS (onde o Build Portable gera os binários) a
-// leitura falhava, `rerun` virava false e a 2ª passada quebrava com ENOENT. O `ps` serve aos
-// dois. `HX_TEST_NO_PROC=1` força esse caminho para testá-lo no Linux.
+// processo. Sem `/proc` (o macOS, quando ainda era suportado; hoje
+// só Ubuntu, ADR-0023) a leitura falhava, `rerun` virava false e a 2ª passada quebrava com
+// ENOENT. O `ps` fica como reserva para um ambiente sem `/proc`. `HX_TEST_NO_PROC=1` força esse caminho para testá-lo no Linux.
 function hasRerunFlag(args: string[]): boolean {
   return args.some((a) => a.startsWith("--rerun-each"));
 }

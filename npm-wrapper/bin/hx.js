@@ -17,13 +17,8 @@ const arch = process.arch;
 
 let binary;
 
-if (platform === "darwin") {
-  if (arch === "arm64") {
-    binary = "hx-darwin-arm64";
-  } else if (arch === "x64") {
-    binary = "hx-darwin-x64";
-  }
-} else if (platform === "linux") {
+// Só Linux tem binário publicado (ADR-0023).
+if (platform === "linux") {
   if (arch === "arm64") {
     binary = "hx-linux-arm64";
   } else if (arch === "x64") {
@@ -33,7 +28,7 @@ if (platform === "darwin") {
 
 if (!binary) {
   console.error(
-    `❌ Plataforma não suportada: ${platform} ${arch}\nSuportados: darwin (arm64/x64), linux (arm64/x64)`,
+    `❌ Plataforma não suportada: ${platform} ${arch}\nSuportados: linux (arm64/x64)`,
   );
   process.exit(1);
 }

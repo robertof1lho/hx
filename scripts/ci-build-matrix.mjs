@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Gera matriz de build para CI/CD
- * - Define targets para cada plataforma (Linux/macOS, x64/arm64)
+ * - Define targets para cada plataforma suportada (só Linux, x64/arm64: ADR-0023)
  * - Exporta como JSON ou GitHub Actions format
  */
 
@@ -20,20 +20,6 @@ const buildMatrix = {
       target: "linux-arm64",
       rust_target: "aarch64-unknown-linux-gnu",
       artifact: "hx-linux-arm64",
-    },
-    {
-      os: "macos-latest",
-      arch: "x64",
-      target: "darwin-x64",
-      rust_target: "x86_64-apple-darwin",
-      artifact: "hx-darwin-x64",
-    },
-    {
-      os: "macos-latest",
-      arch: "arm64",
-      target: "darwin-arm64",
-      rust_target: "aarch64-apple-darwin",
-      artifact: "hx-darwin-arm64",
     },
   ],
   node_version: "22.x",

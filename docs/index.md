@@ -26,11 +26,12 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0015](adr/ADR-0015-reescrita-typescript.md) | Reescrita em TypeScript (runtime Bun) | aceito — concluído em 2026-09-05 (SPEC-0005..0009 implementadas) |
 | [ADR-0016](adr/ADR-0016-workers-com-capacidades-declarativas.md) | Workers com capacidades declarativas | aceito |
 | [ADR-0017](adr/ADR-0017-contrato-de-design-web-declarativo.md) | Contrato de design web declarativo | aceito |
-| [ADR-0018](adr/ADR-0018-hx-como-executavel-portatil.md) | HX como executável portável com auto-atualização | aceito — 2026-10-01: `v0.1.0-rc1` publicada pelo `release.yml` (4 binários + `hx-harness-v0.1.0-rc1.tar.gz` + CHECKSUMS) e instalada de verdade por `hx init`. Pendente: publicar NPM/Homebrew (só em release estável; exige o secret `NPM_TOKEN` e push no tap) |
+| [ADR-0018](adr/ADR-0018-hx-como-executavel-portatil.md) | HX como executável portável com auto-atualização | aceito — 2026-10-01: `v0.1.0-rc1` publicada pelo `release.yml` (4 binários + `hx-harness-v0.1.0-rc1.tar.gz` + CHECKSUMS) e instalada de verdade por `hx init`. Pendente: publicar no NPM (só em release estável; exige o secret `NPM_TOKEN`). Emendado pelo ADR-0023 (2026-10-05): só Linux/Ubuntu, sem binários macOS nem Homebrew |
 | [ADR-0019](adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md) | LLM wiki como camada de conhecimento do projeto | aceito |
 | [ADR-0020](adr/ADR-0020-integracao-da-wiki-ao-fluxo-autonomo-de-implementacao-e-de-specs.md) | Integração da wiki ao fluxo autônomo de implementação e de specs | aceito |
 | [ADR-0021](adr/ADR-0021-fronteira-entre-as-camadas-de-memoria-do-agente.md) | Fronteira entre as camadas de memória do agente | aceito |
 | [ADR-0022](adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md) | Ciclo de vida da memória do ai-memory: microcompactação, compactação por conclusão e divisão por projeto | aceito (emendado em 2026-10-05: apagar histórico só com consentimento do operador) |
+| [ADR-0023](adr/ADR-0023-suporte-so-a-ubuntu.md) | Suporte só a Ubuntu | aceito |
 
 ## SPECs
 
@@ -62,7 +63,7 @@ Histórico de operações: [log.md](log.md).
 
 | Página | Resumo | Status |
 |---|---|---|
-| [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) sem o workflow falhar por falta de secret ou de permissão. | rascunho |
+| [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) sem o workflow falhar por falta de secret. | rascunho |
 
 ## Outros
 
