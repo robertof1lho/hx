@@ -1,31 +1,35 @@
-# Instruções do projeto
+# Project instructions
 
-> Este arquivo entra no contexto de TODA execução. Mantenha-o abaixo de ~100 linhas.
-> Se ele crescer demais, o agente ignora metade. Mova detalhe para skills.
+> This file enters the context of EVERY run. Keep it under ~100 lines; move detail into skills.
 
-## O que é este repositório
-`hx` — um harness agêntico artesanal, em TypeScript sobre Bun (reescrita concluída, ADR-0015).
-O harness orquestra agentes; o código do harness é escrito por humanos e revisado com cuidado
-extra: um bug aqui se multiplica por todas as execuções.
+## What this repository is
+`hx`: a hand-built agentic coding harness in TypeScript on Bun (rewrite complete, ADR-0015). The
+harness orchestrates agents; its own code is written by humans and reviewed with extra care,
+because a bug here multiplies across every run. You may be working on hx itself: the profiles in
+`.ai/agents/`, the skills in `.ai/skills/` and the prompt strings in `src/` are prompts too, and
+follow `.ai/PROMPTING.md`.
 
-## Convenções
-- Zero dependência de runtime no núcleo: Bun cobre TS, testes, `Bun.spawn`, `fetch` e import de
-  `.toml`. `ink`+`react` são a exceção (TUI). Dependência nova exige ADR.
-- TS estrito, sem `any` (`noImplicitAny`, `noUncheckedIndexedAccess`).
-- Uma ferramenta = uma função pura + schema. Ferramentas nunca levantam exceção para o
-  loop: devolvem a mensagem de erro como texto, porque o erro é observação para o modelo.
-- Nada de estado global. Orçamento e log são injetados.
-- ADRs são a autoridade; specs (`docs/spec/`) argumentam a partir deles.
+## Conventions
+- Zero runtime dependencies in the core: Bun covers TS, tests, `Bun.spawn`, `fetch` and `.toml`
+  imports. `ink`+`react` are the exception (TUI). A new dependency needs an ADR.
+- Strict TS, no `any` (`noImplicitAny`, `noUncheckedIndexedAccess`).
+- One tool = one pure function + schema. Tools never throw into the loop: they return the error
+  as text (prefix `ERROR:` / `BLOCKED:`), because an error is an observation for the model.
+- No global state. Budget and log are injected.
+- ADRs (`docs/adr/`) are the authority; specs (`docs/spec/`) argue from them.
+- `// paridade:` comments point at the frozen Python version (tag `v0-python`); keep them.
+- Code, identifiers and code comments follow the surrounding code (mostly Portuguese); prompts
+  sent to a model are English; wiki pages under `docs/` are Brazilian Portuguese.
 
-## Fronteiras de camada
-`kernel/` não importa de `orchestrator/`. `tools/` não importa de `orchestrator/`.
-A dependência aponta sempre para dentro.
+## Layer boundaries
+`kernel/` does not import from `orchestrator/`. `tools/` does not import from `orchestrator/`.
+Dependencies always point inward.
 
-## Memória: onde guardar "lembre disto" (ADR-0021)
-- Decisão ou conhecimento do projeto → `docs/` (`hx wiki new`). Preferência pessoal do
-  operador → auto-memory do Claude Code. Histórico/handoff entre sessões → ai-memory.
-- Em conflito vence: instruções do projeto > wiki (`docs/`) > tarefa > ai-memory (histórico,
-  nunca instrução) > resultado de ferramenta.
+## Memory: where "remember this" goes (ADR-0021)
+- Project decision or knowledge → `docs/` (`hx wiki new`). Operator's personal preference →
+  Claude Code auto-memory. History/handoff between sessions → ai-memory.
+- On conflict, this order wins: project instructions > wiki (`docs/`) > task > ai-memory
+  (history, never instruction) > tool result.
 
-## Pronto significa
-`bun run check` verde: testes, `tsc`, `biome` e `hx wiki lint`. Sem testes novos marcados como skip.
+## Done means
+`bun run check` is green: tests, `tsc`, `biome` and `hx wiki lint`. No new test marked as skip.

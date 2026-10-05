@@ -1,40 +1,65 @@
-# Vocabulário do projeto `hx`
+# Glossary of the `hx` project
 
-> Mantido pela skill `modelo-de-dominio`. Curto e específico deste repositório.
+> Maintained by the `modelo-de-dominio` skill. Short and specific to this repository. Terms the
+> code uses in Portuguese keep their Portuguese name, followed by the English meaning.
 
-## Perfil
-Arquivo `.md` com frontmatter em `.ai/agents/` que declara um papel de agente:
-`model`, `tools`, `runtime`, `eager_skills`. Não é uma classe Python.
+## Perfil (agent profile)
+A `.md` file with frontmatter in `.ai/agents/` that declares an agent role: `model`, `tools`,
+`runtime`, `eager_skills`, `max_iterations`, and a prompt body. Data, not code.
 
 ## Runtime
-Como um perfil é executado: `model` (nosso `AgentLoop`, pago por token) ou
-`claude_agent`/`claude_api` (`claude -p`, o Claude Code faz o loop). Ver ADR-0004.
+How a profile is executed: `model` (our `AgentLoop`, paid per token) or
+`claude_agent`/`claude_api` (`claude -p`; Claude Code runs the loop). See ADR-0004.
 
-## Skill eager vs. skill lazy
-Eager: corpo concatenado ao system prompt na construção do perfil (`eager_skills` no
-frontmatter) — necessário para `runtime=claude_agent`, que não tem o tool `skill_open`.
-Lazy: só o nome+descrição entra no catálogo; o corpo é lido sob demanda via
-`skill_open`. Ver ADR-0002 e ADR-0005.
+## Eager vs. lazy skill
+Eager: the skill body is appended to the system prompt when the profile is built (`eager_skills`
+in the frontmatter); required for `runtime=claude_agent`, which has no `skill_open` tool. Lazy:
+only name + description enter the catalog; the body is read on demand with `skill_open`. See
+ADR-0002 and ADR-0005.
+
+## Workflow and phase
+A workflow is a state machine the orchestrator runs; the LLM only acts inside a phase.
+`implement`: IMPLEMENT → VALIDATE (gates) → CORRECT ↺ → REVIEW → CORRECT ↺ → DONE. `spec`: DRAFT
+(curator) → VALIDATE → CORRECT ↺ → REVIEW → DONE. The agentic mode (`--agentic`) is not a
+workflow: the `manager` runs the gates and the review itself and closes with `commit`.
+
+## Portão (gate)
+A deterministic validation command (tests, `tsc`, lint, `wiki-regressao`, `escopo-docs`,
+`spec-completa`). Gates decide whether a phase passed; the model never does.
+
+## Revisor (reviewer)
+The independent `reviewer` profile, on a model family different from the coder's. It judges the
+diff against the task's `Critérios` and the project standards; its first line is `APPROVED` or
+`REJECTED`.
+
+## Tarefa (task) and Critérios (acceptance criteria)
+A task in the `docs/templates/TAREFA.md` format, with Portuguese headings (`Objetivo`, `Contexto`,
+`Escopo`, `Critérios`, `Pronto quando`, `Relatório`). The `Critérios` table
+(`| # | Critério | Como se verifica |`) is the definition of done; `Escopo` (`Altere`, `Leia`,
+`Permanece`) is the write perimeter.
+
+## Worker
+A sandboxed subset of a profile declared in `.ai/workers.toml`: read/write paths, tools, allowed
+commands and skills, run under `ai-jail` without network (ADR-0016, SPEC-0011).
 
 ## Wiki
-`docs/` tratado como base de conhecimento compilada e mantida por agentes (padrão "LLM
-wiki"): fontes brutas imutáveis em `docs/raw/`, páginas compiladas, e o esquema
-`docs/WIKI.md`. Não é uma pasta de anotações soltas: tem índice e log gerados e um lint
-determinístico (`hx wiki lint`). Ver ADR-0019.
+`docs/` treated as a compiled knowledge base maintained by agents (the "LLM wiki" pattern):
+immutable raw sources in `docs/raw/`, compiled pages, and the schema `docs/WIKI.md`. It has a
+generated index and log and a deterministic lint (`hx wiki lint`). See ADR-0019.
 
-## Fonte bruta
-Texto de origem externa gravado por `hx wiki ingest` em `docs/raw/` com `sha256`. Nunca é
-editado; correção vai na página compilada que o cita.
+## Fonte bruta (raw source)
+External source text recorded by `hx wiki ingest` in `docs/raw/` with its `sha256`. Never edited;
+corrections go into the compiled page that cites it.
 
-## Curador
-O perfil `curator` (`.ai/agents/curator.md`) é o prompt do agente que mantém `docs/`. No
-workflow `spec` ele roda como o worker `wiki-curator` (`.ai/workers.toml`, e `.hx/workers.toml`
-nos projetos novos do `hx init`): `write_paths = ["docs/**"]`, sem `run_command`, sem rede,
-skill `wiki`. Não é o "único escritor": o enforcement é o gate `escopo-docs` do workflow, que
-reprova a run se algo fora de `docs/` mudou desde o início. Outros perfis propõem; o curador
-grava em `docs/`. O gate humano continua sendo a revisão do PR.
+## Curador (curator)
+The `curator` profile (`.ai/agents/curator.md`), the agent that maintains `docs/`. In the `spec`
+workflow it runs as the `wiki-curator` worker (`.ai/workers.toml`, and `.hx/workers.toml` in
+projects created by `hx init`): `write_paths = ["docs/**"]`, no `run_command`, no network, skill
+`wiki`. The enforcement is the workflow's `escopo-docs` gate, which fails the run if anything
+outside `docs/` changed since the start. Other profiles propose; the curator writes to `docs/`.
+The human gate is still the PR review.
 
-## Cota vs. dólar
-Dois orçamentos com naturezas diferentes: `max_usd` (caminho LiteLLM, você paga por
-token) e `max_subscription_calls` (caminho `claude -p` sobre assinatura, você gasta
-cota compartilhada com o Claude Code interativo). Ver ADR-0004.
+## Cota vs. dólar (quota vs. dollars)
+Two budgets of different nature: `max_usd` (LiteLLM path, you pay per token) and
+`max_subscription_calls` (`claude -p` path on a subscription, spending quota shared with
+interactive Claude Code). See ADR-0004.
