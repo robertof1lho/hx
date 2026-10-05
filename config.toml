@@ -16,7 +16,7 @@ max_wall_seconds = 1800
 max_correction_loops = 2
 
 [tools]
-allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
+allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "bun run tui:test", "bun run tui:vet", "bun run tui:build", "scripts/go.sh", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
 
 [validation]
 review_enabled = true
@@ -28,6 +28,14 @@ cmd = "bun test"
 [[validation.gates]]
 name = "tipos"
 cmd = "bun run typecheck"
+
+[[validation.gates]]
+name = "tui-vet"
+cmd = "bun run tui:vet"
+
+[[validation.gates]]
+name = "tui-testes"
+cmd = "bun run tui:test"
 
 [observability]
 enabled = true

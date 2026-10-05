@@ -5,9 +5,13 @@
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
-    "tui": "bun src/cli.ts tui",
+    "tui": "bun run tui:build && ./tui/observatorio-tui",
     "typecheck": "tsc --noEmit",
-    "check": "bun test && tsc --noEmit"
+    "check": "bun test && tsc --noEmit && bun run tui:vet && bun run tui:test",
+    "tui:ink": "bun src/cli.ts tui",
+    "tui:build": "scripts/go.sh build -o observatorio-tui .",
+    "tui:test": "scripts/go.sh test ./...",
+    "tui:vet": "scripts/go.sh vet ./... && test -z \"$(cd tui && $HOME/.local/share/mise/installs/go/latest/bin/gofmt -l $(ls *.go))\""
   },
   "devDependencies": {
     "@types/bun": "^1.4.2",
