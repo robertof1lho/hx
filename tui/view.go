@@ -19,7 +19,7 @@ var (
 	styleDim      = lipgloss.NewStyle().Faint(true)
 	styleSelected = lipgloss.NewStyle().Reverse(true)
 	styleTitle    = lipgloss.NewStyle().Bold(true).Underline(true)
-	styleFailed   = lipgloss.NewStyle().Bold(true)
+	styleFailed   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
 )
 
 func (m model) View() string {
@@ -32,6 +32,9 @@ func (m model) View() string {
 	if m.apiErr != nil {
 		return m.renderAPIError()
 	}
+	if m.screen == screenDetail {
+		return m.renderDetailScreen()
+	}
 
 	header := m.renderHeader()
 	var body string
@@ -43,9 +46,6 @@ func (m model) View() string {
 	footer := m.renderFooter()
 
 	out := header + "\n" + body + "\n" + footer
-	if m.enterMsg != "" {
-		out += "\n" + styleDim.Render(m.enterMsg)
-	}
 	if m.showHelp {
 		out += "\n\n" + m.renderHelp()
 	}
@@ -102,12 +102,20 @@ func (m model) renderFooter() string {
 	case m.focus == focusProjects:
 		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · r recarregar · p pausar · ? ajuda · q sair"
 	default:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/h trocar painel · / filtrar · ! só falhas · Enter linha do tempo (F3d-2) · r recarregar · p pausar · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe do run · r recarregar · p pausar · ? ajuda · q sair"
 	}
 	return styleDim.Render(truncate(keys, m.width))
 }
 
+// renderHelp mostra só as teclas da tela em que o usuário está.
 func (m model) renderHelp() string {
+	if m.screen == screenDetail {
+		return m.renderDetailHelp()
+	}
+	return m.renderMainHelp()
+}
+
+func (m model) renderMainHelp() string {
 	lines := []string{
 		styleTitle.Render("Ajuda — todas as teclas"),
 		"j/k, ↑/↓      move o cursor no painel focado",
@@ -118,7 +126,23 @@ func (m model) renderHelp() string {
 		"r             recarrega os dados agora",
 		"p             pausa/retoma a atualização automática (2s)",
 		"?             abre/fecha esta ajuda",
-		"Enter         (num run) linha do tempo — chega na F3d-2",
+		"Enter         (num run) abre o detalhe do run",
+		"q             sai",
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (m model) renderDetailHelp() string {
+	lines := []string{
+		styleTitle.Render("Ajuda — tela de detalhe do run"),
+		"Esc, Backspace volta à tela principal",
+		"j/k, ↑/↓      move a seleção na linha do tempo",
+		"g/G           vai para o 1º/último evento visível",
+		"ctrl+d/ctrl+u meia página para baixo/cima",
+		"[/], 1-6      troca a aba (tudo·llm·tools·fases·review·erros)",
+		"n/N           próximo/anterior erro ou bloqueio (volta à aba \"tudo\" e limpa o filtro)",
+		"/             filtra por texto (Esc cancela)",
+		"p             pausa/retoma a recarga automática (2s, só run em andamento)",
 		"q             sai",
 	}
 	return strings.Join(lines, "\n")

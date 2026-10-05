@@ -17,6 +17,15 @@ const (
 	focusRuns
 )
 
+// screenTarget: a TUI tem duas telas — a principal (projetos/runs/resumo) e o detalhe de um
+// run (F3d-2/F3d-2b), aberta com Enter e fechada com Esc/Backspace.
+type screenTarget int
+
+const (
+	screenMain screenTarget = iota
+	screenDetail
+)
+
 const refreshInterval = 2 * time.Second
 const spawnWait = 5 * time.Second
 
@@ -53,9 +62,22 @@ type model struct {
 
 	showHelp bool
 	paused   bool
-	enterMsg string // mensagem transitória ao apertar Enter num run (item 4 do contrato)
 
 	apiErr error // erro inicial de conexão com a API (critério 6)
+
+	// --- tela de detalhe do run (F3d-2/F3d-2b) ------------------------------------------
+	screen            screenTarget
+	detailTab         int    // índice em detailTabs (tui/detail_logic.go)
+	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
+	detailFiltering   bool
+	detailFilterDraft string
+	// detailSelectedSeq: seq do evento selecionado na linha do tempo do detalhe; sobrevive à
+	// troca de aba, ao filtro e à recarga automática (critérios 4 e 7). 0 = nenhum ainda
+	// escolhido (resolveDetailSelection cai no último evento visível).
+	detailSelectedSeq int
+	// detailRequestedAt: horário (m.clock) da última busca do detalhe feita pela tela de
+	// detalhe; o tick só recarrega quando passaram ≥ refreshInterval desde então.
+	detailRequestedAt time.Time
 
 	activity *activityTracker
 }
@@ -241,7 +263,18 @@ func (m model) onRuns(msg runsMsg) (tea.Model, tea.Cmd) {
 	rs := m.visibleRuns()
 	m.runIdx = indexOfRunID(rs, prevID)
 	if r, ok := m.currentRun(); ok {
-		return m, fetchDetailCmd(m.client, msg.project, r.RunID)
+		if m.screen == screenDetail {
+			// Na tela de detalhe a recarga é só do onTick, e só para run `running` (item 7 do
+			// contrato F3d-2): a lista de runs nunca dispara busca de detalhe, nem na transição
+			// de `running` para terminal.
+			return m, nil
+		}
+		// Tela principal: o resumo do run selecionado vem do detalhe; busca quando ainda não
+		// foi carregado ou enquanto o run está em andamento (run terminal não muda).
+		if m.detailFor != r.RunID || m.detail == nil || r.Outcome == "running" {
+			return m, fetchDetailCmd(m.client, msg.project, r.RunID)
+		}
+		return m, nil
 	}
 	m.detail = nil
 	m.detailFor = ""
@@ -271,6 +304,20 @@ func (m model) onTick() (tea.Model, tea.Cmd) {
 	cmds := []tea.Cmd{tickCmd(), fetchProjectsCmd(m.client)}
 	for _, p := range m.projects {
 		cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+	}
+	// Com o detalhe aberto, recarrega o detalhe só se o run está `running` e se já passaram
+	// ≥ refreshInterval (relógio injetável m.clock) desde a última busca (item 7 do contrato
+	// F3d-2). A seleção segue guardada pelo seq (detailSelectedSeq). Pausado, nada é buscado.
+	if m.screen == screenDetail {
+		if r, ok := m.currentRun(); ok && r.Outcome == "running" {
+			now := m.clock()
+			if now.Sub(m.detailRequestedAt) >= refreshInterval {
+				if cmd := m.fetchDetailForSelection(); cmd != nil {
+					m.detailRequestedAt = now
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -313,6 +360,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.showHelp = false
 		}
 		return m, nil
+	}
+	if m.screen == screenDetail {
+		return m.onDetailKey(key)
 	}
 	switch key {
 	case "q":
@@ -358,7 +408,16 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.moveCursorTo(-1)
 	case "enter":
 		if m.focus == focusRuns {
-			m.enterMsg = "linha do tempo na próxima versão"
+			if _, ok := m.currentRun(); ok {
+				m.screen = screenDetail
+				m.detailTab = 0
+				m.detailFilter = ""
+				m.detailFiltering = false
+				m.detailFilterDraft = ""
+				m.detailSelectedSeq = 0
+				m.detailRequestedAt = m.clock()
+				return m, m.fetchDetailForSelection()
+			}
 		}
 		return m, nil
 	}
