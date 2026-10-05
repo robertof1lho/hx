@@ -30,14 +30,18 @@ test("clean:tmp remove antigos (inclusive modo 000) e preserva recentes/alheios"
   mkdirSync(join(d, "outro"));
   const p = Bun.spawn(["node", "scripts/clean-tmp.mjs"], {
     cwd: join(import.meta.dir, ".."),
+    stdin: "ignore",
     stdout: "pipe",
+    stderr: "pipe",
     env: { ...process.env, HX_CLEAN_TMP_DIR: d },
   });
-  await p.exited;
-  expect(existsSync(velho)).toBe(false);
+  const code = await p.exited;
+  // Falha explica a si mesma (no CI só se via o timeout de 5 s).
+  const saida = `${await new Response(p.stdout).text()}${await new Response(p.stderr).text()}`;
+  expect({ code, removido: !existsSync(velho), saida }).toMatchObject({ code: 0, removido: true });
   expect(existsSync(join(d, "hx-recente"))).toBe(true);
   expect(existsSync(join(d, "outro"))).toBe(true);
-});
+}, 30_000);
 
 test("subprocesso herda TMPDIR", async () => {
   const p = Bun.spawn(["sh", "-c", "echo $TMPDIR"], { stdout: "pipe" });
