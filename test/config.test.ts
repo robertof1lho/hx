@@ -454,3 +454,13 @@ test("Q31.3 [operations].backend ausente → jail (padrão), marcado como não d
     else process.env.HX_HOME = prev;
   }
 });
+
+test("fallback_models: chave com ponto sem aspas (vira tabela aninhada) é recusada com dica", async () => {
+  await expect(
+    loadConfig(withToml('[fallback_models]\ngpt-5.6-terra = ["claude-sonnet-5"]\n')),
+  ).rejects.toThrow(/fallback_models.*aspas/);
+  const ok = await loadConfig(
+    withToml('[fallback_models]\n"gpt-5.6-terra" = ["claude-sonnet-5"]\n'),
+  );
+  expect(ok.fallbackModels["gpt-5.6-terra"]).toEqual(["claude-sonnet-5"]);
+});

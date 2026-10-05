@@ -66,3 +66,8 @@ test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo"
     else process.env.HX_HOME = prev;
   }
 });
+
+test("config.toml do repo: o revisor tem fallback (chave com ponto entre aspas)", async () => {
+  const cfg = await loadConfig(join(import.meta.dir, ".."));
+  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual(["claude-sonnet-5"]);
+});

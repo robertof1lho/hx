@@ -333,6 +333,25 @@ export function instructionFileCandidates(root: string, cwd: string): string[] {
   return files;
 }
 
+/**
+ * `[fallback_models]`: cada valor tem de ser uma lista de modelos. Nome de modelo com ponto
+ * sem aspas (`gpt-5.6-terra = [...]`) vira tabela aninhada no TOML e o fallback sumia em
+ * silêncio (e o `hx doctor` quebrava) — recusa com a dica.
+ */
+function modelLists(raw: unknown): Record<string, string[]> {
+  if (raw === undefined) return {};
+  const out: Record<string, string[]> = {};
+  for (const [model, alts] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(alts) || alts.some((a) => typeof a !== "string")) {
+      throw new Error(
+        `[fallback_models] '${model}': esperado uma lista de modelos; nome de modelo com ponto precisa de aspas (ex.: "gpt-5.6-terra" = ["claude-sonnet-5"])`,
+      );
+    }
+    out[model] = alts as string[];
+  }
+  return out;
+}
+
 /** Raiz do checkout do hx quando roda do código-fonte (no binário compilado não existe). */
 const HX_SOURCE_ROOT = resolve(import.meta.dir, "..");
 
@@ -386,7 +405,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   return {
     projectRoot: abs,
     models: raw.models ?? { main: "gpt-5.5" },
-    fallbackModels: raw.fallback_models ?? {},
+    fallbackModels: modelLists(raw.fallback_models),
     modelCatalog: Object.fromEntries(
       Object.entries(raw.model_catalog ?? {}).map(([id, { context_window, ...entry }]) => [
         id,
