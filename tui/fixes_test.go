@@ -80,3 +80,34 @@ func TestStalledByLastEventAt(t *testing.T) {
 		t.Fatal("run concluído nunca está parado")
 	}
 }
+
+// Tela cheia: a TUI usa a altura toda, para de esticar em 200 colunas (centralizada) e o
+// resumo mostra tantos eventos quanto couberem.
+func TestFillsLargeTerminal(t *testing.T) {
+	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	m := loadedModel(t, 240, fixedClock(now))
+	m.height = 50
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) < 48 {
+		t.Fatalf("esperava ocupar ~50 linhas, veio %d", len(lines))
+	}
+	maxW, firstCol := 0, 1000
+	for _, l := range lines[1 : len(lines)-1] {
+		w := lipglossWidth(l)
+		if w > maxW {
+			maxW = w
+		}
+		if trimmed := strings.TrimLeft(l, " "); trimmed != "" {
+			if c := lipglossWidth(l) - lipglossWidth(trimmed); c < firstCol {
+				firstCol = c
+			}
+		}
+	}
+	if maxW > 240 || firstCol < 15 {
+		t.Fatalf("conteúdo devia ter até 200 colunas centralizado em 240 (largura %d, margem %d)", maxW, firstCol)
+	}
+	events := strings.Count(m.View(), "phase_done") + strings.Count(m.View(), "llm_call") + strings.Count(m.View(), "tool_call")
+	if events <= 5 {
+		t.Fatalf("resumo devia mostrar mais de 5 eventos numa tela alta, mostrou %d", events)
+	}
+}

@@ -179,3 +179,6 @@ func lastEvents(timeline []TimelineEvent, n int) []TimelineEvent {
 	}
 	return timeline[len(timeline)-n:]
 }
+
+// lipglossWidth: largura visível (sem códigos ANSI), usada em testes de layout.
+func lipglossWidth(s string) int { return lipgloss.Width(s) }

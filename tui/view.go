@@ -204,7 +204,20 @@ func (m model) renderRunsPanel(width int) string {
 		b.WriteString(styleDim.Render("(nenhum run corresponde ao filtro)"))
 		return b.String()
 	}
-	for i, r := range rs {
+	start, end := 0, len(rs)
+	if rows := m.panelRows() - 1; rows > 0 && len(rs) > rows {
+		// Janela visível que mantém o run selecionado na tela.
+		start = m.runIdx - rows/2
+		if start < 0 {
+			start = 0
+		}
+		if start+rows > len(rs) {
+			start = len(rs) - rows
+		}
+		end = start + rows
+	}
+	for i := start; i < end; i++ {
+		r := rs[i]
 		stalled := m.runRowStalled(r)
 		sym := outcomeSymbol(r.Outcome, stalled)
 		lastPhase := ""
@@ -274,7 +287,14 @@ func (m model) renderSummaryPanel(width int) string {
 		return strings.TrimRight(b.String(), "\n")
 	}
 	b.WriteString("últimos eventos:\n")
-	for _, e := range lastEvents(m.detail.Timeline, 5) {
+	n := 5
+	if rows := m.panelRows(); rows > 0 {
+		used := strings.Count(b.String(), "\n")
+		if free := rows - used; free > n {
+			n = free
+		}
+	}
+	for _, e := range lastEvents(m.detail.Timeline, n) {
 		b.WriteString(truncate(fmt.Sprintf("  %s %s %s", eventSymbol(e), e.Kind, e.Detail), width) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -282,17 +302,66 @@ func (m model) renderSummaryPanel(width int) string {
 
 // --- layouts -----------------------------------------------------------------------------
 
-func (m model) renderWideBody() string {
-	projW := 22
-	sumW := 32
-	runW := m.width - projW - sumW - 4
-	if runW < 20 {
-		runW = 20
+// maxContentWidth: em telas muito largas o conteúdo para de esticar e fica centralizado.
+const maxContentWidth = 200
+
+// panelRows: linhas úteis dentro de cada painel (altura do terminal menos cabeçalho, rodapé
+// e bordas). 0 = altura desconhecida (ex.: testes sem WindowSizeMsg): sem limite.
+func (m model) panelRows() int {
+	if m.height <= 0 {
+		return 0
 	}
-	left := m.renderProjectsPanel(projW)
-	mid := m.renderRunsPanel(runW)
-	right := m.renderSummaryPanel(sumW)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, "  ", mid, "  ", right)
+	rows := m.height - 2 /* cabeçalho e rodapé */ - 2 /* bordas */ - 1 /* título */
+	if rows < 3 {
+		rows = 3
+	}
+	return rows
+}
+
+func clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// box desenha um painel com borda; a borda do painel focado é destacada. Com altura
+// conhecida, o painel ocupa toda a altura útil (lista e resumo crescem com o terminal).
+func (m model) box(content string, width int, focused bool) string {
+	st := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(width - 2)
+	if focused {
+		st = st.BorderForeground(lipgloss.Color("6"))
+	} else {
+		st = st.BorderForeground(lipgloss.Color("8"))
+	}
+	if rows := m.panelRows(); rows > 0 {
+		st = st.Height(rows + 1)
+	}
+	return st.Render(content)
+}
+
+func (m model) renderWideBody() string {
+	contentW := m.width
+	if contentW > maxContentWidth {
+		contentW = maxContentWidth
+	}
+	projW := clamp(contentW*18/100, 18, 32)
+	sumW := clamp(contentW*34/100, 30, 70)
+	runW := contentW - projW - sumW
+	if runW < 30 {
+		runW = 30
+	}
+	left := m.box(m.renderProjectsPanel(projW-2), projW, m.focus == focusProjects)
+	mid := m.box(m.renderRunsPanel(runW-2), runW, m.focus == focusRuns)
+	right := m.box(m.renderSummaryPanel(sumW-2), sumW, false)
+	body := lipgloss.JoinHorizontal(lipgloss.Top, left, mid, right)
+	if m.width > contentW {
+		body = lipgloss.PlaceHorizontal(m.width, lipgloss.Center, body)
+	}
+	return body
 }
 
 // renderNarrowBody: abaixo de narrowWidth colunas, o painel de projetos recolhe (já foi
