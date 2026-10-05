@@ -154,6 +154,51 @@ export function shellWarnings(opts: { yolo?: boolean }): string[] {
   return opts.yolo ? [YOLO_WARNING] : [];
 }
 
+/** Prefixos da allowlist já tokenizados. */
+export function parsePrefixes(allowPrefixes: readonly string[]): string[][] {
+  return allowPrefixes.map((p) => p.trim().split(/\s+/).filter(Boolean));
+}
+
+/**
+ * Q04: motivo do bloqueio pela allowlist (com a parte culpada), ou `null` se toda parte
+ * casa um prefixo. `cd` só para dentro de `rootNorm`; após `|`, os filtros de pipe.
+ */
+export function allowlistReason(
+  cmd: string,
+  prefixes: string[][],
+  rootNorm: string,
+): string | null {
+  const parsed = parseCommand(cmd);
+  if ("error" in parsed) return parsed.error;
+  for (const { tokens: raw, afterPipe } of parsed.parts) {
+    const tokens = raw.filter((t) => t !== "2>&1");
+    const part = raw.join(" ");
+    if (tokens.length === 0) return `empty part in '${cmd}'`;
+    if (tokens[0] === "cd") {
+      const dest = tokens[1] ?? "";
+      const abs = posix.normalize(
+        dest.startsWith("/") ? dest : posix.join(rootNorm, dest.replace(/\\/g, "/")),
+      );
+      if (tokens.length !== 2 || (abs !== rootNorm && !abs.startsWith(`${rootNorm}/`))) {
+        return `'${part}' leaves the project directory`;
+      }
+      continue;
+    }
+    if (afterPipe && PIPE_FILTERS.includes(tokens[0] ?? "")) continue;
+    if (!prefixes.some((p) => startsWithTokens(tokens, p))) {
+      return `'${part}' is not in the allowlist`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Q54: o que o modelo lê quando a allowlist bloqueia no modo strict — o caminho real de
+ * autorização é do operador (modo auto ou `[tools].allow_commands`), não um pedido no chat.
+ */
+export const STRICT_HINT =
+  'This run is in strict permission mode, so you cannot get it approved from here: the operator can allow it by running in auto mode (`[permissions] mode = "auto"` or `hx run --permission-mode auto`) or by adding it to `[tools].allow_commands`. Reach the goal with an allowed command, or say in your final report that this command is needed.';
+
 export function shellTools(
   sandbox: Sandbox,
   allowPrefixes: string[],
@@ -162,45 +207,21 @@ export function shellTools(
   const yolo = opts.yolo ?? false;
   const timeoutS = opts.timeoutS ?? 180;
 
-  const prefixes = allowPrefixes.map((p) => p.trim().split(/\s+/).filter(Boolean));
+  const prefixes = parsePrefixes(allowPrefixes);
   const rootNorm = posix.normalize(sandbox.root.replace(/\\/g, "/"));
-
-  // Retorna null se permitido, ou o motivo do bloqueio (com a parte culpada).
-  const blocked = (cmd: string): string | null => {
-    if (yolo) return null;
-    const parsed = parseCommand(cmd);
-    if ("error" in parsed) return parsed.error;
-    for (const { tokens: raw, afterPipe } of parsed.parts) {
-      const tokens = raw.filter((t) => t !== "2>&1");
-      const part = raw.join(" ");
-      if (tokens.length === 0) return `empty part in '${cmd}'`;
-      if (tokens[0] === "cd") {
-        const dest = tokens[1] ?? "";
-        const abs = posix.normalize(
-          dest.startsWith("/") ? dest : posix.join(rootNorm, dest.replace(/\\/g, "/")),
-        );
-        if (tokens.length !== 2 || (abs !== rootNorm && !abs.startsWith(`${rootNorm}/`))) {
-          return `'${part}' leaves the project directory`;
-        }
-        continue;
-      }
-      if (afterPipe && PIPE_FILTERS.includes(tokens[0] ?? "")) continue;
-      if (!prefixes.some((p) => startsWithTokens(tokens, p))) {
-        return `'${part}' is not in the allowlist`;
-      }
-    }
-    return null;
-  };
+  const blocked = (cmd: string): string | null =>
+    yolo ? null : allowlistReason(cmd, prefixes, rootNorm);
 
   let lastEffect: "read" | "write" = "read";
   const runCommand = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const command = String(args.command ?? "");
     lastEffect = "read";
-    const motivo = blocked(command);
+    // Q54: chamada liberada pela política do modo auto não passa de novo pela allowlist.
+    const motivo = ctx?.permitted === true ? null : blocked(command);
     if (motivo !== null) {
       return (
         `BLOCKED: ${motivo} (command: '${command}'). ` +
-        `Allowed prefixes: ${JSON.stringify(allowPrefixes)}. Ask the human to authorize it.`
+        `Allowed prefixes: ${JSON.stringify(allowPrefixes)}. ${STRICT_HINT}`
       );
     }
     // Q03.3: o efeito vem do que mudou de fato (hash do `git status`), não do

@@ -36,6 +36,8 @@ import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
+import { Approver } from "../permissions/approvals.ts";
+import type { PermissionMode } from "../permissions/mode.ts";
 import { parseVerdict, reviewRequest } from "../prompts/review.ts";
 import {
   type RunContext,
@@ -196,6 +198,10 @@ export class Orchestrator {
    */
   budget: Budget;
   readonly yolo: boolean;
+  /** SPEC-0013 Q54: modo de permissão efetivo (`[permissions].mode` ou `--permission-mode`). */
+  readonly permissionMode: PermissionMode;
+  /** Q54: política + canal de aprovação do modo auto; ausente no strict. */
+  readonly approver?: Approver;
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
   /** NET (Q50): `web_access` do run, resumido no report. */
@@ -235,6 +241,8 @@ export class Orchestrator {
       workerDeps?: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
       /** SPEC-0013 Q48: governo de recursos do comando (só `hx run`/`resume` passam). */
       resources?: ResourceGuard;
+      /** SPEC-0013 Q54: `hx run --permission-mode` sobrepõe `[permissions].mode`. */
+      permissionMode?: PermissionMode;
     } = {},
   ) {
     this.cfg = cfg;
@@ -264,6 +272,19 @@ export class Orchestrator {
         : []),
     ];
     this.hooks = opts.hooks ?? new HookRegistry();
+    this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
+    if (this.permissionMode === "auto") {
+      this.approver = new Approver(this.log, {
+        policy: {
+          allowPrefixes: cfg.allowCommands,
+          backend: cfg.operations.backend,
+          // no ssh/container, a raiz onde os comandos rodam é a remota
+          projectRoot: cfg.operations.root || cfg.projectRoot,
+          yolo: this.yolo,
+        },
+        timeoutS: cfg.permissions.approvalTimeoutS,
+      });
+    }
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
     if (selection) this.log.emit("model_selected", { ...selection });
@@ -292,6 +313,7 @@ export class Orchestrator {
       echo?: boolean;
       subscribers?: EventSubscriber[];
       resources?: ResourceGuard;
+      permissionMode?: PermissionMode;
     } = {},
   ): Promise<Orchestrator> {
     const subscribers: EventSubscriber[] = [...(opts.subscribers ?? [])];
@@ -386,7 +408,13 @@ export class Orchestrator {
   runnerFor(
     profile: AgentProfile,
     depth = 0,
-    opts: { fraction?: number; budget?: Budget; deadline?: number } = {},
+    opts: {
+      fraction?: number;
+      budget?: Budget;
+      deadline?: number;
+      /** Q54: worker fica no strict — a capacidade declarada é a fronteira (ADR-0016). */
+      strict?: boolean;
+    } = {},
   ): Runner {
     const budget =
       opts.budget ??
@@ -415,6 +443,8 @@ export class Orchestrator {
       // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
       cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
+      // Q54: modo auto vale para o agente principal, o gerente e os filhos.
+      ...(this.approver && opts.strict !== true ? { permissions: this.approver } : {}),
       // SPEC-0013 Q20.3: filho de delegate/spawn_team herda o prazo do pai.
       ...(opts.deadline !== undefined ? { deadline: opts.deadline } : {}),
     });
@@ -745,6 +775,8 @@ export class Orchestrator {
       commands: o.commands !== undefined ? o.commands : o.tools ? this.commandsFor(o.tools) : null,
       gates: this.gatesFor(o.workflow),
       budget: runBudget(o.profile.maxIterations, o.budget),
+      // Q54: workers (environment explícito) seguem no strict
+      permissions: o.environment === undefined ? this.permissionMode : "strict",
       ...(handoff ? { handoff } : {}),
     });
   }
@@ -872,7 +904,7 @@ export class Orchestrator {
             profiles: this.profiles,
             skills: this.skills,
             skillsTools: this.skillsToolsList,
-            runnerFor: (profile) => this.runnerFor(profile),
+            runnerFor: (profile) => this.runnerFor(profile, 0, { strict: true }),
             web: { ledger: this.webAccess, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
             runContext: (profile, capability) =>
@@ -1315,6 +1347,7 @@ export class Orchestrator {
           steering,
           compaction: this.cfg.compaction,
           sessionId,
+          ...(this.approver ? { permissions: this.approver } : {}),
         }),
       gates: this.cfg.gates,
       ops: buildOperations(this.cfg.projectRoot, this.cfg.operations),

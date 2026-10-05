@@ -4,6 +4,7 @@
 // skills referem-se a ele pelo nome e não repetem os fatos. Texto para o modelo: inglês.
 import type { Budget } from "../kernel/budget.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
+import type { PermissionMode } from "../permissions/mode.ts";
 import type { NetworkAccess } from "../subagents/profiles.ts";
 import type { GateSpec } from "../validation/gates.ts";
 
@@ -51,6 +52,8 @@ export interface RunContext {
   gates: readonly RunGate[];
   budget: RunBudget;
   handoff?: string;
+  /** SPEC-0013 Q54: no `auto`, o agente sabe que algumas ações esperam o operador. */
+  permissions?: PermissionMode;
 }
 
 const PIPE_NOTE =
@@ -88,6 +91,10 @@ function commandsText(commands: RunContext["commands"]): string {
   return `commands (run_command allowlist, verbatim; ${PIPE_NOTE}):\n${commands.map((c) => `- ${c}`).join("\n")}`;
 }
 
+/** Q54: o que muda para o agente no modo auto (no strict, nada é acrescentado). */
+export const AUTO_PERMISSIONS =
+  "permissions: auto — the operator approves risky actions while the run waits. Allowlisted commands run directly; other non-destructive commands run directly only on the jail backend and otherwise wait for approval. Destructive actions (rm -r/-f, kill, find -delete/-exec, git push, git reset --hard, git clean, git checkout/restore over many files, chmod/chown -R), writes to protected paths and anything touching paths outside the project root pause until the operator approves or denies them; the tool result arrives when they decide. A result starting with `BLOCKED: denied by the operator` is final: do not retry it in another form or work around it; continue without it and say in your final report what was denied.";
+
 export function buildRunContext(c: RunContext): string {
   const parts = [
     "<run_context>",
@@ -101,6 +108,7 @@ export function buildRunContext(c: RunContext): string {
     `- writable: ${c.environment.writable}`,
     `- readable: ${c.environment.readable}`,
     commandsText(c.commands),
+    ...(c.permissions === "auto" ? [AUTO_PERMISSIONS] : []),
     gatesBlock(c.gates),
     budgetBlock(c.budget),
   ];

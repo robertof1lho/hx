@@ -3,6 +3,9 @@
 // eventos de filhos e de workers — todos emitem no mesmo log). Sem evento por mais de
 // `limitSeconds`, chama `onIdle` uma vez; quem chama decide como parar (o Orchestrator aborta
 // pelo caminho do S1 com o motivo `IDLE_ABORT_REASON`).
+// Q54: enquanto houver aprovação pendente (`approval_requested` sem `approval_granted`/
+// `approval_denied` do mesmo `approvalId`), o relógio não corre — quem está parado é o
+// operador, não o agente.
 import type { EventLog } from "./events.ts";
 
 /** Motivo do abort do run por inatividade; o runner o converte no desfecho `halted_idle`. */
@@ -34,9 +37,14 @@ export function watchIdle(
   const limitMs = limitSeconds * 1000;
   let last = now();
   let lastKind: string | null = null;
+  const waiting = new Set<unknown>();
   const unsubscribe = log.subscribe((rec) => {
     last = now();
     lastKind = typeof rec.kind === "string" ? rec.kind : lastKind;
+    if (rec.kind === "approval_requested") waiting.add(rec.approvalId);
+    if (rec.kind === "approval_granted" || rec.kind === "approval_denied") {
+      waiting.delete(rec.approvalId);
+    }
   });
   let timer: ReturnType<typeof setInterval> | undefined;
   const disarm = () => {
@@ -47,6 +55,10 @@ export function watchIdle(
   };
   timer = setInterval(
     () => {
+      if (waiting.size > 0) {
+        last = now();
+        return;
+      }
       const idleMs = now() - last;
       if (idleMs <= limitMs) return;
       disarm();

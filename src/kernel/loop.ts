@@ -7,6 +7,7 @@ import {
   BEFORE_LLM_CALL,
   HookRegistry,
 } from "../hooks/registry.ts";
+import type { PermissionGate } from "../permissions/approvals.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { type ToolContext, type ToolRegistry, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
@@ -179,6 +180,8 @@ export class AgentLoop {
   private nudged = false;
   readonly signal?: AbortSignal;
   readonly deadline?: number;
+  /** SPEC-0013 Q54: modo `auto` — classifica cada chamada e pausa as que pedem aprovação. */
+  readonly permissions?: PermissionGate;
   private repetition = new RepetitionDetector();
 
   constructor(
@@ -199,6 +202,8 @@ export class AgentLoop {
       signal?: AbortSignal;
       /** Q20: prazo absoluto (epoch ms); default = derivado de `budget.maxWallSeconds`. */
       deadline?: number;
+      /** Q54: política do modo auto; ausente = modo strict (`ask` de hook vira BLOCKED). */
+      permissions?: PermissionGate;
     } = {},
   ) {
     this.llm = llm;
@@ -214,6 +219,7 @@ export class AgentLoop {
     this.sessionId = opts.sessionId;
     this.signal = opts.signal ?? (opts.cancel instanceof AbortSignal ? opts.cancel : undefined);
     this.deadline = opts.deadline;
+    this.permissions = opts.permissions;
   }
 
   /** Q20: prazo efetivo — o dado, ou o que resta de `maxWallSeconds`. */
@@ -614,7 +620,8 @@ export class AgentLoop {
       let finalArgs: unknown = call.arguments;
       let invalidJson: string | null = null;
       let parsed: Record<string, unknown> = {};
-      if (this.hooks.hasGates()) {
+      const gated = this.hooks.hasGates() || this.permissions !== undefined;
+      if (gated) {
         // Q19.2: JSON inválido NÃO vira `{}` diante do gate — devolve o mesmo
         // ERROR do ToolRegistry e o gate não é chamado.
         try {
@@ -623,43 +630,62 @@ export class AgentLoop {
           invalidJson = `ERROR: arguments are not valid JSON (${String(e)})`;
         }
       }
+      // paridade loop.py::_execute_tool_call — o aviso de bloqueio é early-return: NÃO
+      // passa pelo filtro AFTER_TOOL_CALL (que poderia apagar/anotar o motivo que o
+      // modelo precisa ver).
+      const refuse = (blocked: string, reason: string | undefined) => {
+        this.log.emit("tool_call_blocked", { agent, tool: call.name, reason });
+        this.log.emit("tool_call", {
+          agent,
+          tool: call.name,
+          args: trim(call.arguments),
+          result: trim(blocked),
+        });
+        pushTool(messages, call, blocked);
+      };
       if (invalidJson !== null) {
         this.spend.bump("toolCalls");
         finalArgs = {};
         result = invalidJson;
-      } else if (this.hooks.hasGates()) {
-        const decision = this.hooks.checkToolCall(call.name, parsed, {
-          agent,
-          depth: this.depth,
-        });
-        if (!decision.allow) {
-          this.log.emit("tool_call_blocked", {
-            agent,
-            tool: call.name,
-            reason: decision.reason,
-          });
-          // paridade loop.py::_execute_tool_call — o aviso de bloqueio é
-          // early-return: NÃO passa pelo filtro AFTER_TOOL_CALL (que poderia
-          // apagar/anotar o motivo que o modelo precisa ver).
-          result = blockedResult(decision.reason);
-          this.log.emit("tool_call", {
-            agent,
-            tool: call.name,
-            args: trim(call.arguments),
-            result: trim(result),
-          });
-          messages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            name: call.name,
-            content: result,
-          });
+      } else if (gated) {
+        const decision = this.hooks.hasGates()
+          ? await this.hooks.checkToolCallAsync(call.name, parsed, { agent, depth: this.depth })
+          : { allow: true, arguments: parsed };
+        // Q54: `ask` só vira pedido ao operador no modo auto; no strict é bloqueio.
+        if (!decision.allow && !(decision.ask === true && this.permissions)) {
+          refuse(blockedResult(decision.reason), decision.reason);
           continue;
+        }
+        const runArgs = decision.arguments ?? parsed;
+        if (this.permissions) {
+          const verdict = this.permissions.classify(call.name, asArgs(runArgs));
+          const why =
+            verdict.kind === "ask" ? verdict.reason : decision.allow ? null : decision.reason;
+          if (why != null) {
+            const outcome = await this.permissions.request(
+              { agent, tool: call.name, args: asArgs(runArgs), reason: why },
+              {
+                ...(this.signal ? { signal: this.signal } : {}),
+                ...(deadline ? { deadline } : {}),
+              },
+            );
+            if (this.cancel?.aborted || this.signal?.aborted) {
+              pushTool(messages, call, deniedResult("interrupted"));
+              this.log.emit("tool_aborted", { agent, tool: call.name });
+              return { ok: false, reason: "interrupted", output: "interrupted by the user" };
+            }
+            if (!outcome.approved) {
+              const reason = outcome.reason ?? "no reason given";
+              refuse(deniedResult(reason), `denied by the operator: ${reason}`);
+              continue;
+            }
+          }
+          ctx.permitted = true;
         }
         // paridade loop.py:175 — só conta a chamada que de fato executa
         this.spend.bump("toolCalls");
-        finalArgs = decision.arguments ?? parsed;
-        result = await tools.call(call.name, decision.arguments ?? parsed, ctx);
+        finalArgs = runArgs;
+        result = await tools.call(call.name, runArgs, ctx);
       } else {
         this.spend.bump("toolCalls");
         result = await tools.call(call.name, call.arguments, ctx);
@@ -722,6 +748,14 @@ export class AgentLoop {
 export function blockedResult(reason: string | undefined): string {
   const why = reason?.trim() || "no reason given";
   return why.startsWith("BLOCKED:") ? why : `BLOCKED: hook: ${why}`;
+}
+
+/**
+ * Q54: resultado de uma chamada que o operador negou (ou cuja espera acabou). O agente
+ * relata; não contorna por outra forma.
+ */
+export function deniedResult(reason: string): string {
+  return `BLOCKED: denied by the operator: ${reason}. Do not retry it in another form or work around it; continue without it if you can, and say in your final report what was denied and why it was needed.`;
 }
 
 function pushTool(messages: Message[], call: { id: string; name: string }, content: string): void {

@@ -9,6 +9,12 @@ import type { ToolSchema } from "../kernel/llm.ts";
 export interface ToolContext {
   signal?: AbortSignal;
   deadline?: number;
+  /**
+   * SPEC-0013 Q54: a chamada passou pela política do modo auto (classificador e, quando
+   * preciso, aprovação do operador). Só o loop marca; sem a marca o `run_command` aplica a
+   * allowlist do modo strict — falha fechada para qualquer outro caminho até a tool.
+   */
+  permitted?: boolean;
 }
 
 /** Prefixo do resultado de uma chamada cancelada; o loop emite `tool_aborted`. */

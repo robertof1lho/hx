@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { OperationsConfig } from "../../src/operations/factory.ts";
 import {
+  AUTO_PERMISSIONS,
   type RunContext,
   SPEC_GATES,
   buildRunContext,
@@ -174,4 +175,11 @@ test("posição de filho: delegate e team com worktree citam o pai", () => {
 
 test("taskBlock envolve a tarefa intacta", () => {
   expect(taskBlock("  faça X\n")).toBe("<task>\nfaça X\n</task>");
+});
+
+test("Q54: modo auto acrescenta a linha de permissões; strict e ausente não mudam o texto", () => {
+  const auto = buildRunContext(ctx({ permissions: "auto" }));
+  expect(auto).toContain(AUTO_PERMISSIONS);
+  expect(AUTO_PERMISSIONS).toContain("BLOCKED: denied by the operator");
+  expect(buildRunContext(ctx({ permissions: "strict" }))).toBe(buildRunContext(ctx()));
 });

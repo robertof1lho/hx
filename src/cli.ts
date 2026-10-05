@@ -3,13 +3,15 @@
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
 // hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
+// hx run "<task>" [--permission-mode strict|auto] · hx approvals [--run <id>] [--json] · hx approve <runId> <id> [--deny] [--reason "…"]
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { approvalsCommand, approveCommand } from "./cli-commands/approvals.ts";
 import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
-import { type Config, loadConfig, memoryActive } from "./config.ts";
+import { type Config, loadConfig, memoryActive, parsePermissionMode } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
@@ -26,6 +28,7 @@ import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import type { PermissionMode } from "./permissions/mode.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
 import { runGates } from "./validation/gates.ts";
@@ -42,7 +45,13 @@ const commandArgs =
   rootIndex >= 0 ? [...args.slice(0, rootIndex), ...args.slice(rootIndex + 2)] : args;
 const [cmd, ...rest] = commandArgs;
 
-const VALUE_FLAGS = new Set(["--budget-usd", "--spec", "--workflow", "--revert"]);
+const VALUE_FLAGS = new Set([
+  "--budget-usd",
+  "--spec",
+  "--workflow",
+  "--revert",
+  "--permission-mode",
+]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
@@ -92,6 +101,17 @@ function yoloOrExit(): boolean {
     process.exit(2);
   }
   return true;
+}
+
+// SPEC-0013 Q54: `--permission-mode strict|auto` sobrepõe `[permissions].mode` neste run.
+function permissionModeOrExit(): PermissionMode | undefined {
+  if (!rest.includes("--permission-mode")) return undefined;
+  try {
+    return parsePermissionMode(flag("--permission-mode"));
+  } catch {
+    console.error("--permission-mode aceita strict ou auto");
+    process.exit(2);
+  }
 }
 
 // SPEC-0013 Q48: comandos pesados (run, resume, check, eval) passam pelo governo de recursos —
@@ -187,6 +207,12 @@ if (cmd === "init") {
   // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento).
   const { memoryCommand } = await import("./cli-commands/memory.ts");
   process.exit(await memoryCommand(rest, await loadConfig(root)));
+} else if (cmd === "approvals") {
+  // hx approvals [--run <id>] [--json] — SPEC-0013 Q54: pedidos pendentes do modo auto.
+  process.exit(approvalsCommand(rest, await loadConfig(root)));
+} else if (cmd === "approve") {
+  // hx approve <runId> <approvalId> [--deny] [--reason "..."] — SPEC-0013 Q54.
+  process.exit(approveCommand(rest, await loadConfig(root)));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
@@ -421,6 +447,8 @@ if (cmd === "init") {
       wiki: wikiSummary,
       memoria: memorySummary,
       recursos: resourcesSummary,
+      // SPEC-0013 Q54: modo de permissão e teto da espera pela aprovação.
+      permissoes: cfg.permissions,
       // SPEC-0013 Q51: tempo de parede e limite ocioso lado a lado.
       orcamento: { budget: cfg.budget, budgetAgentic: cfg.budgetAgentic },
       ...(jailAusente ? { aiJail: { presente: false, aviso: JAIL_LINE } } : {}),
@@ -520,6 +548,11 @@ if (cmd === "init") {
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );
+    // SPEC-0013 Q54
+    const perm = cfg.permissions;
+    console.log(
+      `permissões: mode=${perm.mode} approval_timeout_s=${perm.approvalTimeoutS}${perm.mode === "auto" ? ` · destrutivo pede aprovação (hx approvals / hx approve)${cfg.operations.backend === "jail" ? "; benigno fora da allowlist roda no jail" : "; fora da allowlist pede aprovação (backend não é jail)"}` : " · allowlist e hooks negam"}`,
+    );
     console.log(`llm:       ${cfg.llm.baseUrl}  (chave via $${cfg.llm.apiKeyEnv})`);
     const obs = cfg.observability;
     console.log(
@@ -550,9 +583,14 @@ if (cmd === "init") {
     process.exit(2);
   }
   const yolo = yoloOrExit();
+  const permissionMode = permissionModeOrExit();
   const cfg = await loadConfig(root);
   const resources = governOrExit(cfg, "resume");
-  const orch = await Orchestrator.create(cfg, { yolo, resources });
+  const orch = await Orchestrator.create(cfg, {
+    yolo,
+    resources,
+    ...(permissionMode ? { permissionMode } : {}),
+  });
   const code = await withInterruptTrap(orch, async (trap) => {
     let summary: Awaited<ReturnType<typeof orch.resume>>;
     try {
@@ -611,12 +649,17 @@ if (cmd === "init") {
     process.exit(2);
   }
   const yolo = yoloOrExit();
+  const permissionMode = permissionModeOrExit();
   const cfg = await loadConfig(root);
   const budgetFlag = flag("--budget-usd");
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const resources = governOrExit(cfg, "run");
-  const orch = await Orchestrator.create(cfg, { yolo, resources });
+  const orch = await Orchestrator.create(cfg, {
+    yolo,
+    resources,
+    ...(permissionMode ? { permissionMode } : {}),
+  });
   // ADR-0020: --spec SPEC-NNNN (implement: fecha a spec; spec: revisa a existente) e
   // --workflow <nome> (ex.: spec). O modo agêntico não passa por workflows.
   const specFlag = flag("--spec");
