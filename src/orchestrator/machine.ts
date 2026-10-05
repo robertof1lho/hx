@@ -76,6 +76,7 @@ import {
   assertRunId,
   checkResumeOrigin,
   createRunState,
+  exceptionClass,
   loadResumeState,
   markPriorHistory,
   resumeHandoff,
@@ -118,6 +119,8 @@ export interface RunSummary {
   warnings?: string[];
   /** Trilha S4: fases percorridas por este run (sem o histórico herdado na retomada). */
   phases?: string[];
+  /** Mensagem da exceção quando o run falhou antes de o workflow decidir um desfecho. */
+  error?: string;
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -148,6 +151,8 @@ interface RunState {
 }
 
 const INCONCLUSIVE = new Set(["budget_exceeded", "max_iterations", "interrupted"]);
+/** Teto das notas do revisor no evento `review` (o motivo costuma vir no fim). */
+const REVIEW_NOTES_MAX = 4000;
 
 /** Junta blocos de contexto não vazios (a mensagem de usuário inicial do agente). */
 function joinBlocks(...blocks: (string | undefined)[]): string {
@@ -924,17 +929,41 @@ export class Orchestrator {
     const input = opts.spec ? { task, spec: opts.spec } : { task };
     const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
-    const result = await runWorkflow(workflow, ctx, {
-      profiles: this.profiles,
-      checkpoint: (current) => this.checkpointWorkflow(current),
-      preflight: () => this.preflight(),
-      signal: this.interruption.signal,
-      ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
-      ...(this.warnings.length ? { warnings: this.warnings } : {}),
-    }).finally(() => {
-      untrack();
-      this.sealSnapshot();
-    });
+    let result: Awaited<ReturnType<typeof runWorkflow>>;
+    try {
+      result = await runWorkflow(workflow, ctx, {
+        profiles: this.profiles,
+        checkpoint: (current) => this.checkpointWorkflow(current),
+        preflight: () => this.preflight(),
+        signal: this.interruption.signal,
+        ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
+        ...(this.warnings.length ? { warnings: this.warnings } : {}),
+      }).finally(() => {
+        untrack();
+        this.sealSnapshot();
+      });
+    } catch (e) {
+      // Falha antes de o workflow decidir um desfecho (ex.: perfil exigido ausente): o run
+      // fecha com report.json e run_end — senão ficaria "em andamento" para sempre.
+      const message = e instanceof Error ? e.message : String(e);
+      const failed: RunSummary = {
+        runId: this.runId,
+        outcome: "failed_exception",
+        phase: state.phase,
+        correctionLoops: state.correctionLoops,
+        escalations: state.escalations,
+        validation: null,
+        spend: this.spend.toJSON(),
+        runDir: this.runDir,
+        phases: [],
+        failureClass: exceptionClass(e),
+        error: message,
+      };
+      this.decorate(failed);
+      writeFileSync(join(this.runDir, "report.json"), JSON.stringify(failed, null, 2), "utf8");
+      this.log.emit("run_end", { ...failed });
+      throw e;
+    }
     const report = state.data.validation as ValidationReport | undefined;
     const summary: RunSummary = {
       runId: this.runId,
@@ -1329,7 +1358,9 @@ export class Orchestrator {
         ? { checklist: true, approved: true, status: "approved" }
         : { checklist: true, approved: false, status: "rejected" };
     }
-    this.log.emit("review", { approved, notes: res.output.slice(0, 400) });
+    // Notas inteiras (até 4000; a redação central do EventLog vale): o motivo de uma
+    // reprovação costuma vir no fim, depois da tabela de critérios — com 400 ele sumia.
+    this.log.emit("review", { approved, notes: res.output.slice(0, REVIEW_NOTES_MAX) });
     return { approved, notes: res.output, status: approved ? "approved" : "rejected" };
   }
 
