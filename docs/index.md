@@ -30,6 +30,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0019](adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md) | LLM wiki como camada de conhecimento do projeto | aceito |
 | [ADR-0020](adr/ADR-0020-integracao-da-wiki-ao-fluxo-autonomo-de-implementacao-e-de-specs.md) | Integração da wiki ao fluxo autônomo de implementação e de specs | aceito |
 | [ADR-0021](adr/ADR-0021-fronteira-entre-as-camadas-de-memoria-do-agente.md) | Fronteira entre as camadas de memória do agente | aceito |
+| [ADR-0022](adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md) | Ciclo de vida da memória do ai-memory: microcompactação, compactação por conclusão e divisão por projeto | aceito |
 
 ## SPECs
 
