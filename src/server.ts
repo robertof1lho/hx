@@ -1,6 +1,6 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve, sep } from "node:path";
 import { loadConfig, type Config } from "./config.ts";
 import { listRuns, readRun } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
@@ -30,7 +30,43 @@ export interface Handler {
   fetch(req: Request): Response;
 }
 
-export function createServer(config: Config): Handler {
+const DEFAULT_PUBLIC_DIR = join(import.meta.dir, "..", "public");
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+};
+
+// Serve um arquivo de `publicDir`; qualquer caminho que escape dele (`..`, `%2e%2e`, absoluto) é 404.
+function serveStatic(rawPath: string, publicDir: string): Response {
+  const notFound = fail(404, "arquivo não encontrado");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return notFound;
+  }
+  if (decoded.includes("\0") || decoded.includes("\\")) return notFound;
+  const rel = decoded === "/" ? "index.html" : decoded.slice(1);
+  const segments = rel.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return notFound;
+  const base = resolve(publicDir);
+  const file = resolve(base, ...segments);
+  if (!file.startsWith(base + sep)) return notFound;
+  try {
+    if (!statSync(file).isFile()) return notFound;
+    const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+    return new Response(readFileSync(file), { headers: { "content-type": type } });
+  } catch {
+    return notFound;
+  }
+}
+
+export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_DIR): Handler {
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
 
   function handle(req: Request): Response {
@@ -38,6 +74,7 @@ export function createServer(config: Config): Handler {
     // Caminho cru: `new URL` normalizaria `.`/`..`/`%2E%2E` e esconderia o runId inválido.
     const rawPath = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
     const segments = rawPath.split("/").filter((s) => s.length > 0);
+    if (segments[0] !== "api") return serveStatic(rawPath, publicDir);
     // O `Bun.serve` já reduz `/runs/.` a `/runs/` e `/runs/..` a `/<projeto>/` antes do handler.
     // Barra final dentro de um projeto = segmento vazio ou de ponto: tratado como runId inválido.
     if (rawPath.endsWith("/") && segments.length > 2 && segments[0] === "api" && segments[1] === "projects") {
