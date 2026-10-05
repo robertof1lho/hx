@@ -207,3 +207,63 @@ test.skipIf(!Bun.which("ai-jail") || !Bun.which("curl"))(
   },
   30_000,
 );
+
+// NET: worker com `network = "open"` recebe web_fetch/web_search (no processo do hx, com
+// `workerId` no evento); sem ela, as ferramentas nem existem no registry do worker.
+test("NET.3: só worker com network open recebe as ferramentas de internet", async () => {
+  const { root, log } = setup();
+  writeFileSync(
+    join(root, ".ai", "workers.toml"),
+    `
+[workers.researcher]
+base = "researcher"
+network = "open"
+read_paths = ["src/**"]
+tools = ["read_file", "web_fetch", "web_search"]
+
+[workers.reader]
+base = "reader"
+read_paths = ["src/**"]
+tools = ["read_file"]
+`,
+  );
+  const seen: Record<string, string[]> = {};
+  let blocked = "";
+  const deps = (name: string) => ({
+    root,
+    ops: new LocalOperations(root),
+    log,
+    profiles: { main: profile },
+    skills: {},
+    skillsTools: [],
+    sandboxFor: (ops: Parameters<typeof workerOperations>[0]) => ops,
+    extraContext: "",
+    web: { resolve: async () => ["10.0.0.1"] },
+    runnerFor: () => ({
+      run: async (_p: AgentProfile, registry: ToolRegistry) => {
+        seen[name] = registry.names();
+        if (registry.get("web_fetch"))
+          blocked = await registry.call("web_fetch", { url: "http://intra.example/" });
+        return { ok: true, output: "", iterations: 1, reason: "completed" };
+      },
+    }),
+  });
+  await runWorker("researcher", { task: "x" }, deps("researcher"));
+  await runWorker("reader", { task: "x" }, deps("reader"));
+  expect(seen.researcher).toContain("web_fetch");
+  expect(seen.researcher).toContain("web_search");
+  expect(seen.reader).not.toContain("web_fetch");
+  expect(seen.reader).not.toContain("web_search");
+  expect(blocked).toMatch(/^BLOCKED: /);
+  const events = readFileSync(log.path, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  const web = events.find((e: { kind: string }) => e.kind === "web_access");
+  expect(web).toMatchObject({ tool: "web_fetch", outcome: "blocked", profile: "researcher" });
+  expect(typeof web.workerId).toBe("string");
+  const spawned = events.find(
+    (e: { kind: string; name?: string }) => e.kind === "worker_spawned" && e.name === "researcher",
+  );
+  expect(spawned.capabilitySummary.networkAccess).toBe("open");
+});

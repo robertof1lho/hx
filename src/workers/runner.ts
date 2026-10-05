@@ -17,6 +17,7 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { shellTools } from "../tools/shell.ts";
+import { type WebOptions, webTools } from "../tools/web.ts";
 import {
   type EffectiveWorkerCapabilities,
   type WorkerGrant,
@@ -75,6 +76,8 @@ export interface WorkerRunnerDeps {
   extraContext: string;
   /** `<run_context>` do worker (.ai/PROMPTING.md), montado com a capacidade efetiva. */
   runContext?(profile: AgentProfile, capability: EffectiveWorkerCapabilities): string;
+  /** NET: opções de `web_fetch`/`web_search` (porta do proxy; resolver/fetch nos testes). */
+  web?: WebOptions;
   /** Backoff entre tentativas (ms); limitado a 5s. Default 1000. */
   retryDelayMs?: number;
   /** Constrói o backend isolado do worker; default `workerOperations` (ai-jail). */
@@ -376,6 +379,17 @@ export async function runWorker(
     responseTool(workerId, capability.profile, sandbox, deps.log),
     wikiIngestTool(sandbox, deps.log, { workerId, profile: capability.profile }),
   ];
+  // NET: internet só para worker com `network = "open"`, no processo do hx (o jail do shell
+  // segue `--no-network`); cada acesso vira `web_access` com o id do worker.
+  if (capability.networkAccess === "open") {
+    available.push(
+      ...webTools({
+        ...deps.web,
+        log: deps.log,
+        eventFields: { workerId, profile: capability.profile, phase: "worker" },
+      }),
+    );
+  }
   if (wantsShell && jail) {
     available.push(
       ...shellTools(
@@ -399,6 +413,7 @@ export async function runWorker(
       readPaths: capability.readPaths,
       writePaths: capability.writePaths,
       network: capability.network,
+      networkAccess: capability.networkAccess,
       envAllowlist: capability.envAllowlist,
       // como o worker é contido: jail por caminho (shell e escritas) ou só a política em código
       jail: jailRequired,

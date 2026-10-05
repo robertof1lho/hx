@@ -2,7 +2,8 @@
 name: researcher
 description: Explores the repository and returns a dense summary. Read-only.
 model: gpt-oss-120b-medium
-tools: read_file, list_dir, grep, find_files, skill_open
+tools: read_file, list_dir, grep, find_files, skill_open, web_search, web_fetch
+network: open
 eager_skills: pesquisa-com-evidencias
 max_iterations: 15
 ---

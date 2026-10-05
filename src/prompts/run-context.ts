@@ -4,6 +4,7 @@
 // skills referem-se a ele pelo nome e não repetem os fatos. Texto para o modelo: inglês.
 import type { Budget } from "../kernel/budget.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
+import type { NetworkAccess } from "../subagents/profiles.ts";
 import type { GateSpec } from "../validation/gates.ts";
 
 /** Portão do run: comando do config.toml ou checagem embutida do harness (`builtin`). */
@@ -125,7 +126,8 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
     case "jail":
       return {
         backend: "jail — every command runs inside ai-jail, with the project root mounted",
-        network: "not restricted by hx (ai-jail defaults for the operator's machine)",
+        network:
+          "none — run_command and the validation gates run inside ai-jail with --no-network (loopback only)",
         writable:
           "the project root; tool paths are relative to it. Writes outside it do not reach the host",
         readable: "the project root",
@@ -147,22 +149,34 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
   }
 }
 
+const WEB_ACCESS =
+  "web_fetch and web_search reach the open internet from the hx process; every access is logged with its URL or query";
+
+/** Rede do perfil (NET): `open` acrescenta as ferramentas de internet; o shell segue igual. */
+export function withNetworkAccess(env: RunEnvironment, access: NetworkAccess): RunEnvironment {
+  return access === "open" ? { ...env, network: `${env.network}. ${WEB_ACCESS}` } : env;
+}
+
 /** Ambiente de um worker: jail por caminho com a capacidade efetiva (ADR-0016). */
 export function workerEnvironment(cap: {
   readPaths: readonly string[];
   writePaths: readonly string[];
   network: readonly string[];
+  networkAccess?: NetworkAccess;
 }): RunEnvironment {
   const list = (paths: readonly string[]) => (paths.length ? paths.join(", ") : "nothing");
-  return {
-    backend:
-      "worker jail — file tools enforce the paths below in hx; run_command runs inside ai-jail with only these paths mounted; secrets (.env, keys, .git internals, run logs) are denied",
-    network: cap.network.length
-      ? `only these hosts: ${cap.network.join(", ")}`
-      : "none (no network access)",
-    writable: list(cap.writePaths),
-    readable: list(cap.readPaths),
-  };
+  return withNetworkAccess(
+    {
+      backend:
+        "worker jail — file tools enforce the paths below in hx; run_command runs inside ai-jail with only these paths mounted; secrets (.env, keys, .git internals, run logs) are denied",
+      network: cap.network.length
+        ? `only these hosts: ${cap.network.join(", ")}`
+        : "none (no network access)",
+      writable: list(cap.writePaths),
+      readable: list(cap.readPaths),
+    },
+    cap.networkAccess ?? "none",
+  );
 }
 
 /** Gates do config.toml que rodam (os `enabled = false` ficam de fora). */

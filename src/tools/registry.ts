@@ -94,6 +94,12 @@ export class ToolRegistry {
     return new ToolRegistry(names.map((n) => this.tools.get(n) as Tool));
   }
 
+  /** Sem as ferramentas `names`: cópia quando alguma existe; senão o próprio registry. */
+  without(names: readonly string[]): ToolRegistry {
+    if (!names.some((n) => this.tools.has(n))) return this;
+    return new ToolRegistry([...this.tools.values()].filter((t) => !names.includes(t.name)));
+  }
+
   names(): string[] {
     return [...this.tools.keys()].sort();
   }

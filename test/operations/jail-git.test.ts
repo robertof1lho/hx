@@ -114,7 +114,7 @@ test("Q31.7 jailArgv: orquestrador mapeia o plano do git (rw só no que add/comm
 test("Q31.7 jailArgv: sem worktree vinculado nada de git é acrescentado", () => {
   const argv = new JailOperations("/nao/existe").jailArgv("true");
   expect(argv).not.toContain("--worktree");
-  expect(argv).toEqual(["ai-jail", "--no-save-config", "--", "sh", "-c", "true"]);
+  expect(argv).toEqual(["ai-jail", "--no-save-config", "--no-network", "--", "sh", "-c", "true"]);
 });
 
 test("Q31.11 jailArgv: --no-save-config nos dois modos (o ai-jail não grava .ai-jail na raiz)", () => {

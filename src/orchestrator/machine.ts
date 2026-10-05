@@ -49,6 +49,7 @@ import {
   environmentOf,
   runBudget,
   taskBlock,
+  withNetworkAccess,
   workerEnvironment,
 } from "../prompts/run-context.ts";
 import {
@@ -58,7 +59,7 @@ import {
   missingEagerSkills,
   skillTools,
 } from "../skills/loader.ts";
-import { type AgentProfile, loadProfiles } from "../subagents/profiles.ts";
+import { type AgentProfile, loadProfiles, profileTools } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { noteTools } from "../tools/notes.ts";
@@ -67,6 +68,7 @@ import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
+import { proxyPorts, webTools } from "../tools/web.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
@@ -406,6 +408,9 @@ export class Orchestrator {
       );
       for (const t of memoryTools(client, this.cfg.memory.project)) reg.add(t);
     }
+    // NET: no registry do run, mas `profileTools` só as entrega a perfil com `network: open`.
+    for (const t of webTools({ log: this.log, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) }))
+      reg.add(t);
     this.skillsToolsList = skillTools(this.skills, this.cfg.projectRoot);
     for (const t of this.skillsToolsList) reg.add(t);
     for (const t of subagentTools({
@@ -453,7 +458,7 @@ export class Orchestrator {
                 for (const t of noteTools(this.runDir)) child.add(t);
                 for (const name of reg.names()) {
                   const t = reg.get(name);
-                  if (t && name.startsWith("memory_")) child.add(t);
+                  if (t && (name.startsWith("memory_") || name.startsWith("web_"))) child.add(t);
                 }
                 return child;
               },
@@ -703,7 +708,9 @@ export class Orchestrator {
           maxCorrectionLoops: this.budget.maxCorrectionLoops,
           ...(o.correctionLoops !== undefined ? { correctionLoops: o.correctionLoops } : {}),
         }),
-      environment: o.environment ?? environmentOf(this.cfg.operations),
+      environment:
+        o.environment ??
+        withNetworkAccess(environmentOf(this.cfg.operations), o.profile.network ?? "none"),
       commands: o.commands !== undefined ? o.commands : o.tools ? this.commandsFor(o.tools) : null,
       gates: this.gatesFor(o.workflow),
       budget: runBudget(o.profile.maxIterations, o.budget),
@@ -802,10 +809,7 @@ export class Orchestrator {
         const profile = this.withEagerSkills({ ...base, model: opts.model ?? base.model });
         const budget = this.budgetFor(opts);
         const runner = this.runnerFor(profile, 0, { budget });
-        const tools =
-          profile.tools.length && profile.runtime === "model"
-            ? this.registry.subset(profile.tools)
-            : this.registry;
+        const tools = profileTools(this.registry, profile);
         const runContext = this.runContextFor({
           workflow: workflow.name,
           phase: state.phase,
@@ -835,6 +839,7 @@ export class Orchestrator {
             skills: this.skills,
             skillsTools: this.skillsToolsList,
             runnerFor: (profile) => this.runnerFor(profile),
+            web: { blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
             runContext: (profile, capability) =>
               this.runContextFor({
@@ -1038,10 +1043,7 @@ export class Orchestrator {
     };
     let main = this.withEagerSkills(this.mainProfile());
     let runner: Runner = this.runnerFor(main);
-    const tools =
-      main.tools.length && main.runtime === "model"
-        ? this.registry.subset(main.tools)
-        : this.registry;
+    const tools = profileTools(this.registry, main);
     const context = this.contextBlock();
     let instruction = taskBlock(task);
     let handoff: string | undefined;
@@ -1148,7 +1150,7 @@ export class Orchestrator {
     }
     const manager = this.withEagerSkills(this.profiles.manager);
     const runner = this.runnerFor(manager, 0, { budget: this.cfg.budgetAgentic });
-    const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
+    const tools = profileTools(this.registry, manager);
 
     this.log.emit("agentic_run_start", {
       runId: this.runId,
@@ -1216,7 +1218,7 @@ export class Orchestrator {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
     const manager = this.withEagerSkills(this.profiles.manager);
-    const tools = manager.tools.length ? this.registry.subset(manager.tools) : this.registry;
+    const tools = profileTools(this.registry, manager);
     const channel = new Channel();
     const forward = (rec: Record<string, unknown>) => channel.putEvent(rec);
     this.log.subscribers.push(forward);
@@ -1340,10 +1342,7 @@ export class Orchestrator {
     const report = ui ? design?.report : undefined;
     const budget = this.budgetFor({ fraction: 0.5 });
     const child: Runner = this.runnerFor(profile, 1, { budget });
-    const subset =
-      profile.tools.length && profile.runtime === "model"
-        ? this.registry.subset(profile.tools)
-        : this.registry;
+    const subset = profileTools(this.registry, profile);
     // SPEC-0012 §6 / F42: reviewer de UI recebe contrato + checklist; sem poder ler
     // o contrato, falha antes do modelo em vez de omiti-lo em silêncio.
     if (ui && profile.runtime === "model" && profile.tools.length) {

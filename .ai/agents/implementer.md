@@ -2,6 +2,7 @@
 name: implementer
 description: Implements and edits code for one self-contained assignment. Narrow scope - it does not decompose, delegate or commit; it executes the task it received.
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open
+network: none
 eager_skills: tdd
 max_iterations: 30
 ---

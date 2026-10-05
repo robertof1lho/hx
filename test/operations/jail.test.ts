@@ -26,16 +26,33 @@ class FailingJail extends JailOperations {
   }
 }
 
-test("JailOperations.jailArgv: ai-jail -- sh -c <cmd>", () => {
+test("NET.1: jailArgv do orquestrador: ai-jail --no-network -- sh -c <cmd>", () => {
+  // Sem `--no-network` explícito o `~/.ai-jail` do operador (network = true) vencia: de dentro
+  // do jail `curl https://proxy.golang.org/` respondia 200 (medido em 2026-10-05).
   expect(new JailOperations("/app").jailArgv("ls -la")).toEqual([
     "ai-jail",
     "--no-save-config",
+    "--no-network",
     "--",
     "sh",
     "-c",
     "ls -la",
   ]);
 });
+
+test.skipIf(!Bun.which("ai-jail") || !Bun.which("curl"))(
+  "NET.1: curl a um host público falha dentro do jail do orquestrador",
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), "hx-jail-net-"));
+    const r = await new JailOperations(root).run(
+      "curl -sS -o /dev/null -m 5 -w '%{http_code}' https://proxy.golang.org/",
+      30,
+    );
+    expect(r.exitCode).not.toBe(0);
+    expect(r.stdout).not.toContain("200");
+  },
+  30_000,
+);
 
 test("JailOperations sobe o ai-jail com cwd = root (o jail monta o cwd do processo)", () => {
   // Sem isso, com --root ≠ cwd do hx, o projeto fica FORA do sandbox e todo

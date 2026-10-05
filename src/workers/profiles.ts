@@ -1,3 +1,5 @@
+import type { NetworkAccess } from "../subagents/profiles.ts";
+
 export type DelegableField =
   | "readPaths"
   | "writePaths"
@@ -17,6 +19,11 @@ export interface WorkerCapabilities {
   allowReadPaths: boolean;
   allowWritePaths: boolean;
   network: string[];
+  /**
+   * Teto da rede do worker (NET): `open` = web_fetch/web_search no processo do hx, registradas.
+   * Só o researcher chega a `open`; a política do projeto só pode restringir. Nunca delegável.
+   */
+  networkAccess: NetworkAccess;
   mounts: string[];
   envAllowlist: string[];
   maxIterations: number;
@@ -33,7 +40,7 @@ export interface VanillaWorkerProfile {
 
 const READ_TOOLS = ["read_file", "list_dir", "grep", "find_files"];
 const CODE_TOOLS = [...READ_TOOLS, "write_file", "edit_file", "run_command", "skill_open"];
-// Rede, mounts e ambiente nunca são delegáveis: só a política do projeto os define.
+// Rede (hosts e networkAccess), mounts e ambiente nunca são delegáveis: só a política do projeto os define.
 const READ_DELEGABLE: DelegableField[] = [
   "readPaths",
   "tools",
@@ -57,6 +64,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowReadPaths: true,
       allowWritePaths: false,
       network: [],
+      networkAccess: "none",
       mounts: [],
       envAllowlist: [],
       maxIterations: 10,
@@ -67,12 +75,13 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   researcher: {
     name: "researcher",
     capabilities: {
-      tools: [...READ_TOOLS, "skill_open"],
+      tools: [...READ_TOOLS, "skill_open", "web_fetch", "web_search"],
       skills: ["pesquisa-com-evidencias"],
       allowCommands: [],
       allowReadPaths: true,
       allowWritePaths: false,
       network: ["loopback:8317"],
+      networkAccess: "open",
       mounts: [],
       envAllowlist: [],
       maxIterations: 15,
@@ -89,6 +98,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowReadPaths: true,
       allowWritePaths: true,
       network: ["loopback:8317"],
+      networkAccess: "none",
       mounts: [],
       envAllowlist: [],
       maxIterations: 30,
@@ -105,6 +115,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowReadPaths: true,
       allowWritePaths: true,
       network: [],
+      networkAccess: "none",
       mounts: [],
       envAllowlist: [],
       maxIterations: 25,
@@ -121,6 +132,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowReadPaths: true,
       allowWritePaths: false,
       network: [],
+      networkAccess: "none",
       mounts: [],
       envAllowlist: [],
       maxIterations: 15,
@@ -137,6 +149,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowReadPaths: true,
       allowWritePaths: false,
       network: ["loopback:8317"],
+      networkAccess: "none",
       mounts: [],
       envAllowlist: [],
       maxIterations: 12,

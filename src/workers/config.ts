@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { NETWORK_TOOLS, type NetworkAccess, parseNetworkAccess } from "../subagents/profiles.ts";
 import { VANILLA_WORKER_PROFILES } from "./profiles.ts";
 
 interface RawWorkerPolicy {
@@ -12,7 +13,8 @@ interface RawWorkerPolicy {
   tools?: string[];
   allow_commands?: string[];
   skills?: string[];
-  network?: string[];
+  /** `"none"`/`"open"` (rede do worker, NET) ou lista de hosts (allowlist do shell, Q38). */
+  network?: string[] | string;
   mounts?: string[];
   env_allowlist?: string[];
   max_iterations?: number;
@@ -37,7 +39,10 @@ export interface WorkerPolicy {
   tools: string[];
   allowCommands: string[];
   skills: string[];
+  /** Allowlist de hosts do shell do worker (Q38, gateway SOCKS). */
   network: string[];
+  /** Rede do worker (NET): `open` = web_fetch/web_search, no processo do hx. Padrão `none`. */
+  networkAccess: NetworkAccess;
   mounts: string[];
   envAllowlist: string[];
   maxIterations: number;
@@ -77,7 +82,11 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   const tools = raw.tools ?? [];
   const allowCommands = raw.allow_commands ?? [];
   const skills = raw.skills ?? [];
-  const network = raw.network ?? [];
+  // `network` em string é a rede do worker (none/open); em lista, a allowlist do shell (Q38).
+  const network = Array.isArray(raw.network) ? raw.network : [];
+  const networkAccess = Array.isArray(raw.network)
+    ? "none"
+    : parseNetworkAccess(raw.network, `worker ${name}`);
   const mounts = raw.mounts ?? [];
   const envAllowlist = raw.env_allowlist ?? [];
   const maxIterations = raw.max_iterations ?? vanilla.capabilities.maxIterations;
@@ -89,6 +98,13 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   assertSubset("allow_commands", allowCommands, vanilla.capabilities.allowCommands);
   assertSubset("skills", skills, vanilla.capabilities.skills);
   assertSubset("network", network, vanilla.capabilities.network);
+  if (networkAccess === "open" && vanilla.capabilities.networkAccess !== "open") {
+    throw new Error(`network = "open" amplia o perfil vanilla ${base} (sem rede)`);
+  }
+  const web = tools.filter((t) => NETWORK_TOOLS.includes(t));
+  if (web.length && networkAccess !== "open") {
+    throw new Error(`${web.join(", ")} exige network = "open" na política do worker ${name}`);
+  }
   assertSubset("mounts", mounts, vanilla.capabilities.mounts);
   assertSubset("env_allowlist", envAllowlist, vanilla.capabilities.envAllowlist);
   if (
@@ -128,6 +144,7 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     allowCommands,
     skills,
     network,
+    networkAccess,
     mounts,
     envAllowlist,
     maxIterations,
