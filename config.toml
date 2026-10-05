@@ -3,6 +3,9 @@
 [llm]
 base_url = "http://127.0.0.1:8317/v1"
 api_key_env = "HX_PROXY_KEY"
+# Respostas grandes (um módulo inteiro num write_file) passam dos 300 s padrão sem streaming:
+# a F3d-1 perdeu uma resposta cortada em 5 min (499 no proxy).
+timeout_s = 900
 
 [models]
 main = "claude-sonnet-5-5"
