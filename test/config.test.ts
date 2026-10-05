@@ -487,3 +487,19 @@ test("fallback_models: chave com ponto sem aspas (vira tabela aninhada) é recus
   );
   expect(ok.fallbackModels["gpt-5.6-terra"]).toEqual(["claude-sonnet-5"]);
 });
+
+test("IDLE.1/IDLE.4: max_idle_seconds lido em [budget] e [budget_agentic]; defaults 3 h de parede e 1 h ociosa", async () => {
+  const d1 = await loadConfig(withToml('[models]\nmain = "m"\n'));
+  expect(d1.budget.maxWallSeconds).toBe(10800);
+  expect(d1.budget.maxIdleSeconds).toBe(3600);
+  expect(d1.budgetAgentic.maxWallSeconds).toBe(10800);
+  expect(d1.budgetAgentic.maxIdleSeconds).toBe(3600);
+  const d2 = await loadConfig(
+    withToml(
+      '[models]\nmain = "m"\n[budget]\nmax_idle_seconds = 0\n[budget_agentic]\nmax_idle_seconds = 120\n',
+    ),
+  );
+  expect(d2.budget.maxIdleSeconds).toBe(0); // 0 = desligado
+  expect(d2.budget.maxWallSeconds).toBe(10800); // default preservado
+  expect(d2.budgetAgentic.maxIdleSeconds).toBe(120);
+});

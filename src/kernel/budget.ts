@@ -16,6 +16,11 @@ export interface Budget {
   readonly maxTokens: number;
   readonly maxLlmCalls: number;
   readonly maxWallSeconds: number;
+  /**
+   * SPEC-0013 Q51: segundos sem NENHUM evento do run até pará-lo (`halted_idle`). 0 = desligado.
+   * Vigiado pelo watchdog do run (`kernel/idle.ts`), não por `check()`.
+   */
+  readonly maxIdleSeconds: number;
   readonly maxToolCalls: number;
   readonly maxCorrectionLoops: number;
   readonly maxModelEscalations: number;
@@ -35,6 +40,7 @@ const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
   maxTokens: 0,
   maxLlmCalls: 0,
   maxWallSeconds: 0,
+  maxIdleSeconds: 0,
   maxToolCalls: 0,
   maxCorrectionLoops: 3,
   maxModelEscalations: 1,
@@ -67,7 +73,10 @@ export function childBudget(b: Budget, fraction = 0.3): Budget {
     maxUsd: b.maxUsd <= 0 ? 0 : Math.round(b.maxUsd * fraction * 1e6) / 1e6,
     maxTokens: b.maxTokens <= 0 ? 0 : Math.floor(b.maxTokens * fraction),
     maxLlmCalls: scaledFloor(b.maxLlmCalls, 3),
-    maxWallSeconds: b.maxWallSeconds <= 0 ? 0 : Math.floor(b.maxWallSeconds * fraction),
+    // SPEC-0013 Q51 (A38): o tempo de parede NÃO é fatiado — o filho que trabalha segue até
+    // o teto do run (e o prazo herdado, Q20.3); quem para o filho parado é o watchdog ocioso.
+    maxWallSeconds: b.maxWallSeconds,
+    maxIdleSeconds: b.maxIdleSeconds,
     maxToolCalls: scaledFloor(b.maxToolCalls, 5),
     maxCorrectionLoops: 0,
     maxModelEscalations: 0,
@@ -98,7 +107,6 @@ export function childBudgetFrom(b: Budget, spend: Spend, fraction = 0.3): Budget
     maxTokens: from(b.maxTokens, c.maxTokens, spend.tokens),
     maxLlmCalls: from(b.maxLlmCalls, c.maxLlmCalls, spend.llmCalls),
     maxToolCalls: from(b.maxToolCalls, c.maxToolCalls, spend.toolCalls),
-    maxWallSeconds: from(b.maxWallSeconds, c.maxWallSeconds, Math.floor(spend.elapsedSeconds)),
     warnUsd: from(b.warnUsd, c.warnUsd, spend.usd),
     warnTokens: from(b.warnTokens, c.warnTokens, spend.tokens),
     maxSubscriptionCalls: Object.fromEntries(

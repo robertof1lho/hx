@@ -287,6 +287,18 @@ test("Q24 auditoria: desfecho não retomável (halted_max_corrections) recusa co
   expect(() => loadResumeState(root)).toThrow(/halted_max_corrections.*não é retomável/);
 });
 
+test("IDLE.2: run em FAIL por halted_idle é retomável (volta à última fase)", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-idle-"));
+  const state = {
+    ...createRunState("r1", "IMPLEMENT"),
+    phase: "FAIL",
+    history: [{ phase: "IMPLEMENT", ok: false, reason: "halted_idle" }],
+  };
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+  writeFileSync(join(root, "report.json"), JSON.stringify({ outcome: "halted_idle" }));
+  expect(loadResumeState(root).state.phase).toBe("IMPLEMENT");
+});
+
 test("Q24 auditoria: CORRECT retomado de state.json usa o feedback do ValidationReport", async () => {
   const root = mkdtempSync(join(tmpdir(), "hx-resume-correct-"));
   const base = await baseCtx(root, "r1", []);

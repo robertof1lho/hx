@@ -18,6 +18,7 @@ import { HookRegistry } from "../hooks/registry.ts";
 import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
+import { IDLE_ABORT_REASON, haltOutcome, watchIdle } from "../kernel/idle.ts";
 import { LLMClient, LLMError } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
@@ -148,7 +149,7 @@ export interface AgenticSummary {
   managerIterations: number;
   spend: Record<string, unknown>;
   runDir: string;
-  /** SPEC-0013 Q48: só em `halted_resources` (classe `env`). */
+  /** SPEC-0013 Q48/Q51: só em `halted_resources` e `halted_idle` (classe `env`). */
   failureClass?: FailureClass;
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
@@ -336,6 +337,19 @@ export class Orchestrator {
     if (this.interruption.signal.aborted) return;
     this.log.emit("run_interrupted", { signal });
     this.interruption.abort();
+  }
+
+  /**
+   * SPEC-0013 Q51: watchdog ocioso do run. Sem nenhum evento por `limitSeconds`, emite
+   * `idle_limit` e para o run pelo caminho do S1 (aborta o fetch em curso, mata runners e
+   * grupos de processo), com o motivo que vira `halted_idle`. Devolve o desarme.
+   */
+  private armIdle(limitSeconds: number): () => void {
+    return watchIdle(this.log, limitSeconds, (info) => {
+      if (this.interruption.signal.aborted) return;
+      this.log.emit("idle_limit", { ...info });
+      this.interruption.abort(IDLE_ABORT_REASON);
+    });
   }
 
   // ---------- fiação ----------
@@ -777,6 +791,7 @@ export class Orchestrator {
     state.data.reviewer = (task: string, extra?: string) => this.review(task, design, extra);
     const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
+    const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
     try {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
@@ -787,6 +802,7 @@ export class Orchestrator {
         ...(this.warnings.length ? { warnings: this.warnings } : {}),
       });
     } finally {
+      disarmIdle();
       untrack();
       this.writeWorkersReport(state);
       this.writeWebAccessReport();
@@ -984,6 +1000,7 @@ export class Orchestrator {
     const input = opts.spec ? { task, spec: opts.spec } : { task };
     const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
+    const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
     let result: Awaited<ReturnType<typeof runWorkflow>>;
     try {
       result = await runWorkflow(workflow, ctx, {
@@ -995,6 +1012,7 @@ export class Orchestrator {
         ...(resume ? { resumedFrom: resume.from, resumeHandoff: resume.handoff } : {}),
         ...(this.warnings.length ? { warnings: this.warnings } : {}),
       }).finally(() => {
+        disarmIdle();
         untrack();
         this.sealSnapshot();
       });
@@ -1173,6 +1191,7 @@ export class Orchestrator {
       return this.finishAgentic("halted_resources", 0);
     }
 
+    const disarmIdle = this.armIdle(this.cfg.budgetAgentic.maxIdleSeconds);
     // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
     // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
@@ -1187,9 +1206,10 @@ export class Orchestrator {
       const result = await runner.run(manager, tools, taskBlock(task), {
         extraContext: joinBlocks(this.contextBlock(undefined, task), runContext),
       });
-      // Trilha S1: interrupção externa fecha como no workflow (`halted_user`).
+      // Trilha S1: interrupção externa fecha como no workflow (`halted_user`); o watchdog
+      // ocioso (Q51), em `halted_idle`.
       if (this.interruption.signal.aborted) {
-        return this.finishAgentic("halted_user", result.iterations);
+        return this.finishAgentic(haltOutcome(this.interruption.signal), result.iterations);
       }
       if (this.resources?.oomKilled()) {
         this.log.emit("resources_oom", { phase: "RUN", ...this.resources.report });
@@ -1197,12 +1217,16 @@ export class Orchestrator {
       }
       return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
     } catch (e) {
-      if (this.interruption.signal.aborted) return this.finishAgentic("halted_user", 0);
+      if (this.interruption.signal.aborted) {
+        return this.finishAgentic(haltOutcome(this.interruption.signal), 0);
+      }
       if (e instanceof LLMError) {
         this.log.emit("llm_error", { message: e.message });
         return this.finishAgentic("halted_llm_error", 0);
       }
       throw e;
+    } finally {
+      disarmIdle();
     }
   }
 
@@ -1214,7 +1238,9 @@ export class Orchestrator {
       managerIterations,
       spend: this.spend.toJSON(),
       runDir: this.runDir,
-      ...(outcome === "halted_resources" ? { failureClass: "env" as const } : {}),
+      ...(outcome === "halted_resources" || outcome === "halted_idle"
+        ? { failureClass: "env" as const }
+        : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
     };
