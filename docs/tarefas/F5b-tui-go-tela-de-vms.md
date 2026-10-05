@@ -66,6 +66,9 @@ históricas em sparklines. `Enter` aprofunda; a tela de runs e o detalhe do run 
    tokens totais (entrada/saída/cache), US$ (ou "assinatura" para Claude), CPU %, memória (e o
    teto do cgroup quando houver: `1.2G/4G`). `!` alterna para os runs recentes concluídos.
    `Enter` numa sessão `hx` abre o detalhe do run (F3d).
+   **Visto ao vivo (2026-10-05):** o `tokensPorMin` da API soma leitura de cache e chega a
+   ~1,9 M/min com 3 sessões — assusta mais que informa. Mostre **saída/min** como número principal
+   e **cache/min** à parte (menor, cinza); a sessão sem processo (recursos `null`) mostra `—`.
 7. **Borda superior** com o relógio; **intervalo** de atualização no canto inferior direito,
    `+`/`-` em passos 1 s/2 s/5 s/10 s (padrão 2 s; VMs e proxy respeitam o cache de 10 s do
    servidor); `p` pausa; `?` ajuda; `q` sai.
