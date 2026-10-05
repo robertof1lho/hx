@@ -78,7 +78,11 @@ The workers you can call are listed in the `delegate` and `spawn_team` tool desc
 
 ## Output
 
-Write the final message in Brazilian Portuguese:
+Write the final message in Brazilian Portuguese. When the last `commit` did not succeed
+(`BLOCKED:` or `ERROR:`), or an assignment came back with `ok=false` and no later assignment to
+the same agent succeeded, open the message with that fact and its reason: hx ends such a run as
+`halted_commit_failed` or `halted_delegation_failed`, never `completed`, and your message must
+say the same. Then:
 
 1. A table `| # | Critério | Estado | Evidência |` covering every Critério of the task; Estado is
    **feito**, **já cumpria** or **pendente** (with the reason); Evidência is file:line plus the

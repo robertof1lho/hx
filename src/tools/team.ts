@@ -12,6 +12,7 @@ import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
+import { FAILED_NOTE } from "./subagent.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
 export function newSpanId(): string {
@@ -68,7 +69,14 @@ export interface TeamDeps {
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
-type RunResult = [agent: string, task: string, ok: boolean, output: string, span: ChildSpan | null];
+type RunResult = [
+  agent: string,
+  task: string,
+  ok: boolean,
+  output: string,
+  span: ChildSpan | null,
+  reason: string,
+];
 
 function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
   if (!deps.worktree) throw new Error("isolation 'worktree' is not supported in this run");
@@ -97,6 +105,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
         false,
         `ERROR: agent '${agent}' does not exist. Available: ${JSON.stringify(Object.keys(delegable).sort())}`,
         null,
+        "unknown_agent",
       ];
     }
     profile = deps.withEagerSkills(profile);
@@ -116,7 +125,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
       ? `${deps.runContext(profile, subset, wt ? "worktree" : undefined)}\n\n${taskBlock(task)}`
       : task;
     const res = await runStructured(child, profile, subset, message, log);
-    return [agent, task, res.ok, res.output, span];
+    return [agent, task, res.ok, res.output, span, res.reason];
   };
 
   const spawnTeam = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
@@ -195,11 +204,12 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const runsPerAgent = new Map<string, number>();
     for (const r of results) if (r[4]) runsPerAgent.set(r[0], (runsPerAgent.get(r[0]) ?? 0) + 1);
     let childrenUsd = 0;
-    for (const [agent, , ok, , span] of results) {
+    for (const [agent, , ok, , span, reason] of results) {
       if (!span) continue;
       const share = (usdByAgent.get(agent) ?? 0) / (runsPerAgent.get(agent) ?? 1);
       childrenUsd += share;
-      log.emit("child_done", { ...span, agent, ok, spendUsd: share });
+      // `reason`: o desfecho do `--agentic` lê o motivo da falha (Q52).
+      log.emit("child_done", { ...span, agent, ok, reason, spendUsd: share });
     }
     log.emit("team_spend", { parentSpanId, agentPath: basePath, childrenUsd });
     // ordena por agente antes de juntar (determinismo — risco #4 da spec)
@@ -211,7 +221,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     return results
       .map(
         ([agent, task, ok, output]) =>
-          `## ${agent} ${ok ? "✓" : "✗"}\ntask: ${task.slice(0, 150)}\n${output}`,
+          `## ${agent} ${ok ? "✓" : "✗"}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `\n${FAILED_NOTE}`}`,
       )
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
       .join("\n\n");

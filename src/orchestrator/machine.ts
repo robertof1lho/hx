@@ -101,6 +101,7 @@ import {
   failureClassOf,
   llmFailureClass,
 } from "../workflows/types.ts";
+import { type AgenticIncomplete, AgenticLedger } from "./agentic-outcome.ts";
 import { formatDiff, repoDiff } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
@@ -149,8 +150,10 @@ export interface AgenticSummary {
   managerIterations: number;
   spend: Record<string, unknown>;
   runDir: string;
-  /** SPEC-0013 Q48/Q51: só em `halted_resources` e `halted_idle` (classe `env`). */
+  /** SPEC-0013 Q08: presente sempre que `outcome ≠ completed` (Q52). */
   failureClass?: FailureClass;
+  /** SPEC-0013 Q52: o que não foi entregue (commit que falhou, delegações sem nova tentativa ok). */
+  incomplete?: AgenticIncomplete;
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
@@ -187,7 +190,11 @@ export class Orchestrator {
   readonly runDir: string;
   readonly log: EventLog;
   readonly spend: Spend;
-  readonly budget: Budget;
+  /**
+   * Tetos do run: `[budget]`; no `--agentic`, `[budget_agentic]` (Q52, A40) — vale para o
+   * gerente e para a fatia de cada filho de `delegate`/`spawn_team`.
+   */
+  budget: Budget;
   readonly yolo: boolean;
   /** SPEC-0013 Q28: avisos gravados no report (`yolo` só com `--unsafe-yolo`). */
   readonly warnings: string[];
@@ -1177,8 +1184,12 @@ export class Orchestrator {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
+    // SPEC-0013 Q52 (A40): o run agêntico inteiro usa `[budget_agentic]`. Antes só o gerente
+    // usava; os filhos tiravam a fatia do `[budget]` normal e paravam no `max_llm_calls` dele.
+    this.budget = this.cfg.budgetAgentic;
+    this.rebuildRegistry();
     const manager = this.withEagerSkills(this.profiles.manager);
-    const runner = this.runnerFor(manager, 0, { budget: this.cfg.budgetAgentic });
+    const runner = this.runnerFor(manager, 0, { budget: this.budget });
     const tools = profileTools(this.registry, manager);
 
     this.log.emit("agentic_run_start", {
@@ -1192,6 +1203,8 @@ export class Orchestrator {
     }
 
     const disarmIdle = this.armIdle(this.cfg.budgetAgentic.maxIdleSeconds);
+    const ledger = new AgenticLedger();
+    const unwatch = this.log.subscribe((rec) => ledger.observe(rec));
     // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
     // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
     // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
@@ -1215,32 +1228,46 @@ export class Orchestrator {
         this.log.emit("resources_oom", { phase: "RUN", ...this.resources.report });
         return this.finishAgentic("halted_resources", result.iterations);
       }
-      return this.finishAgentic(result.ok ? "completed" : result.reason, result.iterations);
+      // Q52: o gerente terminar bem não basta — o commit final e as delegações decidem.
+      if (result.ok) return this.finishAgentic(ledger.verdict(), result.iterations);
+      return this.finishAgentic(
+        { outcome: result.reason, incomplete: ledger.incomplete() },
+        result.iterations,
+      );
     } catch (e) {
       if (this.interruption.signal.aborted) {
         return this.finishAgentic(haltOutcome(this.interruption.signal), 0);
       }
       if (e instanceof LLMError) {
         this.log.emit("llm_error", { message: e.message });
-        return this.finishAgentic("halted_llm_error", 0);
+        return this.finishAgentic(
+          { outcome: "halted_llm_error", failureClass: llmFailureClass(e.status) },
+          0,
+        );
       }
       throw e;
     } finally {
       disarmIdle();
+      unwatch();
     }
   }
 
-  private finishAgentic(outcome: string, managerIterations: number): AgenticSummary {
+  private finishAgentic(
+    end: string | { outcome: string; failureClass?: FailureClass; incomplete?: AgenticIncomplete },
+    managerIterations: number,
+  ): AgenticSummary {
+    const { outcome, failureClass, incomplete } = typeof end === "string" ? { outcome: end } : end;
     const web = this.webAccess.summary();
+    // Q08: classe sempre que `outcome ≠ completed` (antes só resources/idle tinham).
+    const cls = failureClass ?? failureClassOf(outcome);
     const summary: AgenticSummary = {
       runId: this.runId,
       outcome,
       managerIterations,
       spend: this.spend.toJSON(),
       runDir: this.runDir,
-      ...(outcome === "halted_resources" || outcome === "halted_idle"
-        ? { failureClass: "env" as const }
-        : {}),
+      ...(cls ? { failureClass: cls } : {}),
+      ...(incomplete ? { incomplete } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
     };

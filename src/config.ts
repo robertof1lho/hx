@@ -165,6 +165,11 @@ export interface Config {
     maxWorkflowCalls: number;
   };
   budgetAgentic: Budget;
+  /**
+   * SPEC-0013 Q52: `[git] user_name/user_email` — identidade do `commit` do `--agentic` quando o
+   * `git config` do projeto no host não a tem (fallback final: `hx <hx@localhost>`).
+   */
+  git?: { name?: string; email?: string };
   compaction: CompactionConfig;
   /** SPEC-0013 Q48: tetos de memória/CPU e admissão dos comandos pesados. */
   resources: ResourcesConfig;
@@ -228,6 +233,7 @@ interface RawConfig {
     max_workflow_calls?: number;
   };
   budget_agentic?: Record<string, unknown>;
+  git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
   context?: {
     enabled?: boolean;
@@ -516,6 +522,10 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       maxWorkflowCalls: raw.mcp?.max_workflow_calls ?? DEFAULT_MCP.maxWorkflowCalls,
     },
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
+    git: {
+      ...(raw.git?.user_name ? { name: raw.git.user_name } : {}),
+      ...(raw.git?.user_email ? { email: raw.git.user_email } : {}),
+    },
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
     resources: resourcesFromToml(raw.resources ?? {}),
   };

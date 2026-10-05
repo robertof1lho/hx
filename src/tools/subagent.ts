@@ -55,6 +55,10 @@ export function budgetWithDeadline(b: Budget, spend: Spend, deadline?: number): 
   return { ...b, maxWallSeconds: b.maxWallSeconds > 0 ? Math.min(b.maxWallSeconds, cap) : cap };
 }
 
+/** Anexo ao relatório de um filho que falhou: o que isso muda no desfecho do run (Q52). */
+export const FAILED_NOTE =
+  "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pendente.";
+
 export function subagentTools(deps: SubagentDeps): Tool[] {
   const { llm, log, spend, budget, depth, profiles, toolRegistry, skillsTools } = deps;
   const delegable: Record<string, AgentProfile> = {};
@@ -92,7 +96,11 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
       : task;
     const result = await runStructured(child, profile, subset, message, log);
-    return `[report from ${agent} | ok=${result.ok} | iterations=${result.iterations}]\n${result.output}`;
+    // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
+    // tentativa ok do mesmo agente não termina `completed`).
+    log.emit("delegate_done", { parentDepth: depth, agent, ok: result.ok, reason: result.reason });
+    const head = `[report from ${agent} | ok=${result.ok} | iterations=${result.iterations}]\n${result.output}`;
+    return result.ok ? head : `${head}\n\n${FAILED_NOTE}`;
   };
 
   const listing =

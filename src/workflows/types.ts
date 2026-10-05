@@ -130,7 +130,9 @@ export type FailureClass = "provider" | "config" | "env" | "agent" | "budget" | 
 /** SPEC-0013 Q08: desfecho (sem exceção) → classe de falha. `completed` → undefined. */
 export function failureClassOf(outcome: string): FailureClass | undefined {
   if (outcome === "completed") return undefined;
-  if (outcome === "halted_budget" || outcome === "time_limit") return "budget";
+  // `budget_exceeded`: motivo cru do gerente no `--agentic` (Q52, A43).
+  if (outcome === "halted_budget" || outcome === "time_limit" || outcome === "budget_exceeded")
+    return "budget";
   if (outcome === "halted_user") return "user";
   if (outcome === "halted_resources") return "env";
   // SPEC-0013 Q51 (A37): nada se moveu no run — processo, ferramenta ou provedor travado.
