@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) na branch `fix/agentico-honesto`; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) mesclado (`88aa908`); Q53 (escapes do filtro de comandos, onda 12) na branch `fix/shell-escape-aspas`; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -156,6 +156,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A41 | Q52: identidade do git no `commit` dentro do jail | **Resolvida no host e passada no ambiente do comando.** No modo do orquestrador o ai-jail não herda o ambiente (`--inherit-env` vem desligado) nem vê o `~/.gitconfig`; medido: `git commit` no jail sai com "unable to auto-detect email address (got '…@ai-sandbox.(none)')". Ordem: `git -C <raiz> config user.name/user.email` no host (local + global) → `[git] user_name/user_email` do config → `hx <hx@localhost>`. Vai como prefixo `GIT_AUTHOR_*`/`GIT_COMMITTER_*` do `git commit` (não como `--env` do ai-jail): vale igual em jail, local, ssh e container. O `commit` é a única escrita de git do harness no jail (o diff do revisor usa índice temporário com `git add -N`, sem commit; o snapshot roda no host) | `resolveGitIdentity`/`gitIdentityEnv` em `src/tools/agentic.ts`; `test/tools/agentic.test.ts` e `test/operations/jail-git.test.ts` "AG.2" |
 | A42 | Q52: desfecho do `--agentic` quando o commit falhou ou o trabalho delegado falhou | **`halted_commit_failed` e `halted_delegation_failed`, nunca `completed`.** Decide a **última** tentativa de `commit`: falha do git (`commit_failed`) → classe `env`; recusa dos portões (`commit_attempt passed=false`) → `agent`; um commit posterior bem-sucedido limpa. Uma delegação com `ok=false` (`delegate_done`/`child_done`) fica pendente até uma delegação posterior **ao mesmo agente** dar certo; o commit não a cobre (no run real o gerente commitou só a lógica pura depois de duas falhas). Classe `budget` se alguma pendente parou por `budget_exceeded`/`time_limit`, senão `agent`. O que faltou vai em `incomplete` no `report.json` e no `agentic_run_end`; o resultado das ferramentas avisa o gerente, e o perfil `manager` abre a mensagem final com o fato. **Descartado `completed_partial`:** o prefixo `completed` fecha o handoff do ai-memory (A27) e a TUI o pinta de verde. Run sem nenhuma tentativa de commit segue com o desfecho do gerente (risco residual) | `AgenticLedger` em `src/orchestrator/agentic-outcome.ts`; `test/orchestrator/agentic-honesto.test.ts` "AG.3" |
 | A43 | Q52 × Q08: `failureClass` do `--agentic` | **Sempre que `outcome ≠ completed`.** O `finishAgentic` só preenchia a classe em `halted_resources`/`halted_idle`; agora usa `failureClassOf` como as outras saídas (classe explícita do A42 quando há) | `finishAgentic` em `src/orchestrator/machine.ts` |
+| A44 | Q53: como o filtro do `run_command` trata a barra invertida | **Como o bash.** Fora de aspas a barra torna literal o próximo caractere (inclusive `\|`, `;`, `>`, `&` e espaço); entre aspas duplas só `\"`, `\\`, `\$` e `` \` `` escapam e a barra some — antes de qualquer outro caractere ela fica; entre aspas simples nada escapa. Barra no fim do comando (continuação de linha) é recusada. Critério: **o filtro vê o mesmo argv que o bash executa** (o teste compara com o `bash` real). Antes, `\"` fechava as aspas e o `\|` de uma regex virava pipe: 8 `grep` de leitura recusados no run `20261005T201818-f5c59e` | `parseCommand` em `src/tools/shell.ts`; `test/tools/shell-quotes.test.ts` |
 
 ## 5. Rastreabilidade
 
@@ -873,6 +874,23 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q52.5 | SPEC-0013 ganha Q52 com critérios e evidência, A40–A43 na §4.1 e o HANDOFF atualizado | `bun src/cli.ts wiki lint` sem erro |
 | Q52.6 | `bun run check` verde; CI verde | `gh run list --branch fix/agentico-honesto` |
 
+### Onda 12 — filtro de comandos fiel ao bash
+
+#### Q53 · Barras invertidas no `run_command` como no bash
+- **Origem:** run real `20261005T201818-f5c59e` no observatório (F3d-3): 8 `grep` de leitura recusados com `unclosed double quote` ou `'kind' is not in the allowlist`.
+- **Problema:** `parseCommand` fechava as aspas duplas no primeiro `"`, mesmo escapado (`\"`), e não tratava `\` fora de aspas; o resto da regex saía das aspas e o `|` virava pipe. Cada recusa custa uma iteração ao agente.
+- **Proposta (entregue):** regras de escape do bash dentro e fora de aspas (A44); `$(` e `` ` `` sem escape continuam recusados; barra final recusada.
+- **Arquivos:** `src/tools/shell.ts`, `test/tools/shell-quotes.test.ts`
+- **Esforço** P · **Risco** construções que o filtro não modela (§12.2) · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q53.1 | Os 5 comandos reais recusados viram uma parte só, com o mesmo argv que o bash produz | `test/tools/shell-quotes.test.ts` "Q53.1" (compara com `bash`) |
+| Q53.2 | `\|`, `\;` e `\ ` fora de aspas são literais como no bash | "Q53.2" |
+| Q53.3 | Entre aspas duplas só `\"`, `\\`, `\$` e `` \` `` escapam | "Q53.3" |
+| Q53.4 | Operador real continua dividindo; `$(`/`` ` `` sem escape recusados, escapados são texto; aspas abertas e barra final são erro | "Q53.4" |
+| Q53.5 | `bun run check` verde; CI verde | `gh run list --branch fix/shell-escape-aspas` |
+
 ## 7. Ondas e trilhas
 
 Regras: cada trilha é uma tarefa de subagente em worktree próprio (ADR-0014), no
@@ -1238,3 +1256,4 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q52 | **Run agêntico sem commit:** um gerente que termina sem nenhuma tentativa de `commit` mantém o desfecho dele (`completed` se terminou bem); o desfecho só lê o que aconteceu, não o que faltou tentar |
 | Q52 | **Cobertura por nome de agente:** uma delegação que falhou é dada como coberta por qualquer delegação posterior bem-sucedida ao mesmo agente, mesmo de outra parte da tarefa; o `report.json` não sabe se o escopo era o mesmo |
 | Q52 | A sessão interativa (`openSession`) continua com os filhos no `[budget]` normal; só o `hx run --agentic` troca para `[budget_agentic]` |
+| Q53 | O filtro não modela `$'…'` nem expansão de chaves `{a,b}`: o texto passa como argumento e o bash o expande; a allowlist continua checando o programa de cada parte, então isso não abre um programa novo, mas o argv real pode diferir do que o filtro viu |
