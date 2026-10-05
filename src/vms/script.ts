@@ -16,7 +16,28 @@ export function dirExpr(dir: string): string {
   return shq(dir);
 }
 
-export function buildScript(projects: VmProjectConfig[]): string {
+// Pedido do trecho do journal de um proxy (ex.: `cliproxy`) desde a última coleta.
+export interface ProxyLogRequest {
+  unit: string;
+  scope: "user" | "system";
+  // Instante (ms) a partir do qual ler.
+  sinceMs: number;
+}
+
+// Seção `### proxy-journal <unit>`: journal em short-iso desde `sinceMs` (UTC). Unidade inválida = vazio.
+export function proxyJournalSection(req: ProxyLogRequest): string {
+  if (!NAME_RE.test(req.unit)) return "";
+  const since = `${new Date(req.sinceMs).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+  const user = req.scope === "user" ? "--user " : "";
+  return `echo ${shq(`### proxy-journal ${req.unit}`)}; journalctl ${user}-u ${shq(req.unit)} -o short-iso --since ${shq(since)} --no-pager 2>/dev/null\n`;
+}
+
+// Script enxuto só com o journal do proxy (coleta do proxy de VM pelo ssh injetável).
+export function buildProxyScript(req: ProxyLogRequest): string {
+  return `export LC_ALL=C\n${proxyJournalSection(req)}true\n`;
+}
+
+export function buildScript(projects: VmProjectConfig[], proxyLogs: ProxyLogRequest[] = []): string {
   const valid = projects.filter((p) => NAME_RE.test(p.name) && NAME_RE.test(p.service));
   const units = [...new Set(valid.map((p) => p.service))];
   const L: string[] = [];
@@ -44,6 +65,10 @@ export function buildScript(projects: VmProjectConfig[]): string {
   L.push(`if [ -n "$D" ]; then "$D" stats --no-stream --format '{{json .}}' 2>/dev/null; fi`);
   for (const p of valid) {
     L.push(`echo ${shq(`### journal ${p.service}`)}; journalctl -u ${shq(p.service)} -n 50 -o short-iso --no-pager 2>/dev/null`);
+  }
+  for (const req of proxyLogs) {
+    const section = proxyJournalSection(req);
+    if (section !== "") L.push(section.trimEnd());
   }
   for (const p of valid) {
     if (p.dir !== undefined && p.dir.trim() !== "") {

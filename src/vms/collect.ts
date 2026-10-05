@@ -72,6 +72,24 @@ export function classify(snapshot: VmSnapshot): { estado: VmEstado; motivo: stri
     : { estado: "degradada", motivo: reasons.join("; ").slice(0, 300) };
 }
 
+// Nome de unidade systemd (`user@1000.service`): identificador, não texto livre; nunca é redigido.
+const UNIT_RE = /^[A-Za-z0-9@:._\\-]+\.(service|socket|timer|mount|scope|slice|target|path|swap|device)$/;
+
+// A redação vale para logs, rótulos e demais textos livres; nomes de unidade ficam como vieram.
+export function redactSnapshot(raw: VmSnapshot): VmSnapshot {
+  const out = redactDeep(raw);
+  out.runningUnits = raw.runningUnits.map((u, i) => (UNIT_RE.test(u) ? u : (out.runningUnits[i] ?? "")));
+  const keepName = <T extends { name: string }>(orig: T | undefined, red: T): T =>
+    orig !== undefined && UNIT_RE.test(orig.name) ? { ...red, name: orig.name } : red;
+  out.services = out.services.map((s, i) => keepName(raw.services[i], s));
+  out.projects = out.projects.map((p, i) => {
+    const unit = p.unit;
+    const orig = raw.projects[i]?.unit;
+    return unit === null || orig === null || orig === undefined ? p : { ...p, unit: keepName(orig, unit) };
+  });
+  return out;
+}
+
 export function interpret(vm: VmConfig, res: SshResult, t: number): VmResult {
   const base = { name: vm.name, t, coletadoEm: new Date(t).toISOString(), snapshot: null };
   if (res.timedOut === true) return { ...base, estado: "inacessível", motivo: "timeout na conexão ssh" };
@@ -86,7 +104,7 @@ export function interpret(vm: VmConfig, res: SshResult, t: number): VmResult {
       motivo: `ssh saiu com código ${res.code}${why !== "" ? `: ${why}` : ""}`.slice(0, 250),
     };
   }
-  const snapshot = redactDeep(parseProbe(res.stdout, vm.projects));
+  const snapshot = redactSnapshot(parseProbe(res.stdout, vm.projects));
   const { estado, motivo } = classify(snapshot);
   return { ...base, estado, motivo, snapshot };
 }

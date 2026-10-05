@@ -1,6 +1,7 @@
 // Configuração do observatório (observatorio.toml). Só leitura.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { ProxyConfig } from "./proxy/types.ts";
 import type { VmConfig, VmProjectConfig } from "./vms/types.ts";
 
 export interface ProjectConfig {
@@ -13,6 +14,8 @@ export interface Config {
   projects: ProjectConfig[];
   // VMs observadas por ssh; ausente = nenhuma.
   vms?: VmConfig[];
+  // CLIProxy observados; ausente = nenhum.
+  proxies?: ProxyConfig[];
   // Presente só quando o arquivo existe mas não pôde ser lido.
   warnings?: string[];
 }
@@ -48,15 +51,56 @@ export function loadConfig(path: string): Config {
   }
   const warnings: string[] = [];
   const vms = parseVms(table.vms, warnings);
+  const proxies = parseProxies(table.proxies, warnings);
   const config: Config = { port, projects };
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
   if (vms.length > 0) config.vms = vms;
+  if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
   return config;
 }
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
+// `[[proxies]]`: `journal = "user:cliproxy"` ou `"system:cliproxy"` (sem prefixo = system).
+// Entradas malformadas viram aviso e são ignoradas. O valor da chave nunca passa pelo arquivo:
+// só o nome da variável (`key_env`).
+function parseProxies(raw: unknown, warnings: string[]): ProxyConfig[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("[[proxies]] malformado: esperava uma lista de tabelas");
+    return [];
+  }
+  const out: ProxyConfig[] = [];
+  raw.forEach((item: unknown, i: number) => {
+    const entry = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+    const name = str(entry.name);
+    const url = str(entry.url);
+    const vm = str(entry.vm);
+    const journalRaw = str(entry.journal);
+    if (name === undefined || (url === undefined && vm === undefined) || journalRaw === undefined) {
+      warnings.push(`proxies[${i}] ignorado: faltam name, journal e url ou vm`);
+      return;
+    }
+    const m = /^(?:(user|system):)?([A-Za-z0-9@._-]+)$/.exec(journalRaw);
+    if (m === null || m[2] === undefined) {
+      warnings.push(`proxies[${name}].journal inválido: use "user:<unidade>" ou "system:<unidade>"`);
+      return;
+    }
+    const proxy: ProxyConfig = {
+      name,
+      journal: { scope: m[1] === "user" ? "user" : "system", unit: m[2] },
+      usageQueue: entry.usage_queue === true,
+    };
+    if (url !== undefined) proxy.url = url;
+    if (vm !== undefined) proxy.vm = vm;
+    const keyEnv = str(entry.key_env);
+    if (keyEnv !== undefined) proxy.keyEnv = keyEnv;
+    out.push(proxy);
+  });
+  return out;
 }
 
 // `[[vms]]` com `[[vms.projects]]`. Entradas malformadas viram aviso e são ignoradas.
