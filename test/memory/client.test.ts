@@ -211,3 +211,46 @@ test("L16.4 um initialize que falha não fica em cache: a próxima chamada tenta
   await expect(client.search({ project: "hx", query: "x" })).rejects.toThrow("502");
   await expect(client.search({ project: "hx", query: "x" })).resolves.toEqual([]);
 });
+
+// SPEC-0013 Q49: formato verificado em 2026-10-05 contra o ai-memory 2.4.0 local (tools/list e
+// memory_handoff_list somente leitura): a linha traz `from_session_id` e `state`.
+test("Q49 handoffList, writePage e forgetSweep usam as ferramentas MCP reais", async () => {
+  const server = fakeServer({
+    memory_handoff_list: () =>
+      toolResult({
+        handoffs: [{ id: "h1", from_session_id: "s-1", state: "open", summary: "x" }],
+      }),
+    memory_write_page: (args) => toolResult({ path: args.path }),
+    memory_forget_sweep: (args) => toolResult({ dry_run: args.dry_run, evicted: [] }),
+  });
+  const client = new MemoryHttpClient("http://memory.local", "", server.fetcher);
+  await expect(client.handoffList({ project: "hx" })).resolves.toEqual([
+    { id: "h1", fromSessionId: "s-1", state: "open" },
+  ]);
+  await client.writePage({
+    project: "hx",
+    path: "hx-sessions/r1.md",
+    body: "# hx run r1",
+    tags: ["hx-session"],
+    pinned: true,
+  });
+  await expect(client.forgetSweep({ project: "hx", dryRun: true })).resolves.toEqual({
+    dry_run: true,
+    evicted: [],
+  });
+  const calls = toolCalls(server.seen).map((c) => c.rpc.params);
+  expect(calls).toEqual([
+    { name: "memory_handoff_list", arguments: { project: "hx", limit: 200 } },
+    {
+      name: "memory_write_page",
+      arguments: {
+        project: "hx",
+        path: "hx-sessions/r1.md",
+        body: "# hx run r1",
+        tags: ["hx-session"],
+        pinned: true,
+      },
+    },
+    { name: "memory_forget_sweep", arguments: { project: "hx", dry_run: true } },
+  ]);
+});

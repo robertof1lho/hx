@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { loadConfig } from "../src/config.ts";
+import { loadConfig, memoryActive } from "../src/config.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
 test("[context] exploration_nudge_after / exploration_stop_after: default 12/20 e lidos do TOML", async () => {
@@ -151,6 +151,7 @@ test("[memory] ausente → default opt-in e projeto derivado do root", async () 
     tokenEnv: "AI_MEMORY_TOKEN",
     captureToolIo: false,
     excludeKinds: [],
+    profile: "default",
   });
 });
 
@@ -168,7 +169,29 @@ test("[memory] lê overrides e nunca recebe token do TOML", async () => {
     tokenEnv: "MEM_TOKEN",
     captureToolIo: true,
     excludeKinds: ["tool_call"],
+    profile: "default",
   });
+});
+
+test("Q49.3 [memory].profile lean é lido; valor desconhecido é recusado", async () => {
+  const lean = await loadConfig(
+    withToml('[models]\nmain = "m"\n[memory]\nenabled = true\nprofile = "lean"\n'),
+  );
+  expect(lean.memory.profile).toBe("lean");
+  await expect(
+    loadConfig(withToml('[models]\nmain = "m"\n[memory]\nprofile = "magro"\n')),
+  ).rejects.toThrow(/\[memory\].profile/);
+});
+
+test("Q49.5 memoryActive exige [memory].enabled e [memory].project explícito", async () => {
+  const semProjeto = await loadConfig(withToml('[models]\nmain = "m"\n[memory]\nenabled = true\n'));
+  expect(memoryActive(semProjeto.memory)).toBe(false);
+  const comProjeto = await loadConfig(
+    withToml('[models]\nmain = "m"\n[memory]\nenabled = true\nproject = "hx"\n'),
+  );
+  expect(memoryActive(comProjeto.memory)).toBe(true);
+  const desligada = await loadConfig(withToml('[models]\nmain = "m"\n[memory]\nproject = "hx"\n'));
+  expect(memoryActive(desligada.memory)).toBe(false);
 });
 
 test("Q43.5 projectExplicit: string vazia em [memory].project conta como não explícito", async () => {

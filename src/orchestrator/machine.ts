@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config.ts";
+import { type Config, INSTRUCTIONS_MAX_BYTES, memoryActive } from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -30,7 +30,7 @@ import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/re
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
-import { MemoryExporter } from "../memory/exporter.ts";
+import { MemoryExporter, SESSION_RECORDS_FILE } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
 import { buildOperations } from "../operations/factory.ts";
@@ -200,6 +200,8 @@ export class Orchestrator {
   workflows: WorkflowRegistry;
   private skillsToolsList: Tool[] = [];
   exporter?: { waitForPending(): Promise<void> };
+  /** SPEC-0013 Q49: fechamento da sessão do ai-memory em curso ao fim da run. */
+  memoryExporter?: { waitForPending(): Promise<void> };
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
@@ -287,20 +289,29 @@ export class Orchestrator {
       subscribers.push(langfuseExporter.subscriber);
     }
     let memoryExporter: MemoryExporter | undefined;
-    if (cfg.memory.enabled) {
+    if (memoryActive(cfg.memory)) {
       const client = new MemoryHttpClient(
         cfg.memory.url,
         process.env[cfg.memory.tokenEnv] ?? "",
         fetch,
         { projectExplicit: cfg.memory.projectExplicit },
       );
-      memoryExporter = new MemoryExporter(client, cfg.memory);
+      // SPEC-0013 Q49: o fim da run fecha a sessão e deixa o registro em memory-sessions.jsonl.
+      memoryExporter = new MemoryExporter(client, {
+        ...cfg.memory,
+        recordsPath: join(cfg.runsDir, SESSION_RECORDS_FILE),
+      });
       subscribers.push(memoryExporter.subscriber);
     }
     const hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled);
     const orchestrator = new Orchestrator(cfg, { ...opts, subscribers, hooks });
     // SPEC-0013 Q43: falha de exportação vira `memory_export_failed` no events.jsonl da run.
     memoryExporter?.onFailure((kind, fields) => orchestrator.log.emit(kind, fields));
+    orchestrator.memoryExporter = memoryExporter;
+    // Q49.5: ligada sem projeto explícito, a memória não roda — e o events.jsonl diz por quê.
+    if (cfg.memory.enabled && !cfg.memory.projectExplicit) {
+      orchestrator.log.emit("memory_skipped", { reason: "project_implicit" });
+    }
     if (langfuseExporter) {
       orchestrator.exporter = langfuseExporter;
     }
@@ -388,7 +399,7 @@ export class Orchestrator {
     for (const t of searchTools(sandbox)) reg.add(t);
     for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
     for (const t of noteTools(this.runDir)) reg.add(t);
-    if (this.cfg.memory.enabled) {
+    if (memoryActive(this.cfg.memory)) {
       const client = new MemoryHttpClient(
         this.cfg.memory.url,
         process.env[this.cfg.memory.tokenEnv] ?? "",
