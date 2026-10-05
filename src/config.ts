@@ -16,6 +16,10 @@ export interface SessionsConfig {
   include_claude?: boolean;
 }
 
+export interface HxConfig {
+  root: string;
+}
+
 export interface Config {
   port: number;
   projects: ProjectConfig[];
@@ -25,6 +29,8 @@ export interface Config {
   proxies?: ProxyConfig[];
   // `[sessions]`; só presente quando a tabela existe no arquivo.
   sessions?: SessionsConfig;
+  // `[hx] root`: raiz do repositório hx (baselines em `<root>/docs/evals/`); só presente quando válido.
+  hx?: HxConfig;
   // Presente só quando o arquivo existe mas não pôde ser lido.
   warnings?: string[];
 }
@@ -62,7 +68,9 @@ export function loadConfig(path: string): Config {
   const vms = parseVms(table.vms, warnings);
   const proxies = parseProxies(table.proxies, warnings);
   const sessions = parseSessions(table.sessions, warnings);
+  const hx = parseHx(table.hx, dirname(path), warnings);
   const config: Config = { port, projects };
+  if (hx !== undefined) config.hx = hx;
   // `sessions` só aparece quando a tabela existe; ausente = padrões (`resolveSessions`).
   if (table.sessions !== undefined) config.sessions = sessions;
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
@@ -114,6 +122,36 @@ export function resolveSessions(config: Config): {
     activeWindowS: s.active_window_s ?? DEFAULT_ACTIVE_WINDOW_S,
     includeClaude: s.include_claude ?? true,
   };
+}
+
+// `~` e `~/x` viram o diretório do usuário (os.homedir()).
+function expandHome(p: string): string {
+  if (p === "~") return homedir();
+  if (p.startsWith("~/")) return join(homedir(), p.slice(2));
+  return p;
+}
+
+// `[hx] root`: relativo à pasta do toml; `~` expandido. Malformado vira aviso e o padrão vale.
+function parseHx(raw: unknown, baseDir: string, warnings: string[]): HxConfig | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[hx] malformado: esperava uma tabela; padrão aplicado");
+    return undefined;
+  }
+  const root = (raw as Record<string, unknown>).root;
+  if (root === undefined) return undefined;
+  const r = str(root);
+  if (r === undefined) {
+    warnings.push("hx.root malformado: padrão aplicado");
+    return undefined;
+  }
+  return { root: resolve(baseDir, expandHome(r)) };
+}
+
+/** Raiz efetiva do hx; o padrão `~/Documents/hrnx/hx` sai de `os.homedir()` em tempo de execução. */
+export function resolveHx(config: Config): { root: string; evalsDir: string } {
+  const root = config.hx?.root ?? join(homedir(), "Documents", "hrnx", "hx");
+  return { root, evalsDir: join(root, "docs", "evals") };
 }
 
 function str(v: unknown): string | undefined {

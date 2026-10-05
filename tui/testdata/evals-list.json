@@ -1,0 +1,244 @@
+[
+  {
+    "id": "9cceeb2800c8",
+    "hx": "df34c2d",
+    "suite": "smoke",
+    "repeat": 3,
+    "ts": "2026-10-03T22:26:54.800Z",
+    "summary": {
+      "attempts": 24,
+      "excluded": {
+        "provider": 0,
+        "config": 0,
+        "total": 0
+      },
+      "valid": 24,
+      "invalid": false,
+      "pass1": 0.875,
+      "expectedSolved": 7,
+      "passK": 7,
+      "passes": 21,
+      "cleanPasses": 19,
+      "usdTotal": 11.473377,
+      "usdPerResolved": 0.546351,
+      "costMetric": "usd",
+      "tokensTotal": 9742351,
+      "tokensMean": 405931.2916666667,
+      "tokensPerResolved": 463921,
+      "tokensUncached": 911146,
+      "cacheHitRate": 0.9023216702011766,
+      "iterationsMean": 22.541666666666668,
+      "wallMean": 231.2433333333333,
+      "failureClasses": {
+        "agent": 2
+      },
+      "editFileError": {
+        "calls": 124,
+        "count": 1,
+        "rate": 0.008064516129032258
+      },
+      "runCommandBlocked": {
+        "calls": 173,
+        "count": 42,
+        "rate": 0.24277456647398843
+      },
+      "cases": [
+        {
+          "case": "01-visao-geral",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 3,
+          "usdMean": 0.35634499999999997,
+          "tokensMean": 381618.6666666667,
+          "wallMean": 140.51333333333335
+        },
+        {
+          "case": "02-programa",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 3,
+          "usdMean": 0.22243033333333337,
+          "tokensMean": 228415,
+          "wallMean": 89.61666666666667
+        },
+        {
+          "case": "03-sessoes",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 2,
+          "usdMean": 0.5674783333333333,
+          "tokensMean": 541413.3333333334,
+          "wallMean": 255.75333333333333
+        },
+        {
+          "case": "04-revisoes",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 3,
+          "usdMean": 0.7109556666666667,
+          "tokensMean": 572219.6666666666,
+          "wallMean": 374.14000000000004
+        },
+        {
+          "case": "05-simulados",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 2,
+          "usdMean": 0.6544113333333333,
+          "tokensMean": 766891.3333333334,
+          "wallMean": 268.75333333333333
+        },
+        {
+          "case": "06-plano-diario",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 3,
+          "usdMean": 0.5758740000000001,
+          "tokensMean": 261381.66666666666,
+          "wallMean": 355.39000000000004
+        },
+        {
+          "case": "07-fila-desempate",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "cleanPasses": 3,
+          "usdMean": 0.23061166666666666,
+          "tokensMean": 160825.33333333334,
+          "wallMean": 108.56333333333333
+        },
+        {
+          "case": "08-fila-resumo",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 0,
+          "pass1": 0,
+          "passK": false,
+          "cleanPasses": 0,
+          "usdMean": 0.5063526666666667,
+          "tokensMean": 334685.3333333333,
+          "wallMean": 257.21666666666664
+        }
+      ]
+    }
+  },
+  {
+    "id": "afc389262470",
+    "hx": "f05ae73",
+    "suite": "smoke",
+    "repeat": 3,
+    "ts": "2026-10-03T15:52:19.926Z",
+    "summary": {
+      "attempts": 15,
+      "excluded": {
+        "provider": 0,
+        "config": 0,
+        "total": 0
+      },
+      "valid": 15,
+      "invalid": false,
+      "pass1": 1,
+      "expectedSolved": 5,
+      "passK": 5,
+      "usdTotal": 0,
+      "usdPerResolved": 0,
+      "tokensUncached": 488036,
+      "cacheHitRate": 0.9357267556100609,
+      "iterationsMean": 27.8,
+      "wallMean": 173.94266666666664,
+      "failureClasses": {
+        "agent": 8
+      },
+      "editFileError": {
+        "calls": 92,
+        "count": 0,
+        "rate": 0
+      },
+      "runCommandBlocked": {
+        "calls": 127,
+        "count": 20,
+        "rate": 0.15748031496062992
+      },
+      "cases": [
+        {
+          "case": "01-visao-geral",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "usdMean": 0
+        },
+        {
+          "case": "02-programa",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "usdMean": 0
+        },
+        {
+          "case": "03-sessoes",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "usdMean": 0
+        },
+        {
+          "case": "04-revisoes",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "usdMean": 0
+        },
+        {
+          "case": "05-simulados",
+          "attempts": 3,
+          "excluded": 0,
+          "valid": 3,
+          "passes": 3,
+          "pass1": 1,
+          "passK": true,
+          "usdMean": 0
+        }
+      ]
+    }
+  }
+]

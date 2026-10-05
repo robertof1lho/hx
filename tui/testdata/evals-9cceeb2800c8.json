@@ -1,0 +1,493 @@
+{
+  "id": "9cceeb2800c8",
+  "hx": "df34c2d",
+  "suite": "smoke",
+  "repeat": 3,
+  "ts": "2026-10-03T22:26:54.800Z",
+  "summary": {
+    "attempts": 24,
+    "excluded": {
+      "provider": 0,
+      "config": 0,
+      "total": 0
+    },
+    "valid": 24,
+    "invalid": false,
+    "pass1": 0.875,
+    "expectedSolved": 7,
+    "passK": 7,
+    "passes": 21,
+    "cleanPasses": 19,
+    "usdTotal": 11.473377,
+    "usdPerResolved": 0.546351,
+    "costMetric": "usd",
+    "tokensTotal": 9742351,
+    "tokensMean": 405931.2916666667,
+    "tokensPerResolved": 463921,
+    "tokensUncached": 911146,
+    "cacheHitRate": 0.9023216702011766,
+    "iterationsMean": 22.541666666666668,
+    "wallMean": 231.2433333333333,
+    "failureClasses": {
+      "agent": 2
+    },
+    "editFileError": {
+      "calls": 124,
+      "count": 1,
+      "rate": 0.008064516129032258
+    },
+    "runCommandBlocked": {
+      "calls": 173,
+      "count": 42,
+      "rate": 0.24277456647398843
+    },
+    "cases": [
+      {
+        "case": "01-visao-geral",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.35634499999999997,
+        "tokensMean": 381618.6666666667,
+        "wallMean": 140.51333333333335
+      },
+      {
+        "case": "02-programa",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.22243033333333337,
+        "tokensMean": 228415,
+        "wallMean": 89.61666666666667
+      },
+      {
+        "case": "03-sessoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 2,
+        "usdMean": 0.5674783333333333,
+        "tokensMean": 541413.3333333334,
+        "wallMean": 255.75333333333333
+      },
+      {
+        "case": "04-revisoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.7109556666666667,
+        "tokensMean": 572219.6666666666,
+        "wallMean": 374.14000000000004
+      },
+      {
+        "case": "05-simulados",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 2,
+        "usdMean": 0.6544113333333333,
+        "tokensMean": 766891.3333333334,
+        "wallMean": 268.75333333333333
+      },
+      {
+        "case": "06-plano-diario",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.5758740000000001,
+        "tokensMean": 261381.66666666666,
+        "wallMean": 355.39000000000004
+      },
+      {
+        "case": "07-fila-desempate",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "usdMean": 0.23061166666666666,
+        "tokensMean": 160825.33333333334,
+        "wallMean": 108.56333333333333
+      },
+      {
+        "case": "08-fila-resumo",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 0,
+        "pass1": 0,
+        "passK": false,
+        "cleanPasses": 0,
+        "usdMean": 0.5063526666666667,
+        "tokensMean": 334685.3333333333,
+        "wallMean": 257.21666666666664
+      }
+    ]
+  },
+  "casos": [
+    {
+      "case": "01-visao-geral",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.35634499999999997,
+      "iteracoesMedia": 21.333333333333332,
+      "falhas": {},
+      "ferramentasComErro": 1,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.485092,
+          "iterations": 29,
+          "tokens": 481286
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.257655,
+          "iterations": 14,
+          "tokens": 270351
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.326288,
+          "iterations": 21,
+          "tokens": 393219
+        }
+      ]
+    },
+    {
+      "case": "02-programa",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.22243033333333337,
+      "iteracoesMedia": 14.666666666666666,
+      "falhas": {},
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.260734,
+          "iterations": 14,
+          "tokens": 212236
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.200797,
+          "iterations": 17,
+          "tokens": 268799
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.20576,
+          "iterations": 13,
+          "tokens": 204210
+        }
+      ]
+    },
+    {
+      "case": "03-sessoes",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.5674783333333333,
+      "iteracoesMedia": 24.333333333333332,
+      "falhas": {
+        "agent": 1
+      },
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0.688212,
+          "iterations": 29,
+          "tokens": 547890
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.537412,
+          "iterations": 23,
+          "tokens": 538106
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.476811,
+          "iterations": 21,
+          "tokens": 538244
+        }
+      ]
+    },
+    {
+      "case": "04-revisoes",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.7109556666666667,
+      "iteracoesMedia": 29.333333333333332,
+      "falhas": {},
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.614601,
+          "iterations": 25,
+          "tokens": 469117
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.455704,
+          "iterations": 21,
+          "tokens": 389961
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 1.062562,
+          "iterations": 42,
+          "tokens": 857581
+        }
+      ]
+    },
+    {
+      "case": "05-simulados",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.6544113333333333,
+      "iteracoesMedia": 33,
+      "falhas": {
+        "agent": 1
+      },
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0.658474,
+          "iterations": 40,
+          "tokens": 985310
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.573365,
+          "iterations": 22,
+          "tokens": 428738
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.731395,
+          "iterations": 37,
+          "tokens": 886626
+        }
+      ]
+    },
+    {
+      "case": "06-plano-diario",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.5758740000000001,
+      "iteracoesMedia": 19.666666666666668,
+      "falhas": {},
+      "ferramentasComErro": 2,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.401748,
+          "iterations": 13,
+          "tokens": 179709
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.91346,
+          "iterations": 33,
+          "tokens": 434204
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.412414,
+          "iterations": 13,
+          "tokens": 170232
+        }
+      ]
+    },
+    {
+      "case": "07-fila-desempate",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0.23061166666666666,
+      "iteracoesMedia": 14.333333333333334,
+      "falhas": {},
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.222425,
+          "iterations": 11,
+          "tokens": 112193
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.19351,
+          "iterations": 12,
+          "tokens": 125882
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0.2759,
+          "iterations": 20,
+          "tokens": 244401
+        }
+      ]
+    },
+    {
+      "case": "08-fila-resumo",
+      "tentativas": 3,
+      "passes": 0,
+      "pass1": 0,
+      "custoMedio": 0.5063526666666667,
+      "iteracoesMedia": 23.666666666666668,
+      "falhas": {},
+      "ferramentasComErro": 1,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": false,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 1,
+          "usd": 0.472593,
+          "iterations": 20,
+          "tokens": 280332
+        },
+        {
+          "attempt": 2,
+          "pass": false,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 1,
+          "usd": 0.652539,
+          "iterations": 31,
+          "tokens": 445045
+        },
+        {
+          "attempt": 3,
+          "pass": false,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 1,
+          "usd": 0.393926,
+          "iterations": 20,
+          "tokens": 278679
+        }
+      ]
+    }
+  ]
+}

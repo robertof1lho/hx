@@ -401,6 +401,8 @@ func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 		p.scroll[p.focus] = m.clampScroll(p.focus, p.scroll[p.focus]+1)
 	case "r":
 		return m.openRuns()
+	case "e":
+		return m.openEvals()
 	}
 	return m, nil
 }
