@@ -94,7 +94,10 @@ test("a",()=>{mkdtempSync(join(topo,"x-"));console.log("BASE="+process.env.HX_TE
       },
     );
     const out = (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
-    expect(await p.exited).toBe(0);
+    const code = await p.exited;
+    // Só o código de saída esconde a causa: este teste quebrou só no macOS (Build Portable, 8
+    // merges seguidos) sem dizer por quê. Falhar com a saída do `bun test` filho.
+    if (code !== 0) throw new Error(`bun test filho saiu com ${code}:\n${out}`);
     expect(out).toMatch(/\b3 pass/);
     const base = /BASE=(\S+)/.exec(out)?.[1] ?? "";
     expect(base.startsWith(real)).toBe(true);

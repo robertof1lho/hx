@@ -14,7 +14,13 @@ interface Workflow {
   permissions?: Record<string, string>;
   jobs: Record<
     string,
-    { name?: string; "runs-on": string; "timeout-minutes"?: number; steps: Step[] }
+    {
+      name?: string;
+      "runs-on": string;
+      "timeout-minutes"?: number;
+      strategy?: { "fail-fast"?: boolean; matrix?: { os?: string[] } };
+      steps: Step[];
+    }
   >;
 }
 
@@ -28,7 +34,7 @@ describe("ci.yml", () => {
 
   it("tem um job `check` com timeout e permissão mínima", () => {
     const job = ci.jobs.check;
-    expect(job?.name).toBe("check");
+    expect(job?.name).toStartWith("check");
     expect(job?.["timeout-minutes"]).toBeGreaterThan(0);
     expect(ci.permissions).toEqual({ contents: "read" });
   });
@@ -45,8 +51,21 @@ describe("ci.yml", () => {
     }
   });
 
-  it("fixa a versão do runner: `ubuntu-latest` mudaria o ambiente sem nenhum commit", () => {
-    expect(ci.jobs.check?.["runs-on"]).toMatch(/^ubuntu-\d{2}\.\d{2}$/);
+  it("roda em matriz: Ubuntu fixo e macOS, que é onde os binários de release são gerados", () => {
+    const job = ci.jobs.check;
+    expect(job?.["runs-on"]).toBe("${{ matrix.os }}");
+    const os = job?.strategy?.matrix?.os ?? [];
+    // `ubuntu-latest` mudaria o ambiente sem nenhum commit
+    expect(os.filter((o) => o.startsWith("ubuntu"))).toEqual([
+      expect.stringMatching(/^ubuntu-\d{2}\.\d{2}$/),
+    ]);
+    // a mesma plataforma do build-portable: um teste só-macOS (preload.test.ts) passou 8 merges em branco
+    expect(os).toContain("macos-latest");
+    expect(read("scripts/ci-build-matrix.mjs")).toContain('os: "macos-latest"');
+  });
+
+  it("uma perna vermelha não esconde o resultado da outra (fail-fast desligado)", () => {
+    expect(ci.jobs.check?.strategy?.["fail-fast"]).toBe(false);
   });
 
   it("usa a versão do Bun de .bun-version, nunca `latest`", () => {
