@@ -1,50 +1,106 @@
 ---
 name: wiki
-description: Como ler, escrever e manter a wiki de conhecimento do projeto em docs/ (ADRs, SPECs, pesquisas, conceitos, fontes brutas). Use ao documentar, especificar, ingerir uma fonte ou antes de criar qualquer página.
+description: Wiki procedure for the project knowledge base in docs/ (ADRs, specs, research, concepts, raw sources). Use before creating any page under docs/; when ingesting an external source; when compiling a concept from sources; when drafting a spec or ADR; when code you changed is cited by a wiki page.
 ---
-# Wiki do projeto
+# Wiki procedure
 
-A documentação em `docs/` é uma wiki mantida por agentes: conhecimento **compilado uma vez**
-e atualizado, não redescoberto a cada sessão. O esquema completo está em `docs/WIKI.md`;
-esta skill é o procedimento. Você nunca edita `docs/index.md` nem `docs/log.md` à mão.
+`docs/` is a wiki maintained by agents (ADR-0019): knowledge compiled once into linked
+Markdown pages and kept current. `docs/WIKI.md` is the schema (page types, headers, statuses,
+consistency rules); this skill is the procedure. **Pages are written in Brazilian Portuguese**;
+these instructions are English, the pages you produce are pt-BR.
 
-## Antes de qualquer coisa
-1. `hx wiki orient` — páginas, propostas em aberto, saúde do lint, log recente.
-2. Leia `docs/index.md`. Abra só o que a tarefa pede.
-3. **Procure antes de criar.** Página duplicada é o erro mais comum.
+## Your mode decides your commands
 
-## Especificar (fluxo de spec)
-1. `hx wiki new spec "<título>"` — numera, preenche o template e registra no log.
-2. Preencha **Problema** (com evidência arquivo:linha), **Decisões** (IDs D1…) e
-   **Critérios** na tabela `| # | Critério | Como se verifica |`. Critério sem "Como se
-   verifica" não é critério.
-3. Decisão cara de reverter vira ADR (`hx wiki new adr`) e a spec a cita.
-4. Status `proposta` até existir código. Ao implementar: `implementada` (ou `parcial`, se faltou
-   critério), com a evidência no próprio texto do status.
+Check your tools before step 1; the task also states which case you are in.
 
-Autônomo: `hx run --workflow spec "<pedido>"` desenvolve a spec (curador); `hx run --spec SPEC-NNNN
-"<tarefa>"` implementa e **exige** fechar a spec. Nas duas, o harness regenera o índice e escreve
-o log: não rode `hx wiki index` nem `hx wiki log` dentro de uma run.
+| Mode | How you know | Create a page | Ingest a source | Index, log, lint |
+|---|---|---|---|---|
+| CLI | you have `run_command` and `hx` is allowed | `hx wiki new <adr\|spec\|research\|concept> "<título>"` | `hx wiki ingest <file> --url <origin>` | you run `hx wiki index` and `hx wiki lint` at the end (outside an `hx run` only) |
+| Worker `wiki-curator` (jail) | no `run_command`; writes reach only `docs/**` | `write_file` at the exact path the task gives (number already reserved) | the `wiki_ingest` tool (`path` of a project text file; `url` is only a label) | the harness regenerates the index, writes the log and runs the lint after you |
+| Inside any `hx run` | `<run_context>` names a workflow | as your mode above | as your mode above | the harness owns index and log; the `wiki-regressao` gate fails only what **this run** made worse |
 
-## Ingerir uma fonte
-1. Obtenha o texto (fetch, paste) num arquivo temporário.
-2. `hx wiki ingest <arquivo> --url <origem>` — grava em `docs/raw/` com sha256. **Nunca edite
-   `docs/raw/`**; correção vai na página compilada.
-3. Compile: atualize ou crie o conceito (`hx wiki new concept "<tema>"`), liste a fonte em
-   `sources` e preencha `summary`. Se a fonte contradiz uma página, registre as duas posições
-   com data e fonte e marque `status: contestado`. Não sobrescreva em silêncio.
+In every mode, `docs/index.md`, `docs/log.md` and `docs/raw/` change only through `hx wiki`
+or the harness; corrections to a raw source go into the compiled page that cites it. In the
+jail, a write outside `docs/` returns "caminho não concedido": record what is missing in your
+answer and continue with what you can write.
 
-## Substituir, não apagar
-Página nova: `- **Supersede:** ID`. Página antiga: status `substituído por ID`. A antiga fica.
+## 1. Orient
 
-## Fechar o trabalho
-1. Fora de uma run: `hx wiki index` e `hx wiki lint`. Erro reprova; aviso orienta. Dentro de
-   uma run, o portão `wiki-regressao` reprova o que **a run** piorou (o backlog antigo não conta).
-2. Mudou código que alguma página cita? O lint acusa `caminho-quebrado`, e o revisor recebe a
-   lista de páginas afetadas; atualize a página.
-3. Exceção consciente: `<!-- wiki-lint-ignore: regra -->` na própria página, com o motivo ao lado.
+1. Read the `<wiki>` block in your context (catalog, open proposals, pages the task names by
+   ID). Outside a run, run `hx wiki orient`.
+2. Read `docs/index.md`; open only the pages the task needs.
+3. Search the index and `grep docs/` for the topic before creating anything.
 
-## O que não vai na wiki
-Contratos, tipos, lógica e exemplos de uso ficam no código e nos testes. Se você está
-explicando código na wiki, melhore a docstring. A wiki guarda decisão, porquê, glossário,
-restrições de ambiente e padrões de depuração: o que envelhece mais devagar que o código.
+**Done when:** you have named the existing page you will update, or confirmed by search that
+none covers the topic.
+
+## 2. Operation
+
+Run the branch the task asks for.
+
+### Ingest a source
+1. Put the source text in a project file (fetched or pasted content).
+2. Ingest it (CLI: `hx wiki ingest`; jail: `wiki_ingest`). It lands in `docs/raw/` with a
+   sha256.
+3. Compile it (branch below) into every concept it affects.
+
+**Done when:** the raw file exists under `docs/raw/` and at least one concept lists it in
+`sources`.
+
+### Compile a concept
+1. Update the existing concept, or create one (`hx wiki new concept`, or the given path).
+2. Fill the frontmatter `title type status updated summary sources`; every claim traces to a
+   source listed in `sources`. Without a source, set `status: rascunho`.
+3. When a source contradicts the page, keep both positions with date and source and set
+   `status: contestado`.
+4. Keep the page at 200 lines or fewer; split by subtopic above that.
+
+**Done when:** every `sources` entry exists in `docs/raw/` or `docs/`, `summary` is filled,
+and the page has at most 200 lines.
+
+### Write a spec
+1. Create the page (`hx wiki new spec`, or the reserved path in the task).
+2. Fill **Problema** with file:line evidence, **Decisões** with IDs (D1…), and **Critérios**
+   as `| # | Critério | Como se verifica |`; every row names a test, a command with expected
+   output, or a file:line.
+3. A decision that is expensive to reverse becomes an ADR (branch below) and the spec cites
+   its ID.
+4. Status stays `proposta` until code exists. When implementing it (`hx run --spec
+   SPEC-NNNN`), set `implementada` or `parcial` with the evidence (commit or tests) in the
+   status text.
+
+**Done when:** every criterion row has a non-empty `Como se verifica`, and the status matches
+the code that exists.
+
+### Write an ADR
+1. Create the page (`hx wiki new adr`, or the reserved path; copy the format of an existing
+   ADR).
+2. State context, the decision, the alternatives rejected and why, and the consequences.
+3. When it replaces a page: `- **Supersede:** ID` on the new page and status `substituído por
+   ID` on the old one, which stays in the repository.
+
+**Done when:** the header has `Status` and `Data`, and every superseded page carries the
+`substituído por` mark.
+
+### Code changed under a cited page
+1. Run `hx wiki lint` (or read the gate output); `caminho-quebrado` lists the stale pages.
+2. Update each page so its paths and claims match the new code.
+
+**Done when:** the lint reports no error caused by your change.
+
+## 3. Close
+
+1. CLI mode outside a run: `hx wiki index`, then `hx wiki lint`. Errors fail `hx check`;
+   warnings you did not create are listed in the report, left untouched.
+2. A deliberate exception goes on the page itself: `<!-- wiki-lint-ignore: <rule> -->` with
+   the reason beside it.
+3. Report (pt-BR): criterion → state → evidence for each `Critérios` row, the pages created
+   or changed, and the lint result when you ran it.
+
+**Done when:** the lint has no error from your pages and the report covers every criterion.
+
+## What belongs in the wiki
+
+Decisions and their reasons, glossary, environment constraints, debugging patterns: what ages
+slower than code. Contracts, types, logic and usage examples belong in code and tests; when a
+page starts explaining code, improve the docstring instead.

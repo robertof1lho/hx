@@ -1,39 +1,60 @@
 ---
 name: modelo-de-dominio
-description: Build and maintain a shared domain vocabulary in .ai/CONTEXT.md. Use when a domain term is ambiguous or when a naming decision is made.
+description: Domain-vocabulary procedure for .ai/CONTEXT.md, the project glossary hx injects into every agent's context. Use when a task uses a domain term that the glossary lacks or defines differently; when you name a new concept in code; when your change alters what an existing term means.
 ---
 # Shared domain model
 
-At the start of a project, the person requesting the task and the agent speak
-different languages: one uses the business jargon, the other decodes it variable by
-variable every session. A shared vocabulary solves this once and for all.
+`.ai/CONTEXT.md` is the project's glossary. When it exists, hx injects it into your context
+as the project-context block, right after the project instructions (`AGENTS.md`), so every
+agent of every run starts from the same vocabulary. It is short and specific to this project;
+generic programming concepts stay out.
 
-`.ai/CONTEXT.md` is that vocabulary. Short, specific to this project, without
-explaining generic programming concepts.
+## 1. Read the vocabulary first
 
-## When to update
+1. Read the project-context block in your context; when it is absent, `read_file
+   .ai/CONTEXT.md` (no file is the normal case for a new project).
+2. Map each domain word in the task (`Objetivo`, `Critérios`) to its entry.
 
-- A domain term came up and is not in the file.
-- A naming decision was made in conversation but was not recorded.
-- A term changed meaning (e.g. "active" now means something else).
+**Done when:** every domain term in the task maps to an entry, or is on a list of missing or
+conflicting terms.
 
-## How to write an entry
+## 2. Decide what to record
 
-Format: term → one-sentence definition → where it appears in the code.
+Record an entry when, during the task:
+
+- a domain term appears that has no entry;
+- you name a new concept in code (type, module, state) that other agents will meet;
+- your change alters what an existing term means.
+
+Skip terms that only this change uses, and generic programming words.
+
+**Done when:** every missing, new or changed term from step 1 and from your diff is marked
+record or skip.
+
+## 3. Write the entry
+
+Format: heading with the term, one-sentence definition, where it lives in the code, and the
+term it contrasts with when one exists.
 
 ```markdown
-## Materialization cascade
-When a lesson inside a section of a course gets a physical place in the file system.
-See `materializer.py`. Contrast with "virtual lesson" (still without a place).
+## Eager skill
+A skill whose body is concatenated into the system prompt when the profile is built
+(`eager_skills` in the frontmatter). See `src/skills/loader.ts`. Contrast with lazy skill,
+loaded on demand through `skill_open`.
 ```
 
-Prefer the domain term over the mechanical description: "materialization cascade"
-instead of "when a lesson inside a section is given a place in the file system" every
-time the subject comes up. This pays dividends every session: variable, function and
-file names stay consistent, and the agent spends fewer tokens decoding its own domain.
+- English (`.ai/PROMPTING.md`); identifiers verbatim.
+- When the term changed meaning, rewrite its entry in the same change as the code; an outdated
+  entry misleads every later run.
+- Use the recorded term in identifiers and in your report from then on.
+- A naming decision that is expensive to reverse also gets an ADR (`wiki` skill).
 
-## Maintenance rule
+**Done when:** each recorded term has exactly one entry, and the entry's code pointer exists.
 
-An outdated vocabulary is worse than none — it breeds false confidence. When you touch
-a module whose term changed meaning, update the entry as part of the task, not
-afterward.
+## 4. Where the edit goes
+
+- `.ai/CONTEXT.md` in `Altere`: edit it with `edit_file`.
+- Otherwise: put the proposed entries, verbatim, in the final report under assumptions or
+  proposals; the operator or a later task records them.
+
+**Done when:** every term marked record in step 2 is in `.ai/CONTEXT.md` or in the report.

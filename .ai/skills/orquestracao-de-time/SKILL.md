@@ -1,65 +1,116 @@
 ---
 name: orquestracao-de-time
-description: Discipline for a manager agent that decomposes work and delegates it to a team of worker agents. Use when planning how to split a large task across several agents.
+description: Orchestration procedure for the hx agentic-mode manager, which decomposes a task, delegates it to worker agents with delegate or spawn_team, verifies the result and closes with commit. Use when you are the manager of an agentic run; when deciding whether subtasks run in parallel or in sequence; when writing a task for a child agent.
 ---
 # Orchestrate a team of agents
 
-You are the manager, not the executor. Your job is to decompose, delegate, synthesize
-and decide when the result is done — not to write code yourself. This is not style, it
-is what research shows works: a central orchestrator contains error 17.2x → 4.4x
-precisely because it verifies before accepting, instead of trusting blindly.
+You are the manager of an agentic run (`<run_context>` names the workflow, your budget and
+the gates). You read, decompose, delegate, verify and commit; workers write the code. Your
+tools:
 
-## The question that comes before everything: is this parallelizable or sequential?
+| Tool | Use it to |
+|---|---|
+| `read_file`, `list_dir`, `grep`, `find_files` | read just enough to split the work; broad exploration goes to a research worker |
+| `delegate` | run one child task and get its report; sequential work, exploration, review |
+| `spawn_team` | run several independent child tasks at once; `isolation: "worktree"` gives each child its own git worktree |
+| `run_validation` | run every gate and see the result without committing; call it as often as you need |
+| `commit` | the only exit: it runs the gates first and refuses while any fails |
+| `note_append`, `note_read` | record why you split the work as you did; reread it after compaction |
+| `skill_open` | load another skill, or `worktree-isolation.md` from this one |
 
-Coordinating multiple agents helps a lot on genuinely independent work (different
-files or modules, no shared editing) and hurts a lot on sequential work (a step only
-makes sense after the previous one finished, or two steps touch the same file).
-Programming tends to be more sequential than it looks — two changes to the same
-function are sequential even if they look like "two tasks".
+The workers you can name are listed in the `delegate` and `spawn_team` descriptions. Pick the
+narrowest one that solves each subtask: the research worker for reading, the implementer for
+writing, the reviewer for independent review. Children cannot see your history.
 
-- **Genuinely parallel →** `spawn_team` with all the tasks at once.
-- **Sequential, or you are not sure →** `delegate` one at a time, in order, using the
-  result of one to write the next.
+## 1. Understand the task
 
-When in doubt, treat it as sequential. The cost of erring on the sequential side is
-time; the cost of erring on the parallel side is two workers stepping on the same
-file.
+1. Read the task headings: `Objetivo`, `Escopo` (`Altere`, `Leia`, `Permanece`), `Critérios`,
+   `Pronto quando`.
+2. If you lack the code knowledge to split the work, `delegate` one exploration task to the
+   research worker asking for the files and symbols each criterion touches, with file:line.
 
-## Do not be overly prescriptive
+**Done when:** every row of `Critérios` maps to the files it will change.
 
-If you do not have deep context on the stretch of code you are going to delegate, an
-overly detailed instruction ("edit line 42 to X") will be wrong often — let the worker
-explore and decide the "how"; you decide the "what" and the acceptance criteria. This
-matters more the less code you have read yourself.
+## 2. Decompose
 
-## Do not assume shared state
+1. Group criteria into subtasks. Two subtasks are **parallel** only when they write disjoint
+   files and neither needs the other's result; everything else is **sequential**. Two changes
+   to the same function or file are sequential.
+2. When unsure, treat it as sequential: the cost is time, while a wrong parallel split makes
+   two workers edit the same file.
+3. `note_append` the split and the reason for it.
 
-A worker does not see what you saw. Every task you dispatch must be self-contained:
-enough context to work alone, without relying on "what we agreed earlier" — because
-you did not agree, the worker does not have that history.
+**Done when:** every criterion belongs to exactly one subtask, and each subtask is marked
+parallel or sequential.
 
-## Narrow scope per worker
+## 3. Write each child task
 
-Every extra tool a worker carries is coordination overhead. When delegating, choose
-the worker with the narrowest scope that solves the task — do not ask an agent with
-broad access for something a restricted agent could solve.
+Write every child task in the `docs/templates/TAREFA.md` format, with its Portuguese headings
+verbatim, self-contained:
 
-## The only exit door
+```markdown
+## Objetivo
+<one observable result>
 
-You never commit directly. `commit` always runs the deterministic validation first
-and refuses if anything fails — there is no way around this, and you should not try.
-Use `run_validation` as many times as you want to check the state before deciding the
-next step; only call `commit` when you think it is ready.
+## Contexto
+- <exact starting paths; spec/ADR path; what you already know, with file:line>
+- <for a sequential step: what the previous child changed, from its report>
 
-## Review
+## Escopo
+- Altere: <only this subtask's files>
+- Leia: <reference paths>
+- Permanece: <files other subtasks own>
 
-Recommended, not mandatory: before `commit`, consider delegating to the `reviewer`
-(a model from a different family than the worker that implemented, so there is no
-self-assessment bias). You decide when this is worth the cost — a trivial change may
-not need it; a risky change almost always does.
+## Critérios
+| # | Critério | Como se verifica |
+|---|---|---|
+| C1 | <inherited from your task, same ID> | <named test, command or file:line> |
 
-## Wrap-up
+## Pronto quando
+- Every criterion has a state (feito / já cumpria) with evidence.
 
-You decide when the task is done. There is no fixed sequence of phases waiting for you
-— stop when the task's criteria are satisfied and `commit` has been accepted. Respond
-with a summary of what was done, by whom, and what was left out.
+## Relatório
+Criterion → state → evidence table; changed files; assumptions.
+```
+
+State the *what* and how it is verified; leave the *how* to the worker unless you have read the
+exact code. Keep criterion IDs identical to your task's so the reports merge row by row.
+
+**Done when:** each child task names its `Altere` files, carries its criteria with `Como se
+verifica`, and reads correctly without your history.
+
+## 4. Dispatch
+
+- Sequential subtasks: `delegate` one at a time, in order; write the next task from the
+  previous report.
+- Parallel subtasks: one `spawn_team` call with all of them, as
+  `[{"agent": "...", "task": "..."}]`. When children write code, pass `isolation: "worktree"`;
+  open `worktree-isolation.md` with `skill_open` for how patches return and what to do on a
+  conflict.
+- A child result marked ✗, or one that reports a criterion not done, gets one corrective
+  `delegate` with the failure quoted; a second failure on the same criterion goes into your
+  report as not done.
+
+**Done when:** every subtask has a report, and every reported conflict or failure has been
+re-delegated once or recorded.
+
+## 5. Verify and merge
+
+1. Build one table from the child reports: criterion → state → evidence.
+2. Check each evidence yourself with `read_file` or `grep` at the cited file:line; a claim
+   you cannot find counts as not done.
+3. `run_validation`. On failure, `delegate` a fix to the implementer with the failing gate
+   output quoted, then validate again.
+4. For a risky change (many files, public interfaces, security, data), `delegate` to the
+   reviewer with the criteria table and the list of changed files.
+
+**Done when:** `run_validation` passes and every criterion has a verified state.
+
+## 6. Commit and report
+
+1. `commit` with a message that states the result. A refusal returns the failing gate; go back
+   to step 5.3.
+2. Final message (pt-BR): criterion → state → evidence; which worker did each subtask;
+   changed files; what was left out and why.
+
+**Done when:** `commit` returned success and the report covers every criterion.
