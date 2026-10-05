@@ -1,0 +1,83 @@
+// Cliente HTTP da API do observatório (src/server.ts). Só leitura, sem estado.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+const DefaultAPIURL = "http://127.0.0.1:4317"
+
+// Client fala com a API do observatório. HTTP é injetável para testes.
+type Client struct {
+	BaseURL string
+	HTTP    *http.Client
+}
+
+// NewClient cria um cliente com timeout curto (a TUI não deve travar esperando a rede).
+func NewClient(baseURL string) *Client {
+	return &Client{BaseURL: baseURL, HTTP: &http.Client{Timeout: 5 * time.Second}}
+}
+
+func (c *Client) get(path string, out interface{}) error {
+	resp, err := c.HTTP.Get(c.BaseURL + path)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s: status %d: %s", path, resp.StatusCode, string(body))
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("%s: resposta inválida: %w", path, err)
+	}
+	return nil
+}
+
+// Projects lê `GET /api/projects`.
+func (c *Client) Projects() ([]Project, error) {
+	var out []Project
+	if err := c.get("/api/projects", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Runs lê `GET /api/projects/:name/runs`.
+func (c *Client) Runs(project string) ([]RunSummary, error) {
+	var out []RunSummary
+	path := "/api/projects/" + url.PathEscape(project) + "/runs"
+	if err := c.get(path, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// RunDetail lê `GET /api/projects/:name/runs/:runId`.
+func (c *Client) RunDetail(project, runID string) (RunDetail, error) {
+	var out RunDetail
+	path := "/api/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(runID)
+	if err := c.get(path, &out); err != nil {
+		return RunDetail{}, err
+	}
+	return out, nil
+}
+
+// Up verifica se a API responde (qualquer resposta HTTP, mesmo erro, conta como "de pé";
+// só a falha de conexão conta como fora do ar).
+func (c *Client) Up() bool {
+	resp, err := c.HTTP.Get(c.BaseURL + "/api/projects")
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return true
+}

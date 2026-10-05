@@ -1,0 +1,446 @@
+// Modelo da tela principal: projetos, runs e resumo lado a lado. Bubble Tea puro (sem
+// bubbles/table): as listas e o layout são desenhados à mão para controlar truncamento,
+// filtro e o recolhimento em telas estreitas (critério 9).
+package main
+
+import (
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+type focusTarget int
+
+const (
+	focusProjects focusTarget = iota
+	focusRuns
+)
+
+const refreshInterval = 2 * time.Second
+const spawnWait = 5 * time.Second
+
+// model é o estado completo da tela principal. Os campos são todos não exportados: os
+// testes deste pacote constroem o modelo diretamente com literais de struct.
+type model struct {
+	client *Client
+	clock  func() time.Time
+
+	width, height int
+
+	projects      []Project
+	projectsErr   error
+	projectIdx    int
+	projectFilter string
+
+	// runsByProject é o cache de runs por projeto; alimenta tanto o painel de runs do
+	// projeto selecionado quanto as contagens por desfecho do painel de projetos.
+	runsByProject map[string][]RunSummary
+	runsErr       map[string]error
+	runIdx        int
+	runFilter     string
+	onlyFailures  bool
+
+	detail    *RunDetail
+	detailFor string // runId do detalhe carregado (para não aplicar um detalhe desatualizado)
+	detailErr error
+
+	focus       focusTarget
+	filtering   bool
+	filterDraft string
+
+	showHelp bool
+	paused   bool
+	enterMsg string // mensagem transitória ao apertar Enter num run (item 4 do contrato)
+
+	apiErr error // erro inicial de conexão com a API (critério 6)
+
+	activity *activityTracker
+}
+
+func newModel(client *Client, clock func() time.Time) model {
+	return model{
+		client:        client,
+		clock:         clock,
+		width:         120,
+		height:        40,
+		runsByProject: map[string][]RunSummary{},
+		runsErr:       map[string]error{},
+		activity:      newActivityTracker(),
+	}
+}
+
+func (m model) Init() tea.Cmd {
+	return tea.Batch(fetchProjectsCmd(m.client), tickCmd())
+}
+
+// --- seleção atual -----------------------------------------------------------------
+
+func (m model) currentProject() (Project, bool) {
+	ps := m.visibleProjects()
+	if m.projectIdx < 0 || m.projectIdx >= len(ps) {
+		return Project{}, false
+	}
+	return ps[m.projectIdx], true
+}
+
+func (m model) currentRuns() []RunSummary {
+	p, ok := m.currentProject()
+	if !ok {
+		return nil
+	}
+	return m.runsByProject[p.Name]
+}
+
+func (m model) currentRun() (RunSummary, bool) {
+	rs := m.visibleRuns()
+	if m.runIdx < 0 || m.runIdx >= len(rs) {
+		return RunSummary{}, false
+	}
+	return rs[m.runIdx], true
+}
+
+// --- filtros -------------------------------------------------------------------------
+
+func (m model) effectiveProjectFilter() string {
+	if m.filtering && m.focus == focusProjects {
+		return m.filterDraft
+	}
+	return m.projectFilter
+}
+
+func (m model) effectiveRunFilter() string {
+	if m.filtering && m.focus == focusRuns {
+		return m.filterDraft
+	}
+	return m.runFilter
+}
+
+func matchesFilter(text, filter string) bool {
+	if filter == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(text), strings.ToLower(filter))
+}
+
+func (m model) visibleProjects() []Project {
+	f := m.effectiveProjectFilter()
+	out := make([]Project, 0, len(m.projects))
+	for _, p := range m.projects {
+		if matchesFilter(p.Name, f) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func isFailureOutcome(outcome string) bool {
+	return outcome != "completed" && outcome != "running" && outcome != "empty"
+}
+
+func (m model) visibleRuns() []RunSummary {
+	f := m.effectiveRunFilter()
+	runs := m.currentRuns()
+	out := make([]RunSummary, 0, len(runs))
+	for _, r := range runs {
+		if m.onlyFailures && !isFailureOutcome(r.Outcome) {
+			continue
+		}
+		if !matchesFilter(r.Task, f) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// --- contagens por desfecho (painel de projetos) --------------------------------------
+
+type outcomeCounts struct {
+	completed, failed, running, empty int
+}
+
+func countOutcomes(runs []RunSummary) outcomeCounts {
+	var c outcomeCounts
+	for _, r := range runs {
+		switch r.Outcome {
+		case "completed":
+			c.completed++
+		case "empty":
+			c.empty++
+		case "running":
+			c.running++
+		default:
+			c.failed++
+		}
+	}
+	return c
+}
+
+// --- Update ----------------------------------------------------------------------------
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case projectsMsg:
+		return m.onProjects(msg)
+	case runsMsg:
+		return m.onRuns(msg)
+	case runDetailMsg:
+		return m.onRunDetail(msg)
+	case tickMsg:
+		return m.onTick()
+	case tea.KeyMsg:
+		return m.onKey(msg)
+	}
+	return m, nil
+}
+
+func (m model) onProjects(msg projectsMsg) (tea.Model, tea.Cmd) {
+	m.projectsErr = msg.err
+	if msg.err != nil {
+		return m, nil
+	}
+	m.projects = msg.projects
+	if len(m.projects) == 0 {
+		return m, nil
+	}
+	if m.projectIdx >= len(m.visibleProjects()) {
+		m.projectIdx = 0
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.projects {
+		if _, cached := m.runsByProject[p.Name]; !cached {
+			cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+		}
+	}
+	return m, tea.Batch(cmds...)
+}
+
+func (m model) onRuns(msg runsMsg) (tea.Model, tea.Cmd) {
+	prevID := ""
+	if r, ok := m.currentRun(); ok {
+		prevID = r.RunID
+	}
+	p, selected := m.currentProject()
+	if msg.err != nil {
+		m.runsErr[msg.project] = msg.err
+		return m, nil
+	}
+	delete(m.runsErr, msg.project)
+	m.runsByProject[msg.project] = msg.runs
+	m.activity.observe(msg.runs, m.clock())
+	if !selected || p.Name != msg.project {
+		return m, nil
+	}
+	rs := m.visibleRuns()
+	m.runIdx = indexOfRunID(rs, prevID)
+	if r, ok := m.currentRun(); ok {
+		return m, fetchDetailCmd(m.client, msg.project, r.RunID)
+	}
+	m.detail = nil
+	m.detailFor = ""
+	return m, nil
+}
+
+func (m model) onRunDetail(msg runDetailMsg) (tea.Model, tea.Cmd) {
+	r, ok := m.currentRun()
+	if !ok || r.RunID != msg.runID {
+		return m, nil // seleção mudou antes da resposta chegar: descarta
+	}
+	m.detailFor = msg.runID
+	m.detailErr = msg.err
+	if msg.err == nil {
+		d := msg.detail
+		m.detail = &d
+	} else {
+		m.detail = nil
+	}
+	return m, nil
+}
+
+func (m model) onTick() (tea.Model, tea.Cmd) {
+	if m.paused {
+		return m, tickCmd()
+	}
+	cmds := []tea.Cmd{tickCmd(), fetchProjectsCmd(m.client)}
+	for _, p := range m.projects {
+		cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+	}
+	return m, tea.Batch(cmds...)
+}
+
+func indexOfRunID(runs []RunSummary, runID string) int {
+	if runID == "" {
+		return 0
+	}
+	for i, r := range runs {
+		if r.RunID == runID {
+			return i
+		}
+	}
+	return 0
+}
+
+func clampIdx(idx, n int) int {
+	if n == 0 {
+		return 0
+	}
+	if idx < 0 {
+		return 0
+	}
+	if idx >= n {
+		return n - 1
+	}
+	return idx
+}
+
+func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.filtering {
+		return m.onFilterKey(key)
+	}
+	if m.showHelp {
+		if key == "?" || key == "esc" || key == "q" {
+			m.showHelp = false
+		}
+		return m, nil
+	}
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case "?":
+		m.showHelp = true
+		return m, nil
+	case "p":
+		m.paused = !m.paused
+		return m, nil
+	case "r":
+		var cmds []tea.Cmd
+		cmds = append(cmds, fetchProjectsCmd(m.client))
+		for _, p := range m.projects {
+			cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+		}
+		return m, tea.Batch(cmds...)
+	case "tab", "l", "right":
+		m.focus = otherFocus(m.focus)
+		return m, nil
+	case "h", "left":
+		m.focus = otherFocus(m.focus)
+		return m, nil
+	case "/":
+		m.filtering = true
+		if m.focus == focusProjects {
+			m.filterDraft = m.projectFilter
+		} else {
+			m.filterDraft = m.runFilter
+		}
+		return m, nil
+	case "!":
+		m.onlyFailures = !m.onlyFailures
+		m.runIdx = clampIdx(m.runIdx, len(m.visibleRuns()))
+		return m, m.fetchDetailForSelection()
+	case "j", "down":
+		return m.moveCursor(1)
+	case "k", "up":
+		return m.moveCursor(-1)
+	case "g":
+		return m.moveCursorTo(0)
+	case "G":
+		return m.moveCursorTo(-1)
+	case "enter":
+		if m.focus == focusRuns {
+			m.enterMsg = "linha do tempo na próxima versão"
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
+func otherFocus(f focusTarget) focusTarget {
+	if f == focusProjects {
+		return focusRuns
+	}
+	return focusProjects
+}
+
+func (m model) onFilterKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc":
+		m.filtering = false
+		m.filterDraft = ""
+		return m, nil
+	case "enter":
+		if m.focus == focusProjects {
+			m.projectFilter = m.filterDraft
+			m.projectIdx = 0
+		} else {
+			m.runFilter = m.filterDraft
+			m.runIdx = 0
+		}
+		m.filtering = false
+		m.filterDraft = ""
+		return m, m.fetchDetailForSelection()
+	case "backspace":
+		if len(m.filterDraft) > 0 {
+			r := []rune(m.filterDraft)
+			m.filterDraft = string(r[:len(r)-1])
+		}
+		return m, nil
+	default:
+		if len([]rune(key)) == 1 {
+			m.filterDraft += key
+		}
+		return m, nil
+	}
+}
+
+func (m model) moveCursor(delta int) (tea.Model, tea.Cmd) {
+	switch m.focus {
+	case focusProjects:
+		n := len(m.visibleProjects())
+		m.projectIdx = clampIdx(m.projectIdx+delta, n)
+		m.runIdx = 0
+		return m, m.fetchDetailForSelection()
+	case focusRuns:
+		n := len(m.visibleRuns())
+		m.runIdx = clampIdx(m.runIdx+delta, n)
+		return m, m.fetchDetailForSelection()
+	}
+	return m, nil
+}
+
+func (m model) moveCursorTo(idx int) (tea.Model, tea.Cmd) {
+	switch m.focus {
+	case focusProjects:
+		n := len(m.visibleProjects())
+		if idx < 0 {
+			idx = n - 1
+		}
+		m.projectIdx = clampIdx(idx, n)
+		m.runIdx = 0
+		return m, m.fetchDetailForSelection()
+	case focusRuns:
+		n := len(m.visibleRuns())
+		if idx < 0 {
+			idx = n - 1
+		}
+		m.runIdx = clampIdx(idx, n)
+		return m, m.fetchDetailForSelection()
+	}
+	return m, nil
+}
+
+func (m model) fetchDetailForSelection() tea.Cmd {
+	p, ok := m.currentProject()
+	if !ok {
+		return nil
+	}
+	r, ok := m.currentRun()
+	if !ok {
+		return nil
+	}
+	return fetchDetailCmd(m.client, p.Name, r.RunID)
+}
