@@ -31,7 +31,9 @@ derruba a VM inteira. A decisão abaixo vale para a VM e para qualquer instalaç
 ## Decisão
 
 A memória segue o mesmo princípio da compactação de contexto (ADR-0007): **o rascunho existe para
-virar página**. O bruto é apagado quando a tarefa termina e a página existe, não por idade.
+virar página**. Quando a tarefa termina e a página existe, o bruto passa a ser **elegível** para
+limpeza; sair de fato só acontece com o consentimento do operador (item 2), nunca por idade nem
+sozinho.
 
 1. **Microcompactação na origem (contínua, sem LLM).** Na VM quem produz eventos é o exportador do
    `hx` (`src/memory/exporter.ts`), não os hooks do Claude Code: ele envia só eventos de fase
