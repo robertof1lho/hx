@@ -1,6 +1,6 @@
 # ADR-0022: Ciclo de vida da memória do ai-memory: microcompactação, compactação por conclusão e divisão por projeto
 
-- **Status:** aceito
+- **Status:** aceito (emendado em 2026-10-05: apagar histórico só com consentimento do operador)
 - **Data:** 2026-10-05
 - **Relacionados:** ADR-0007, ADR-0011, ADR-0021
 
@@ -38,18 +38,23 @@ virar página**. O bruto é apagado quando a tarefa termina e a página existe, 
    (`phase_done`, `validation`, `review`, `run_end`), com `capture_tool_io = false` e `tool_call`
    excluído. O servidor tem `hook_rate_per_sec` (freio de enxurrada) e `embedding_provider = "none"`
    (sem o modelo de 87 MB em memória; a busca textual e por entidade continua).
-2. **Compactação por conclusão.** Quando uma tarefa do `hx` termina (o fechamento da run), a sessão é
-   finalizada (página-resumo, que existe mesmo sem LLM) e o handoff dela é aceito ou cancelado, não
-   fica aberto. O bruto dessa sessão é podado depois de uma **carência** escolhida pelo operador na
-   instalação (`observation_retention_days`; 0 = nunca). O ai-memory só aplica essa poda a sessões
-   consolidadas com página viva, então o número é um prazo de segurança depois da conclusão, não uma
-   expiração por idade: sessão não concluída nunca é podada. A poda é irreversível (a sessão não pode
-   ser reconsolidada), por isso a carência existe.
-3. **Janela de manutenção (timer diário).** Em ordem: `backup` (com rotação), `forget-sweep`
-   (decaimento das páginas episódicas e, com carência > 0, a poda do item 2), expiração dos handoffs
-   abertos há mais de 7 dias (`handoffs --older-than-days 7 --expire-all --confirm`) e `compact
-   --confirm` **só** quando o `status` acusar espaço recuperável acima de um limite. Páginas
-   semânticas e fixadas nunca decaem.
+2. **Compactação por conclusão, apagar só com consentimento.** Quando uma tarefa do `hx` termina (o
+   fechamento da run), a sessão é finalizada (página-resumo, que existe mesmo sem LLM), fica um
+   **registro pequeno** dela (do lado do `hx`, SPEC-0013 Q49) e o handoff dela é aceito ou cancelado,
+   não fica aberto. Fechar handoff é mudar estado, não apagar. **Nenhum histórico é apagado sem o
+   consentimento do operador**: nem pela instalação, nem pelo timer, nem pelo servidor.
+3. **Janela de manutenção (timer diário) que não apaga nada.** Em ordem: `backup` (com rotação das
+   cópias), um **relatório** do que uma limpeza removeria, projeto a projeto (`forget-sweep --dry-run`),
+   o aviso de orçamento por projeto e `compact --confirm` (que não apaga nada) **só** quando o `status`
+   acusar espaço recuperável acima de um limite. Limpar de verdade é um comando explícito
+   (`ai-memory-limpar`): lista o que sairia, faz backup e só executa se o operador digitar `APAGAR`;
+   sem terminal, recusa. Ele roda o sweep com uma config temporária (decaimento padrão e a carência
+   pedida no comando), sem tocar no config real.
+   O próprio servidor do ai-memory roda um *forget sweep* agendado (visto no log: "scheduled forget
+   sweep completed"); para ele não apagar sozinho, o config real usa `observation_retention_days = 0`,
+   `cold_threshold = 0.0` (nenhuma página fica fria: a pontuação nunca é negativa) e
+   `hard_delete_after_days = 36500`. TTLs escritos explicitamente numa página (`expires_at`) continuam
+   valendo, porque são uma escolha explícita de quem escreveu.
 4. **Divisão por projeto.** Um projeto por repositório, com `[memory].project` explícito no `hx` e o
    marcador `.ai-memory.toml`; `routing.mid_session = "sticky"` (a sessão não se divide quando o agente
    muda de pasta); nenhuma sessão na raiz do workspace. A manutenção mede o volume bruto por projeto e
@@ -63,7 +68,7 @@ virar página**. O bruto é apagado quando a tarefa termina e a página existe, 
 
 | Alternativa | Por que não |
 |---|---|
-| Não apagar nada | O bruto é o motor de crescimento (o próprio ai-memory avisa: "gigabytes por ano"); sem freio a VM enche. Continua disponível: carência 0. |
+| Poda automática depois de uma carência (versão original deste ADR) | Substituída pela emenda: o operador exige consentimento para apagar histórico. O crescimento passa a ser contido na origem (microcompactação) e pela limpeza explícita. |
 | Expiração por idade de tudo | Apagaria sessões não concluídas e perderia o insumo da consolidação. O operador rejeitou explicitamente. |
 | Apagar direto no SQLite por regra própria ("sessão concluída") | O banco tem índices FTS e gatilhos; escrita fora do ai-memory arrisca corromper. Fica como pedido de recurso ao ai-memory. |
 | `purge-session` ao concluir | Apaga a sessão **e a página-resumo**: perde exatamente o que se quer guardar. |
@@ -72,13 +77,17 @@ virar página**. O bruto é apagado quando a tarefa termina e a página existe, 
 
 ## Consequências
 
-- O banco passa a crescer com o número de **páginas**, não de chamadas de ferramenta; a manutenção
-  é determinística e não chama LLM.
-- A carência é uma escolha consciente do operador; com 0, só a microcompactação e os handoffs freiam.
-- Perda aceita: o bruto de sessões concluídas some depois da carência; detalhe que não entrou na
-  página-resumo deixa de existir.
+- Na VM o banco cresce com o número de **páginas e eventos de fase**, não de chamadas de ferramenta;
+  a manutenção é determinística e não chama LLM.
+- Sem consentimento, nada sai: o freio de crescimento é a microcompactação na origem. Se o banco
+  crescer mesmo assim, o relatório diário mostra o quanto uma limpeza liberaria, e a decisão é do
+  operador.
+- Achado ao validar numa cópia dos dados reais: o `forget-sweep` com carência de 3 dias apontou
+  **0 observações podáveis** nos projetos avaliados, mesmo com sessões consolidadas. A poda nativa do
+  bruto é mais restritiva do que a documentação sugere; não conte com ela para liberar espaço sem
+  antes ler o relatório.
 - Não existe no ai-memory hoje: poda disparada diretamente pela conclusão da tarefa e cota por
-  projeto. A manutenção aproxima as duas (carência curta e aviso por orçamento).
+  projeto. A manutenção aproxima as duas (relatório diário, limpeza explícita com consentimento e aviso por orçamento).
 - Gatilhos para revisar: o banco da VM passar de 50 MB em um mês; o ai-memory ganhar poda por
   evento ou cota por projeto; ou a consolidação com LLM ser ligada (muda o que a página guarda e,
   portanto, quanto do bruto ainda vale a pena manter).
