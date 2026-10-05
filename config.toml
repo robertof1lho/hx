@@ -15,7 +15,7 @@ main     = "claude-sonnet-5-5"
 # Escalonamento: vazio até o Opus 5.5 responder no CLIProxy (o proxy se apresenta como
 # Claude Code 2.1.258 e o Opus 5.5 exige 2.1.280+). Um strong mais fraco que o main rebaixaria.
 strong   = ""
-# reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → claude-sonnet-5,
+# reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → gpt-5.6-terra,
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
 
@@ -27,6 +27,8 @@ reviewer = ""
 claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 # Orquestração (perfil manager): Opus 5.5, com o Opus 5 de reserva em 429/5xx/timeout.
 claude-opus-5-5 = ["claude-opus-5"]
+# Revisão (perfil reviewer): família diferente da implementação (ADR-0013).
+gpt-5.6-terra = ["claude-sonnet-5"]
 claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 # Papéis de leitura (reader/researcher). O gpt-oss estava instável no provedor em 2026-10-04
 # (timeouts e 400 intermitente): timeout/5xx caem para o haiku.
@@ -47,7 +49,7 @@ gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
 [prices]
 "gpt-5.5"                    = { input = 1.25, output = 10.0 }
 "gpt-5.6-terra"              = { input = 2.50, output = 20.0 }
-"claude-sonnet-5"            = { input = 2.0, output = 10.0 }   # reviewer (ADR-0013); preço oficial 2026-09-25
+"claude-sonnet-5"            = { input = 2.0, output = 10.0 }   # fallback; preço oficial 2026-09-25
 "claude-haiku-4-5-20251001" = { input = 1.0, output = 5.0 }    # teste Fase 1
 "claude-3-5-haiku-20241022" = { input = 0.80, output = 4.0 }
 

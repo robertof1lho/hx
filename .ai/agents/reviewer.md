@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: Independent reviewer. Runs on a model from a different family than the coder.
-model: claude-sonnet-5
+model: gpt-5.6-terra
 tools: read_file, grep, find_files, run_command
 eager_skills: revisao-dois-eixos
 max_iterations: 12
