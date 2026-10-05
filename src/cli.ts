@@ -57,6 +57,7 @@ const VALUE_FLAGS = new Set([
   "--workflow",
   "--revert",
   "--permission-mode",
+  "--run-id",
 ]);
 
 function flag(name: string): string | undefined {
@@ -552,11 +553,15 @@ if (cmd === "init") {
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
-    console.log("mcp sandbox: use .mcp.json with ai-jail -- hx mcp");
+    // SPEC-0013 Q56 (A57): o servidor só controla runs; quem executa ferramentas é o run, pelo
+    // backend do projeto (jail por padrão). Registrar: `claude mcp add -s user hx -- bun
+    // --env-file=<hx>/.env <hx>/src/cli.ts mcp` (sem ai-jail na frente).
     console.log(
-      `mcp mounts: projeto gravável (${cfg.projectRoot}); monte ~/.claude somente para runtime claude_agent`,
+      `mcp server: fora do jail (plano de controle, Q56); comandos rodam pelo backend de cada run (operations: backend=${cfg.operations.backend})`,
     );
-    console.log("mcp network: libere somente loopback para o proxy e o shim, se usados");
+    console.log(
+      "mcp runs: destacados (hx_start) — sobrevivem à sessão; hx_status/hx_wait/hx_report/hx_interrupt",
+    );
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );
@@ -666,10 +671,13 @@ if (cmd === "init") {
   if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const resources = governOrExit(cfg, "run");
+  // SPEC-0013 Q56: o `hx_start` do MCP escolhe o runId antes de lançar este processo.
+  const runIdFlag = flag("--run-id");
   const orch = await Orchestrator.create(cfg, {
     yolo,
     resources,
     ...(permissionMode ? { permissionMode } : {}),
+    ...(runIdFlag ? { runId: runIdFlag } : {}),
   });
   // ADR-0020: --spec SPEC-NNNN (implement: fecha a spec; spec: revisa a existente) e
   // --workflow <nome> (ex.: spec). O modo agêntico não passa por workflows.

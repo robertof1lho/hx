@@ -12,3 +12,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-05] edit | SPEC-0013 ganha Q49 (onda 8, fim da run fecha a memória) e A25–A32
 ## [2026-10-05] edit | criada docs/adr/ADR-0023-suporte-so-a-ubuntu.md
 ## [2026-10-05] edit | criada docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md
+## [2026-10-05] edit | criada docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md

@@ -2,6 +2,8 @@ import type { Config } from "../config.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { Orchestrator } from "../orchestrator/machine.ts";
 import type { WorkflowSummary } from "../workflows/types.ts";
+import { CONTROL_TOOLS, CONTROL_TOOL_NAMES, callControlTool } from "./control-tools.ts";
+import { RunControl } from "./control.ts";
 
 const PROTOCOL_VERSION = "2025-03-26";
 
@@ -57,6 +59,8 @@ export class McpServer {
       subscriber: EventSubscriber,
     ) => Promise<WorkflowRunner> = (subscriber) =>
       Orchestrator.create(cfg, { echo: false, subscribers: [subscriber] }),
+    /** SPEC-0013 Q56: controle assíncrono (runs destacados); injetável nos testes. */
+    private readonly control: RunControl = new RunControl(),
   ) {}
 
   static async create(cfg: Config): Promise<McpServer> {
@@ -99,14 +103,19 @@ export class McpServer {
         jsonrpc: "2.0",
         id: id ?? null,
         result: {
-          tools: this.registry.names().map((name) => {
-            const workflow = this.registry.get(name);
-            return {
-              name: `hx__${name}`,
-              description: workflow.describe,
-              inputSchema: workflow.input,
-            };
-          }),
+          tools: [
+            ...CONTROL_TOOLS,
+            // SPEC-0013 Q56 (A60): os `hx__<workflow>` síncronos ficam por compatibilidade; para
+            // trabalho longo, `hx_start` (não prende a sessão nem morre com ela).
+            ...this.registry.names().map((name) => {
+              const workflow = this.registry.get(name);
+              return {
+                name: `hx__${name}`,
+                description: `${workflow.describe} (Synchronous: blocks until the workflow ends. Prefer hx_start for long work.)`,
+                inputSchema: workflow.input,
+              };
+            }),
+          ],
         },
       };
     }
@@ -139,6 +148,22 @@ export class McpServer {
       arguments?: unknown;
       _meta?: { progressToken?: unknown };
     };
+    if (typeof call.name === "string" && CONTROL_TOOL_NAMES.has(call.name)) {
+      const args =
+        call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
+          ? (call.arguments as Record<string, unknown>)
+          : {};
+      try {
+        return {
+          jsonrpc: "2.0",
+          id,
+          result: toolResult(await callControlTool(this.control, call.name, args)),
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { jsonrpc: "2.0", id, result: toolResult({ error: message }, true) };
+      }
+    }
     if (typeof call.name !== "string" || !call.name.startsWith("hx__"))
       return rpcError(id, -32602, "tools/call exige uma tool hx__ válida");
     const workflowName = call.name.slice("hx__".length);

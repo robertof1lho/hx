@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -48,11 +49,14 @@ function projeto(backend = "local"): string {
   return d;
 }
 
-test("exemplo MCP encapsula hx mcp em ai-jail", () => {
+test("Q56.7 (A57): .mcp.json roda o servidor FORA do ai-jail — cada run aplica o próprio jail", () => {
+  // Antes (SPEC-0011 F37) o servidor inteiro ia para o jail: os runs ficavam aninhados num jail
+  // sem rede/chave e o ai-jail regravava o .ai-jail do repo. A garantia "não executa sem sandbox"
+  // segue no backend de cada run (jail por padrão, falha fechado — Q31).
   const example = JSON.parse(readFileSync(join(import.meta.dir, "..", ".mcp.json"), "utf8"));
   expect(example).toEqual({
     mcpServers: {
-      hx: { command: "ai-jail", args: ["--", "hx", "mcp"], cwd: "." },
+      hx: { command: "bun", args: ["--env-file=.env", "src/cli.ts", "mcp"], cwd: "." },
     },
   });
 });
@@ -75,9 +79,8 @@ test("hx doctor imprime a fiação sem lançar", async () => {
   expect(out).toContain("workflows:");
   expect(out).toContain("mcp:");
   expect(out).toContain("operations: backend=local");
-  expect(out).toContain("mcp sandbox: use .mcp.json with ai-jail -- hx mcp");
-  expect(out).toContain("mcp mounts:");
-  expect(out).toContain("mcp network:");
+  expect(out).toContain("mcp server: fora do jail (plano de controle, Q56)");
+  expect(out).toContain("mcp runs: destacados (hx_start)");
 });
 
 test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
@@ -190,6 +193,19 @@ test("hx --headless '<tarefa>' roda o caminho headless (proxy inválido → halt
   expect(out).toContain('"task":"minha tarefa headless"');
   expect(out).toContain('"outcome": "halted_llm_error"');
   expect(code).toBe(1);
+});
+
+test("Q56.1: hx run --run-id <id> grava o run com esse id (o MCP o devolve antes do processo terminar)", async () => {
+  const dir = projeto();
+  const proc = Bun.spawn(
+    [BUN, "run", CLI, "run", "--run-id", "20261005T230500-def456", "tarefa com id", "--root", dir],
+    { stdout: "pipe", stderr: "pipe", env: { ...process.env, HX_PROXY_KEY: "invalida" } },
+  );
+  await proc.exited;
+  const out = `${await new Response(proc.stderr).text()}${await new Response(proc.stdout).text()}`;
+  expect(out).toContain('"runId": "20261005T230500-def456"');
+  expect(out).toContain('"task":"tarefa com id"');
+  expect(existsSync(join(dir, ".ai", "runs", "20261005T230500-def456", "events.jsonl"))).toBe(true);
 });
 
 test("hx doctor --json imprime JSON estruturado", async () => {

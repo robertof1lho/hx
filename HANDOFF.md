@@ -245,6 +245,15 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   bloqueado relata e a próxima delegação passa; o resto roda direto. Sem gerente (workflow,
   workers), destrutivo fica BLOCKED. Auditoria: `auto_command`, `auto_blocked`,
   `authorization_granted`, `hx authorizations --json`. Fora do jail: aviso `auto_without_jail`.
+- **MCP como plano de controle assíncrono** (SPEC-0013 Q56, ADR-0025). O `hx mcp` roda **fora do
+  jail** e expõe `hx_start` (lança `hx run --run-id <id>` destacado com `setsid` e devolve o id em
+  ~100 ms), `hx_status`, `hx_wait` (≤ 300 s), `hx_report`, `hx_runs` (projeto + worktrees) e
+  `hx_interrupt` (SIGINT → `halted_user`). O run sobrevive à sessão; pid e log ficam em
+  `.ai/runs/<id>/process.{json,log}`. Cada run aplica o próprio jail/recursos/permissão (A57). Os
+  `hx__<workflow>` síncronos seguem, com aviso (A60). Registro (substitui os dois antigos):
+  `claude mcp remove hx -s user; claude mcp add -s user hx -- bun --env-file=<hx>/.env
+  <hx>/src/cli.ts mcp`; o `.mcp.json` do repo faz o mesmo. Validado ponta a ponta com o `hx run`
+  real (chave inválida → `halted_llm_error` em segundos).
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.

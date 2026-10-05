@@ -233,7 +233,7 @@ conteúdo de mensagens por default.
 | F34 | Spawn, turnos, mensagens, negações, falhas, retries e conclusão emitem eventos estruturados por worker. | `acceptance.test.ts`: "F34: cada turno do worker emite worker_iteration com uso", "F34/F36: erro transitório gera retry único…" |
 | F35 | Eventos, `state.json` e `report.json` não serializam segredos, valores de ambiente ou I/O sensível. | `acceptance.test.ts`: "F35: eventos do worker não serializam valores de ambiente nem I/O longo"; `test/orchestrator/worker-state.test.ts`: "C4: …(F35)" |
 | F36 | Retry só ocorre para causas explicitamente retryable e respeita teto por perfil/orçamento. | `acceptance.test.ts`: "F36: erro não retryable não recebe retry", "F36: max_retries = 0 …", "F34/F36: …" |
-| F37 | Exemplo MCP inicia `hx mcp` dentro de `ai-jail`; `doctor` explica mounts/loopback ausentes. | `test/cli.test.ts`: "exemplo MCP encapsula hx mcp em ai-jail", "hx doctor imprime a fiação…" (linhas sandbox/mounts/network) |
+| F37 | **substituído por SPEC-0013 Q56 (A57, ADR-0025):** o servidor roda fora do jail e cada run aplica o próprio. Texto original: Exemplo MCP inicia `hx mcp` dentro de `ai-jail`; `doctor` explica mounts/loopback ausentes. | `test/cli.test.ts`: "exemplo MCP encapsula hx mcp em ai-jail", "hx doctor imprime a fiação…" (linhas sandbox/mounts/network) |
 
 ## 10. Fases posteriores
 
