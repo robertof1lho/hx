@@ -69,7 +69,7 @@ export function validateInput(
  * jail indisponível = `env`, política inválida = `config`) a mantém; erro de ambiente
  * (binário/arquivo ausente, permissão) → `env`; o resto → `agent`.
  */
-function exceptionClass(error: unknown): FailureClass {
+export function exceptionClass(error: unknown): FailureClass {
   const own = (error as { failureClass?: unknown } | null)?.failureClass;
   if (own === "env" || own === "config") return own;
   const code = (error as { code?: unknown } | null)?.code;
@@ -147,7 +147,11 @@ export async function runWorkflow(
   validateInput(ctx.input, workflow.input);
   for (const name of workflow.profiles ?? []) {
     if (!options.profiles[name])
-      throw new Error(`perfil '${name}' exigido pelo workflow '${workflow.name}' não encontrado`);
+      // Problema de configuração do projeto (perfil ausente), não do agente.
+      throw Object.assign(
+        new Error(`perfil '${name}' exigido pelo workflow '${workflow.name}' não encontrado`),
+        { failureClass: "config" as const },
+      );
   }
 
   const checkpoint = () => {
