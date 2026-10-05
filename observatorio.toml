@@ -7,13 +7,13 @@ root = "."
 
 # VMs da Oracle lidas por ssh (só leitura). `ssh` é o alias do ~/.ssh/config.
 [[vms]]
-name = "planner"
-ssh = "planner"
+name = "vitrine"
+ssh = "vitrine"
 
 [[vms.projects]]
-name = "os-study-planner"
-service = "os-study-planner"
-dir = "~/os-study-planner"
+name = "estante-livros"
+service = "estante-livros"
+dir = "~/estante-livros"
 health = "http://127.0.0.1:3001/"
 
 [[vms.projects]]
@@ -31,6 +31,6 @@ key_env = "CLIPROXY_MANAGEMENT_KEY" # opcional
 usage_queue = false
 
 [[proxies]]
-name = "planner"
-vm = "planner"                     # log e gerenciamento lidos pelo ssh da F5a
+name = "vitrine"
+vm = "vitrine"                     # log e gerenciamento lidos pelo ssh da F5a
 journal = "system:cliproxy"
