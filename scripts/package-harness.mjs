@@ -11,7 +11,7 @@
  * Fica de fora, de propósito:
  *   config.toml, workers.toml  política do projeto — nunca vêm do pacote
  *   bin/                       o binário é por plataforma (hx-<os>-<arch>) e
- *                              chega por brew/npm/download; o pacote é neutro
+ *                              chega por npm/download; o pacote é neutro
  *   lib/core, .ai/hooks        nada no runtime lê .hx/lib/core nem hooks em .hx/;
  *                              os hooks de .ai/hooks são do repositório do hx
  *

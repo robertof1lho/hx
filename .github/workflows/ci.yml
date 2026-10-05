@@ -25,19 +25,12 @@ permissions:
 
 jobs:
   check:
-    name: check (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    # Ubuntu fixo, não `ubuntu-latest`: o rótulo migra para o Ubuntu 26 em 2026-10-19 e o
+    # ambiente do CI mudaria sem nenhum commit. Só Ubuntu: é a única plataforma suportada
+    # (ADR-0023).
+    name: check (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
-    strategy:
-      # Uma perna vermelha não esconde o resultado da outra.
-      fail-fast: false
-      matrix:
-        # Ubuntu fixo, não `ubuntu-latest`: o rótulo migra para o Ubuntu 26 em 2026-10-19 e o
-        # ambiente do CI mudaria sem nenhum commit. macOS usa o mesmo rótulo do build-portable.yml
-        # (`macos-latest`, ver scripts/ci-build-matrix.mjs): é o ambiente que gera os binários de
-        # release, e um teste que só quebra lá (preload.test.ts, 8 merges seguidos na main)
-        # passava despercebido enquanto o CI só rodava no Ubuntu.
-        os: [ubuntu-24.04, macos-latest]
     steps:
       - uses: actions/checkout@v4
 

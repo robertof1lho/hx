@@ -129,7 +129,8 @@ apontando para o Python do tag `v0-python`.
   política contra os perfis vanilla, `--force` preserva o que foi editado, e o
   `.gitignore` só ignora o harness baixado (`.hx/bin/`, `.hx/lib/`, `.hx/VERSION`)
   e `.ai/runs/` — a política fica versionada.
-- **8d:** distribuição (GitHub Releases, NPM, Homebrew) em `.github/workflows/`.
+- **8d:** distribuição (GitHub Releases, NPM) em `.github/workflows/`. Só Linux/Ubuntu
+  desde 2026-10-05 (ADR-0023): sem binários macOS, sem Homebrew, CI só em `ubuntu-24.04`.
 
 **11. Observabilidade e resiliência (2026-10-01).**
 - Exportador Langfuse migrado para o **SDK v5 (OpenTelemetry)** — emenda ao
@@ -256,8 +257,8 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
 
 ### Limitações conhecidas
 
-- **Release estável `v0.1.0`** exige o secret `NPM_TOKEN` e permissão de push no tap Homebrew;
-  sem eles os jobs de NPM/Homebrew pulam (`a7f7783`). Passo a passo do operador:
+- **Release estável `v0.1.0`** exige o secret `NPM_TOKEN`; sem ele o `publish-npm` pula
+  (`a7f7783`). Passo a passo do operador:
   `docs/concepts/publicar-uma-release-estavel.md`.
 - **`backend=ssh`** só foi testado contra sshd em Docker (alpine e debian); host SSH real nunca.
   429 de provedor real também nunca (só simulado).
@@ -266,7 +267,7 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   `npm`/`bun install`/`pip`/`git` por rede dentro do jail não funcionam. Portões que precisam de
   rede pedem `backend = "local"` explícito.
 - **Isolamento por worktree do `spawn_team`** só no backend local; worktree órfão após SIGKILL;
-  em ext4 a cópia do `node_modules` é cópia real; o caminho do macOS só foi testado pelo argv.
+  em ext4 a cópia do `node_modules` é cópia real; o caminho do macOS só foi testado pelo argv (macOS não é suportado: ADR-0023).
 - **Retomada** recomeça a fase do zero (sem dedupe de efeitos); **revert** não protege edição
   feita durante o run e recusa runs sem selo.
 - **Hooks:** wrappers fora da lista (`setsid`, `taskset`, `ssh host cmd`, `python -c`) ainda
@@ -283,7 +284,7 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
 | SPEC-0013 restante: Q36, Q41, Q46 (gatilhos G1, G3, G5); Q26 cascata/Q29/Q33 (sem dado A×B); riscos residuais da §12.2 | só com gatilho |
 | Exploração sem fim: a sala 02 gastou 30 iterações só lendo; o perfil `main` agora tem critério de saída, mas falta confirmar em run real — se não bastar, impor o limite no orquestrador (código) | a validar |
 | CLIProxy: login refeito em 2026-10-03 (Claude e Gemini respondem; `gpt-5.5` dá 404) | ok; refazer login quando voltar `503 auth_unavailable` |
-| Release estável `v0.1.0`: exige o secret `NPM_TOKEN` e push no tap Homebrew (`docs/concepts/publicar-uma-release-estavel.md`) | o rc exercitou tudo menos NPM/Homebrew |
+| Release estável `v0.1.0`: exige o secret `NPM_TOKEN` (`docs/concepts/publicar-uma-release-estavel.md`) | o rc exercitou tudo menos o NPM |
 | Workers: rede só por gateway SOCKS (sem loopback, sem npm/pip/git); runtimes `claude_agent`/`claude_api` recusados em worker | limitações conhecidas (SPEC-0011, SPEC-0013 §12.2) |
 | Débitos #3/#4: sessão viva com `runtime: claude_agent` (cenário c) | fora de escopo até decisão de produto |
 | Replay; LSP; isolamento > container | `ROADMAP-lacunas-conhecidas.md` — só com gatilho (princípio do projeto) |

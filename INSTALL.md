@@ -1,28 +1,9 @@
 # Instalando hx
 
-Existem várias formas de instalar o executor Harness (`hx`):
+Existem várias formas de instalar o executor Harness (`hx`). Só Linux (Ubuntu) é suportado;
+não há binários para macOS nem formula do Homebrew (ADR-0023).
 
-## 1. Homebrew (macOS e Linux)
-
-A forma mais fácil em macOS ou Linux:
-
-```bash
-# Adiciona tap do Anthropic
-brew tap robertof1lho/hx
-
-# Instala hx
-brew install hx
-
-# Verifica instalação
-hx version
-```
-
-**Atualizar:**
-```bash
-brew upgrade hx
-```
-
-## 2. NPM / yarn / pnpm
+## 1. NPM / yarn / pnpm
 
 Se você trabalha com Node.js:
 
@@ -45,23 +26,9 @@ hx version
 npm install -g @robertof1lho/hx@latest
 ```
 
-## 3. Download direto
+## 2. Download direto
 
 Se preferir o binário standalone:
-
-### macOS (Apple Silicon)
-```bash
-curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-arm64 \
-  -o /usr/local/bin/hx
-chmod +x /usr/local/bin/hx
-```
-
-### macOS (Intel)
-```bash
-curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-x64 \
-  -o /usr/local/bin/hx
-chmod +x /usr/local/bin/hx
-```
 
 ### Linux (x86-64)
 ```bash
@@ -80,14 +47,14 @@ chmod +x /usr/local/bin/hx
 **Verificar checksum:**
 ```bash
 # Baixa checksum
-curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-darwin-arm64.sha256 \
-  -o hx-darwin-arm64.sha256
+curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-linux-x64.sha256 \
+  -o hx-linux-x64.sha256
 
 # Verifica
-shasum -a 256 -c hx-darwin-arm64.sha256
+sha256sum -c hx-linux-x64.sha256
 ```
 
-## 4. Docker
+## 3. Docker
 
 Se você usa containers:
 
@@ -119,12 +86,6 @@ hx run "Hello World"
 
 ## Atualizar hx
 
-### Via Homebrew
-```bash
-brew upgrade hx
-hx upgrade # Se necessário ativar nova versão
-```
-
 ### Via NPM
 ```bash
 npm install -g @robertof1lho/hx@latest
@@ -138,12 +99,6 @@ hx upgrade X.Y.Z
 ```
 
 ## Desinstalar
-
-### Homebrew
-```bash
-brew uninstall hx
-brew untap robertof1lho/hx
-```
 
 ### NPM
 ```bash
@@ -177,8 +132,7 @@ chmod +x /usr/local/bin/hx
 
 ### "Unsupported platform"
 Se vir este erro, sua plataforma não é suportada. Suportamos:
-- macOS 11+ (Apple Silicon e Intel)
-- Linux (x86-64 e ARM64)
+- Linux (x86-64 e ARM64), testado no Ubuntu 24.04
 
 Para outras plataformas, você pode usar a versão local do repositório:
 ```bash
@@ -198,8 +152,7 @@ curl -fL https://... # Tenta novo download
 ## Versões de teste (prerelease)
 
 Tags de prerelease (`v0.1.0-rc1`, `-alpha`, `-beta`) publicam **apenas** uma
-GitHub Release marcada como prerelease — elas não vão para o npm nem atualizam
-a formula do Homebrew. Para testar uma, baixe o binário direto:
+GitHub Release marcada como prerelease — elas não vão para o npm. Para testar uma, baixe o binário direto:
 
 ```bash
 # Substitua pela tag desejada e pela sua plataforma

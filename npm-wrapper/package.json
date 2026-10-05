@@ -19,7 +19,7 @@
   "engines": {
     "node": ">=18.0.0"
   },
-  "os": ["darwin", "linux"],
+  "os": ["linux"],
   "cpu": ["x64", "arm64"],
   "keywords": [
     "workflows",

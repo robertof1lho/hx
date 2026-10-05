@@ -65,16 +65,6 @@ jobs:
           # Gera manifesto
           node scripts/generate-release-manifest.mjs "${{ steps.version.outputs.version }}"
 
-      # publish-homebrew roda noutro runner e baixa este artefato para ler
-      # .homebrew-checksums-<versão>. Sem este upload o job falha no download.
-      - name: Upload release manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-manifest
-          path: dist/release
-          include-hidden-files: true
-          retention-days: 30
-
       - name: Create release notes
         id: release-notes
         run: |
@@ -83,13 +73,9 @@ jobs:
 
           ## Instalação
 
-          ### macOS (Homebrew)
-          \`\`\`bash
-          brew tap robertof1lho/hx
-          brew install hx
-          \`\`\`
+          Suporte só a Linux (Ubuntu); não há binários para macOS (ADR-0023).
 
-          ### Linux/NPM
+          ### NPM
           \`\`\`bash
           npm install -g @robertof1lho/hx
           \`\`\`
@@ -99,8 +85,6 @@ jobs:
 
           ## Binários disponíveis
 
-          - **macOS Intel** (x86-64): `hx-darwin-x64`
-          - **macOS Apple Silicon** (ARM64): `hx-darwin-arm64`
           - **Linux** (x86-64): `hx-linux-x64`
           - **Linux** (ARM64): `hx-linux-arm64`
           - **Harness** (`hx init`/`hx upgrade`): `hx-harness-v${{ steps.version.outputs.version }}.tar.gz`
@@ -112,7 +96,7 @@ jobs:
           curl -O https://github.com/robertof1lho/hx/releases/download/v${{ steps.version.outputs.version }}/CHECKSUMS-${{ steps.version.outputs.version }}.txt
 
           # Verify
-          shasum -a 256 -c CHECKSUMS-${{ steps.version.outputs.version }}.txt
+          sha256sum -c --ignore-missing CHECKSUMS-${{ steps.version.outputs.version }}.txt
           \`\`\`
 
           ## Mudanças nesta versão
@@ -191,89 +175,3 @@ jobs:
           npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  publish-homebrew:
-    needs: create-release
-    # Este job abre um PR com o bump da formula; em prerelease isso apontaria a
-    # formula estável para binários de teste.
-    if: needs.create-release.outputs.prerelease == 'false'
-    runs-on: ubuntu-latest
-    # Branch + PR: contents (push da branch de bump) e pull-requests (abrir o PR).
-    # Não há push direto em main, então funciona com a branch protegida.
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      # Faz checkout de main, não da tag: num checkout de tag o HEAD fica
-      # detached e o `git push` do final falha ("not currently on a branch").
-      # O bump da formula pertence a main de qualquer forma.
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Get version
-        id: version
-        run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            VERSION=${GITHUB_REF#refs/tags/v}
-          else
-            VERSION="${{ github.event.inputs.version }}"
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Download checksums
-        uses: actions/download-artifact@v4
-        with:
-          name: release-manifest
-          path: dist/release
-
-      - name: Update Homebrew formula
-        run: |
-          # Lê checksums do manifesto
-          source dist/release/.homebrew-checksums-${{ steps.version.outputs.version }}
-
-          # Cria formula Homebrew atualizada
-          # A formula declara `version "x.y.z"` (chamada de método), não
-          # `version = ...`; casar com " = " nunca aplicava o bump.
-          sed -i.bak "s/^  version .*/  version \"${{ steps.version.outputs.version }}\"/" formula/hx.rb
-          sed -i.bak "s/sha256 ENV\[\"HX_SHA256_DARWIN_ARM64\"\].*/sha256 \"${SHA256_DARWIN_ARM64}\"/" formula/hx.rb
-          sed -i.bak "s/sha256 ENV\[\"HX_SHA256_DARWIN_X64\"\].*/sha256 \"${SHA256_DARWIN_X64}\"/" formula/hx.rb
-          sed -i.bak "s/sha256 ENV\[\"HX_SHA256_LINUX_ARM64\"\].*/sha256 \"${SHA256_LINUX_ARM64}\"/" formula/hx.rb
-          sed -i.bak "s/sha256 ENV\[\"HX_SHA256_LINUX_X64\"\].*/sha256 \"${SHA256_LINUX_X64}\"/" formula/hx.rb
-
-          # sed -i.bak deixa formula/hx.rb.bak no worktree; removê-lo evita
-          # que o arquivo vaze para o commit ou suje o status.
-          rm -f formula/hx.rb.bak
-
-          # Num re-run a formula já está na versão certa: nada a propor.
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git config user.name "github-actions[bot]"
-          if git diff --quiet -- formula/hx.rb; then
-            echo "Formula já está em v${VERSION}; nada a propor."
-            exit 0
-          fi
-
-          # Branch + Pull Request em vez de push em main (main protegida). Se o
-          # repositório não permite que o GITHUB_TOKEN abra PRs (Settings → Actions →
-          # General → "Allow GitHub Actions to create and approve pull requests"),
-          # o job PULA com aviso e a branch fica pushada para abrir o PR à mão.
-          BRANCH="chore/homebrew-formula-v${VERSION}"
-          git checkout -B "$BRANCH"
-          git add formula/hx.rb
-          git commit -m "chore: update Homebrew formula to v${VERSION}"
-          if ! git push --force origin "$BRANCH"; then
-            echo "::notice title=publish-homebrew pulado::Sem permissão de escrita para empurrar a branch $BRANCH. Veja docs/concepts/publicar-uma-release-estavel.md."
-            exit 0
-          fi
-          if gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number' | grep -q .; then
-            echo "PR de $BRANCH já aberto; branch atualizada."
-          elif gh pr create --base main --head "$BRANCH" \
-            --title "chore: update Homebrew formula to v${VERSION}" \
-            --body "Bump automático da formula para v${VERSION} (release workflow)."; then
-            echo "PR aberto para $BRANCH."
-          else
-            echo "::notice title=publish-homebrew sem PR::O GITHUB_TOKEN não pode criar PRs neste repositório. A branch $BRANCH foi pushada; abra o PR manualmente. Veja docs/concepts/publicar-uma-release-estavel.md."
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ steps.version.outputs.version }}

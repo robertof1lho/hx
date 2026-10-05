@@ -134,10 +134,10 @@ export function checksumFor(checksums: string, name: string): string | null {
   return null;
 }
 
+/** Só Linux tem binário publicado (ADR-0023). */
 function platformBinary(): string {
-  const os = process.platform === "darwin" ? "darwin" : "linux";
   const arch = process.arch === "arm64" ? "arm64" : "x64";
-  return `hx-${os}-${arch}`;
+  return `hx-linux-${arch}`;
 }
 
 async function extractTarGz(archive: string, dest: string): Promise<void> {

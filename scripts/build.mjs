@@ -24,7 +24,7 @@ function getBuildInfo() {
 
     const commit = execSync("git rev-parse --short HEAD", { encoding: "utf-8" }).trim();
     const timestamp = new Date().toISOString();
-    const buildTarget = process.env.BUILD_TARGET || "linux-x64"; // linux-x64, linux-arm64, darwin-x64, darwin-arm64
+    const buildTarget = process.env.BUILD_TARGET || "linux-x64"; // linux-x64, linux-arm64
 
     return { version, commit, timestamp, buildTarget };
   } catch (e) {
@@ -106,7 +106,7 @@ export const BUILD_INFO = {
 
   // Gera checksums para verificação
   const checksumFile = join(projectRoot, "dist", `${finalName}.sha256`);
-  // node:crypto em vez de `sha256sum`, que não existe no macOS (jobs darwin).
+  // node:crypto em vez de `sha256sum`: o mesmo hash sem depender de um binário externo.
   const digest = createHash("sha256").update(readFileSync(finalPath)).digest("hex");
   const checksum = `${digest}  ${finalName}\n`; // só o nome: `sha256sum -c` em quem baixa
   writeFileSync(checksumFile, checksum);

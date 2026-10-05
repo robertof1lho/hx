@@ -56,7 +56,7 @@ Vá para: https://github.com/robertof1lho/hx/actions
 
 Observe os workflows:
 - ✅ `build-portable.yml` - Compila binários para todas plataformas
-- ✅ `release.yml` - Cria release no GitHub, publica NPM/Homebrew
+- ✅ `release.yml` - Cria release no GitHub, publica NPM
 
 Aguarde conclusão (5-10 minutos)
 
@@ -74,13 +74,6 @@ npm view hx@0.2.0
 # Deve mostrar versão recém publicada
 ```
 
-#### Homebrew
-```bash
-brew install hx@0.2.0
-# Ou atualizar
-brew upgrade hx
-```
-
 ### 7. Testes pós-release
 
 ```bash
@@ -88,12 +81,8 @@ brew upgrade hx
 npm install -g @robertof1lho/hx@latest
 hx version
 
-# Test via Homebrew
-brew install robertof1lho/hx/hx@0.2.0
-hx version
-
 # Test via Download direto
-curl -fL https://github.com/robertof1lho/hx/releases/download/v0.2.0/hx-darwin-arm64 \
+curl -fL https://github.com/robertof1lho/hx/releases/download/v0.2.0/hx-linux-x64 \
   -o /tmp/hx
 chmod +x /tmp/hx
 /tmp/hx version
@@ -140,11 +129,10 @@ git push origin :refs/tags/v0.2.0
 
 Todos estes passos são automatizados pelo GitHub Actions:
 
-1. **Build** - Compila para 4 plataformas
+1. **Build** - Compila para 2 plataformas (linux-x64, linux-arm64; só Ubuntu: ADR-0023)
 2. **Sign** - Gera checksums SHA256
 3. **Release** - Cria GitHub Release com artifacts
 4. **NPM** - Publica no NPM Registry
-5. **Homebrew** - Atualiza tap do Homebrew
 
 Você só precisa:
 ```bash
@@ -163,15 +151,6 @@ Verifique logs em https://github.com/robertof1lho/hx/actions
 - [ ] NPM_TOKEN configurado em Settings > Secrets
 - [ ] Versão já publicada? Delete e tente novamente
 - [ ] Arquivo `.npmrc` correto?
-
-### Homebrew formula desatualizada
-Run manualmente:
-```bash
-cd formula
-# Atualiza checksums de manifesto
-source ../dist/release/.homebrew-checksums-VERSION
-sed -i "s/SHA256.*//" hx.rb
-```
 
 ## Changelog automático
 
