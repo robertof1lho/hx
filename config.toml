@@ -155,7 +155,7 @@ max_workflow_calls = 40
 # núcleo roda offline. Ligado neste repo: exige os pacotes opcionais
 # (@langfuse/tracing, @langfuse/otel, @opentelemetry/sdk-trace-node) e LANGFUSE_*.
 [observability]
-enabled        = true
+enabled        = false  # Langfuse parado em 2026-10-05: o trace fica no events.jsonl (observatório)
 provider       = "langfuse"
 host_env       = "LANGFUSE_HOST"
 public_key_env = "LANGFUSE_PUBLIC_KEY"
