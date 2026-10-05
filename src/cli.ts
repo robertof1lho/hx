@@ -1,5 +1,5 @@
 // CLI: os mesmos dados do observatório no terminal.
-// `bun src/cli.ts runs <raizDoProjeto>`
+// `bun src/cli.ts runs <raizDoProjeto>` · `bun src/cli.ts tui [observatorio.toml]`
 import { listRuns } from "./sources/runs.ts";
 
 function formatUsd(n: number): string {
@@ -13,14 +13,20 @@ function runRunsCommand(projectRoot: string): void {
   }
 }
 
-function main(argv: string[]): void {
-  const [command, root] = argv;
-  if (command === "runs" && typeof root === "string") {
-    runRunsCommand(root);
+async function main(argv: string[]): Promise<void> {
+  const [command, arg] = argv;
+  if (command === "runs" && typeof arg === "string") {
+    runRunsCommand(arg);
     return;
   }
-  console.error("uso: bun src/cli.ts runs <raizDoProjeto>");
+  if (command === "tui") {
+    // Importação tardia: `runs` não carrega Ink/React.
+    const { runTui } = await import("./tui/index.tsx");
+    await runTui(arg);
+    return;
+  }
+  console.error("uso: bun src/cli.ts runs <raizDoProjeto> | bun src/cli.ts tui [observatorio.toml]");
   process.exitCode = 1;
 }
 
-main(process.argv.slice(2));
+await main(process.argv.slice(2));

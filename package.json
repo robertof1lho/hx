@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
+    "tui": "bun src/cli.ts tui",
     "typecheck": "tsc --noEmit",
     "check": "bun test && tsc --noEmit"
   },
