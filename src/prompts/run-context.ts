@@ -25,6 +25,8 @@ export interface RunBudget {
   maxIterations: number;
   maxLlmCalls: number;
   maxWallSeconds: number;
+  /** SPEC-0013 Q51: segundos sem nenhum evento do run até pará-lo (0 = sem limite). */
+  maxIdleSeconds: number;
   maxUsd: number;
 }
 
@@ -61,7 +63,7 @@ function limit(value: number, unit: string): string {
 /** `<budget>` com os tetos deste agente (0 = sem teto). */
 export function budgetBlock(b: RunBudget): string {
   const usd = b.maxUsd > 0 ? `USD ${b.maxUsd.toFixed(2)}` : "no limit";
-  return `<budget>iterations: ${limit(b.maxIterations, "for this agent")}; LLM calls: ${limit(b.maxLlmCalls, "for the run")}; wall clock: ${limit(b.maxWallSeconds, "s for the run")}; cost: ${usd}. Past half of the iterations a <budget>i/N iterations</budget> reminder is appended; at the limit this agent stops and the phase fails.</budget>`;
+  return `<budget>iterations: ${limit(b.maxIterations, "for this agent")}; LLM calls: ${limit(b.maxLlmCalls, "for the run")}; wall clock: ${limit(b.maxWallSeconds, "s for the run")}; idle: ${limit(b.maxIdleSeconds, "s without any run activity stops the run")}; cost: ${usd}. Past half of the iterations a <budget>i/N iterations</budget> reminder is appended; at the limit this agent stops and the phase fails.</budget>`;
 }
 
 /** `<validation_gates>`: nome e comando literais, na ordem em que rodam. */
@@ -207,6 +209,7 @@ export function runBudget(maxIterations: number, budget: Budget): RunBudget {
     maxIterations,
     maxLlmCalls: budget.maxLlmCalls,
     maxWallSeconds: budget.maxWallSeconds,
+    maxIdleSeconds: budget.maxIdleSeconds,
     maxUsd: budget.maxUsd,
   };
 }

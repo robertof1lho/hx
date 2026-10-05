@@ -60,14 +60,17 @@ gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
 "gemini-*" = "gemini"
 
 [budget]
-# TETOS RÍGIDOS (abortam o run) — todos DESLIGADOS por escolha: 0 = off.
+# TETOS RÍGIDOS DE GASTO (abortam o run) — DESLIGADOS por escolha: 0 = off.
 # A proteção padrão é SUAVE: warn_usd/warn_tokens emitem budget_warning e SEGUEM.
 # Religue qualquer um pondo um valor > 0.
 max_usd               = 0
 max_tokens            = 0
 max_llm_calls         = 0
-max_wall_seconds      = 0
 max_tool_calls        = 0
+# TEMPO (SPEC-0013 Q51, decisão do operador 2026-10-05): trabalhando, o run segue até 3 h;
+# 1 h sem NENHUM evento (modelo, ferramenta, fase, filho, worker) para com halted_idle.
+max_wall_seconds      = 10800
+max_idle_seconds      = 3600
 # Guardas ESTRUTURAIS do fluxo (não são teto de gasto) — seguem ligadas.
 max_correction_loops  = 3
 max_model_escalations = 1
@@ -163,11 +166,13 @@ secret_key_env = "LANGFUSE_SECRET_KEY"
 # Débito #6 (fechado 2026-10-01): com delegação externa (Claude Code → `hx run
 # --agentic` via MCP), nada parava a subtarefa — o Claude Code não vê o custo dela.
 # Custo e tempo voltam a ter teto rígido; os demais seguem desligados (0 = off).
+# O tempo é o mesmo do [budget]: 3 h de parede e 1 h ociosa (Q51).
 [budget_agentic]
 max_usd               = 5.0          # mesmo valor do teto de sessão [mcp]
 max_tokens            = 0
 max_llm_calls         = 0
-max_wall_seconds      = 3600         # 1h por execução agêntica
+max_wall_seconds      = 10800        # 3 h por execução agêntica (Q51)
+max_idle_seconds      = 3600         # 1 h sem evento → halted_idle (Q51)
 max_tool_calls        = 0
 max_subagent_depth    = 3            # guarda estrutural, segue ligada
 max_subscription_calls = { codex = 0, claude = 0, gemini = 0 }

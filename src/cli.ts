@@ -421,6 +421,8 @@ if (cmd === "init") {
       wiki: wikiSummary,
       memoria: memorySummary,
       recursos: resourcesSummary,
+      // SPEC-0013 Q51: tempo de parede e limite ocioso lado a lado.
+      orcamento: { budget: cfg.budget, budgetAgentic: cfg.budgetAgentic },
       ...(jailAusente ? { aiJail: { presente: false, aviso: JAIL_LINE } } : {}),
       ...(jailPresente && jailStatus
         ? {
@@ -448,6 +450,10 @@ if (cmd === "init") {
       `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
+    // SPEC-0013 Q51: parede (total) e ociosidade (sem evento), em segundos; 0 = desligado.
+    const tempo = (b: typeof cfg.budget) =>
+      `max_wall_seconds=${b.maxWallSeconds} max_idle_seconds=${b.maxIdleSeconds}`;
+    console.log(`tempo:     ${tempo(cfg.budget)} · agêntico ${tempo(cfg.budgetAgentic)}`);
     const r = resourcesSummary;
     console.log(
       `recursos:  teto ${r.maxMemoryMb || "∞"} MB (sem swap) · CPU ${r.cpuQuotaPct || "∞"}% · tarefas ${r.maxTasks || "∞"} · admissão ≥${r.minAvailableMb} MB livres e load ≤${r.maxLoad || "∞"} · ${r.allowParallel ? "runs em paralelo permitidos" : "1 run pesado por vez"}`,

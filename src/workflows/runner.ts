@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BudgetExceeded, type Spend } from "../kernel/budget.ts";
+import { haltOutcome } from "../kernel/idle.ts";
 import { LLMError } from "../kernel/llm.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
 import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
@@ -271,9 +272,11 @@ export async function runWorkflow(
   }
   // Trilha R8: a fase interrompida não conta como concluída (uma revisão interrompida
   // "aprovaria" por inconclusiva); `state.phase` fica nela para o resume recomeçá-la.
+  // SPEC-0013 Q51: o mesmo caminho serve ao watchdog ocioso (`halted_idle`).
   const interrupted = (): RunWorkflowSummary => {
-    ctx.state.history.push({ phase: ctx.state.phase, ok: false, reason: "halted_user" });
-    return finish("halted_user");
+    const outcome = haltOutcome(options.signal);
+    ctx.state.history.push({ phase: ctx.state.phase, ok: false, reason: outcome });
+    return finish(outcome);
   };
   for (;;) {
     try {
@@ -351,6 +354,7 @@ const RESUMABLE = new Set([
   "failed_exception",
   "halted_budget",
   "halted_resources",
+  "halted_idle",
 ]);
 
 /** Estado salvo de um run interrompido: o `state.json` e o spend acumulado. */

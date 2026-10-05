@@ -133,6 +133,8 @@ export function failureClassOf(outcome: string): FailureClass | undefined {
   if (outcome === "halted_budget" || outcome === "time_limit") return "budget";
   if (outcome === "halted_user") return "user";
   if (outcome === "halted_resources") return "env";
+  // SPEC-0013 Q51 (A37): nada se moveu no run — processo, ferramenta ou provedor travado.
+  if (outcome === "halted_idle") return "env";
   return "agent";
 }
 

@@ -202,3 +202,13 @@ test("Q12.1: report.spend.cacheHitRate = tokensCached / inputTokens", () => {
   expect(j.cacheHitRate).toBe(Number(j.tokensCached) / Number(j.inputTokens));
   expect(j.cacheHitRate).toBe(0.4);
 });
+
+test("IDLE (A38): o filho herda o tempo de parede e o limite ocioso do pai, sem fatiar", () => {
+  const b = defaultBudget({ maxWallSeconds: 10800, maxIdleSeconds: 3600, maxUsd: 10 });
+  const s = new Spend();
+  for (const child of [childBudget(b, 0.3), childBudgetFrom(b, s, 0.3)]) {
+    expect(child.maxWallSeconds).toBe(10800);
+    expect(child.maxIdleSeconds).toBe(3600);
+    expect(child.maxUsd).toBe(3); // custo continua fatiado
+  }
+});

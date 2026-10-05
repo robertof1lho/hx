@@ -61,6 +61,11 @@ test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo"
     // sem estes tetos, nada a para.
     expect(cfg.budgetAgentic.maxUsd).toBeGreaterThan(0);
     expect(cfg.budgetAgentic.maxWallSeconds).toBeGreaterThan(0);
+    // IDLE.4 (decisão do operador, 2026-10-05): 3 h de parede, 1 h sem evento.
+    for (const b of [cfg.budget, cfg.budgetAgentic]) {
+      expect(b.maxWallSeconds).toBe(10800);
+      expect(b.maxIdleSeconds).toBe(3600);
+    }
   } finally {
     // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
     if (prev === undefined) delete process.env.HX_HOME;

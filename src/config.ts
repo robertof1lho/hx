@@ -45,14 +45,18 @@ const DEFAULT_MEMORY = {
 // `docs/index.md`: sem wiki, nada muda.
 const DEFAULT_WIKI = { enabled: true, maxPreloadBytes: 24 * 1024, maxCatalog: 60 } as const;
 
-// Tetos rígidos desligados por padrão (0 = off). A proteção contra runaway no
+// SPEC-0013 Q51 (decisão do operador, 2026-10-05): o run para em 3 h de parede e em 1 h sem
+// nenhum evento; trabalhando, segue até as 3 h. Vale para [budget] e [budget_agentic].
+const DEFAULT_TIME_LIMITS = { maxWallSeconds: 10800, maxIdleSeconds: 3600 } as const;
+
+// Tetos rígidos de gasto desligados por padrão (0 = off). A proteção contra runaway no
 // modo agêntico é SUAVE: warn_usd/warn_tokens em [budget_agentic] emitem
 // budget_warning e seguem. maxSubagentDepth continua ligado (guarda estrutural).
 const DEFAULT_BUDGET_AGENTIC = {
   maxUsd: 0,
   maxTokens: 0,
   maxLlmCalls: 0,
-  maxWallSeconds: 0,
+  ...DEFAULT_TIME_LIMITS,
   maxToolCalls: 0,
   maxSubagentDepth: 3,
   maxSubscriptionCalls: 0,
@@ -69,6 +73,7 @@ const BUDGET_KEYS: (keyof Budget)[] = [
   "maxTokens",
   "maxLlmCalls",
   "maxWallSeconds",
+  "maxIdleSeconds",
   "maxToolCalls",
   "maxCorrectionLoops",
   "maxModelEscalations",
@@ -437,7 +442,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       ]),
     ),
     modelPools: raw.model_pools ?? {},
-    budget: budgetFromToml(raw.budget ?? {}),
+    budget: budgetFromToml(raw.budget ?? {}, { ...DEFAULT_TIME_LIMITS }),
     llm: {
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
       apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,

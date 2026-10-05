@@ -40,7 +40,13 @@ function ctx(over: Partial<RunContext> = {}): RunContext {
       { name: "check", cmd: "bun run check" },
       { name: "off", cmd: "false", enabled: false },
     ]),
-    budget: { maxIterations: 40, maxLlmCalls: 0, maxWallSeconds: 600, maxUsd: 2 },
+    budget: {
+      maxIterations: 40,
+      maxLlmCalls: 0,
+      maxWallSeconds: 600,
+      maxIdleSeconds: 120,
+      maxUsd: 2,
+    },
     ...over,
   };
 }
@@ -60,7 +66,7 @@ test("run_context: campos do contrato, portões e allowlist literais, sem portã
   expect(text).not.toContain("- off: false");
   expect(text).toContain("- bun test\n- git status");
   expect(text).toContain(
-    "<budget>iterations: 40 for this agent; LLM calls: no limit; wall clock: 600 s for the run; cost: USD 2.00.",
+    "<budget>iterations: 40 for this agent; LLM calls: no limit; wall clock: 600 s for the run; idle: 120 s without any run activity stops the run; cost: USD 2.00.",
   );
   expect(text).not.toContain("<handoff>");
 });

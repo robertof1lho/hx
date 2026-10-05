@@ -454,3 +454,23 @@ test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
   expect(out).toContain("workers: researcher");
   expect(out).not.toMatch(/rede: [^\n]*agentes: [^;]*\bmain\b/);
 }, 20_000);
+
+test("IDLE.1: hx doctor mostra max_wall_seconds e max_idle_seconds (texto e --json)", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[budget]\nmax_wall_seconds = 7200\nmax_idle_seconds = 900\n`,
+  );
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  await proc.exited;
+  const out = await new Response(proc.stdout).text();
+  expect(out).toContain("max_wall_seconds=7200 max_idle_seconds=900");
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  await pj.exited;
+  const data = JSON.parse(await new Response(pj.stdout).text());
+  expect(data.orcamento.budget).toMatchObject({ maxWallSeconds: 7200, maxIdleSeconds: 900 });
+  expect(data.orcamento.budgetAgentic).toMatchObject({
+    maxWallSeconds: 10800,
+    maxIdleSeconds: 3600,
+  });
+});

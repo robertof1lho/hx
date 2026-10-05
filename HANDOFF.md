@@ -207,6 +207,14 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   frontmatter (hoje só `researcher`) ou workers com `network = "open"` (só o vanilla
   `researcher` admite). Cada acesso vira `web_access` no `events.jsonl`, `webAccess` no
   `report.json` e observação no Langfuse; `hx doctor` mostra quem tem rede.
+- **Tempo do run: 3 h de parede, 1 h ociosa** (SPEC-0013 Q51, decisão do operador de
+  2026-10-05). `max_wall_seconds = 10800` e `max_idle_seconds = 3600` em `[budget]` e
+  `[budget_agentic]` (padrão no loader e no `config.toml`; 0 desliga). Trabalhando, o run segue
+  até as 3 h; uma hora sem **nenhum** evento no `events.jsonl` (modelo, ferramenta, fase, filho,
+  worker) emite `idle_limit` e para pelo caminho do S1 em `halted_idle` (classe `env`,
+  retomável com `hx resume`). O filho de `delegate`/`spawn_team` não tem mais 30% do tempo de
+  parede: herda o teto e o prazo do pai (A38). Fora da sessão interativa. Risco: um passo mudo
+  por mais de 1 h (`claude -p`, portão longo) é tratado como ocioso.
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.
