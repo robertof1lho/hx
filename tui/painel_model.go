@@ -71,7 +71,9 @@ type painelState struct {
 	alertsErr    error
 
 	// footer: mensagem (comando copiado, aviso) mostrada na borda de baixo da caixa focada.
-	footer string
+	footer    string
+	footerAt  time.Time // quando a mensagem foi definida (expira em footerTTL)
+	footerSeq int       // identifica a mensagem; o tick de expiração só vale para a mesma
 
 	// lastSlowFetch: última busca de VMs/proxies (as sessões vêm a cada tick).
 	lastSlowFetch time.Time
@@ -123,6 +125,39 @@ type sessionsMsg struct {
 	resp   SessionsResponse
 	series SessionsSeries
 	err    error
+}
+
+// footerTTL: quanto tempo a mensagem de status fica no rodapé antes de as teclas voltarem.
+const footerTTL = 4 * time.Second
+
+// footerExpireMsg chega após footerTTL: o Update a ignora (cai no default de model.Update), mas o
+// Bubble Tea redesenha e View reavalia footerText com o relógio — a mensagem some e as teclas voltam.
+type footerExpireMsg struct{ seq int }
+
+func footerExpireCmd(seq int) tea.Cmd {
+	return tea.Tick(footerTTL, func(time.Time) tea.Msg { return footerExpireMsg{seq: seq} })
+}
+
+// setFooter define a mensagem de status (carimbada com o relógio do model).
+func (m *model) setFooter(text string) {
+	m.painel.footer = text
+	m.painel.footerAt = m.painelNow()
+	m.painel.footerSeq++
+}
+
+// warn define o rodapé e agenda a expiração.
+func (m model) warn(text string) (tea.Model, tea.Cmd) {
+	m.setFooter(text)
+	return m, footerExpireCmd(m.painel.footerSeq)
+}
+
+// footerText devolve a mensagem de status vigente ("" se não há ou se já passou de footerTTL).
+func (m model) footerText() string {
+	p := m.painel
+	if p.footer == "" || m.painelNow().Sub(p.footerAt) >= footerTTL {
+		return ""
+	}
+	return p.footer
 }
 
 func tickEvery(d time.Duration) tea.Cmd {
@@ -309,6 +344,7 @@ func (m model) openRuns() (tea.Model, tea.Cmd) {
 // caixa focada; `Enter` na caixa ⁴ e `r` abrem a tela de runs (Esc volta ao painel).
 func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 	p := &m.painel
+	p.footer = "" // qualquer tecla descarta a mensagem de status
 	if m.showHelp {
 		switch key {
 		case "q", "ctrl+c":

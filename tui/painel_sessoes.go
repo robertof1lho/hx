@@ -100,10 +100,12 @@ func fmtMb(mb float64) string {
 	return strings.TrimSuffix(fmt.Sprintf("%.1f", g), ".0") + "G"
 }
 
-// durCompact: `45s`, `48m`, `1h05m`.
+// durCompact: `45s`, `45m`, `3h12m`, `4d10h` (no máximo 5 colunas, nunca truncado).
 func durCompact(sec float64) string {
 	s := int(sec)
 	switch {
+	case s >= 86400:
+		return fmt.Sprintf("%dd%dh", s/86400, s/3600%24)
 	case s >= 3600:
 		return fmt.Sprintf("%dh%02dm", s/3600, s/60%60)
 	case s >= 60:
@@ -431,8 +433,7 @@ func (m model) openRunDetailFor(project, runID string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if pi < 0 {
-		m.painel.footer = "projeto " + project + " não encontrado na API de runs"
-		return m, nil
+		return m.warn("projeto " + project + " não encontrado na API de runs")
 	}
 	m.projectFilter, m.runFilter, m.onlyFailures = "", "", false
 	m.projectIdx = pi
@@ -443,8 +444,7 @@ func (m model) openRunDetailFor(project, runID string) (tea.Model, tea.Cmd) {
 		}
 	}
 	if ri < 0 {
-		m.painel.footer = "run " + runID + " ainda não carregado em " + project + " (r abre a tela de runs)"
-		return m, nil
+		return m.warn("run " + runID + " ainda não carregado em " + project + " (r abre a tela de runs)")
 	}
 	m.runIdx = ri
 	m.focus = focusRuns
@@ -475,12 +475,10 @@ func (m model) onSessaoEnter() (tea.Model, tea.Cmd) {
 	}
 	s := rows[clampIdx(p.sessIdx, len(rows))].s
 	if s.Tipo != "hx" {
-		m.painel.footer = "sessão Claude Code: sem run para detalhar (Enter só abre sessões hx; r abre a tela de runs)"
-		return m, nil
+		return m.warn("sessão Claude Code: sem run para detalhar (Enter só abre sessões hx; r abre a tela de runs)")
 	}
 	if s.Projeto == nil {
-		m.painel.footer = "sessão hx " + s.ID + " sem projeto: não dá para abrir o run"
-		return m, nil
+		return m.warn("sessão hx " + s.ID + " sem projeto: não dá para abrir o run")
 	}
 	return m.openRunDetailFor(*s.Projeto, s.ID)
 }

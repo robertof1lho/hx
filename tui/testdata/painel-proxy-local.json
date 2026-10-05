@@ -4,7 +4,7 @@
   "motivo": "conta(s) indisponível(is): codex#0f9e8d7c6b5a4321 (cooldown); 4xx em 41% das gerações (5 min)",
   "reqPorMin": 5,
   "p95Ms": 254000,
-  "erroPct": 44,
+  "erroPct": 41.17647058823529,
   "provedores": [
     {
       "provedor": "claude",
@@ -56,7 +56,7 @@
         "5xx": 0,
         "outros": 0
       },
-      "erroPct": 25,
+      "erroPct": 33.33333333333333,
       "geracao4xxPct": 33.33333333333333,
       "falhasUpstream": 0
     },
@@ -109,7 +109,7 @@
         "5xx": 0,
         "outros": 0
       },
-      "erroPct": 44,
+      "erroPct": 41.17647058823529,
       "geracao4xxPct": 41.17647058823529,
       "falhasUpstream": 0
     },
@@ -162,7 +162,7 @@
         "5xx": 0,
         "outros": 0
       },
-      "erroPct": 26.666666666666668,
+      "erroPct": 45.19230769230769,
       "geracao4xxPct": 44.230769230769226,
       "falhasUpstream": 2
     }

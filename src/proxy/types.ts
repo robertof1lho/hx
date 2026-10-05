@@ -58,7 +58,8 @@ export interface WindowStats {
   // `/v1/models`, contado à parte.
   rapidas: LatencyStats;
   status: { "2xx": number; "4xx": number; "5xx": number; "499": number; outros: number };
-  erroPct: number;
+  // % de 4xx/5xx/499 entre as gerações; `null` quando não houve geração na janela.
+  erroPct: number | null;
   // % de 4xx entre as requisições de geração.
   geracao4xxPct: number;
   falhasUpstream: number;
