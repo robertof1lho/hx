@@ -126,6 +126,14 @@ interface RawPayload {
 }
 
 const RETRY_STATUSES = new Set([502, 503, 504]);
+
+/** 400/404 de "modelo não encontrado" (OpenAI `model_not_found`; CLIProxy "unknown provider for model"). */
+function modelUnavailable(status: number, detail: string): boolean {
+  if (status !== 400 && status !== 404) return false;
+  return /model_not_found|unknown provider for model|model .* (?:not found|does not exist)/i.test(
+    detail,
+  );
+}
 const RETRY_CAP_MS = 60_000;
 const BACKOFF_BASE_MS = 500;
 
@@ -316,7 +324,12 @@ export class LLMClient {
           }
           continue;
         }
-        const transient = resp.status === 429 || RETRY_STATUSES.has(resp.status);
+        // Modelo que o proxy não conhece (catálogo atualizado, modelo retirado): a cadeia de
+        // fallback existe para isso. Outro 400 (pedido inválido) continua fatal.
+        const transient =
+          resp.status === 429 ||
+          RETRY_STATUSES.has(resp.status) ||
+          modelUnavailable(resp.status, detail);
         throw new LLMError(httpMessage(resp.status, detail), resp.status, transient);
       }
       try {
