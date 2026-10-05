@@ -6,7 +6,7 @@ import type { EventLog } from "../kernel/events.ts";
 import type { Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
 import { taskBlock } from "../prompts/run-context.ts";
-import type { AgentProfile } from "../subagents/profiles.ts";
+import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
@@ -78,13 +78,9 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       ? deps.runnerFactory(profile, depth + 1, 0.3, ctx?.deadline)
       : new AgentLoop(llm, log, spend, childBud, { depth: depth + 1 });
 
-    let subset: ToolRegistry;
-    if (profile.runtime === "model") {
-      subset = profile.tools.length ? toolRegistry.subset(profile.tools) : toolRegistry;
-      for (const t of skillsTools) subset.add(t);
-    } else {
-      subset = toolRegistry; // o claude -p traz as próprias ferramentas
-    }
+    // claude -p traz as próprias ferramentas; as do hx seguem a rede do perfil (NET).
+    const subset = profileTools(toolRegistry, profile);
+    if (profile.runtime === "model") for (const t of skillsTools) subset.add(t);
     log.emit("delegate", {
       parentDepth: depth,
       agent,

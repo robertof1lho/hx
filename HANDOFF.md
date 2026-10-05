@@ -198,6 +198,15 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   (instalar ou declarar `backend = "local"`). `local` é opt-out explícito e o report avisa
   `unsandboxed_run`. `hx init` grava a decisão no `.hx/config.toml`; `hx doctor` sem ai-jail
   avisa e segue (`68c7b5d`). Comandos que não executam ferramentas não dependem do ai-jail.
+- **Rede é permissão do perfil** (SPEC-0013 Q50, decisão do operador de 2026-10-05). Todo
+  comando no jail — `run_command` de qualquer perfil, portões, shell de worker — roda com
+  `--no-network` explícito (loopback continua). Antes disso o modo do orquestrador herdava o
+  `~/.ai-jail` do operador (`network = true`) e tinha internet, embora este arquivo dissesse o
+  contrário (achado medido, A33). A internet existe só como ferramenta: `web_fetch` e
+  `web_search` (DuckDuckGo HTML), no processo do hx, para perfis com `network: open` no
+  frontmatter (hoje só `researcher`) ou workers com `network = "open"` (só o vanilla
+  `researcher` admite). Cada acesso vira `web_access` no `events.jsonl`, `webAccess` no
+  `report.json` e observação no Langfuse; `hx doctor` mostra quem tem rede.
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.
@@ -262,10 +271,13 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   `docs/concepts/publicar-uma-release-estavel.md`.
 - **`backend=ssh`** só foi testado contra sshd em Docker (alpine e debian); host SSH real nunca.
   429 de provedor real também nunca (só simulado).
-- **Rede no jail:** a allowlist de domínio (Q38) passa por um gateway SOCKS5 num socket unix e
-  só atende clientes SOCKS (ex.: `curl` via `ALL_PROXY`); o ai-jail nega TCP em loopback, então
-  `npm`/`bun install`/`pip`/`git` por rede dentro do jail não funcionam. Portões que precisam de
-  rede pedem `backend = "local"` explícito.
+- **Rede no jail:** nenhum comando no jail tem internet (Q50). A allowlist de domínio (Q38) só
+  vale para o shell de worker, passa por um gateway SOCKS5 num socket unix e só atende clientes
+  SOCKS (ex.: `curl` via `ALL_PROXY`); `npm`/`bun install`/`pip`/`git` por rede dentro do jail
+  não funcionam. Portões que precisam de rede pedem `backend = "local"` explícito.
+- **Internet da pesquisa** (Q50): aberta e registrada, não allowlist. Riscos residuais: DNS
+  rebinding entre a checagem e a conexão do `web_fetch`, injeção de conteúdo no researcher
+  (defesa só de prompt e de escopo) e vazamento pelo que vai na consulta (SPEC-0013 §12.2).
 - **Isolamento por worktree do `spawn_team`** só no backend local; worktree órfão após SIGKILL;
   em ext4 a cópia do `node_modules` é cópia real; o caminho do macOS só foi testado pelo argv (macOS não é suportado: ADR-0023).
 - **Retomada** recomeça a fase do zero (sem dedupe de efeitos); **revert** não protege edição

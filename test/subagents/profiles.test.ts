@@ -3,7 +3,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadProfiles } from "../../src/subagents/profiles.ts";
+import { loadProfiles, profileTools } from "../../src/subagents/profiles.ts";
+import { type Tool, ToolRegistry } from "../../src/tools/registry.ts";
 
 test("loadProfiles le .md com frontmatter", () => {
   const d = mkdtempSync(join(tmpdir(), "hx-ag-"));
@@ -69,4 +70,50 @@ test("Q34.1: output_schema do frontmatter vira outputSchema; JSON inválido falh
   const bad = mkdtempSync(join(tmpdir(), "hx-ag-"));
   writeFileSync(join(bad, "x.md"), "---\nname: x\noutput_schema: {nope\n---\nx\n");
   expect(() => loadProfiles(bad)).toThrow(/output_schema/);
+});
+
+// NET: rede é permissão do perfil — `none` (padrão) ou `open`; só `open` recebe web_fetch/web_search.
+test("NET.2: loadProfiles lê network (none padrão, open) e recusa valor inválido", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-net-"));
+  writeFileSync(join(d, "a.md"), "---\nname: a\ntools: read_file\n---\nx\n");
+  writeFileSync(
+    join(d, "b.md"),
+    "---\nname: b\nnetwork: open\ntools: read_file, web_fetch, web_search\n---\nx\n",
+  );
+  writeFileSync(join(d, "c.md"), "---\nname: c\nnetwork: none\n---\nx\n");
+  const p = loadProfiles(d);
+  expect(p.a?.network).toBe("none");
+  expect(p.b?.network).toBe("open");
+  expect(p.c?.network).toBe("none");
+
+  const bad = mkdtempSync(join(tmpdir(), "hx-ag-net-bad-"));
+  writeFileSync(join(bad, "x.md"), "---\nname: x\nnetwork: allowlist\n---\nx\n");
+  expect(() => loadProfiles(bad)).toThrow(/network inválido 'allowlist'/);
+});
+
+test("NET.3: perfil sem network open que lista web_fetch é recusado no loader", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-net-tools-"));
+  writeFileSync(join(d, "x.md"), "---\nname: x\ntools: read_file, web_fetch\n---\nx\n");
+  expect(() => loadProfiles(d)).toThrow(/web_fetch exige network: open/);
+});
+
+test("NET.3: profileTools só entrega web_fetch/web_search a perfil com network open", () => {
+  const tool = (name: string): Tool => ({ name, description: "", parameters: {}, fn: () => "ok" });
+  const reg = new ToolRegistry(["read_file", "web_fetch", "web_search"].map(tool));
+  const base = { tools: [] as string[], runtime: "model", name: "p" };
+  // perfil sem lista de ferramentas recebe o registry inteiro — menos as de rede, salvo `open`
+  expect(profileTools(reg, { ...base }).names()).toEqual(["read_file"]);
+  expect(profileTools(reg, { ...base, network: "none" }).names()).toEqual(["read_file"]);
+  expect(profileTools(reg, { ...base, network: "open" }).names()).toEqual([
+    "read_file",
+    "web_fetch",
+    "web_search",
+  ]);
+  expect(
+    profileTools(reg, { ...base, tools: ["read_file", "web_search"], network: "open" }).names(),
+  ).toEqual(["read_file", "web_search"]);
+  // perfil montado em código sem passar pelo loader: falha fechado
+  expect(() => profileTools(reg, { ...base, tools: ["web_fetch"] })).toThrow(/network: open/);
+  // runtime claude_agent traz as próprias ferramentas; as de rede do hx ficam fora sem `open`
+  expect(profileTools(reg, { ...base, runtime: "claude_agent" }).names()).toEqual(["read_file"]);
 });

@@ -4,6 +4,45 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseFrontmatter } from "../skills/frontmatter.ts";
+import type { ToolRegistry } from "../tools/registry.ts";
+
+/**
+ * Rede do perfil (NET, decisão do operador 2026-10-05): `none` (padrão) ou `open` — internet
+ * aberta só pelas ferramentas `web_fetch`/`web_search`, no processo do hx e registradas. O shell
+ * (`run_command`) e os portões rodam sempre sem rede no jail, qualquer que seja o perfil.
+ */
+export type NetworkAccess = "none" | "open";
+
+/** Ferramentas que só um perfil com `network: open` recebe. */
+export const NETWORK_TOOLS: readonly string[] = ["web_fetch", "web_search"];
+
+/** Valida o valor de `network` (frontmatter ou política de worker); ausente = `none`. */
+export function parseNetworkAccess(raw: unknown, where: string): NetworkAccess {
+  if (raw === undefined || raw === "" || raw === "none") return "none";
+  if (raw === "open") return "open";
+  throw new Error(`${where}: network inválido '${String(raw)}' (esperado none ou open)`);
+}
+
+/**
+ * Ferramentas que um perfil recebe do registry do run. Com lista explícita (runtime `model`):
+ * o subconjunto; sem lista, ou com runtime que traz as próprias ferramentas: o registry
+ * inteiro. Em todos os casos `web_fetch`/`web_search` só chegam a perfil com `network: open`
+ * (um perfil montado em código que as liste sem `open` falha fechado, como no loader).
+ */
+export function profileTools(
+  registry: ToolRegistry,
+  profile: Pick<AgentProfile, "name" | "tools" | "runtime" | "network">,
+): ToolRegistry {
+  const open = profile.network === "open";
+  if (profile.runtime === "model" && profile.tools.length) {
+    const web = profile.tools.filter((t) => NETWORK_TOOLS.includes(t));
+    if (web.length && !open) {
+      throw new Error(`perfil '${profile.name}': ${web.join(", ")} exige network: open`);
+    }
+    return registry.subset(profile.tools);
+  }
+  return open ? registry : registry.without(NETWORK_TOOLS);
+}
 
 export interface AgentProfile {
   name: string;
@@ -20,6 +59,8 @@ export interface AgentProfile {
   repetition?: { warnAfter: number; stopAfter: number };
   /** SPEC-0013 Q34: JSON Schema da saída; o filho entrega JSON validado via `complete_task`. */
   outputSchema?: Record<string, unknown>;
+  /** NET: rede do perfil; ausente = `none`. */
+  network?: NetworkAccess;
 }
 
 function intOr(value: string | undefined, fallback: number): number {
@@ -56,16 +97,23 @@ function fromFile(path: string): AgentProfile {
   const { meta, body } = parseFrontmatter(readFileSync(path, "utf8"));
   const outputSchema = parseOutputSchema(meta.output_schema, path);
   const maxIterations = Number.parseInt(meta.max_iterations ?? "25", 10);
+  const network = parseNetworkAccess(meta.network, `perfil ${path}`);
+  const tools = splitList(meta.tools);
+  const web = tools.filter((t) => NETWORK_TOOLS.includes(t));
+  if (web.length && network !== "open") {
+    throw new Error(`perfil ${path}: ${web.join(", ")} exige network: open`);
+  }
   return {
     name: meta.name || stem(path),
     description: meta.description ?? "",
     model: meta.model || null,
-    tools: splitList(meta.tools),
+    tools,
     systemPrompt: body.trim(),
     maxIterations: Number.isNaN(maxIterations) ? 25 : maxIterations,
     runtime: meta.runtime ?? "model",
     eagerSkills: splitList(meta.eager_skills),
     requireCompletion: meta.require_completion === "true",
+    network,
     ...(outputSchema ? { outputSchema } : {}),
     ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined
       ? {

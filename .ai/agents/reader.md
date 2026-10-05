@@ -3,6 +3,7 @@ name: reader
 description: Light reader. Reads directories and files and runs simple allowed commands; does not edit. Cheap, fast model.
 model: gpt-oss-120b-medium
 tools: read_file, list_dir, grep, find_files, run_command
+network: none
 max_iterations: 10
 ---
 ## Role

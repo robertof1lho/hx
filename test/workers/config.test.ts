@@ -37,6 +37,7 @@ max_iterations = 12
     allowCommands: ["bun test"],
     skills: ["tdd"],
     network: ["loopback:8317"],
+    networkAccess: "none",
     mounts: [],
     envAllowlist: [],
     maxIterations: 12,
@@ -99,4 +100,44 @@ test("loadWorkerPolicies prefere .hx/workers.toml (Fase 8c) e cai para .ai/", as
 
 test("workersPolicyPath é null sem nenhuma política", () => {
   expect(workersPolicyPath(mkdtempSync(join(tmpdir(), "hx-noworkers-")))).toBeNull();
+});
+
+// NET: `network = "none" | "open"` é a rede do worker (web_fetch/web_search no processo do hx);
+// a lista de hosts (Q38) continua sendo a allowlist do shell via gateway SOCKS.
+test("NET.2: network none (padrão) ou open; open só onde o vanilla permite", async () => {
+  const workers = await loadWorkerPolicies(
+    projectWithWorkers(`
+[workers.researcher]
+base = "researcher"
+network = "open"
+read_paths = ["src/**"]
+tools = ["read_file", "web_fetch", "web_search"]
+
+[workers.reader]
+base = "reader"
+read_paths = ["src/**"]
+tools = ["read_file"]
+
+[workers.quiet]
+base = "researcher"
+network = "none"
+read_paths = ["src/**"]
+tools = ["read_file"]
+`),
+  );
+  expect(workers.researcher?.networkAccess).toBe("open");
+  expect(workers.researcher?.network).toEqual([]);
+  expect(workers.reader?.networkAccess).toBe("none");
+  expect(workers.quiet?.networkAccess).toBe("none");
+
+  for (const [body, message] of [
+    ['base = "code-writer"\nnetwork = "open"\ntools = ["read_file"]', /network = "open" amplia/],
+    ['base = "test-runner"\nnetwork = "open"\ntools = ["read_file"]', /network = "open" amplia/],
+    ['base = "researcher"\nnetwork = "allowlist"\ntools = ["read_file"]', /network inválido/],
+    ['base = "researcher"\ntools = ["read_file", "web_fetch"]', /web_fetch exige network = "open"/],
+  ] as const) {
+    await expect(loadWorkerPolicies(projectWithWorkers(`[workers.x]\n${body}\n`))).rejects.toThrow(
+      message,
+    );
+  }
 });

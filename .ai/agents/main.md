@@ -2,6 +2,7 @@
 name: main
 description: Main agent. Implements the task end to end.
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open, delegate
+network: none
 eager_skills: tdd
 max_iterations: 30
 ---

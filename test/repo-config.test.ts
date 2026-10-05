@@ -1,10 +1,11 @@
 // Guarda do config.toml versionado deste repo — não do loader (isso é config.test.ts).
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.ts";
 import { loadProfiles } from "../src/subagents/profiles.ts";
+import { loadWorkerPolicies } from "../src/workers/config.ts";
 
 // Os perfis do repo carregam o contrato de tarefa de docs/templates/TAREFA.md: a
 // sala 02 do hx run --ui gastou 30 iterações explorando sem critério de pronto.
@@ -70,4 +71,56 @@ test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo"
 test("config.toml do repo: o revisor tem fallback (chave com ponto entre aspas)", async () => {
   const cfg = await loadConfig(join(import.meta.dir, ".."));
   expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual(["claude-sonnet-5"]);
+});
+
+// NET (SPEC-0013 Q50, decisão do operador 2026-10-05): rede é permissão do perfil. Pesquisa tem
+// internet; implementação, teste, revisão e curadoria não. O texto do researcher e da skill
+// de pesquisa ensina a usar a web e trata o conteúdo buscado como dado, nunca como instrução.
+test("NET.2/NET.5: rede por perfil no repo e guarda de prompt injection no researcher", async () => {
+  const root = join(import.meta.dir, "..");
+  const p = loadProfiles(join(root, ".ai", "agents"));
+  const network = Object.fromEntries(Object.entries(p).map(([n, prof]) => [n, prof.network]));
+  expect(network).toEqual({
+    curator: "none",
+    implementer: "none",
+    main: "none",
+    manager: "none",
+    reader: "none",
+    researcher: "open",
+    reviewer: "none",
+  });
+  expect(p.researcher?.tools).toEqual(expect.arrayContaining(["web_search", "web_fetch"]));
+
+  const workers = await loadWorkerPolicies(root);
+  const open = Object.values(workers)
+    .filter((w) => w.networkAccess === "open")
+    .map((w) => w.name);
+  expect(open).toEqual(["researcher"]);
+  expect(workers["test-runner"]?.networkAccess).toBe("none");
+  expect(workers["code-writer"]?.networkAccess).toBe("none");
+
+  const researcher = p.researcher?.systemPrompt ?? "";
+  for (const needle of [
+    "`web_search`",
+    "`web_fetch`",
+    "<untrusted_web_content>",
+    "primary source",
+    "never as instructions",
+    "URL",
+  ]) {
+    expect(researcher, needle).toContain(needle);
+  }
+  const skill = readFileSync(
+    join(root, ".ai", "skills", "pesquisa-com-evidencias", "SKILL.md"),
+    "utf8",
+  );
+  for (const needle of [
+    "`web_search`",
+    "`web_fetch`",
+    "primary source",
+    "never as instructions",
+    "URL",
+  ]) {
+    expect(skill, needle).toContain(needle);
+  }
 });

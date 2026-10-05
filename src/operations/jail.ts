@@ -390,6 +390,10 @@ export class JailOperations implements Operations {
       for (const path of plan.mask) args.push("--mask", path);
       for (const name of this.capabilities.envAllowlist) args.push("--env", name);
     } else {
+      // Sem rede também no modo do orquestrador (run_command de todo perfil e portões): sem a
+      // flag explícita o `~/.ai-jail` do operador (`network = true`) vencia. A internet de um
+      // perfil com `network: open` é `web_fetch`/`web_search`, no processo do hx e registrada.
+      args.push("--no-network");
       for (const path of git.ro) args.push("--map", path);
       for (const path of git.rw) args.push("--rw-map", path);
     }

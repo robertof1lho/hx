@@ -9,7 +9,7 @@ import type { Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import { type ChildWorktree, addWorktree, applyPatches } from "../operations/worktree.ts";
 import { taskBlock } from "../prompts/run-context.ts";
-import type { AgentProfile } from "../subagents/profiles.ts";
+import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
 
@@ -108,13 +108,9 @@ export function teamTools(deps: TeamDeps): Tool[] {
     };
     const child = deps.runnerFactory(profile, depth + 1, fraction, span, deadline);
     const registry = wt ? requireWorktree(deps).toolsFor(wt.path) : toolRegistry;
-    let subset: ToolRegistry;
-    if (profile.runtime === "model") {
-      subset = profile.tools.length ? registry.subset(profile.tools) : registry;
-      for (const t of skillsTools) subset.add(t);
-    } else {
-      subset = registry; // o claude -p traz as próprias ferramentas
-    }
+    // claude -p traz as próprias ferramentas; as do hx seguem a rede do perfil (NET).
+    const subset = profileTools(registry, profile);
+    if (profile.runtime === "model") for (const t of skillsTools) subset.add(t);
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
     const message = deps.runContext
       ? `${deps.runContext(profile, subset, wt ? "worktree" : undefined)}\n\n${taskBlock(task)}`

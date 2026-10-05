@@ -12,6 +12,7 @@ const policy: WorkerPolicy = {
   allowCommands: ["bun test"],
   skills: ["tdd"],
   network: ["loopback:8317"],
+  networkAccess: "none",
   mounts: [],
   envAllowlist: [],
   maxIterations: 12,

@@ -9,6 +9,7 @@ import {
   describePosition,
   environmentOf,
   taskBlock,
+  withNetworkAccess,
   workerEnvironment,
 } from "../../src/prompts/run-context.ts";
 
@@ -70,6 +71,29 @@ test("run_context: jail e local descrevem ambientes diferentes", () => {
   expect(jail).toContain("- backend: jail — every command runs inside ai-jail");
   expect(local).toContain("- backend: local — no sandbox");
   expect(local).not.toContain("ai-jail");
+});
+
+test("NET.1: run_context do jail diz que comandos e portões rodam sem rede", () => {
+  const jail = buildRunContext(ctx({ environment: environmentOf(ops("jail")) }));
+  expect(jail).toContain("- network: none —");
+  expect(jail).toContain("--no-network");
+  expect(jail).not.toContain("not restricted");
+});
+
+test("NET.3: perfil com network open anuncia web_fetch/web_search; none não muda o ambiente", () => {
+  const base = environmentOf(ops("jail"));
+  expect(withNetworkAccess(base, "none")).toEqual(base);
+  const open = withNetworkAccess(base, "open");
+  expect(open.network).toContain(base.network);
+  expect(open.network).toContain("web_fetch and web_search");
+  expect(open.network).toContain("logged");
+  const worker = workerEnvironment({
+    readPaths: [],
+    writePaths: [],
+    network: [],
+    networkAccess: "open",
+  });
+  expect(worker.network).toContain("web_fetch and web_search");
 });
 
 test("run_context: worker mostra os caminhos e a rede da capacidade efetiva", () => {

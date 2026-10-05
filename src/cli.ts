@@ -249,9 +249,26 @@ if (cmd === "init") {
         allowCommands: worker.allowCommands,
         skills: worker.skills,
         network: worker.network,
+        networkAccess: worker.networkAccess,
         maxIterations: worker.maxIterations,
       })),
   };
+
+  // NET: rede é permissão do perfil — quem recebe web_fetch/web_search; o shell nunca tem rede.
+  const networkSummary = {
+    agentes: Object.fromEntries(
+      Object.entries(orch.profiles)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, p]) => [name, p.network ?? "none"]),
+    ),
+    workers: Object.fromEntries(workerSummary.profiles.map((w) => [w.name, w.networkAccess])),
+    shell:
+      cfg.operations.backend === "jail"
+        ? "run_command e portões no ai-jail com --no-network"
+        : `backend ${cfg.operations.backend}: run_command e portões sem restrição de rede do hx`,
+  };
+  const openNames = (m: Record<string, string>) =>
+    Object.keys(m).filter((name) => m[name] === "open");
 
   // SPEC-0012 F40: só título/resumo/diagnósticos — nunca o corpo do contrato.
   const contract = loadDesignContract(cfg.projectRoot);
@@ -399,6 +416,7 @@ if (cmd === "init") {
       },
       cota: cfg.quota,
       workers: workerSummary,
+      rede: networkSummary,
       design: designSummary,
       wiki: wikiSummary,
       memoria: memorySummary,
@@ -449,6 +467,9 @@ if (cmd === "init") {
     console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
     console.log(
       `workers:   ${workerSummary.configured ? workerSummary.profiles.map((worker) => worker.name).join(", ") || "(nenhum habilitado)" : "(não configurados)"}`,
+    );
+    console.log(
+      `rede:      internet (web_fetch/web_search) → agentes: ${openNames(networkSummary.agentes).join(", ") || "(nenhum)"}; workers: ${openNames(networkSummary.workers).join(", ") || "(nenhum)"}; ${networkSummary.shell}`,
     );
     console.log(
       `design:    ${contract ? `${contract.summary || "(sem título)"}${contract.diagnostics.length ? "" : "  (ok)"}` : "(ausente)"}`,

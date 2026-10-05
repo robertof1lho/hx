@@ -1,7 +1,9 @@
 # Catálogo de workers: cada papel é um subconjunto de um perfil vanilla.
-# Sem `network`: o loop do modelo roda no processo do hx (fora do jail) e as
-# ferramentas do worker rodam em ai-jail --no-network; declarar rede aqui faz o
-# spawn falhar fechado, pois o ai-jail não representa só loopback (SPEC-0011 F31).
+# Rede (SPEC-0013 Q50): `network = "none"` (padrão) ou `"open"`. `open` dá ao worker
+# `web_fetch`/`web_search`, que rodam no processo do hx e registram cada acesso
+# (`web_access`); só o perfil vanilla `researcher` admite `open`. O shell do worker roda
+# sempre em ai-jail --no-network (a lista de hosts da Q38 é outra coisa: allowlist do shell
+# via gateway SOCKS, sem uso aqui). O loop do modelo roda no processo do hx, fora do jail.
 
 [workers.reader]
 base = "reader"
@@ -13,8 +15,9 @@ max_iterations = 5
 [workers.researcher]
 base = "researcher"
 enabled = true
+network = "open"
 read_paths = ["src/**", "test/**", "docs/**", "README.md"]
-tools = ["read_file", "list_dir", "grep", "find_files", "skill_open"]
+tools = ["read_file", "list_dir", "grep", "find_files", "skill_open", "web_search", "web_fetch"]
 skills = ["pesquisa-com-evidencias"]
 max_iterations = 10
 

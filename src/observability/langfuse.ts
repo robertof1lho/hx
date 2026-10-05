@@ -205,6 +205,21 @@ export class LangfuseExporter {
         { asType: "generation" },
       );
       generation.end();
+    } else if (kind === "web_access") {
+      // NET (Q50): cada acesso à internet como observação sob o run (o I/O já veio redigido).
+      const trace = this.parentFor(runId);
+      if (!trace) return;
+      const blocked = rec.outcome !== "ok";
+      trace
+        .startObservation(String(rec.tool ?? "web"), {
+          input: rec.url !== undefined ? { url: rec.url } : { query: rec.query },
+          output: { status: rec.status, bytes: rec.bytes, ms: rec.ms, outcome: rec.outcome },
+          ...(blocked
+            ? { level: "WARNING" as const, statusMessage: String(rec.reason ?? rec.outcome) }
+            : {}),
+          ...(rec.workerId !== undefined ? { metadata: { workerId: rec.workerId } } : {}),
+        })
+        .end();
     } else if (kind === "run_end" || kind === "agentic_run_end") {
       const trace = this.traces.get(runId);
       if (trace) {

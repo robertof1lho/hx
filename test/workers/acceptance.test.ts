@@ -114,6 +114,7 @@ test("F28: grant só especializa campos delegáveis pelo perfil vanilla", () => 
     allowCommands: [],
     skills: [],
     network: [],
+    networkAccess: "none",
     mounts: [],
     envAllowlist: [],
     maxIterations: 5,

@@ -1,3 +1,4 @@
+import type { NetworkAccess } from "../subagents/profiles.ts";
 import type { WorkerPolicy } from "./config.ts";
 import { type DelegableField, VANILLA_WORKER_PROFILES } from "./profiles.ts";
 
@@ -22,6 +23,8 @@ export interface EffectiveWorkerCapabilities {
   allowCommands: string[];
   skills: string[];
   network: string[];
+  /** NET: rede do worker; a política já foi conferida contra o vanilla no loader. */
+  networkAccess: NetworkAccess;
   mounts: string[];
   envAllowlist: string[];
   maxIterations: number;
@@ -108,6 +111,8 @@ export function resolveWorkerCapabilities(
       intersectList(policy.network, vanilla.capabilities.network),
       grant.network,
     ),
+    networkAccess:
+      vanilla.capabilities.networkAccess === "open" ? policy.networkAccess : ("none" as const),
     mounts: restrictList(
       "mounts",
       intersectList(policy.mounts, vanilla.capabilities.mounts),
