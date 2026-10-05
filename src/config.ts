@@ -1,6 +1,7 @@
 // Configuração do observatório (observatorio.toml). Só leitura.
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import type { VmConfig, VmProjectConfig } from "./vms/types.ts";
 
 export interface ProjectConfig {
   name: string;
@@ -10,6 +11,8 @@ export interface ProjectConfig {
 export interface Config {
   port: number;
   projects: ProjectConfig[];
+  // VMs observadas por ssh; ausente = nenhuma.
+  vms?: VmConfig[];
   // Presente só quando o arquivo existe mas não pôde ser lido.
   warnings?: string[];
 }
@@ -43,5 +46,57 @@ export function loadConfig(path: string): Config {
       projects.push({ name: entry.name, root: resolve(dirname(path), entry.root) });
     }
   }
-  return { port, projects };
+  const warnings: string[] = [];
+  const vms = parseVms(table.vms, warnings);
+  const config: Config = { port, projects };
+  // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
+  if (vms.length > 0) config.vms = vms;
+  if (warnings.length > 0) config.warnings = warnings;
+  return config;
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
+// `[[vms]]` com `[[vms.projects]]`. Entradas malformadas viram aviso e são ignoradas.
+function parseVms(raw: unknown, warnings: string[]): VmConfig[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("[[vms]] malformado: esperava uma lista de tabelas");
+    return [];
+  }
+  const vms: VmConfig[] = [];
+  raw.forEach((item: unknown, i: number) => {
+    const entry = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+    const name = str(entry.name);
+    const ssh = str(entry.ssh);
+    if (name === undefined || ssh === undefined) {
+      warnings.push(`vms[${i}] ignorada: faltam name e/ou ssh`);
+      return;
+    }
+    const projects: VmProjectConfig[] = [];
+    const rawProjects = entry.projects;
+    if (rawProjects !== undefined && !Array.isArray(rawProjects)) {
+      warnings.push(`vms[${name}].projects malformado: ignorado`);
+    } else {
+      (rawProjects as unknown[] | undefined)?.forEach((p: unknown, j: number) => {
+        const pe = typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+        const pname = str(pe.name);
+        const service = str(pe.service);
+        if (pname === undefined || service === undefined) {
+          warnings.push(`vms[${name}].projects[${j}] ignorado: faltam name e/ou service`);
+          return;
+        }
+        const project: VmProjectConfig = { name: pname, service };
+        const dir = str(pe.dir);
+        const health = str(pe.health);
+        if (dir !== undefined) project.dir = dir;
+        if (health !== undefined) project.health = health;
+        projects.push(project);
+      });
+    }
+    vms.push({ name, ssh, projects });
+  });
+  return vms;
 }

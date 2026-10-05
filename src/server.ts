@@ -5,6 +5,9 @@ import { loadConfig, type Config } from "./config.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { listRuns, readRun, toIso } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
+import { realSsh } from "./vms/collect.ts";
+import { createVmHub } from "./vms/hub.ts";
+import type { SshRunner } from "./vms/types.ts";
 
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
 
@@ -81,8 +84,35 @@ function serveStatic(rawPath: string, publicDir: string): Response {
   }
 }
 
-export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_DIR): Handler {
+export interface ServerDeps {
+  ssh?: SshRunner;
+  now?: () => number;
+}
+
+// Resposta 200 de status conhecido de forma síncrona; o corpo resolve a coleta assíncrona.
+// Falhas de coleta viram estado no corpo, nunca exceção.
+function deferredJson(produce: () => Promise<unknown>): Response {
+  const enc = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        controller.enqueue(enc.encode(JSON.stringify(await produce())));
+      } catch {
+        controller.enqueue(enc.encode(JSON.stringify({ error: "falha ao coletar" })));
+      }
+      controller.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { "content-type": "application/json; charset=utf-8" } });
+}
+
+export function createServer(
+  config: Config,
+  publicDir: string = DEFAULT_PUBLIC_DIR,
+  deps: ServerDeps = {},
+): Handler {
   const roots = new Map(config.projects.map((p) => [p.name, p.root]));
+  const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, deps.now ?? Date.now);
 
   function handle(req: Request): Response | Promise<Response> {
     if (req.method !== "GET") return fail(405, "método não permitido");
@@ -100,6 +130,13 @@ export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_
       parts = segments.map((s) => decodeURIComponent(s));
     } catch {
       return fail(400, "caminho inválido");
+    }
+    if (parts[0] === "api" && parts[1] === "vms") {
+      const [, , vmName, sub, ...more] = parts;
+      if (more.length > 0 || (sub !== undefined && sub !== "series")) return fail(404, "rota não encontrada");
+      if (vmName === undefined) return deferredJson(() => hub.list());
+      if (!hub.has(vmName)) return fail(404, `vm não encontrada: ${vmName}`);
+      return sub === "series" ? deferredJson(() => hub.series(vmName)) : deferredJson(() => hub.detail(vmName));
     }
     const [api, projects, name, runsSeg, runId, eventsSeg, seqSeg, ...rest] = parts;
     if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");
