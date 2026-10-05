@@ -5,7 +5,10 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Config } from "../../src/config.ts";
+import { EventLog } from "../../src/kernel/events.ts";
 import { JailOperations, gitMountPlan } from "../../src/operations/jail.ts";
+import { agenticTools, resolveGitIdentity } from "../../src/tools/agentic.ts";
 
 const hasJail = Bun.which("ai-jail") !== null;
 // Worker com `git` no shell: o projeto entra inteiro só-leitura (ver `scopedMountPlan`).
@@ -200,4 +203,31 @@ test.skipIf(!hasJail)(
     }
   },
   90_000,
+);
+
+// ---- Q52 (AG.2): o `commit` do --agentic funciona dentro do jail ------------------------
+// Run real `20261005T170638-8b305b`: dentro do jail o git não vê o `~/.gitconfig` do operador e
+// o `commit` saía 128 ("Author identity unknown"). A identidade vem do host, no ambiente do comando.
+test.skipIf(!hasJail)(
+  "AG.2 commit do --agentic dentro do ai-jail real usa a identidade do host",
+  async () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "hx-ag2-")));
+    try {
+      sh(["git", "init", "-q"], base); // sem user.name/user.email locais
+      await Bun.write(join(base, "a.txt"), "a");
+      const cfg = { gates: [], projectRoot: base } as unknown as Config;
+      const ops = new JailOperations(base, 60);
+      const logDir = mkdtempSync(join(tmpdir(), "hx-ag2-log-"));
+      const [, commit] = agenticTools(cfg, new EventLog(logDir, { echo: false }), { ops });
+      const out = await commit!.fn({ message: "feat: no jail" });
+      expect(out).toMatch(/^ok: committed/);
+      const id = resolveGitIdentity(base);
+      expect(sh(["git", "log", "-1", "--format=%an <%ae>|%cn <%ce>"], base).out.trim()).toBe(
+        `${id.name} <${id.email}>|${id.name} <${id.email}>`,
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+  60_000,
 );

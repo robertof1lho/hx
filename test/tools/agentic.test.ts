@@ -5,7 +5,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
-import { agenticTools } from "../../src/tools/agentic.ts";
+import {
+  FALLBACK_GIT_IDENTITY,
+  agenticTools,
+  gitIdentityEnv,
+  resolveGitIdentity,
+} from "../../src/tools/agentic.ts";
 import { fakeOps } from "../fake-ops.ts";
 
 const hasGit = !!Bun.which("git");
@@ -73,7 +78,7 @@ test("D11: commit e portões passam pelo Operations configurado", async () => {
   const [validate, commit] = agenticTools(
     cfgFor(dir, [{ name: "t", cmd: "bun test" }]),
     new EventLog(dir, { echo: false }),
-    { ops },
+    { ops, identity: { name: "Ana", email: "a@x" } },
   );
   expect(await validate!.fn({})).toMatch(/^ok/);
   const out = await commit!.fn({ message: "it's ok" });
@@ -82,16 +87,18 @@ test("D11: commit e portões passam pelo Operations configurado", async () => {
     "bun test",
     "bun test",
     "git add -A",
-    "git commit -m 'it'\\''s ok'",
+    "GIT_AUTHOR_NAME='Ana' GIT_AUTHOR_EMAIL='a@x' GIT_COMMITTER_NAME='Ana' GIT_COMMITTER_EMAIL='a@x' git commit -m 'it'\\''s ok'",
     "git rev-parse HEAD",
   ]);
 });
 
 test("D11: falha do git pelo Operations vira texto de erro", async () => {
-  const ops = fakeOps((c) => (c.startsWith("git commit") ? { exitCode: 1, stderr: "nada" } : {}));
+  const ops = fakeOps((c) => (c.includes("git commit") ? { exitCode: 1, stderr: "nada" } : {}));
   const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
   const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
-  expect(await commit!.fn({ message: "m" })).toBe("ERROR: git commit failed (exit=1):\nnada");
+  const out = await commit!.fn({ message: "m" });
+  expect(out).toStartWith("ERROR: git commit failed (exit=1):\nnada\n");
+  expect(out).toContain("the run will not end as completed");
 });
 
 test("run_validation: portão vermelho devolve 'gates failed:' (não é erro da ferramenta)", async () => {
@@ -161,4 +168,53 @@ test("S1b.3: rev-parse falho ou com lixo não derruba o commit; o evento sai sem
     expect(done).toBeDefined();
     expect(done && "sha" in done).toBe(false);
   }
+});
+
+// ---- Q52 (AG.2): identidade do git no commit -----------------------------------------
+
+test("AG.2 resolveGitIdentity: host → [git] do config → hx <hx@localhost>", () => {
+  const host = (v: Record<string, string>) => (_root: string, key: string) => v[key];
+  expect(
+    resolveGitIdentity("/p", { name: "Cfg" }, host({ "user.name": "Host", "user.email": "h@x" })),
+  ).toEqual({ name: "Host", email: "h@x" });
+  expect(resolveGitIdentity("/p", { name: "Cfg", email: "c@x" }, host({}))).toEqual({
+    name: "Cfg",
+    email: "c@x",
+  });
+  expect(resolveGitIdentity("/p", {}, host({}))).toEqual(FALLBACK_GIT_IDENTITY);
+});
+
+test("AG.2 gitIdentityEnv: autor e committer, com aspas POSIX", () => {
+  expect(gitIdentityEnv({ name: "O'Neil", email: "o@x" })).toBe(
+    "GIT_AUTHOR_NAME='O'\\''Neil' GIT_AUTHOR_EMAIL='o@x' GIT_COMMITTER_NAME='O'\\''Neil' GIT_COMMITTER_EMAIL='o@x'",
+  );
+});
+
+test("AG.2 commit sem identidade injetada usa a do projeto no host", async () => {
+  const ops = fakeOps();
+  const dir = gitRepo(); // user.name = t, user.email = t@t
+  const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
+  await commit!.fn({ message: "m" });
+  const cmd = ops.cmds.find((c) => c.includes("git commit"));
+  expect(cmd).toStartWith("GIT_AUTHOR_NAME='t' GIT_AUTHOR_EMAIL='t@t' GIT_COMMITTER_NAME='t'");
+});
+
+test("AG.3 falha do git emite commit_failed; portão vermelho não", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-cf-"));
+  const { log, events } = captureEvents(dir);
+  const ops = fakeOps((c) =>
+    c.includes("git commit") ? { exitCode: 128, stderr: "Author identity unknown" } : {},
+  );
+  const [, commit] = agenticTools(cfgFor(dir, []), log, { ops, identity: FALLBACK_GIT_IDENTITY });
+  await commit!.fn({ message: "m" });
+  expect(events.find((e) => e.kind === "commit_failed")?.error).toContain(
+    "Author identity unknown",
+  );
+  const red = fakeOps((c) => (c === "false" ? { exitCode: 1 } : {}));
+  const blocked = captureEvents(dir);
+  const [, c2] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "false" }]), blocked.log, {
+    ops: red,
+  });
+  await c2!.fn({ message: "m" });
+  expect(blocked.events.some((e) => e.kind === "commit_failed")).toBe(false);
 });

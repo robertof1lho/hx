@@ -13,6 +13,66 @@ import type { Tool } from "./registry.ts";
 const MAX_OUTPUT = 4_000;
 const GIT_TIMEOUT_S = 60;
 
+/** Identidade do git que o `commit` usa (autor e committer). */
+export interface GitIdentity {
+  name: string;
+  email: string;
+}
+
+/** Fallback quando nem `[git]` nem o `git config` do host dão a identidade (Q52, A41). */
+export const FALLBACK_GIT_IDENTITY: GitIdentity = { name: "hx", email: "hx@localhost" };
+
+function hostGitConfig(root: string, key: string): string | undefined {
+  const env = { ...process.env };
+  for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) delete env[k];
+  // `-C root` primeiro (config local do projeto + global); raiz que não existe no host
+  // (backend ssh/container) cai na global.
+  for (const argv of [
+    ["git", "-C", root, "config", key],
+    ["git", "config", "--global", key],
+  ]) {
+    try {
+      const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore", env, timeout: 5000 });
+      const value = p.exitCode === 0 ? p.stdout.toString().trim() : "";
+      if (value) return value;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * SPEC-0013 Q52: identidade do commit, resolvida NO HOST. Dentro do ai-jail o git não vê o
+ * `~/.gitconfig` do operador (nem herda o ambiente) e o `commit` saía 128 com "Author identity
+ * unknown" (run `20261005T170638-8b305b`). Ordem: `git config user.name/user.email` do projeto
+ * no host → `[git] user_name/user_email` do config → `hx <hx@localhost>`.
+ */
+export function resolveGitIdentity(
+  root: string,
+  configured: Partial<GitIdentity> = {},
+  lookup: (root: string, key: string) => string | undefined = hostGitConfig,
+): GitIdentity {
+  return {
+    name: lookup(root, "user.name") || configured.name || FALLBACK_GIT_IDENTITY.name,
+    email: lookup(root, "user.email") || configured.email || FALLBACK_GIT_IDENTITY.email,
+  };
+}
+
+/** Prefixo de ambiente do `git commit`: vale em qualquer backend (local, jail, ssh, container). */
+export function gitIdentityEnv(id: GitIdentity): string {
+  return [
+    `GIT_AUTHOR_NAME=${shQuote(id.name)}`,
+    `GIT_AUTHOR_EMAIL=${shQuote(id.email)}`,
+    `GIT_COMMITTER_NAME=${shQuote(id.name)}`,
+    `GIT_COMMITTER_EMAIL=${shQuote(id.email)}`,
+  ].join(" ");
+}
+
+/** Anexo do resultado de um commit que não entregou: o que isso muda no desfecho (Q52). */
+const NOT_DELIVERED =
+  "Nothing was committed: the run will not end as completed unless a later commit succeeds.";
+
 // Aspas simples POSIX: a mensagem vira um único argumento, sem interpolação.
 function shQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
@@ -21,7 +81,7 @@ function shQuote(s: string): string {
 export function agenticTools(
   cfg: Config,
   log: EventLog,
-  deps: { ops?: Pick<Operations, "run"> } = {},
+  deps: { ops?: Pick<Operations, "run">; identity?: GitIdentity } = {},
 ): Tool[] {
   // SPEC-0004 D11 / ADR-0009: portões e git rodam pelo `Operations` configurado —
   // com backend ssh/container, valida e commita ONDE o trabalho foi editado.
@@ -30,6 +90,8 @@ export function agenticTools(
     (cfg.operations
       ? buildOperations(cfg.projectRoot, cfg.operations)
       : new LocalOperations(cfg.projectRoot));
+  // Resolvida uma vez, no primeiro commit (o lookup no host custa dois `git config`).
+  let identity = deps.identity;
 
   // Só relata. Nunca commita. O gerente pode chamar quantas vezes quiser, a
   // qualquer momento — é assim que ele decide "quando validar", que no modo
@@ -57,20 +119,29 @@ export function agenticTools(
     const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true, ops });
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {
-      return `BLOCKED: validation failed, commit refused.\n${report.feedback()}\nFix the failures and call commit again.`;
+      return `BLOCKED: validation failed, commit refused.\n${report.feedback()}\nFix the failures and call commit again. ${NOT_DELIVERED}`;
     }
+    // Falha do git (não dos portões): `commit_failed` — o desfecho do `--agentic` o lê (Q52).
+    const failed = (text: string): string => {
+      log.emit("commit_failed", { error: text.slice(0, 300) });
+      return `${text}\n${NOT_DELIVERED}`;
+    };
     const add = await ops.run("git add -A", GIT_TIMEOUT_S);
-    if (add.timedOut) return `ERROR: git add timed out after ${GIT_TIMEOUT_S}s`;
+    if (add.timedOut) return failed(`ERROR: git add timed out after ${GIT_TIMEOUT_S}s`);
     if (add.exitCode !== 0) {
-      return `ERROR: git add failed: ${(add.stdout + add.stderr).slice(0, MAX_OUTPUT)}`;
+      return failed(`ERROR: git add failed: ${(add.stdout + add.stderr).slice(0, MAX_OUTPUT)}`);
     }
-    const r = await ops.run(`git commit -m ${shQuote(message)}`, GIT_TIMEOUT_S);
+    identity ??= resolveGitIdentity(cfg.projectRoot, cfg.git);
+    const r = await ops.run(
+      `${gitIdentityEnv(identity)} git commit -m ${shQuote(message)}`,
+      GIT_TIMEOUT_S,
+    );
     if (r.timedOut) {
-      return `ERROR: git commit failed (exit=-1):\ntimed out after ${GIT_TIMEOUT_S}s`;
+      return failed(`ERROR: git commit failed (exit=-1):\ntimed out after ${GIT_TIMEOUT_S}s`);
     }
     if (r.exitCode !== 0) {
       const out = (r.stdout + r.stderr).slice(0, MAX_OUTPUT);
-      return `ERROR: git commit failed (exit=${r.exitCode}):\n${out}`;
+      return failed(`ERROR: git commit failed (exit=${r.exitCode}):\n${out}`);
     }
     // S1b: o sha identifica o commit sem depender de mensagem + janela de tempo
     // (Keep Rate, SPEC-0013 Q39). Best-effort: falhar aqui não desfaz o commit.

@@ -215,6 +215,14 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   retomável com `hx resume`). O filho de `delegate`/`spawn_team` não tem mais 30% do tempo de
   parede: herda o teto e o prazo do pai (A38). Fora da sessão interativa. Risco: um passo mudo
   por mais de 1 h (`claude -p`, portão longo) é tratado como ocioso.
+- **Modo agêntico honesto** (SPEC-0013 Q52, run real `20261005T170638-8b305b` do observatório).
+  No `--agentic`, gerente **e filhos** usam `[budget_agentic]` (antes os filhos tiravam a fatia do
+  `[budget]` normal e paravam no `max_llm_calls` dele; A40). O `commit` passa a identidade do git
+  resolvida no host (`git config` do projeto → `[git] user_name/user_email` → `hx <hx@localhost>`)
+  como `GIT_AUTHOR_*`/`GIT_COMMITTER_*`: dentro do jail não há `~/.gitconfig` e o commit saía 128
+  (A41). O desfecho lê os eventos: último commit que falhou → `halted_commit_failed`; delegação com
+  `ok=false` sem nova tentativa ok do mesmo agente → `halted_delegation_failed`; `incomplete` e
+  `failureClass` no `report.json` (A42, A43). Run sem nenhum commit segue `completed` (risco).
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.
@@ -336,7 +344,8 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   compartilhado. Protege contra acidente, não contra agente adversarial (ADR-0009).
 - **`[budget_agentic]` é rede de segurança, não governança** — no `--agentic` o
   `manager` decide sozinho quando validar/revisar/commitar; o orçamento só impede
-  runaway. Não confundir com `[budget]` do modo determinístico.
+  runaway. Não confundir com `[budget]` do modo determinístico: desde a Q52 ele vale para
+  o run agêntico inteiro (gerente e filhos), e o `[budget]` não entra nele.
 - **`total_cost_usd` de `claude -p` não é fatura na assinatura** — é estimativa,
   guardada em `spend.usdEquivalent`, fora do `maxUsd`.
 - **Nunca `--bare` no caminho da assinatura** — ignora o login OAuth e vira
