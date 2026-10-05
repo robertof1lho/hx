@@ -21,12 +21,10 @@ for (const name of readdirSync(dir)) {
   const p = join(dir, name);
   try {
     if (Date.now() - statSync(p).mtimeMs < maxAgeMs) continue;
-    try {
-      rmSync(p, { recursive: true, force: true });
-    } catch {
-      unlock(p);
-      rmSync(p, { recursive: true, force: true });
-    }
+    // Devolve a permissão ANTES do rm: num diretório modo 000 o rmSync recursivo pode travar em
+    // vez de lançar (CI do GitHub, 2026-10-05: o teste estourava 5 s duas vezes no mesmo run).
+    if (lstatSync(p).isDirectory()) unlock(p);
+    rmSync(p, { recursive: true, force: true });
     n++;
   } catch {}
 }
