@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -149,6 +149,9 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A34 | Q50 × Q38: a rede da pesquisa é allowlist de domínio (gateway SOCKS da Q38) ou internet aberta? | **Internet aberta, com registro (decisão do operador, 2026-10-05).** A allowlist não serve a pesquisa (o destino não é conhecido antes) e a Q38 só atende clientes SOCKS no shell. A internet entra como **ferramenta** (`web_fetch`/`web_search`) no processo do hx, não como rede do jail: o shell de todo perfil segue sem rede, cada acesso vira `web_access` e a guarda de SSRF fica no código. A Q38 continua como está (allowlist do shell de worker) | `src/tools/web.ts:76`, `:351` |
 | A35 | Q50: onde mora a permissão — perfil de agente × política de worker × campo `network` da Q38 | **Nos dois, com o mesmo vocabulário `none`/`open`.** Perfil: `network:` no frontmatter (`src/subagents/profiles.ts:20`). Worker: `network = "none"`/`"open"` em string; a lista de hosts da Q38 continua aceita no mesmo campo e implica `none` (`src/workers/config.ts:87`) — compatível com toda política existente. Teto no vanilla: só `researcher` chega a `open` (`config.ts:102`); nunca delegável por grant. Toda escolha de ferramentas de um perfil passa por `profileTools` (`profiles.ts:32`), que tira `web_*` de perfil sem `open` mesmo quando ele não lista ferramentas (antes, perfil sem lista recebia o registry inteiro) | `test/subagents/profiles.test.ts`, `test/workers/config.test.ts` "NET.2/NET.3" |
 | A36 | Q50: busca sem chave — DuckDuckGo HTML × API paga | **DuckDuckGo HTML** (`https://html.duckduckgo.com/html/?q=`), escolha do operador: sem chave nem custo; o parser lê `result__a`/`result__snippet` e descarta anúncios (`y.js`). Risco aceito: o motor pode limitar ou mudar o HTML; o `web_search` então devolve `ERROR: … no results` em vez de inventar | `src/tools/web.ts:304`; sonda real de 2026-10-05 (10 resultados para "bun runtime") |
+| A37 | Q51: classe de falha de `halted_idle` — `env` ou `agent` | **`env`.** Toda decisão do agente emite evento (`llm_call`, `tool_call`, `delegate`…); uma hora sem nenhum evento quer dizer que nada no run se moveu: comando, `claude -p`, worker ou provedor travado além do próprio timeout. Não é escolha do modelo (`agent`) nem estouro de gasto (`budget`, que fica com `time_limit`). Coerente com `halted_resources` (Q48): causa do ambiente, retomável | `failureClassOf` em `src/workflows/types.ts`; `finishAgentic` em `src/orchestrator/machine.ts`; `test/orchestrator/idle.test.ts` "IDLE.2" |
+| A38 | Q51 × Q20.3: com `max_wall_seconds` ligado por padrão, o filho de `delegate`/`spawn_team` herdava **30%** do tempo de parede (`childBudget`) — 54 min de 3 h | **O tempo de parede não é mais fatiado:** o filho recebe o teto do run e o prazo restante do pai (Q20.3 segue valendo). Com a fatia, um filho que trabalha seria parado aos 54 min, contra a regra do operador ("se está trabalhando, continua"); o filho parado é coberto pelo watchdog ocioso, que é do run e vê os eventos do filho. Custo, tokens e chamadas continuam fatiados | `childBudget`/`childBudgetFrom` em `src/kernel/budget.ts`; `test/kernel/budget.test.ts` "IDLE (A38)" |
+| A39 | Q51: onde moram os padrões 3 h / 1 h | **No loader (`DEFAULT_TIME_LIMITS` em `src/config.ts`), para `[budget]` e `[budget_agentic]`;** o `defaultBudget()` do núcleo continua com tudo desligado (0), para quem monta um `Budget` à mão (testes, `hx mcp` por injeção) não herdar um relógio. O watchdog é do **run** (`run`/`resume`/`runWorkflow`/`runAgentic`), não do agente; fica **fora** da sessão interativa (`openSession`, a espera pelo operador é ociosa por natureza) e do caminho legado (`runLegacy`) | `src/config.ts`; `armIdle` em `src/orchestrator/machine.ts` |
 
 ## 5. Rastreabilidade
 
@@ -829,6 +832,25 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q50.6 | SPEC-0013 ganha Q50 com critérios e evidência, A33–A36 na §4.1 e o HANDOFF corrigido | `bun src/cli.ts wiki lint` sem erro |
 | Q50.7 | `bun run check` verde; CI verde | `gh run list --branch feat/rede-por-perfil` |
 
+### Onda 10 — limite de inatividade separado do tempo total
+
+#### Q51 · Run parado por inatividade, não por estar trabalhando
+- **Origem:** decisão do operador (2026-10-05): "se o modelo passou uma hora sem fazer nada, para; se está trabalhando há uma hora, continua. O teto geral pode ir a 3 horas, e 1 hora se não estiver fazendo nada."
+- **Problema:** o único relógio do run era `max_wall_seconds` (Q20), desligado em `[budget]` e de 1 h em `[budget_agentic]`: um run travado (comando preso, `claude -p` mudo, provedor sem resposta) esperava sem fim no modo determinístico, e um run agêntico que trabalhava parava em 1 h.
+- **Proposta (entregue):** (1) Campo `max_idle_seconds` no `Budget` (`[budget]` e `[budget_agentic]`; 0 = desligado), lido pelo loader e mostrado no `hx doctor` ao lado de `max_wall_seconds` (texto e `orcamento` no `--json`). (2) Watchdog do run (`src/kernel/idle.ts`): atividade = qualquer evento do `EventLog` do run — do agente, de fase, de filho delegado/de time e de worker. Sem evento além do limite, emite `idle_limit` (`idleSeconds`, `limitSeconds`, `lastEventKind`) e aborta pelo caminho do S1 (cancela o `fetch` em curso, mata runners e grupos de processo) com o motivo `halted_idle`; o runner fecha a fase em curso como não concluída, grava `state.json` e `report.json`, e o desfecho `halted_idle` (classe `env`, A37) entra nos retomáveis do `hx resume`. Vale no workflow (`run`, `resume`, `runWorkflow`) e no `--agentic` (A39). (3) Padrões (A39): `max_wall_seconds = 10800` e `max_idle_seconds = 3600` nos dois blocos; `config.toml` do repo igual. (4) O tempo de parede do filho deixa de ser fatiado (A38). (5) O `<budget>` do `<run_context>` diz o limite ocioso ao agente.
+- **Arquivos:** `src/kernel/idle.ts` (novo), `src/kernel/budget.ts`, `src/config.ts`, `src/workflows/{runner,types}.ts`, `src/orchestrator/machine.ts` (`armIdle`), `src/prompts/run-context.ts`, `src/cli.ts` (doctor), `config.toml`
+- **Esforço** P · **Risco** run legítimo e mudo por mais de 1 h (§12.2) · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q51.1 | `max_idle_seconds` em `[budget]` e `[budget_agentic]` (0 = desligado), lido pelo loader e mostrado no `hx doctor` (texto e `--json`) ao lado de `max_wall_seconds` | `test/config.test.ts` "IDLE.1/IDLE.4"; `test/cli.test.ts` "IDLE.1" |
+| Q51.2 | Sem evento além do limite: `idle_limit` com segundos ociosos e último evento, parada pelo caminho do S1 (fetch abortado, processo da tool morto), `halted_idle` classe `env`, `report.json` e `state.json` gravados, retomável; eventos chegando além do limite ocioso (dentro do de parede) não param o run | `test/orchestrator/idle.test.ts` "IDLE.2" (LLM falso preso e `sleep` preso com limite de 1 s; roteiro de 1,5 s com eventos a cada 250 ms → `completed`); `test/workflows/resume.test.ts` "IDLE.2" |
+| Q51.3 | O watchdog vale no workflow e no `--agentic` (gerente e filho delegado contam como atividade) e não dispara com eventos fluindo | `test/orchestrator/idle.test.ts` "IDLE.3" |
+| Q51.4 | Padrões 3 h de parede e 1 h ociosa em `[budget]` e `[budget_agentic]`, no código e no `config.toml` do repo | `test/config.test.ts` "IDLE.1/IDLE.4"; `test/repo-config.test.ts` (débito #6) |
+| Q51.5 | O `<budget>` do `<run_context>` informa o limite ocioso, em inglês; nenhum outro texto para o modelo muda | `test/prompts/run-context.test.ts` |
+| Q51.6 | SPEC-0013 ganha Q51 com critérios e evidência, A37–A39 na §4.1 e o HANDOFF atualizado | `bun src/cli.ts wiki lint` sem erro |
+| Q51.7 | `bun run check` verde; CI verde | `gh run list --branch feat/limite-de-inatividade` |
+
 ## 7. Ondas e trilhas
 
 Regras: cada trilha é uma tarefa de subagente em worktree próprio (ADR-0014), no
@@ -957,6 +979,14 @@ Não toca `src/workflows/` (A25: o fechamento vive no `run_end`, não no `wikiCl
 | NET rede por perfil | Q50 (feito) | `src/tools/web.ts` (novo), `src/operations/jail.ts` (`jailArgv`), `src/subagents/profiles.ts`, `src/workers/{profiles,config,capabilities,runner}.ts`; `src/orchestrator/machine.ts` (fiação), `src/cli.ts` (doctor), `src/observability/langfuse.ts` |
 
 Não toca `src/kernel/loop.ts` (D6): as ferramentas de rede são `Tool` comuns e o registro vem delas.
+
+### Onda 10 — limite de inatividade separado do tempo total
+
+| Trilha | Itens | Arquivos exclusivos |
+|---|---|---|
+| IDLE inatividade | Q51 (feito) | `src/kernel/idle.ts` (novo), `src/kernel/budget.ts`, `src/config.ts` (`[budget]`, `[budget_agentic]`), `src/workflows/{runner,types}.ts`, `src/orchestrator/machine.ts` (fiação), `src/prompts/run-context.ts`, `src/cli.ts` (doctor) |
+
+Não toca `src/kernel/loop.ts` (D6): o watchdog vê o `EventLog` e para o run pelo `AbortController` do S1.
 
 ### 7.1 Matriz trilha × arquivo (fontes compartilhadas entre ondas)
 
@@ -1173,3 +1203,5 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q50 | **Injeção de conteúdo:** o texto buscado entra no contexto do researcher; a defesa é de prompt (`<untrusted_web_content>`, perfil e skill) e de escopo (o researcher só lê, sem `run_command` nem escrita), não de código. Uma instrução injetada ainda pode enviesar o relatório que o pai recebe |
 | Q50 | **Vazamento por consulta:** a internet é aberta; o que vai na URL ou na consulta sai da máquina. Mitigado por prompt (sem código/segredo em consulta), pela redação no evento e pelo `hx doctor`, que mostra quem tem rede; não há filtro de conteúdo de saída |
 | Q50 | DuckDuckGo pode limitar a taxa ou mudar o HTML: o `web_search` devolve `ERROR` (sem resultado), sem alternativa automática |
+| Q51 | **Run legítimo e mudo:** um único passo sem evento por mais de `max_idle_seconds` — `claude -p` (o runner só emite início e fim), worker longo ou portão (`runGates` não emite por portão até terminar) — é parado como ocioso. Mitigação: o limite é de 1 h e configurável (0 desliga) |
+| Q51 | Portão e preflight não recebem o sinal de abort: o watchdog dispara, mas o run só fecha quando o passo em curso devolve |
