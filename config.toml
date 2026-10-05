@@ -59,3 +59,9 @@ cmd = "bun run tui:test"
 enabled = true
 # Prompts e respostas (redigidos) no Langfuse local: dados do próprio operador.
 log_payloads = true
+
+[resources]
+# Runs em paralelo (worktrees separados): cada run limitado a 4 GB e 4 núcleos.
+allow_parallel = true
+max_memory_mb = 4096
+cpu_quota_pct = 400
