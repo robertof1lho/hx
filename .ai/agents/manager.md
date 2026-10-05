@@ -1,6 +1,7 @@
 ---
 name: manager
 description: Manager of the agentic mode. Decomposes the task and orchestrates a team of worker agents; it does not write code itself.
+model: claude-opus-5-5
 tools: read_file, list_dir, grep, find_files, note_append, note_read, skill_open, delegate, spawn_team, run_validation, commit
 eager_skills: orquestracao-de-time
 max_iterations: 60
