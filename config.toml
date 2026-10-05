@@ -12,6 +12,11 @@ main = "claude-sonnet-5-5"
 
 [fallback_models]
 claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
+# Modelos dos perfis do hx (manager, reviewer, reader/researcher): sem cadeia aqui não há fallback
+# (o [fallback_models] do projeto substitui o do hx). O revisor caiu em 429 no run da F5a.
+claude-opus-5-5 = ["claude-opus-5"]
+"gpt-5.6-terra" = ["claude-sonnet-5"]
+gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
 
 [budget]
 max_llm_calls = 80
