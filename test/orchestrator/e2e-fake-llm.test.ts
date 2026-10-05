@@ -187,14 +187,55 @@ test("Orchestrator.create com memória opt-in registra exporter e tools", async 
   const dir = projeto({ gateCmd: "true" });
   writeFileSync(
     join(dir, "config.toml"),
-    `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\n`,
+    `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\nproject = "hx"\n`,
   );
   const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
   expect(orch.log.subscribers).toHaveLength(1);
+  expect(orch.memoryExporter).toBeDefined();
   for (const name of ["memory_search", "memory_handoff_create", "memory_handoff_claim"]) {
     expect(orch.registry.names()).toContain(name);
     expect(orch.registry.get(name)?.mutates).toBe(false);
   }
+});
+
+test("Q49.5 memória ligada sem [memory].project: sem exporter nem tools, com memory_skipped", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\n`,
+  );
+  const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
+  expect(orch.log.subscribers).toHaveLength(0);
+  expect(orch.memoryExporter).toBeUndefined();
+  expect(orch.registry.names()).not.toContain("memory_search");
+  const events = readFileSync(join(orch.runDir, "events.jsonl"), "utf8");
+  expect(events).toContain('"kind":"memory_skipped"');
+  expect(events).toContain('"reason":"project_implicit"');
+});
+
+test("Q49.4 run completa com o ai-memory fora: desfecho inalterado, falha registrada e registro local", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\nproject = "hx"\nurl = "http://127.0.0.1:9"\n`,
+  );
+  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+  const cfg = await loadConfig(dir);
+  const orch = await Orchestrator.create(cfg, { echo: false });
+  orch.llm = fake as never;
+  orch.rebuildRegistry();
+  const s = await orch.run("Tarefa de teste");
+  await orch.memoryExporter?.waitForPending();
+  expect(s.outcome).toBe("completed");
+  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
+  expect(events.match(/"kind":"memory_export_failed"/g)?.length).toBe(1);
+  const records = readFileSync(join(cfg.runsDir, "memory-sessions.jsonl"), "utf8");
+  expect(JSON.parse(records.trim())).toMatchObject({
+    runId: s.runId,
+    outcome: "completed",
+    title: "Tarefa de teste",
+    handoff: null,
+  });
 });
 
 test("construtor repassa opts.subscribers ao EventLog (seam de observabilidade)", async () => {

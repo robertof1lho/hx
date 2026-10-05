@@ -122,6 +122,8 @@ export interface Config {
     tokenEnv: string;
     captureToolIo: boolean;
     excludeKinds: string[];
+    /** SPEC-0013 Q49.3: `lean` não exporta `tool_call` e força `captureToolIo = false`. */
+    profile: MemoryProfile;
   };
   /** Wiki de conhecimento em `docs/` (ADR-0020): briefing no contexto e portão no VALIDATE. */
   wiki: {
@@ -202,6 +204,7 @@ interface RawConfig {
     token_env?: string;
     capture_tool_io?: boolean;
     exclude_kinds?: string[];
+    profile?: string;
   };
   operations?: {
     backend?: string;
@@ -356,6 +359,23 @@ function modelLists(raw: unknown): Record<string, string[]> {
   return out;
 }
 
+export type MemoryProfile = "default" | "lean";
+
+/** `[memory].profile`: valor desconhecido é recusado (um erro de digitação não liga o padrão). */
+function memoryProfile(raw: string | undefined): MemoryProfile {
+  if (raw === undefined || raw === "default" || raw === "lean") return raw ?? "default";
+  throw new Error(`[memory].profile '${raw}': esperado "default" ou "lean"`);
+}
+
+/**
+ * SPEC-0013 Q49.5: o hx só fala com o ai-memory com `[memory].enabled` E `[memory].project`
+ * explícito. Sem projeto, o nome da pasta (worktree, raiz do workspace) misturaria repositórios
+ * (ADR-0022 item 4): a memória fica desligada na run e o `hx doctor` diz por quê.
+ */
+export function memoryActive(memory: Config["memory"]): boolean {
+  return memory.enabled && memory.projectExplicit;
+}
+
 /** Raiz do checkout do hx quando roda do código-fonte (no binário compilado não existe). */
 const HX_SOURCE_ROOT = resolve(import.meta.dir, "..");
 
@@ -450,6 +470,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       tokenEnv: raw.memory?.token_env ?? DEFAULT_MEMORY.tokenEnv,
       captureToolIo: raw.memory?.capture_tool_io ?? DEFAULT_MEMORY.captureToolIo,
       excludeKinds: raw.memory?.exclude_kinds ?? [],
+      profile: memoryProfile(raw.memory?.profile),
     },
     agentsDir: join(abs, ".ai/agents"),
     // ADR-0018: perfis vanilla versionados (`hx init`) < globais do usuário <

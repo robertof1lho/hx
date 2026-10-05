@@ -22,13 +22,35 @@ export interface MemoryHandoff {
   createdBy: string;
 }
 
+/** Linha de `memory_handoff_list` (somente leitura): o suficiente para achar o da sessão. */
+export interface MemoryHandoffRow {
+  id: string;
+  /** Sessão que gerou o handoff; o `session-end` cria um com o UUID da run (`sessionUuid`). */
+  fromSessionId: string;
+  state: string;
+}
+
 export interface MemoryClient {
   observe(observation: MemoryObservation): Promise<void>;
   search(args: { project: string; query: string; limit?: number }): Promise<MemorySearchHit[]>;
   handoffCreate(args: { project: string; title: string; body: string; tags?: string[] }): Promise<{
     id: string;
   }>;
+  /** Aceita (marca `accepted`) um handoff aberto; com `id`, exatamente esse. Não apaga nada. */
   handoffClaim(args: { project: string; id?: string }): Promise<MemoryHandoff | null>;
+  handoffList(args: { project: string }): Promise<MemoryHandoffRow[]>;
+  writePage(args: {
+    project: string;
+    path: string;
+    body: string;
+    tags: string[];
+    pinned: boolean;
+  }): Promise<void>;
+  /**
+   * Varredura de retenção do servidor (`memory_forget_sweep`). Com `dryRun: false` APAGA:
+   * só o `hx memory prune --yes` chama assim (SPEC-0013 Q49.9); nenhum caminho automático.
+   */
+  forgetSweep(args: { project: string; dryRun: boolean }): Promise<Record<string, unknown>>;
 }
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -292,6 +314,42 @@ export class MemoryHttpClient implements MemoryClient {
       body,
       createdBy: String(handoff.from_agent ?? ""),
     };
+  }
+
+  async handoffList(args: { project: string }): Promise<MemoryHandoffRow[]> {
+    const result = await this.callTool("memory_handoff_list", {
+      project: args.project,
+      limit: 200,
+    });
+    const rows = Array.isArray(result.handoffs) ? result.handoffs : [];
+    return rows.map((raw) => {
+      const row = asRecord(raw);
+      return {
+        id: String(row.id ?? ""),
+        fromSessionId: String(row.from_session_id ?? ""),
+        state: String(row.state ?? ""),
+      };
+    });
+  }
+
+  async writePage(args: {
+    project: string;
+    path: string;
+    body: string;
+    tags: string[];
+    pinned: boolean;
+  }): Promise<void> {
+    await this.callTool("memory_write_page", {
+      project: args.project,
+      path: args.path,
+      body: args.body,
+      tags: args.tags,
+      pinned: args.pinned,
+    });
+  }
+
+  forgetSweep(args: { project: string; dryRun: boolean }): Promise<Record<string, unknown>> {
+    return this.callTool("memory_forget_sweep", { project: args.project, dry_run: args.dryRun });
   }
 
   private async callTool(

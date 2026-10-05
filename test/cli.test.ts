@@ -279,6 +279,21 @@ test("Q43.5 com [memory].project explícito (ou [memory] desligado) não há avi
   expect(desligado.memoria.avisos).toEqual([]);
 });
 
+// SPEC-0013 Q49.5: ligada sem projeto explícito, a memória fica DESLIGADA nas runs (o nome da
+// pasta misturaria repositórios, ADR-0022 item 4); o doctor mostra isso no texto e no JSON.
+test("Q49.5 hx doctor mostra a memória desligada sem [memory].project e o perfil", async () => {
+  const sem = await doctorMemoria('[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\n');
+  expect(sem.memoria.active).toBe(false);
+  expect(sem.memoria.avisos.join("\n")).toMatch(/DESLIGADA nas runs/);
+  expect(sem.texto).toMatch(/ai-memory:.*DESLIGADA: sem \[memory\]\.project/);
+  const com = await doctorMemoria(
+    '[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\nproject = "hx"\nprofile = "lean"\n',
+  );
+  expect(com.memoria).toMatchObject({ active: true, profile: "lean" });
+  expect(com.texto).not.toMatch(/DESLIGADA/);
+  expect(com.texto).toMatch(/perfil=lean/);
+});
+
 // Trilha M2: o doctor mostra o contrato resolvido (rota do /hook) e a alcançabilidade, e avisa
 // quando o servidor está fora (as observações não serão gravadas).
 test("M2.14 hx doctor mostra a rota /hook resolvida e avisa quando o ai-memory está fora", async () => {

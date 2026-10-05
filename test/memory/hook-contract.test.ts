@@ -270,3 +270,20 @@ test("M2.13 resolveHookContract informa a rota usada e a alcançabilidade via /h
   expect(fora.error).toContain("ECONNREFUSED");
   expect(fora.route).toBe(ok.route);
 });
+
+test("Q49.1 run completa pelo exportador: um único session-end no /hook", async () => {
+  const { server, client } = setup();
+  const exporter = new MemoryExporter(client, {
+    project: "p",
+    captureToolIo: false,
+    excludeKinds: [],
+    closeRetry: { attempts: 1, delayMs: 0 },
+  });
+  exporter.subscriber({ kind: "run_start", runId: "r1", task: "t" });
+  exporter.subscriber({ kind: "phase_done", runId: "r1" });
+  exporter.subscriber({ kind: "validation", runId: "r1", passed: true });
+  exporter.subscriber({ kind: "run_end", runId: "r1", outcome: "completed" });
+  await exporter.waitForPending();
+  expect(server.seen.filter((s) => s.event === "session-end").length).toBe(1);
+  expect(server.seen.at(-1)?.event).toBe("session-end");
+});

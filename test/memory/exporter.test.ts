@@ -16,6 +16,13 @@ class FakeClient implements MemoryClient {
   async handoffClaim() {
     return null;
   }
+  async handoffList() {
+    return [];
+  }
+  async writePage(): Promise<void> {}
+  async forgetSweep() {
+    return {};
+  }
 }
 
 test("exportador publica apenas kinds permitidos (paridade D11)", async () => {

@@ -50,6 +50,13 @@ class FakeClient implements MemoryClient {
     this.pending = null; // handoff é single-use, igual ao comportamento real do ai-memory
     return claimed;
   }
+  async handoffList() {
+    return [];
+  }
+  async writePage(): Promise<void> {}
+  async forgetSweep() {
+    return {};
+  }
 }
 
 async function fixture(client: FakeClient) {

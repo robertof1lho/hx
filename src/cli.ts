@@ -2,13 +2,14 @@
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
 // hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx memory sessions [--json] · hx memory prune [--yes]
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
-import { type Config, loadConfig } from "./config.ts";
+import { type Config, loadConfig, memoryActive } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
@@ -46,6 +47,26 @@ const VALUE_FLAGS = new Set(["--budget-usd", "--spec", "--workflow", "--revert"]
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
   return i >= 0 ? rest[i + 1] : undefined;
+}
+
+/** Teto da espera pelo fechamento da sessão do ai-memory: memória lenta não segura a saída. */
+const MEMORY_FLUSH_MS = 15_000;
+
+/**
+ * SPEC-0013 Q49: o `session-end`, o aceite do handoff e o registro da sessão saem depois do
+ * `run_end`; sem esperar, o `process.exit` os cortava. Melhor esforço com teto.
+ */
+async function flushMemory(orch: Orchestrator): Promise<void> {
+  const pending = orch.memoryExporter?.waitForPending();
+  if (!pending) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    pending,
+    new Promise<void>((done) => {
+      timer = setTimeout(done, MEMORY_FLUSH_MS);
+    }),
+  ]);
+  clearTimeout(timer);
 }
 
 // primeiro argumento posicional, pulando flags E o valor das flags que têm valor.
@@ -162,6 +183,10 @@ if (cmd === "init") {
   // hx stats [--json] [--keep-rate [--since 30d]] — SPEC-0013 Q14/Q39 (sem LLM).
   const cfg = await loadConfig(root);
   process.exit(statsCommand(rest, cfg));
+} else if (cmd === "memory") {
+  // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento).
+  const { memoryCommand } = await import("./cli-commands/memory.ts");
+  process.exit(await memoryCommand(rest, await loadConfig(root)));
 } else if (cmd === "mcp") {
   await runMcpServer(await loadConfig(root));
 } else if (cmd === "check") {
@@ -296,6 +321,9 @@ if (cmd === "init") {
     url: string;
     project: string;
     projectExplicit: boolean;
+    /** Q49.5: as runs só falam com o ai-memory com `enabled` e projeto explícito. */
+    active: boolean;
+    profile: string;
     reachable: boolean | null;
     error: string | null;
     contrato: { route: string; events: readonly string[] } | null;
@@ -307,6 +335,8 @@ if (cmd === "init") {
     url: cfg.memory.url,
     project: cfg.memory.project,
     projectExplicit: cfg.memory.projectExplicit,
+    active: memoryActive(cfg.memory),
+    profile: cfg.memory.profile,
     reachable: null,
     error: null,
     contrato: null,
@@ -318,7 +348,7 @@ if (cmd === "init") {
     // Q43.5: sem [memory].project o hx cai em basename(root) — num worktree, o nome do worktree.
     if (!cfg.memory.projectExplicit) {
       memorySummary.avisos.push(
-        `[memory].project ausente: usando o nome da pasta ("${cfg.memory.project}"), instável em worktree; o servidor ai-memory escolhe o projeto por shared_slot. Defina [memory].project`,
+        `[memory].project ausente: memória DESLIGADA nas runs (o hx não exporta nem consulta o ai-memory); o nome da pasta ("${cfg.memory.project}") é instável em worktree e misturaria repositórios (ADR-0022). Defina [memory].project`,
       );
     }
     // M2: observações vão pelo contrato real do servidor (POST /hook, eventos de ciclo de vida);
@@ -430,7 +460,9 @@ if (cmd === "init") {
       `ai-memory: ${
         !memorySummary.enabled
           ? "desligada em [memory]"
-          : `${memorySummary.url} projeto=${memorySummary.project} — ${
+          : `${memorySummary.url} projeto=${memorySummary.project}${
+              memorySummary.active ? "" : " (DESLIGADA: sem [memory].project)"
+            } perfil=${memorySummary.profile} — ${
               memorySummary.reachable ? "alcançável" : `inalcançável (${memorySummary.error})`
             }; token $${memorySummary.tokenEnv} ${memorySummary.tokenPresent ? "presente" : "AUSENTE"}${
               cfg.operations.backend === "jail"
@@ -500,9 +532,11 @@ if (cmd === "init") {
       summary = await orch.resume(origin, { force: rest.includes("--force") });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+      await flushMemory(orch);
       return trap.exitCode(1);
     }
     console.log(`\n${JSON.stringify(summary, null, 2)}`);
+    await flushMemory(orch);
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
@@ -583,6 +617,7 @@ if (cmd === "init") {
           });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+      await flushMemory(orch);
       return trap.exitCode(1);
     }
     console.log(`\n${JSON.stringify(summary, null, 2)}`);
@@ -591,6 +626,7 @@ if (cmd === "init") {
     if (orchWithExporter.exporter?.waitForPending) {
       await orchWithExporter.exporter.waitForPending();
     }
+    await flushMemory(orch);
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);

@@ -14,6 +14,13 @@ const client: MemoryClient = {
   async handoffClaim() {
     return null;
   },
+  async handoffList() {
+    return [];
+  },
+  async writePage() {},
+  async forgetSweep() {
+    return {};
+  },
 };
 
 test("tools de memória são read-only e chamam o cliente", async () => {
