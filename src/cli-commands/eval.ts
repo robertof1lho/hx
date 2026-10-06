@@ -14,6 +14,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join, resolve } from "node:path";
 import { hxAgent } from "../eval/agent.ts";
 import { compareRuns, formatComparison } from "../eval/compare.ts";
+import { oracleFailures } from "../eval/oracle.ts";
 import { checkOracles, runSuite } from "../eval/runner.ts";
 import { findReposRoot, loadSuite } from "../eval/suite.ts";
 import { formatSummary, summarize } from "../eval/summary.ts";
@@ -127,14 +128,36 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
   const workspaces = deps.workspaces ?? gitWorkspaces(reposRoot, suite.overlayDir);
 
   if (argv.includes("--check-oracles")) {
-    // Q11.2: todos os oráculos devem falhar no repo inicial.
+    // Q11.2: todos os oráculos devem falhar no repo inicial; Q59: e passar com reference/.
     const res = await checkOracles(suite, workspaces);
-    for (const r of res) log(`${r.id}  exit=${r.exit}`);
-    const ok = res.every((r) => r.exit !== 0);
+    for (const r of res) {
+      log(
+        `${r.id}  inicial exit=${r.exit}${r.reference ? `  referência exit=${r.reference.exit}` : ""}`,
+      );
+      // a prova de que o oráculo falha pelo motivo certo: as linhas FALHA do repo inicial
+      for (const f of oracleFailures(r.output)
+        .filter((l) => l.startsWith("FALHA"))
+        .slice(0, 8))
+        log(`    inicial: ${f}`);
+      if (r.reference && r.reference.exit !== 0) {
+        for (const f of oracleFailures(r.reference.output).slice(0, 10)) log(`    ${f}`);
+      }
+    }
+    const failsAtStart = res.every((r) => r.exit !== 0);
+    const passesAtRef = res.every((r) => !r.reference || r.reference.exit === 0);
     log(
-      ok ? "ok: todos os oráculos falham no repo inicial" : "ERRO: oráculo passa no repo inicial",
+      failsAtStart
+        ? "ok: todos os oráculos falham no repo inicial"
+        : "ERRO: oráculo passa no repo inicial",
     );
-    return ok ? 0 : 1;
+    if (res.some((r) => r.reference)) {
+      log(
+        passesAtRef
+          ? "ok: todos os oráculos passam com a solução de referência"
+          : "ERRO: oráculo reprova a solução de referência",
+      );
+    }
+    return failsAtStart && passesAtRef ? 0 : 1;
   }
 
   const repeat = Math.max(1, Number(flag(argv, "--repeat") ?? "1") || 1);

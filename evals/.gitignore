@@ -1,1 +1,3 @@
 results/
+# Fixtures reais dos casos (runs do hx dentro do repo empacotado): o .gitignore da raiz ignora .ai/runs/.
+!observatorio/*/repo/**/.ai/runs/

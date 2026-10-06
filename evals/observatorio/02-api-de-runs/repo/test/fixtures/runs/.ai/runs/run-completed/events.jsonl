@@ -1,0 +1,4 @@
+{"kind":"run_start","ts":"2026-10-01T10:00:00Z","runId":"run-completed","seq":1,"task":"# Corrigir bug no parser\ndetalhes da tarefa"}
+{"kind":"phase_done","ts":"2026-10-01T10:05:00Z","runId":"run-completed","seq":2,"phase":"plan","ok":true}
+{"kind":"phase_done","ts":"2026-10-01T10:10:00Z","runId":"run-completed","seq":3,"phase":"implement","ok":true}
+{"kind":"run_end","ts":"2026-10-01T10:20:00Z","runId":"run-completed","seq":4,"outcome":"success","spend":{"usdEquivalent":0.5,"tokens":1000,"cacheHitRate":0.25,"elapsedS":1200}}

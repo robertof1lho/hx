@@ -53,7 +53,7 @@ export function toolStatsFromEvents(jsonl: string): Record<string, ToolStat> {
   return out;
 }
 
-/** Q57/M2: `approved` do último evento `review` do events.jsonl; null sem revisão. */
+/** Q59/M2: `approved` do último evento `review` do events.jsonl; null sem revisão. */
 export function reviewVerdictFromEvents(jsonl: string): boolean | null {
   let verdict: boolean | null = null;
   for (const line of jsonl.split("\n")) {

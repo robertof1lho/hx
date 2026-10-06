@@ -149,7 +149,7 @@ describe("hx eval", () => {
     expect(recs.map((r) => r.pass)).toEqual([false, true]);
   });
 
-  it("Q57: a tentativa deixa o run, o diff e a saída do oráculo em results/<ts>/<runId>/", async () => {
+  it("Q59: a tentativa deixa o run, o diff e a saída do oráculo em results/<ts>/<runId>/", async () => {
     const evals = join(tmp, "evals");
     const c = join(evals, "s", "01-x");
     mkdirSync(c, { recursive: true });
@@ -185,7 +185,7 @@ describe("hx eval", () => {
     expect(existsSync(join(arch, "diff.patch"))).toBe(true);
   });
 
-  it("Q57/M2: o veredito do revisor vem do último evento review; aprovado + oráculo reprovado = falseApproval", async () => {
+  it("Q59/M2: o veredito do revisor vem do último evento review; aprovado + oráculo reprovado = falseApproval", async () => {
     const ev = (approved: boolean) => JSON.stringify({ kind: "review", approved, notes: "x" });
     expect(reviewVerdictFromEvents("")).toBeNull();
     expect(reviewVerdictFromEvents(`${ev(false)}\n${ev(true)}\n`)).toBe(true);

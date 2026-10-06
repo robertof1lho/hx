@@ -1,0 +1,6 @@
+# Configuração do observatório. Raízes relativas contam a partir desta pasta.
+port = 4317
+
+[[projects]]
+name = "observatorio"
+root = "."

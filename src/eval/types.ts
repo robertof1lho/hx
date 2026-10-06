@@ -7,14 +7,22 @@ export interface ToolStat {
   bloqueado: number;
 }
 
-/** Um caso da suíte: `evals/<suite>/<id>/{task.md,repo,check.sh}`. */
+/**
+ * Um caso da suíte: `evals/<suite>/<id>/{task.md,repo,check.sh}`. `repo` é um arquivo
+ * `<repo>@<sha>` (cópia de um repo local, suíte smoke) ou um diretório com a árvore inicial
+ * empacotada (Q59, suíte observatorio: o caso não depende de checkout nenhum).
+ */
 export interface EvalCase {
   id: string;
   dir: string;
   task: string;
-  /** Nome do repo (resolvido contra a raiz de repos) e commit fixo. */
+  /** Nome do repo (resolvido contra a raiz de repos) e commit fixo; vazios com `repoDir`. */
   repo: string;
   sha: string;
+  /** Q59: `<caso>/repo/` empacotado (árvore inicial), ou null quando `repo` é `<repo>@<sha>`. */
+  repoDir: string | null;
+  /** Q59: `<caso>/reference/` (solução de referência por cima da árvore inicial), ou null. */
+  referenceDir: string | null;
   checkPath: string;
   /** Tarefa de UI (`hx run --ui`): a da suíte, a menos que o caso tenha um arquivo `no-ui`. */
   ui: boolean;
@@ -44,7 +52,7 @@ export interface AgentResult {
   tools: Record<string, ToolStat>;
   runId: string | null;
   /**
-   * Q57/M2: veredito do ÚLTIMO evento `review` do run (true = APPROVED); null quando o run não
+   * Q59/M2: veredito do ÚLTIMO evento `review` do run (true = APPROVED); null quando o run não
    * chegou a revisar. Opcional para os agentes falsos dos testes.
    */
   reviewApproved?: boolean | null;
@@ -61,7 +69,7 @@ export interface Attempt extends AgentResult {
   oracleExit: number;
   /** Linhas `FALHA` do oráculo (só em tentativa reprovada). */
   oracleFailures?: string[];
-  /** Q57/M2: o revisor aprovou e o oráculo reprovou — a aprovação falsa que a suíte mede. */
+  /** Q59/M2: o revisor aprovou e o oráculo reprovou — a aprovação falsa que a suíte mede. */
   falseApproval?: boolean;
   wall_s: number;
 }

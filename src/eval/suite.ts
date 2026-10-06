@@ -12,15 +12,26 @@ export function loadSuite(evalsDir: string, name: string): Suite {
   for (const id of readdirSync(dir).sort()) {
     const cdir = join(dir, id);
     if (!statSync(cdir).isDirectory() || !existsSync(join(cdir, "task.md"))) continue;
-    const ref = readFileSync(join(cdir, "repo"), "utf8").trim();
-    const at = ref.lastIndexOf("@");
-    if (at <= 0) throw new Error(`${cdir}/repo deve ser <repo>@<sha>, veio '${ref}'`);
+    const repoPath = join(cdir, "repo");
+    const packed = existsSync(repoPath) && statSync(repoPath).isDirectory();
+    let repo = "";
+    let sha = "";
+    if (!packed) {
+      const ref = readFileSync(repoPath, "utf8").trim();
+      const at = ref.lastIndexOf("@");
+      if (at <= 0) throw new Error(`${cdir}/repo deve ser <repo>@<sha>, veio '${ref}'`);
+      repo = ref.slice(0, at);
+      sha = ref.slice(at + 1);
+    }
+    const reference = join(cdir, "reference");
     cases.push({
       id,
       dir: cdir,
       task: readFileSync(join(cdir, "task.md"), "utf8"),
-      repo: ref.slice(0, at),
-      sha: ref.slice(at + 1),
+      repo,
+      sha,
+      repoDir: packed ? repoPath : null,
+      referenceDir: existsSync(reference) ? reference : null,
       checkPath: join(cdir, "check.sh"),
       ui: suiteUi && !existsSync(join(cdir, "no-ui")),
       overlayDir: existsSync(join(cdir, "overlay")) ? join(cdir, "overlay") : null,

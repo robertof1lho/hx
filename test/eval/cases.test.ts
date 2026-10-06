@@ -7,7 +7,16 @@ import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync } from "n
 import { join } from "node:path";
 import { runOracle } from "../../src/eval/oracle.ts";
 import { loadSuite } from "../../src/eval/suite.ts";
-import { EVALS, HAS_REPO, applyReference, caseOf, edit, git, withWork } from "./oracle-helpers.ts";
+import {
+  EVALS,
+  HAS_REPO,
+  SKIP_REASON,
+  applyReference,
+  caseOf,
+  edit,
+  git,
+  withWork,
+} from "./oracle-helpers.ts";
 
 const CODE_CASES = ["06-plano-diario", "07-fila-desempate", "08-fila-resumo"];
 const SLOW = 300_000;
@@ -63,7 +72,7 @@ describe("casos de código 06–08: forma", () => {
   });
 });
 
-describe.skipIf(!HAS_REPO)("casos de código 06–08: oráculos", () => {
+describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, () => {
   async function verdictWith(
     id: string,
     prep: (dir: string) => void | Promise<void>,

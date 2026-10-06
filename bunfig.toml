@@ -1,2 +1,5 @@
 [test]
 preload = ["./test/preload.ts"]
+# Só test/: os repos empacotados das suítes de eval (evals/observatorio/*/repo, reference) têm
+# os próprios *.test.ts, que são do projeto-alvo e não do hx.
+root = "test"

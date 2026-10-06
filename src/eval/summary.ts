@@ -26,7 +26,7 @@ export interface CaseSummary {
   passK: boolean;
   /** Passes sem `failureClass` (o agente também terminou limpo, não só o oráculo passou). */
   cleanPasses: number;
-  /** Q57/M2: tentativas em que o revisor aprovou e o oráculo reprovou. */
+  /** Q59/M2: tentativas em que o revisor aprovou e o oráculo reprovou. */
   falseApprovals: number;
   usdMean: number;
   /** Tokens totais médios por tentativa válida (o USD não discrimina no proxy por assinatura). */
@@ -50,7 +50,7 @@ export interface SuiteSummary {
   /** Tentativas válidas em que o oráculo passou. */
   passes: number;
   cleanPasses: number;
-  /** Q57/M2: tentativas válidas com revisor APPROVED e oráculo reprovado (deveria ser 0). */
+  /** Q59/M2: tentativas válidas com revisor APPROVED e oráculo reprovado (deveria ser 0). */
   falseApprovals: number;
   usdTotal: number;
   usdPerResolved: number | null;

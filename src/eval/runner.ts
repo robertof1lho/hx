@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { oracleFailures, runOracle } from "./oracle.ts";
 import type { AgentRunner, Attempt, EvalCase, Suite, Workspaces } from "./types.ts";
+import { applyReferenceDir } from "./workspace.ts";
 
 export interface RunSuiteOpts {
   suite: Suite;
@@ -12,7 +13,7 @@ export interface RunSuiteOpts {
   now?: () => Date;
   onAttempt?: (a: Attempt) => void;
   /**
-   * Q57: antes de descartar a sala, guarda `<archiveDir>/<runId>/` com o diretório do run
+   * Q59: antes de descartar a sala, guarda `<archiveDir>/<runId>/` com o diretório do run
    * (events.jsonl com a revisão), o diff final contra o sha do caso e a saída do oráculo.
    * Sem isso a sala sumia com o run e não dava para ler o que o revisor viu.
    */
@@ -82,20 +83,38 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
   return out;
 }
 
-/** Q11.2: roda cada oráculo no repo inicial, sem agente. */
-export async function checkOracles(
-  suite: Suite,
-  workspaces: Workspaces,
-): Promise<{ id: string; exit: number; output: string }[]> {
-  const out: { id: string; exit: number; output: string }[] = [];
+export interface OracleCheck {
+  id: string;
+  exit: number;
+  output: string;
+  /** Q59: exit do oráculo com `reference/` aplicada (só em caso que a tem). */
+  reference?: { exit: number; output: string };
+}
+
+/**
+ * Q11.2: roda cada oráculo no repo inicial, sem agente. Q59: caso com `reference/` roda de novo
+ * com a solução de referência por cima, que precisa passar.
+ */
+export async function checkOracles(suite: Suite, workspaces: Workspaces): Promise<OracleCheck[]> {
+  const out: OracleCheck[] = [];
   for (const c of suite.cases) {
     const dir = await workspaces.prepare(c);
+    let r: OracleCheck;
     try {
-      const v = await runOracle(c.checkPath, dir);
-      out.push({ id: c.id, ...v });
+      r = { id: c.id, ...(await runOracle(c.checkPath, dir)) };
     } finally {
       await workspaces.dispose(dir);
     }
+    if (c.referenceDir) {
+      const ref = await workspaces.prepare(c);
+      try {
+        applyReferenceDir(c, ref);
+        r.reference = await runOracle(c.checkPath, ref);
+      } finally {
+        await workspaces.dispose(ref);
+      }
+    }
+    out.push(r);
   }
   return out;
 }

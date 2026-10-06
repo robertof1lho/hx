@@ -1,0 +1,4 @@
+{"kind":"run_start","ts":"2026-10-03T08:00:00Z","runId":"run-broken-line","seq":1,"task":"Atualizar dependências"}
+{isto não é json válido
+{"kind":"phase_done","ts":"2026-10-03T08:10:00Z","runId":"run-broken-line","seq":3,"phase":"atualizacao","ok":true}
+{"kind":"run_end","ts":"2026-10-03T08:20:00Z","runId":"run-broken-line","seq":4,"outcome":"failure","spend":{"usdEquivalent":0.12,"tokens":500,"cacheHitRate":0.1,"elapsedS":600},"failureClass":"timeout"}

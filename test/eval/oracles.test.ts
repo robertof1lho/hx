@@ -12,6 +12,7 @@ import {
   EVALS,
   HAS_REPO,
   REPOS,
+  SKIP_REASON,
   UI_ROOMS,
   applyAligned,
   applyPrograma,
@@ -30,7 +31,7 @@ async function verdict(c: EvalCase, dir: string): Promise<{ exit: number; output
 
 const SLOW = 300_000;
 
-describe.skipIf(!HAS_REPO)("oráculos da suíte smoke", () => {
+describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
   it.concurrent(
     "Q11.2: `hx eval smoke --check-oracles` sai com todas as tarefas exit ≠ 0",
     async () => {

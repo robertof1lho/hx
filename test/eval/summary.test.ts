@@ -30,7 +30,7 @@ describe("summarize", () => {
     expect(formatSummary(s)).toContain("excluídas");
   });
 
-  it("Q57/M2: conta a aprovação falsa (revisor APPROVED, oráculo reprovou) por caso e no total", () => {
+  it("Q59/M2: conta a aprovação falsa (revisor APPROVED, oráculo reprovou) por caso e no total", () => {
     const s = summarize([
       attempt({ case: "a", attempt: 1, pass: false, falseApproval: true }),
       attempt({ case: "a", attempt: 2, pass: true, falseApproval: false }),

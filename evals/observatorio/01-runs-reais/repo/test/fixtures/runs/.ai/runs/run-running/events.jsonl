@@ -1,0 +1,2 @@
+{"kind":"run_start","ts":"2026-10-02T09:00:00Z","runId":"run-running","seq":1,"task":"Investigar lentidão no servidor"}
+{"kind":"phase_done","ts":"2026-10-02T09:05:00Z","runId":"run-running","seq":2,"phase":"diagnostico","ok":true}
