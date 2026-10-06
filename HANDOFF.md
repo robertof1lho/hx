@@ -245,6 +245,7 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   bloqueado relata e a próxima delegação passa; o resto roda direto. Sem gerente (workflow,
   workers), destrutivo fica BLOCKED. Auditoria: `auto_command`, `auto_blocked`,
   `authorization_granted`, `hx authorizations --json`. Fora do jail: aviso `auto_without_jail`.
+- **Streaming recusado pelo provedor** (SPEC-0013 Q58). O 400 `stream_options can only be set if stream is true` (caminho do `gpt-oss` no proxy) faz o hx repetir o mesmo modelo sem streaming e lembrar a escolha; se ainda falhar, cai no fallback (`gpt-oss → haiku`). Evento `llm_stream_disabled`.
 - **MCP como plano de controle assíncrono** (SPEC-0013 Q56, ADR-0025). O `hx mcp` roda **fora do
   jail** e expõe `hx_start` (lança `hx run --run-id <id>` destacado com `setsid` e devolve o id em
   ~100 ms), `hx_status`, `hx_wait` (≤ 300 s), `hx_report`, `hx_runs` (projeto + worktrees) e
@@ -254,6 +255,12 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   `claude mcp remove hx -s user; claude mcp add -s user hx -- bun --env-file=<hx>/.env
   <hx>/src/cli.ts mcp`; o `.mcp.json` do repo faz o mesmo. Validado ponta a ponta com o `hx run`
   real (chave inválida → `halted_llm_error` em segundos).
+- **Lições dos runs do observatório** (SPEC-0013 Q57, branch `feat/melhorias-f3c`). IMPLEMENT que
+  para em `max_iterations`/`exploration_limit` depois de escrever não perde o trabalho: com diff
+  novo os portões rodam (verde → REVIEW, evento `implement_limit_salvaged`; vermelho → CORRECT) (A61).
+  No strict, `FORCE_COLOR`/`NO_COLOR`/`CI`/`TERM=<simples>` podem prefixar comando liberado (A62).
+  O revisor recebe `## New untracked files` e recusa rascunho; `stray_file_suspect` avisa por nome
+  (A63). `exploration_nudge_after` caiu de 12 para 8 e os perfis pedem a primeira edição cedo (A64).
 - **Git em worktree dentro do jail** (`af6d887`): o `.git` comum é descoberto no host e montado
   por entrada — escrita só em `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree;
   `hooks/` e `config` só-leitura. `--no-save-config` evita o `.ai-jail` na raiz.

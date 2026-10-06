@@ -56,10 +56,12 @@ const tc = (id: string, name: string, args: object) => ({
 
 class FakeLLM {
   modelsUsed: string[] = [];
+  seen: Message[][] = [];
   defaultModel = "fake/coder";
   constructor(private script: LLMReply[]) {}
-  async complete(_m: Message[], _t: unknown, model: string | null) {
+  async complete(m: Message[], _t: unknown, model: string | null) {
     this.modelsUsed.push(model ?? this.defaultModel);
+    this.seen.push([...m]);
     return this.script.shift()!;
   }
 }
@@ -401,3 +403,65 @@ test("Q54.1: eventos do LLMClient chegam ao EventLog do run", async () => {
   (orch.llm as LLMClient).onEvent?.("model_fallback", { from: "a", to: "b", status: 400 });
   expect(seen.find((e) => e.kind === "model_fallback")).toMatchObject({ from: "a", to: "b" });
 });
+
+// SPEC-0013 Q57.1: implementador que esgota max_iterations depois de escrever não perde o
+// trabalho — os portões rodam sobre o que existe (verde → REVIEW; vermelho → CORRECT).
+function projetoGit(): string {
+  const dir = projeto();
+  const main = join(dir, ".ai", "agents", "main.md");
+  writeFileSync(
+    main,
+    readFileSync(main, "utf8").replace("---\nprompt", "max_iterations: 2\n---\nprompt"),
+  );
+  Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
+  writeFileSync(join(dir, ".gitignore"), ".hx/\n.ai/\n");
+  return dir;
+}
+
+test("Q57.1: max_iterations com arquivo escrito e portão verde segue para REVIEW", async () => {
+  const dir = projetoGit();
+  const fake = new FakeLLM([
+    reply({ toolCalls: [tc("1", "write_file", { path: "feito.txt", content: "ok" })] }),
+    reply({ toolCalls: [tc("2", "read_file", { path: "feito.txt" })] }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("crie feito.txt");
+  expect(s.outcome).toBe("completed");
+  expect(s.correctionLoops).toBe(0);
+  expect(fake.modelsUsed).toContain("fake/reviewer");
+}, 15_000);
+
+test("Q57.1: max_iterations com arquivo escrito e portão vermelho vai ao CORRECT", async () => {
+  const dir = projetoGit();
+  const fake = new FakeLLM([
+    reply({ toolCalls: [tc("1", "write_file", { path: "errado.txt", content: "x" })] }),
+    reply({ toolCalls: [tc("2", "read_file", { path: "errado.txt" })] }),
+    reply({ toolCalls: [tc("3", "write_file", { path: "feito.txt", content: "ok" })] }),
+    reply({ content: "corrigido" }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("crie feito.txt");
+  expect(s.outcome).toBe("completed");
+  expect(s.correctionLoops).toBe(1);
+}, 15_000);
+
+test("Q57.3: o revisor recebe a lista de arquivos novos (seção New untracked files)", async () => {
+  const dir = projetoGit();
+  const fake = new FakeLLM([
+    reply({ toolCalls: [tc("1", "write_file", { path: "feito.txt", content: "ok" })] }),
+    reply({ toolCalls: [tc("2", "write_file", { path: "test/scratch.test.ts", content: "x" })] }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("crie feito.txt");
+  expect(s.outcome).toBe("completed");
+  const review = fake.seen[fake.modelsUsed.indexOf("fake/reviewer")] ?? [];
+  const text = review.map((m) => String(m.content)).join("\n");
+  expect(text).toContain("## New untracked files");
+  expect(text).toContain("- test/scratch.test.ts");
+  expect(text).toContain("- feito.txt");
+  const ev = readFileSync(join(orch.runDir, "events.jsonl"), "utf8");
+  expect(ev).toContain('"stray_file_suspect"');
+}, 15_000);

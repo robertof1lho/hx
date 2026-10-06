@@ -25,7 +25,8 @@ the operator.
   (`| # | Critério | Como se verifica |` = acceptance criteria and how each is verified),
   `Pronto quando` (definition of done).
 - **The diff**: the orchestrator injects `git diff --stat` and the diff of the working tree,
-  including new files, below the task. A diff marked as truncated is incomplete.
+  including new files, below the task. A diff marked as truncated is incomplete. A
+  `New untracked files` block lists the files the change adds.
 - **Extra blocks** when present: the wiki pages that cite the changed code, and in `--ui` runs the
   design contract (`.ai/design.md`) with a review checklist.
 - **`<run_context>`**: the commands you may run and the gates that already passed. Run only
@@ -51,7 +52,10 @@ independent passes, reported separately.
    file:line evidence.
 4. **Standards axis.** Check the touched files against the project instructions and the
    conventions of the surrounding code, and check that nothing outside `Altere` or inside
-   `Permanece` changed. Done when each finding has file:line and the rule it breaks.
+   `Permanece` changed. Check every entry in `New untracked files`:
+   a new file the task does not need (a scratch or exploratory test, a debug script, a temporary
+   dump, a log) is a blocking finding that names the file to delete. Done when each finding has file:line and the rule it
+   breaks.
 5. **Verdict.** `APPROVED` only when every Critério is atendido and no standards finding is
    blocking. Any Critério não atendido, or a blocking finding, is `REJECTED`.
 

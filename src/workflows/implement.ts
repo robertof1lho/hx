@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
-import { correctionHandoff } from "../orchestrator/handoff.ts";
+import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
+import { isStrayFile } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
 import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
@@ -82,6 +83,30 @@ export function correctionInstruction(original: string, scope = ""): string {
   ].join("\n");
 }
 
+/**
+ * SPEC-0013 Q57.1 (A61): IMPLEMENT que para no limite de iterações/exploração com mudanças
+ * no working tree não descarta o trabalho — os portões decidem (verde → REVIEW, vermelho →
+ * CORRECT). Sem mudança nova, ou com o diff indisponível, segue `halted_no_progress`.
+ */
+const SALVAGEABLE = new Set(["max_iterations", "exploration_limit"]);
+
+async function diffText(ctx: Ctx): Promise<string | null> {
+  const d = await repoDiff(ctx.sh);
+  return d.error ? null : d.diff;
+}
+
+/** Q57.3: aviso `stray_file_suspect` para cada arquivo novo com nome de rascunho (uma vez). */
+async function warnStrayFiles(ctx: Ctx): Promise<void> {
+  const files = await untrackedFiles(ctx.sh);
+  const seen = new Set((ctx.state.data.strayWarned as string[] | undefined) ?? []);
+  for (const path of files ?? []) {
+    if (seen.has(path) || !isStrayFile(path)) continue;
+    seen.add(path);
+    ctx.log.emit("stray_file_suspect", { path });
+  }
+  ctx.state.data.strayWarned = [...seen];
+}
+
 const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
 
 type Reviewer = (
@@ -134,9 +159,18 @@ export const implementWorkflow: Workflow = {
       async run(ctx) {
         const instruction =
           (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
+        // Q57.1: diff de antes, para não confundir sujeira prévia do working tree com progresso.
+        const before = await diffText(ctx);
         const result = await ctx.agent("main", instruction, {
           extraContext: ctx.state.data.context as string,
         });
+        if (!result.ok && SALVAGEABLE.has(result.reason) && before !== null) {
+          const after = await diffText(ctx);
+          if (after !== null && after !== "" && after !== before) {
+            ctx.log.emit("implement_limit_salvaged", { reason: result.reason });
+            return { ok: true, reason: "salvaged", output: result.output };
+          }
+        }
         return agentOutcome(result);
       },
       next(result) {
@@ -146,6 +180,7 @@ export const implementWorkflow: Workflow = {
     VALIDATE: {
       async run(ctx) {
         prepareWikiValidation(ctx);
+        await warnStrayFiles(ctx);
         const report = await withWikiGate(ctx, await ctx.gates());
         ctx.state.data.validation = report;
         ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });

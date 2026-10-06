@@ -143,6 +143,14 @@ function modelUnavailable(status: number, detail: string): boolean {
   );
 }
 /**
+ * 400 "stream_options can only be set if stream is true": o caminho do provedor no proxy (visto com
+ * gpt-oss-120b-medium, 2026-10-05) converte o pedido em não-streaming e esquece o `stream_options`
+ * que o hx mandou junto com `stream: true`. O modelo funciona; só o streaming falha.
+ */
+function streamUnsupported(status: number, detail: string): boolean {
+  return status === 400 && /stream_options can only be set if stream is true/i.test(detail);
+}
+/**
  * 500 do CLIProxy ao desfazer o alias de nome de ferramenta que ele mesmo criou para o OAuth do
  * Claude (SPEC-0013 Q54.4): falha do proxy, não do pedido; a próxima amostra do modelo costuma
  * passar. Repete como 502/503/504.
@@ -213,6 +221,8 @@ export class LLMClient {
   readonly #now: () => number;
   /** Modelo → instante até o qual não é pedido de novo (deu `model_not_found`). */
   readonly #unavailableUntil = new Map<string, number>();
+  /** Modelos cujo caminho no proxy recusou streaming (400 stream_options): vão sem stream daqui em diante. */
+  readonly #noStream = new Set<string>();
 
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
@@ -312,7 +322,8 @@ export class LLMClient {
   ): Promise<LLMReply> {
     const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
     if (tools?.length) body.tools = tools;
-    if (onChunk) {
+    let streaming = onChunk !== null && !this.#noStream.has(m);
+    if (streaming) {
       body.stream = true;
       body.stream_options = { include_usage: true };
     }
@@ -385,15 +396,30 @@ export class LLMClient {
           }
           continue;
         }
+        // Streaming recusado pelo caminho do provedor: repete o MESMO modelo sem stream, uma vez,
+        // e lembra para as próximas chamadas (SPEC-0013 Q58).
+        const semStream = streamUnsupported(resp.status, detail);
+        if (semStream && streaming) {
+          streaming = false;
+          body.stream = undefined;
+          body.stream_options = undefined;
+          this.#noStream.add(m);
+          this.onEvent?.("llm_stream_disabled", { model: m, status: resp.status });
+          continue;
+        }
         // Modelo que o proxy não conhece (catálogo atualizado, modelo retirado): a cadeia de
-        // fallback existe para isso. Outro 400 (pedido inválido) continua fatal.
+        // fallback existe para isso; o 400 de stream que persiste sem stream também (Q58).
+        // Outro 400 (pedido inválido) continua fatal.
         const unavailable = modelUnavailable(resp.status, detail);
-        const transient = resp.status === 429 || retryable || unavailable;
+        const transient = resp.status === 429 || retryable || unavailable || semStream;
         throw new LLMError(httpMessage(resp.status, detail), resp.status, transient, unavailable);
       }
       try {
-        if (onChunk) return await this.#readStream(resp, m, onChunk, arm);
-        return this.#replyFromPayload((await resp.json()) as RawPayload, m);
+        if (streaming && onChunk) return await this.#readStream(resp, m, onChunk, arm);
+        const reply = this.#replyFromPayload((await resp.json()) as RawPayload, m);
+        // Quem pediu stream e recebeu a resposta inteira (Q58) vê o texto num pedaço só.
+        if (onChunk && reply.content) onChunk(reply.content);
+        return reply;
       } catch (e) {
         if (e instanceof LLMError) throw e;
         this.#checkAbort(signal);

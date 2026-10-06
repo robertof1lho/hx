@@ -11,9 +11,9 @@ import {
 } from "../src/config.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
-test("[context] exploration_nudge_after / exploration_stop_after: default 12/20 e lidos do TOML", async () => {
+test("[context] exploration_nudge_after / exploration_stop_after: default 8/20 (Q57.4) e lidos do TOML", async () => {
   const vazio = (await loadConfig(withToml(""))).compaction;
-  expect(vazio.explorationNudgeAfter).toBe(12);
+  expect(vazio.explorationNudgeAfter).toBe(8);
   expect(vazio.explorationStopAfter).toBe(20);
   const cfg = (
     await loadConfig(
