@@ -10,6 +10,26 @@ export interface TimelineEvent {
   kind: string;
   agent?: string;
   detail: string;
+  // Campos estruturados opcionais: só existem quando o evento bruto os tem com o tipo certo.
+  tool?: string;
+  /** tool_call: `result` começa com `ERROR:` ou `BLOCKED:`. */
+  isError?: boolean;
+  phase?: string;
+  ok?: boolean;
+  model?: string;
+  requestedModel?: string;
+  inTokens?: number;
+  outTokens?: number;
+  cachedTokens?: number;
+  usd?: number;
+  durationMs?: number;
+  /** delegate/delegate_done: agente delegado (campo bruto `agent`). */
+  target?: string;
+  /** delegate_done: motivo (campo bruto `reason`). */
+  reason?: string;
+  /** model_fallback: campos brutos `from` / `to`. */
+  fromModel?: string;
+  toModel?: string;
 }
 
 export const DETAIL_MAX_LEN = 200;
@@ -65,6 +85,46 @@ function buildDetail(e: Raw): string {
   }
 }
 
+function num(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function addStructured(event: TimelineEvent, raw: Raw): void {
+  const tool = str(raw.tool);
+  if (tool !== null) event.tool = tool;
+  if (event.kind === "tool_call" && typeof raw.result === "string") {
+    event.isError = raw.result.startsWith("ERROR:") || raw.result.startsWith("BLOCKED:");
+  }
+  const phase = str(raw.phase);
+  if (phase !== null) event.phase = phase;
+  if (typeof raw.ok === "boolean") event.ok = raw.ok;
+  const model = str(raw.model);
+  if (model !== null) event.model = model;
+  const requestedModel = str(raw.requestedModel);
+  if (requestedModel !== null) event.requestedModel = requestedModel;
+  const inTokens = num(raw.inTokens);
+  if (inTokens !== null) event.inTokens = inTokens;
+  const outTokens = num(raw.outTokens);
+  if (outTokens !== null) event.outTokens = outTokens;
+  const cachedTokens = num(raw.cachedTokens);
+  if (cachedTokens !== null) event.cachedTokens = cachedTokens;
+  const usd = num(raw.usd);
+  if (usd !== null) event.usd = usd;
+  const durationMs = num(raw.durationMs);
+  if (durationMs !== null) event.durationMs = durationMs;
+  if ((event.kind === "delegate" || event.kind === "delegate_done") && event.agent !== undefined) {
+    event.target = event.agent;
+  }
+  const reason = str(raw.reason);
+  if (reason !== null) event.reason = reason;
+  if (event.kind === "model_fallback") {
+    const from = str(raw.from);
+    if (from !== null) event.fromModel = from;
+    const to = str(raw.to);
+    if (to !== null) event.toModel = to;
+  }
+}
+
 export function readTimeline(runDir: string): TimelineEvent[] {
   const path = join(runDir, "events.jsonl");
   if (!existsSync(path)) return [];
@@ -92,6 +152,7 @@ export function readTimeline(runDir: string): TimelineEvent[] {
     };
     const agent = str(raw.agent);
     if (agent !== null) event.agent = agent;
+    addStructured(event, raw);
     out.push({ event, order: i });
   }
   out.sort((a, b) => a.event.seq - b.event.seq || a.order - b.order);

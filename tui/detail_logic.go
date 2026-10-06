@@ -82,7 +82,7 @@ func eventLocalTime(ts string) string {
 
 // detailTabs: abas do detalhe do run, na ordem em que aparecem na interface e são
 // selecionadas por índice (`[`/`]`, `1`-`6`).
-var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros"}
+var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos"}
 
 // eventInTab diz se o evento `e` pertence à aba `tab` (índice em detailTabs).
 func eventInTab(e TimelineEvent, tab int) bool {
@@ -103,6 +103,8 @@ func eventInTab(e TimelineEvent, tab int) bool {
 		return e.Kind == "review"
 	case 5: // erros
 		return isErrorEvent(e)
+	case 6: // modelos
+		return e.Kind == "llm_call" || e.Kind == "model_fallback"
 	default:
 		return true
 	}

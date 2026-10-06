@@ -245,7 +245,7 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			t.Fatalf("aba llm só deveria ter llm_call, veio %s", e.Kind)
 		}
 	}
-	m = pressAll(m, "[", "[")
+	m = pressAll(m, "[", "[", "[") // llm → tudo → modelos → erros
 	if m.detailTab != 5 || !strings.Contains(m.View(), "Linha do tempo — erros") {
 		t.Fatalf("[ de tudo deveria circular até erros (tab=%d)", m.detailTab)
 	}
@@ -797,7 +797,7 @@ func TestDetailFooterHelpAndQuit(t *testing.T) {
 	}
 	m = pressAll(m, "?")
 	view := m.View()
-	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-6", "n/N", "Esc cancela"} {
+	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-7", "7 modelos", "4 fases", "3 tools", "faixa \"agora\"", "n/N", "Esc cancela"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("ajuda deveria conter %q:\n%s", want, view)
 		}
