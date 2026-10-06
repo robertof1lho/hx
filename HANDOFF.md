@@ -245,6 +245,7 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   bloqueado relata e a próxima delegação passa; o resto roda direto. Sem gerente (workflow,
   workers), destrutivo fica BLOCKED. Auditoria: `auto_command`, `auto_blocked`,
   `authorization_granted`, `hx authorizations --json`. Fora do jail: aviso `auto_without_jail`.
+- **Streaming recusado pelo provedor** (SPEC-0013 Q58). O 400 `stream_options can only be set if stream is true` (caminho do `gpt-oss` no proxy) faz o hx repetir o mesmo modelo sem streaming e lembrar a escolha; se ainda falhar, cai no fallback (`gpt-oss → haiku`). Evento `llm_stream_disabled`.
 - **MCP como plano de controle assíncrono** (SPEC-0013 Q56, ADR-0025). O `hx mcp` roda **fora do
   jail** e expõe `hx_start` (lança `hx run --run-id <id>` destacado com `setsid` e devolve o id em
   ~100 ms), `hx_status`, `hx_wait` (≤ 300 s), `hx_report`, `hx_runs` (projeto + worktrees) e

@@ -177,6 +177,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A62 | Q57 × Q04: atribuição de ambiente antes do comando no strict | **Lista fechada, valor simples.** `FORCE_COLOR`, `NO_COLOR`, `CI` e `TERM` com valor `[A-Za-z0-9_.-]{0,32}` podem prefixar uma parte; o prefixo da allowlist casa nos tokens depois delas. Qualquer outra variável (`PATH=`, `LD_PRELOAD=`, `NODE_OPTIONS=`…) muda o que roda e segue bloqueada; atribuição sozinha é parte vazia. São variáveis só de saída/terminal: não abrem programa novo | `ENV_PREFIX` em `src/tools/shell.ts`; `test/tools/shell.test.ts` "Q57.2" |
 | A63 | Q57: arquivos de rascunho que chegam ao commit | **O revisor decide; o código só avisa.** O revisor recebe a seção `New untracked files` e o perfil manda recusar arquivo novo que a tarefa não pede; o VALIDATE emite `stray_file_suspect {path}` (uma vez por arquivo) para nome de rascunho (`scratch*`, `tmp*`, `temp*`, `debug*` seguidos de `.`/`_`/`-` ou fim, pasta `tmp/`/`temp/`, `*.log`, `*.tmp`). O aviso não reprova: nome é heurística, e um `debug.ts` pode ser o pedido | `newFilesBlock`/`isStrayFile` em `src/prompts/review.ts`, `untrackedFiles` em `src/orchestrator/handoff.ts`; `test/prompts/review.test.ts` e `test/workflows/runner.test.ts` "Q57.3" |
 | A64 | Q57 × emenda ADR-0007: quando avisar a exploração | **`exploration_nudge_after` 12 → 8; `exploration_stop_after` fica 20.** Com 12, o aviso chegava com 8 leituras de folga e o modelo já tinha decidido explorar; com 8, sobram 12 leituras para mudar de rumo. O perfil pede a primeira edição depois de ler só o que a tarefa aponta. O limite duro não muda: o salvamento de A61 cobre quem para nele depois de escrever | `DEFAULT_COMPACTION` em `src/kernel/compaction.ts`; `test/kernel/loop.test.ts`, `test/config.test.ts` |
+| A67 | Q58: 400 `stream_options can only be set if stream is true` | **Repete o mesmo modelo sem streaming, uma vez, e lembra para as próximas chamadas; se ainda falhar, vai para a cadeia de fallback.** O hx só manda `stream_options` junto com `stream: true` (pedido válido); quem erra é o caminho do provedor no proxy, que converte o pedido em não-streaming e esquece o campo (visto com `gpt-oss-120b-medium`, run `20261006T003651-79e48c`: a delegação ao researcher morreu com 400 sem cair no Haiku). O modelo funciona — só o streaming não —, então trocar de modelo de cara desperdiçaria o preferido; e um 400 genérico continua fatal (A46). Quem pediu stream recebe a resposta inteira num pedaço só; evento `llm_stream_disabled` | `streamUnsupported` e `#noStream` em `src/kernel/llm.ts`; `test/kernel/llm.test.ts` (dois casos) |
 
 ## 5. Rastreabilidade
 
@@ -987,6 +988,19 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q57.4 | `main` e `implementer` (inglês) pedem a primeira edição depois de ler só o que a tarefa aponta; `exploration_nudge_after` padrão 8 (era 12), `exploration_stop_after` 20 | `test/subagents/profiles.test.ts` "Q57.4"; `test/kernel/loop.test.ts` e `test/config.test.ts` (defaults) |
 | Q57.5 | Q57 com A61–A64 na §4.1, riscos na §12.2 e o HANDOFF atualizado | `bun src/cli.ts wiki lint` sem erro |
 | Q57.6 | `bun run check` verde; CI verde no GitHub | `gh run list --branch feat/melhorias-f3c` |
+### Onda 17 — streaming recusado pelo provedor
+
+#### Q58 · 400 de `stream_options` não derruba a delegação
+- **Origem:** run `20261006T003651-79e48c` (observatório F3e, 2026-10-05): `delegate` ao researcher (`gpt-oss-120b-medium`) morreu com `HTTP 400 … stream_options can only be set if stream is true`, sem cair na cadeia `gpt-oss-120b-medium → claude-haiku-4-5-20251001`.
+- **Proposta (entregue):** A67.
+- **Arquivos:** `src/kernel/llm.ts`, `test/kernel/llm.test.ts`
+- **Esforço** P · **Risco** a detecção é por texto da mensagem do provedor (§12.2) · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q58.1 | Com o 400 de `stream_options`, o mesmo modelo é chamado de novo sem `stream`/`stream_options`; quem pediu stream recebe o texto inteiro; a próxima chamada ao modelo já vai sem stream | `test/kernel/llm.test.ts` "stream recusado pelo provedor" |
+| Q58.2 | Se o modelo falha também sem stream, a chamada cai na cadeia de fallback | `test/kernel/llm.test.ts` "…cai na cadeia de fallback" |
+| Q58.3 | `bun run check` verde; CI verde no GitHub | `gh run list --branch fix/stream-options-gpt-oss` |
 
 ## 7. Ondas e trilhas
 
@@ -1365,3 +1379,4 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q57 | **Salvamento com sujeira alheia:** o diff de antes do IMPLEMENT é a base; um processo de fora que mude o working tree durante a fase conta como trabalho do agente e leva aos portões (que decidem) |
 | Q57 | A lista de arquivos novos são os não rastreados no fim da fase: arquivo não rastreado que já existia antes do run aparece como novo para o revisor e pode gerar `stray_file_suspect` |
 | Q57 | `stray_file_suspect` é por nome: rascunho com nome comum (um a2.test.ts) passa sem aviso; o filtro real é o revisor |
+| Q58 | A detecção é pelo texto do erro do provedor; se ele mudar a mensagem, o 400 volta a ser fatal (e o teste não percebe). O modelo marcado como sem streaming fica assim até o processo acabar |
