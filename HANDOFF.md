@@ -245,6 +245,8 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   bloqueado relata e a próxima delegação passa; o resto roda direto. Sem gerente (workflow,
   workers), destrutivo fica BLOCKED. Auditoria: `auto_command`, `auto_blocked`,
   `authorization_granted`, `hx authorizations --json`. Fora do jail: aviso `auto_without_jail`.
+- **Suíte de eval ampliada** (SPEC-0013 Q61). `evals/observatorio/` tem 6 casos (F1b, F2, F3d-3, F4, F6, F5c — só API). O `gate_tests` agora vê teste vermelho; o revisor tem um turno final de veredito (`final_verdict: true`); `hx eval` recusa caso com solução escondida em backend `local`.
+- **Pendências da SPEC-0013 medidas** (Q62). Nenhum gatilho disparou em 28 runs reais; Q26 cascata, Q29, Q33 e Q46 fechados com dado; Q36/Q41/Q35 seguem condicionados. Reproduzir: `python3 scripts/gatilhos-q62/medir.py`.
 - **Cota esgotada lembrada** (SPEC-0013 Q60). O 429 `usage_limit_reached`/`insufficient_quota` deixa o modelo fora da cadeia por 15 min, como o `model_not_found`; o 429 comum (rate limit) segue sem memória.
 - **Streaming recusado pelo provedor** (SPEC-0013 Q58). O 400 `stream_options can only be set if stream is true` (caminho do `gpt-oss` no proxy) faz o hx repetir o mesmo modelo sem streaming e lembrar a escolha; se ainda falhar, cai no fallback (`gpt-oss → haiku`). Evento `llm_stream_disabled`.
 - **MCP como plano de controle assíncrono** (SPEC-0013 Q56, ADR-0025). O `hx mcp` roda **fora do

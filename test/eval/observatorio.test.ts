@@ -1,7 +1,7 @@
 // SPEC-0013 Q59: suíte observatorio — casos reais empacotados (árvore inicial, testes ocultos,
 // referência). Não depende de checkout nenhum: roda na CI.
 import { describe, expect, it } from "bun:test";
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { evalCommand } from "../../src/cli-commands/eval.ts";
 import { runOracle } from "../../src/eval/oracle.ts";
@@ -10,7 +10,14 @@ import type { EvalCase } from "../../src/eval/types.ts";
 import { applyReferenceDir, gitWorkspaces } from "../../src/eval/workspace.ts";
 import { EVALS, git } from "./oracle-helpers.ts";
 
-const IDS = ["01-runs-reais", "02-api-de-runs", "03-payload-api"];
+const IDS = [
+  "01-runs-reais",
+  "02-api-de-runs",
+  "03-payload-api",
+  "04-evals-api",
+  "05-agregados-alertas",
+  "06-proxy",
+];
 
 function suite() {
   return loadSuite(EVALS, "observatorio");
@@ -39,7 +46,7 @@ async function out(cwd: string, ...args: string[]): Promise<string> {
 }
 
 describe("suíte observatorio: forma", () => {
-  it("3 casos empacotados, não-UI, com tarefa TAREFA.md, origem, oráculo oculto e referência", () => {
+  it("6 casos empacotados, não-UI, com tarefa TAREFA.md, origem, oráculo oculto e referência", () => {
     const s = suite();
     expect(s.ui).toBe(false);
     expect(s.cases.map((c) => c.id)).toEqual(IDS);
@@ -96,7 +103,21 @@ describe("suíte observatorio: oráculos", () => {
       expect(text).toMatch(/inicial: FALHA C1[^\n]*testes ocultos/);
     }
     expect(text).toContain("ok: todos os oráculos passam com a solução de referência");
-  }, 180_000);
+  }, 420_000);
+
+  it("Q61: teste vermelho do agente reprova o portão mesmo com a contagem de verdes acima do mínimo", async () => {
+    const c = caseOf("04-evals-api");
+    await withPacked(c, async (dir) => {
+      applyReferenceDir(c, dir);
+      writeFileSync(
+        join(dir, "test/vermelho.test.ts"),
+        'import { expect, test } from "bun:test";\ntest("vermelho", () => expect(1).toBe(2));\n',
+      );
+      const v = await runOracle(c.checkPath, dir);
+      expect(v.exit).not.toBe(0);
+      expect(v.output).toMatch(/FALHA portão: bun test \(exit [1-9]/);
+    });
+  }, 120_000);
 
   it("reprova solução parcial: referência do 03 sem o RunSummary agêntico (src/sources/runs.ts da árvore inicial)", async () => {
     const c = caseOf("03-payload-api");

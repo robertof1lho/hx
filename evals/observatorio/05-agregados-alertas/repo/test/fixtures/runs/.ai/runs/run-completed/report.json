@@ -1,0 +1,5 @@
+{
+  "outcome": "success",
+  "spend": { "usdEquivalent": 0.5123, "tokens": 1234, "cacheHitRate": 0.3, "elapsedS": 1200 },
+  "failureClass": null
+}

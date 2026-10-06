@@ -10,13 +10,16 @@ descartável; o veredito é só o exit do `check.sh` (sem LLM).
 
 ## Suíte `observatorio`
 
-Três tarefas reais do observatório (`~/Documents/hrnx/observatorio`), com o histórico delas:
+Seis tarefas reais do observatório (`~/Documents/hrnx/observatorio`), com o histórico delas:
 
 | Caso | Tarefa | Árvore inicial (pai) → referência | O que os testes ocultos exigem |
 |---|---|---|---|
 | 01-runs-reais | F1b leitor de runs com os formatos reais | `efc593e` → `27d7178` | `ts` numérico → ISO, run real igual ao `report.json`, pasta vazia `empty`, report malformado com aviso, ordem, CLI |
 | 02-api-de-runs | F2 API HTTP dos runs | `c4448fa` → `71ba2a2` | `loadConfig`, rotas, linha do tempo sem campos grandes, 404/400, `bun src/server.ts` real |
 | 03-payload-api | F3d-3, só a API (a TUI em Go fica fora) | `c11a5e5` → `40f1598` | `/events/:seq` da fixture real (#103–#107, `?full=1`, `truncated`, `payload:false`, 404) e `RunSummary` agêntico |
+| 04-evals-api | F4, só a API (a tela da TUI fica fora) | `b538c18` → `0eb8d36` | `GET /api/evals` com os 2 baselines reais (mais novo primeiro, `summary` intacto, id estável); `/:id` com tentativas, passes, pass1, custoMedio, iteracoesMedia e falhas conferidos com as tentativas; compare `{a,b,delta}` (B − A) no resumo e por caso, pioras primeiro, 404 de id inexistente, 400 do mesmo id; `[hx] root` |
+| 05-agregados-alertas | F6, só a API (as telas da TUI ficam fora) | `658fe7b` → `02a1371` | `/api/aggregates?dias=N` (somas por dia/modelo/papel/projeto, `cacheHitRate`, fallbacks, desfechos, classes de falha, `errosFrequentes` agrupados) e `/api/alerts` (run parado > 30 min, `failed_*`/`halted_*` em 24 h, gasto do dia contra `[alertas] usd_dia`, VM inacessível e proxy fora por sondas injetadas); runs gerados no teste com horário relativo ao agora |
+| 06-proxy | F5c, gerência e estados (parser do journal e janelas ficam fora) | `c332c67` → `7ad9605` | `[[proxies]]`, sonda `/v1/models`, `auth-files` sem identidade, estados ok/degradado/fora/chave recusada/sem chave, `/api/proxies*`, 404 e cache de 10 s; proxy falso (`Bun.serve`), sem journal nem rede |
 
 Cada caso: `task.md` (a tarefa do `docs/tarefas/` do observatório), `repo/` (a árvore do pai do
 commit da tarefa, sem `tui/`, sem a config do hx, sem segredo), `oracle/*.test.ts` (testes
@@ -30,6 +33,8 @@ novo com a árvore no commit raiz, a sobreposição (`observatorio/overlay/confi
 Caso novo: escolha uma tarefa com contrato público testável (nomes e rotas que a tarefa fixa),
 empacote a árvore do pai, copie a referência e escreva os testes ocultos só contra o contrato;
 `--check-oracles` precisa mostrar `inicial exit≠0` e `referência exit=0`.
+
+O portão `gate_tests` do `lib.sh` reprova pelo exit do `bun test` **e** pela contagem de verdes (Q61: antes o exit se perdia no pipe e teste vermelho do agente passava). Caso com `reference/` não roda numa sala com `backend = "local"`: sem o jail, a solução e os testes ocultos ficam legíveis (Q61).
 
 Toda tentativa grava `reviewApproved` e `falseApproval` (revisor APPROVED com o oráculo
 reprovando, a métrica M2); o resumo traz `aprovações falsas`. O run, o diff e a saída do oráculo

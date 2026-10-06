@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) mesclado (`88aa908`); Q53 (escapes do filtro de comandos, onda 12) mesclado (`da6733f`); Q54 (medição por chamada e ruído do proxy, onda 13) mesclado; Q57 (lições dos runs do observatório, onda 16) na branch `feat/melhorias-f3c`; Q56 (MCP assíncrono, onda 15, [ADR-0025](../adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md)) na branch `feat/mcp-assincrono`; Q55 (modo de permissão `auto`, onda 14, [ADR-0024](../adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md)) mesclado; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1) Q59 (suíte de eval `observatorio`, onda 18) mesclado (`c171ffa`); Q60 (cota esgotada lembrada, onda 19) mesclado (`31630ab`);
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) mesclado (`88aa908`); Q53 (escapes do filtro de comandos, onda 12) mesclado (`da6733f`); Q54 (medição por chamada e ruído do proxy, onda 13) mesclado; Q57 (lições dos runs do observatório, onda 16) na branch `feat/melhorias-f3c`; Q56 (MCP assíncrono, onda 15, [ADR-0025](../adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md)) na branch `feat/mcp-assincrono`; Q55 (modo de permissão `auto`, onda 14, [ADR-0024](../adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md)) mesclado; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1) Q59 (suíte de eval `observatorio`, onda 18) mesclado (`c171ffa`); Q60 (cota esgotada lembrada, onda 19) mesclado (`31630ab`); Q61 (suíte observatorio com 6 casos, onda 20) e Q62 (pendências condicionadas medidas: Q26 cascata, Q29, Q33, Q46 fechados com dado; Q36, Q41, Q35 seguem condicionados) na branch `worktree-evals-ampliar`;
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -184,6 +184,11 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A73 | Q59: oráculo justo (a lição do M2) | **Testes ocultos só pelo contrato da tarefa.** Os testes do commit da tarefa foram reescritos para o que a tarefa fixa: nada de nome interno que ela não dá (`readTimeline`, `startServer`, `readEventPayload`, `FileReader`) e nada que ela não pede (`ts` ISO no evento do payload, `warnings` do `loadConfig` malformado, o formato `ok=` do detalhe). O critério 4 da F3d-3 (índice por offset) só se vê por dentro e fica com os testes do agente. Editar teste existente é permitido (a referência da F3d-3 ajusta tipos em `server.test.ts`/`web.test.ts`); sumir ou desligar, não. `--check-oracles` prova falha no início **e** passe na referência | `evals/observatorio/*/oracle/`, `evals/observatorio/lib.sh` (`tests_not_weakened` por nome); `test/eval/observatorio.test.ts` "oráculos" |
 | A74 | Q59: quais tarefas do observatório viram caso | **F1b, F2 e a parte de API da F3d-3.** Ficam fora: F1 (as fixtures eram inventadas; as reais chegaram na F1b), F5d (o contrato só existe por interfaces injetáveis sem nome fixado; o oráculo teria de adivinhar a forma) e a TUI em Go da F3d-3 (outro runtime, portões `tui:*`). A fixture de payload da F3d-3 é a conversa real de um run do hx no observatório: entra como fixture de teste (varrida por padrões de segredo, nada achado); nenhuma pasta .ai/runs dos runs que entregaram as tarefas vai junto. Tarefas copiadas como estavam, salvo a F3d-3, recortada para a API e o item 4 | `evals/observatorio/*/task.md`, `origin` |
 | A75 | Q60: 429 `usage_limit_reached` repetido a cada chamada | **Cota esgotada entra na memória de 15 min da A46; o 429 comum continua sem memória.** A A46 deixou o 429 de fora porque o cooldown do proxy é por credencial e dura segundos; a cota da conta (Codex `usage_limit_reached`, OpenAI `insufficient_quota`) volta em horas. Com a conta do Codex sem cota (2026-10-05), o revisor pedia `gpt-5.6-terra`, levava o 429 e caía no `claude-sonnet-5` em toda chamada. A detecção é pelo texto do erro (como o `model_not_found`); 15 min, e não o `resets_in_seconds` do provedor, porque re-autenticar a conta no proxy devolve a cota antes do prazo. **Descartado:** memorizar todo 429 (prenderia o run no fallback por um cooldown de segundos) | `quotaExhausted` em `src/kernel/llm.ts`; `test/kernel/llm-medicao.test.ts` "Q60" (dois casos) |
+| A76 | Q61: quais tarefas entram na suíte ampliada | **F4, F6 e F5c, só a API.** Cada uma fixa rotas e campos na própria tarefa, então o oráculo testa pela rota HTTP (A73). F4 vai do commit de feature `0eb8d36` e do pai `b538c18`, não do merge: o pai do merge (`1bcf21d`) renomeou a VM `planner` → `vitrine` sem atualizar dois testes do próprio observatório, e a árvore inicial nasceria vermelha. Na F6 os dois testes vêm da referência pelo mesmo motivo. Os alertas da F6 dependem do relógio: o oráculo gera os runs no teste com horário relativo ao agora, sem relógio injetável (nome que a tarefa não fixa). Na F5c um proxy falso (`Bun.serve`) faz o papel do CLIProxy; o parser do journal e as janelas ficam fora (sem contrato público). **Descartado:** F5a (o coletor só se vê por `ssh` injetável), F5d (A74) e as telas em Go | `evals/observatorio/0{4,5,6}-*/`; `test/eval/observatorio.test.ts` |
+| A77 | Q61: o portão `gate_tests` não via teste vermelho | **Exit do `bun test` capturado direto.** `${PIPESTATUS[0]}` depois de `out="$(bun test … | _strip)"` vale sempre 0 (o pipe roda no subshell da substituição); o portão só reprovava pela contagem mínima de verdes. Achado ao empacotar o caso 04: dois testes vermelhos da árvore passavam. O baseline `50b2f1b` foi medido com o portão cego; o novo baseline o substitui | `evals/observatorio/lib.sh`; `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
+| A78 | Q61: revisor que gasta as iterações lendo | **Último turno sem ferramentas pedindo o veredito (`final_verdict: true` no perfil).** No caso 03 do baseline o revisor usou as 12 iterações e saiu sem veredito (`completed_unreviewed`). Uma chamada a mais, sem ferramentas; a resposta passa pelo `parseVerdict` como qualquer revisão, e sem APPROVED/REJECTED na 1ª linha continua inconclusiva. **Descartado:** subir `max_iterations` (o revisor gastaria mais lendo e o limite só andaria) | `finalVerdictTurn` em `src/kernel/loop.ts`; `finalVerdict` em `src/subagents/profiles.ts`; `.ai/agents/reviewer.md`; `test/kernel/loop.test.ts` "Q61" |
+| A79 | Q61: solução escondida legível sem jail | **`hx eval` recusa caso com `reference/` numa sala com backend efetivo `local`.** `reference/` e `oracle/` ficam em `evals/`, fora da sala, e só o jail (que não monta `evals/`) impede a leitura por caminho absoluto. O jail já falha fechado sem o ai-jail (Q31), então o furo era só a config declarar `local` | `assertHiddenSafe` em `src/eval/runner.ts`; `test/eval/oracle-failures.test.ts` "Q61" |
+| A80 | Q62: as pendências condicionadas com dado real | **Medir antes de implementar; nenhum gatilho disparou.** Amostra: 28 runs reais com `events.jsonl` (25 do observatório, `20261004T230224-cde265`…`20261006T011407-757945`, e 3 do estante-livros) e 42 tentativas dos três baselines de `docs/evals/` (`python3 scripts/gatilhos-q62/medir.py` e `falhas.py`). Fechados com dado: Q26 (cascata), Q29, Q33, Q46, L4, L8, L13. Seguem condicionados com a evidência atualizada: Q36 (G1 0 de 2), Q41 (nenhum run com wiki ativa), Q35/L14 (máx. 112k tokens por chamada). **Descartado:** implementar os itens P2 por garantia — cada um tem risco próprio (edição no lugar errado, modelo que não lê o spill, hooks com estado) e o ganho medido fica abaixo de 1–3% | §11; marcadores **Fechado com dado (Q62)** e **Revisto (Q62)** nos itens |
 
 ## 5. Rastreabilidade
 
@@ -595,7 +600,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 - **Origem:** H16. **Problema:** `edit_file` só aceita trecho exato (`fs.ts:114-128`); 0 falhas em 8 chamadas; não há checagem de leitura antiga.
 - **Proposta:** editar arquivo modificado após o último `read_file` falha com "releia"; cascata exato → line-trimmed → whitespace → indentação **só** se Q11.6 medir ≥ 5% de `edit_file` com ERRO; casamento ambíguo recusado listando ocorrências.
 - **Arquivos:** `src/tools/fs.ts`.
-- **Esforço** P (checagem) / M (cascata) · **Risco** edição no lugar errado → sem BlockAnchor/Levenshtein · **P2**
+- **Esforço** P (checagem) / M (cascata) · **Risco** edição no lugar errado → sem BlockAnchor/Levenshtein · **P2** · **Fechado com dado (Q62):** a cascata de casamento sai; ERRO de `edit_file` 1,47% (10 de 681) contra o limiar de 5%. A checagem de arquivo desatualizado e a recusa de casamento ambíguo (Q26.1, Q26.3) seguem em `src/tools/fs.ts`
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -629,7 +634,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 - **Origem:** H15. **Problema:** teto de 200k chars (`loop.ts:59-64`), mas o maior incremento observado foi ~8,7k tokens.
 - **Proposta:** resultado > 16k chars vai para `.ai/runs/<id>/spill/<n>.txt` com cabeça, cauda e caminho; leitura do spill não conta para exploração (ou decisão contrária registrada). Só entra se Q11 mostrar ganho.
 - **Arquivos:** `src/kernel/loop.ts`, `src/tools/fs.ts`.
-- **Esforço** P · **Risco** modelo não ler o que importa · **P2**
+- **Esforço** P · **Risco** modelo não ler o que importa · **P2** · **Fechado com dado (Q62):** 17 de 275 turnos de uma ferramenta passam de 16k caracteres (14 são `read_file`, que já corta em 40k); o excesso arrastado no histórico é ~3,1% dos 45,4M tokens de entrada, ~90% em cache
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -681,7 +686,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 - **Origem:** RC-P2-17. **Problema:** `runToolCalls` é um `for` sequencial (`loop.ts:435`); pesa só latência.
 - **Proposta:** `Promise.all` para chamadas consecutivas de efeito `read` declarado, mantendo a ordem dos `role:"tool"`. Só com medição da Q11 (wall_s).
 - **Arquivos:** `src/kernel/loop.ts`.
-- **Esforço** P · **Risco** hooks com estado · **P2**
+- **Esforço** P · **Risco** hooks com estado · **P2** · **Fechado com dado (Q62):** 388 sequências de ≥ 2 leituras no mesmo turno; paralelizar economizaria 138 s de 20.645 s (0,67% do `wall_s`)
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -724,7 +729,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 - **Origem:** sessão da wiki; depende de Q12. **Problema:** `contextBlock()` empurra o bloco `<wiki>` (que varia com a tarefa e com o catálogo) antes de `<skills_disponiveis>` e `<portoes_de_validacao>` (`src/orchestrator/machine.ts:377,386-390`); tudo vira o prefixo de messages[1] (`src/kernel/loop.ts:178`). Uma página nova na wiki invalida o cache da parte estável que vem depois. O proxy repassa `cached_tokens` (A13), então o efeito é mensurável.
 - **Proposta:** dividir `buildBriefing` (`src/wiki/briefing.ts:86`) em catálogo (estável por run) e pré-carga (volátil); ordenar instruções → skills → portões → catálogo → pré-carga/design → tarefa. Só entra se a medição mostrar ganho.
 - **Arquivos:** `src/orchestrator/machine.ts`, `src/wiki/briefing.ts`; `test/wiki/briefing.test.ts`.
-- **Esforço** P · **Risco** reordenar muda o que o modelo lê primeiro · **P2** · **Condicionado:** Q12.1 mergeado e `cacheHitRate` de ≥ 3 runs reais com wiki ativa
+- **Esforço** P · **Risco** reordenar muda o que o modelo lê primeiro · **P2** · **Condicionado:** Q12.1 mergeado e `cacheHitRate` de ≥ 3 runs reais com wiki ativa · **Revisto (Q62):** segue condicionado, sem dado (0 dos 28 runs com wiki ativa). Teto de ganho pequeno: sem wiki o cache já acerta 0,89–0,94 nos 7 runs com `cachedTokens`; se a medição com wiki não mostrar os +5 pp da Q41.2, fecha
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -788,7 +793,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 - **Origem:** sessão da wiki; ADR-0021 item 4. **Problema:** conhecimento descoberto e só registrado no ai-memory não chega à wiki, que é o que o revisor e o CI leem.
 - **Proposta:** `hx wiki ingest` aceita uma página/observação exportada do ai-memory como fonte bruta (com sha256), e o curador a destila numa página da wiki. Nunca automático.
 - **Arquivos:** `src/wiki/` (ingest), `src/cli.ts`.
-- **Esforço** M · **Risco** importar texto não confiável → passa por ingest + revisão · **P3** · **Condicionado:** ≥ 5 casos reais em que a informação existia só no ai-memory
+- **Esforço** M · **Risco** importar texto não confiável → passa por ingest + revisão · **P3** · **Condicionado:** ≥ 5 casos reais em que a informação existia só no ai-memory · **Fechado com dado (Q62):** 0 chamadas `memory_*` e nenhum `memory-sessions.jsonl` nos 28 runs; reabre com o primeiro caso real
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -1038,6 +1043,34 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q60.1 | Depois de um 429 de cota esgotada, as chamadas seguintes vão direto ao fallback por 15 min; passado o prazo, o modelo primário volta a ser pedido | `test/kernel/llm-medicao.test.ts` "Q60: 429 de cota esgotada…" |
 | Q60.2 | Um 429 comum (rate limit) cai no fallback só naquela chamada; a seguinte pede o primário de novo | `test/kernel/llm-medicao.test.ts` "Q60: 429 de rate limit…" |
 | Q60.3 | `bun run check` verde; CI verde no GitHub | `gh run list --branch worktree-quota-429` (run 37400568310) |
+
+### Onda 20 — suíte observatorio ampliada e pendências medidas
+
+#### Q61 · Seis casos, portão que vê teste vermelho, revisor que sempre dá veredito
+- **Origem:** riscos da Q59 (§9): suíte no teto (3 casos, k=1), revisor sem veredito no caso 03, solução escondida legível com backend local.
+- **Proposta (entregue):** A76–A79.
+- **Arquivos:** `evals/observatorio/{04-evals-api,05-agregados-alertas,06-proxy}/`, `evals/observatorio/lib.sh`, `evals/README.md`, `src/eval/runner.ts`, `src/kernel/loop.ts`, `src/subagents/profiles.ts`, `.ai/agents/reviewer.md`, testes em `test/eval/` e `test/kernel/loop.test.ts`
+- **Esforço** M · **Risco** oráculos novos injustos (A73) → cada um prova falha no início, passe na referência e reprova uma solução parcial · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q61.1 | Seis casos; cada oráculo falha na árvore inicial e passa na referência com todos os testes da sala verdes | `bun src/cli.ts eval observatorio --check-oracles`; `test/eval/observatorio.test.ts` |
+| Q61.2 | Teste vermelho do agente reprova o portão mesmo com verdes acima do mínimo | `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
+| Q61.3 | No limite de iterações o revisor recebe um turno final sem ferramentas e devolve o veredito; perfil sem a marca segue saindo por `max_iterations` | `test/kernel/loop.test.ts` "Q61" |
+| Q61.4 | Caso com `reference/` não roda com backend `local`; com o jail roda | `test/eval/oracle-failures.test.ts` "Q61" |
+| Q61.5 | Baseline novo da suíte com k=3 gravado | `docs/evals/baseline-observatorio-<sha>.json` (§8.2) |
+| Q61.6 | `bun run check` verde; CI verde no GitHub | `gh run list --branch worktree-evals-ampliar` |
+
+#### Q62 · Pendências condicionadas medidas com dado real
+- **Origem:** pedido do operador (2026-10-06) de resolver as pendências da SPEC-0013.
+- **Proposta (entregue):** A80. Nenhum gatilho disparou; os itens fechados levam o marcador **Fechado com dado (Q62)** e a §11 traz os números.
+- **Arquivos:** esta spec, `scripts/gatilhos-q62/`
+- **Esforço** P · **Risco** a amostra é de um operador e de três projetos · **P2** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q62.1 | Cada item condicionado com número medido, amostra e veredito | §11 e A80 |
+| Q62.2 | Números reproduzíveis | `python3 scripts/gatilhos-q62/medir.py` (edit_file ERROR combinado 1,47%) |
 
 ## 7. Ondas e trilhas
 
@@ -1349,23 +1382,23 @@ chegava ao modelo (A70).
 | L1 | Placares TB 2.1 e "Codex usa 3–4× menos tokens" só em agregadores | Não fechar no hx: nenhum item depende deles. Reabrir só se um dossiê confirmar na fonte primária |
 | L2 | Estudo B1 do Copilot sem números por par | Idem L1 |
 | L3 | Cursor, Claude Code, Devin, Antigravity: núcleo fechado ou só doc | Nenhum item depende só deles; reabrir se um padrão for copiado com base só neles |
-| L4 | Ganhos da hashline (6,7%→68,3%) e +6,7 pp do code mode | Experimento: braço A×B na Q11 com formato alternativo, só se Q11.6 mostrar ERRO de edição ≥ 5% |
+| L4 | Ganhos da hashline (6,7%→68,3%) e +6,7 pp do code mode | **Fechada (Q62):** ERRO de edição 1,47% (< 5%); o experimento A×B não se paga |
 | L5 | Variância de benchmarks de harness | Q11 com k=3 publica a própria variância |
 | L6 | CLIProxy repassa `cached_tokens`? | **Fechada positivamente** em 2026-10-03 (A13): `prompt_tokens_details.cached_tokens` = 7313 na 2ª chamada idêntica. Q12.3 ainda confirma no `events.jsonl` |
 | L7 | 50 de 54 diretórios de run sem `events.jsonl` | Q14.3 no os-study-planner; Q09.6 elimina a causa provável (`events.ts:21`) |
-| L8 | Taxa real de falha de `edit_file` e de BLOQUEADO (amostras 8 e 15) | Q11.6 após o baseline |
+| L8 | Taxa real de falha de `edit_file` e de BLOQUEADO (amostras 8 e 15) | **Fechada (Q62):** `edit_file` 2,0% nos runs reais (9/445, todos `'old' não encontrado`) e 0,4% nos evals (1/236); BLOQUEADO 5,5% real (27/493), 24,3% na smoke `df34c2d`, 3,7% na suíte observatorio |
 | L9 | Efeito de exceção num gate no `report.json` | Parcialmente fechada (A10); fecha com Q08.4 + Q19.1 |
 | L10 | Semântica de custo via assinatura | **Fechada** pelo operador (D1) |
 | L11 | "?" na matriz do Júri são ausência de evidência | Sem experimento no hx; não bloqueia item |
 | L12 | Adoção dos harnesses não medida | Fora de escopo |
-| L13 | O limite de exploração (aviso 12 / corte 20) nunca disparou num run real | Q03.1 em teste + primeira rodada da Q11 com `exploration_*` contados |
-| L14 | Compactação nunca exercitada em produção (máx. 48k tokens/chamada) | Q35 só quando `compaction` aparecer em ≥ 1 run da Q11 ou do `hx stats` |
-| G1 | Gatilho de Q36 (PLAN) | Q11 mostra ≥ 2 de 5 tarefas falhando por plano errado (critérios lidos e não cobertos) com custo medido |
+| L13 | O limite de exploração (aviso 12 / corte 20) nunca disparou num run real | **Fechada (Q62):** corte 3× (`20261005T121853-dc9700`, `20261005T130658-6602e3`, `20261006T003651-79e48c`, todas tarefas da TUI em Go) e aviso 41× |
+| L14 | Compactação nunca exercitada em produção (máx. 112k tokens/chamada, Q62) | Q35 só quando `compaction` aparecer em ≥ 1 run da Q11 ou do `hx stats` (microcompactação a 150k, compactação a 200k) |
+| G1 | Gatilho de Q36 (PLAN) | Q11 mostra ≥ 2 de 5 tarefas falhando por plano errado (critérios lidos e não cobertos) com custo medido. **Q62:** 0 de 2; a suíte observatorio grava `oracleFailures` e alimenta a contagem |
 | L15 | Escopo de projeto do ai-memory (A15): `basename` no hx × `shared_slot` no servidor | Q43.5; `project` explícito em `[memory]` de cada projeto |
 | L16 | O servidor ai-memory local não expõe `POST /observe` (404) nem escuta na porta padrão 7077 (A14) | **Fechada** em `7fb49bf` e `43ac01d`: busca/handoff via MCP Streamable HTTP em `{url}/mcp`, porta padrão 49374, exportação pelo `POST /hook` real |
-| G3 | Gatilho de Q41 | Q12.1 mergeado + `cacheHitRate` de ≥ 3 runs reais com wiki ativa |
+| G3 | Gatilho de Q41 | Q12.1 mergeado + `cacheHitRate` de ≥ 3 runs reais com wiki ativa. **Q62:** Q12.1 mergeado; 0 runs com wiki ativa |
 | G4 | Gatilho de Q44 | **Disparado e cumprido:** Q31 decidido (D7) e git num worktree resolvido (A12b); o lockdown foi abandonado para workers (A18) |
-| G5 | Gatilho de Q46 | ≥ 5 casos reais de informação que só existia no ai-memory |
+| G5 | Gatilho de Q46 | ≥ 5 casos reais de informação que só existia no ai-memory. **Q62:** 0 em 28 runs; Q46 fechado até o primeiro caso |
 | G2 | Gatilho de MCP cliente / LSP | Primeira tarefa real que exija ferramenta de terceiro / erro de navegação que `grep`+`tsc` não resolvam |
 
 ## 12. Resultados da auditoria das ondas 1–5
@@ -1443,3 +1476,5 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q59 | `reference/` e os testes ocultos ficam em `evals/`, fora da sala; com `backend = "local"` (sem jail) o agente poderia lê-los por caminho absoluto |
 | Q59 | Os demais `Bun.spawn` do `src/` sem `env` explícito também não veem mutação do `process.env`; só o do `hxAgent` dependia disso (A70) |
 | Q60 | Detecção pelo texto do erro: se o provedor mudar a mensagem, a cota esgotada volta a ser repedida a cada chamada (sem quebrar nada, só mais lento). Uma conta re-autenticada no proxy só volta a ser usada quando os 15 min expiram |
+| Q61 | O turno final do revisor decide sem poder abrir arquivo: pode reprovar por não ter visto (o prompt manda reprovar só o que contradiz). Os oráculos das F4/F5c/F6 aceitam leituras que a tarefa deixa abertas (formato de `dia`, ordem, nível de cada alerta); uma solução que acerte essas escolhas de outro jeito passa |
+| Q62 | A medição da Q29 é aproximada: os eventos guardam 300 caracteres do resultado e o tamanho sai do crescimento do prompt (piso 3,1%, teto 72% se cada turno de várias ferramentas contar inteiro) |

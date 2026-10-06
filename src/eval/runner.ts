@@ -1,6 +1,7 @@
 // SPEC-0013 Q11: roda cada caso k vezes, cada tentativa numa cópia descartável.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadConfig } from "../config.ts";
 import { oracleFailures, runOracle } from "./oracle.ts";
 import type { AgentRunner, Attempt, EvalCase, Suite, Workspaces } from "./types.ts";
 import { applyReferenceDir } from "./workspace.ts";
@@ -49,6 +50,20 @@ async function archiveAttempt(
   if (a.stderrTail) writeFileSync(join(dest, "hx-stderr.txt"), `${a.stderrTail}\n`, "utf8");
 }
 
+/**
+ * Q61: `reference/` e os testes ocultos ficam em `evals/`, fora da sala; só o jail (que não monta
+ * `evals/`) impede o agente de lê-los por caminho absoluto. Caso com solução escondida não roda
+ * numa sala cujo backend efetivo é `local`. O jail já falha fechado sem o ai-jail (Q31).
+ */
+async function assertHiddenSafe(c: EvalCase, dir: string): Promise<void> {
+  if (!c.referenceDir) return;
+  const cfg = await loadConfig(dir);
+  if (cfg.operations.backend === "local")
+    throw new Error(
+      `caso ${c.id}: a solução de referência e os testes ocultos ficam legíveis com backend = "local" (sem jail); rode com o jail`,
+    );
+}
+
 export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
   const now = o.now ?? (() => new Date());
   const out: Attempt[] = [];
@@ -56,6 +71,7 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
     for (let k = 1; k <= o.repeat; k++) {
       const dir = await o.workspaces.prepare(c);
       try {
+        await assertHiddenSafe(c, dir);
         const t0 = performance.now();
         const r = await o.runAgent(c.task, dir, { ui: c.ui });
         const wall = (performance.now() - t0) / 1000;

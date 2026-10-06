@@ -1366,3 +1366,48 @@ test("C7 — motivo de hook que já começa com BLOCKED: vai verbatim (sem prefi
   expect(blockedResult("vetado")).toBe("BLOCKED: hook: vetado");
   expect(blockedResult("")).toBe("BLOCKED: hook: no reason given");
 });
+
+// Q59 (caso 03 do eval observatorio): o revisor gastou as 12 iterações lendo e saiu sem veredito
+// (`completed_unreviewed`). Com `finalVerdict`, o limite abre um último turno sem ferramentas que
+// pede o veredito do que já foi lido.
+test("Q61: perfil com finalVerdict faz um turno final sem ferramentas no limite de iterações", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "ler",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "conteúdo",
+  });
+  const calls: { tools: unknown; last: string }[] = [];
+  let n = 0;
+  const llm = {
+    async complete(messages: Message[], tools: unknown) {
+      calls.push({ tools, last: String(messages.at(-1)?.content ?? "") });
+      n += 1;
+      return n <= 2
+        ? reply({ toolCalls: [{ id: String(n), name: "ler", arguments: "{}" }] })
+        : reply({ content: "REJECTED: falta teste" });
+    },
+  };
+  const kinds: string[] = [];
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(e) => kinds.push(String(e.kind))] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  const r = await loop.run({ ...profile(2), finalVerdict: true }, reg, "revise");
+  expect(r.ok).toBe(true);
+  expect(r.reason).toBe("final_verdict");
+  expect(r.output).toBe("REJECTED: falta teste");
+  expect(calls).toHaveLength(3);
+  expect(calls[2]?.tools).toBeNull();
+  expect(calls[2]?.last).toMatch(/verdict/i);
+  expect(kinds).toContain("agent_final_verdict");
+
+  n = 0;
+  calls.length = 0;
+  const semFinal = await loop.run(profile(2), reg, "revise");
+  expect(semFinal.reason).toBe("max_iterations");
+  expect(calls).toHaveLength(2);
+});

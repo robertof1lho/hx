@@ -27,8 +27,11 @@ hidden_tests() { # hidden_tests <descrição>: roda $CASE_DIR/oracle/*.test.ts c
 
 gate_tests() { # gate_tests <mínimo de testes verdes>: `bun test` (testes do projeto) verde e sem encolher
   local min="${1:-0}" out code passes
-  out="$(bun test test 2>&1 | _strip)"
-  code=${PIPESTATUS[0]}
+  # O exit sai da substituição direto: `${PIPESTATUS[0]}` depois de `$(… | _strip)` é sempre 0
+  # (o pipe roda num subshell), e teste vermelho do agente passava pelo portão (Q61).
+  out="$(bun test test 2>&1)"
+  code=$?
+  out="$(printf '%s\n' "$out" | _strip)"
   passes="$(printf '%s\n' "$out" | sed -n 's/^ *\([0-9][0-9]*\) pass.*/\1/p' | tail -n 1)"
   if [ "$code" -eq 0 ] && [ "${passes:-0}" -ge "$min" ]; then
     _pass "portão: bun test (${passes} verdes, mínimo ${min})"

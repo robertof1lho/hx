@@ -1,0 +1,134 @@
+### host
+planner
+x86_64
+2
+### loadavg
+0.04 0.01 0.00 2/221 31595
+### meminfo
+MemTotal:         976904 kB
+MemAvailable:     493844 kB
+SwapTotal:       2097148 kB
+SwapFree:        2070720 kB
+### uptime
+109430.51 216965.41
+### df
+/dev/sda1      47321268224 5756731392 41547759616      13% /
+### services
+cliproxy.service
+cron.service
+dbus.service
+fwupd.service
+<email>
+iscsid.service
+ModemManager.service
+multipathd.service
+os-study-planner.service
+polkit.service
+rpcbind.service
+rsyslog.service
+<email>
+snap.oracle-cloud-agent.oracle-cloud-agent-updater.service
+snap.oracle-cloud-agent.oracle-cloud-agent.service
+snapd.service
+ssh.service
+systemd-journald.service
+systemd-logind.service
+systemd-networkd.service
+systemd-resolved.service
+systemd-timesyncd.service
+systemd-udevd.service
+tailscaled.service
+udisks2.service
+unattended-upgrades.service
+<email>
+### show
+NRestarts=0
+MemoryCurrent=176349184
+CPUUsageNSec=35915090000
+WorkingDirectory=/home/ubuntu/os-study-planner
+Id=os-study-planner.service
+ActiveState=active
+SubState=running
+ActiveEnterTimestamp=Mon 2026-10-05 19:24:09 UTC
+
+NRestarts=0
+MemoryCurrent=67862528
+CPUUsageNSec=5261204000
+WorkingDirectory=/home/ubuntu/cliproxy
+Id=cliproxy.service
+ActiveState=active
+SubState=running
+ActiveEnterTimestamp=Sun 2026-10-04 18:12:31 UTC
+
+NRestarts=0
+MemoryCurrent=49250304
+CPUUsageNSec=71656564000
+WorkingDirectory=
+Id=tailscaled.service
+ActiveState=active
+SubState=running
+ActiveEnterTimestamp=Sun 2026-10-04 13:20:34 UTC
+### ports
+LISTEN 0      4096                       0.0.0.0:111   0.0.0.0:*                                        
+LISTEN 0      4096                       0.0.0.0:22    0.0.0.0:*                                        
+LISTEN 0      4096                    127.0.0.54:53    0.0.0.0:*                                        
+LISTEN 0      4096                     127.0.0.1:8317  0.0.0.0:* users:(("cli-proxy-api",pid=7392,fd=8))
+LISTEN 0      4096                 127.0.0.53%lo:53    0.0.0.0:*                                        
+LISTEN 0      512                      127.0.0.1:3001  0.0.0.0:* users:(("bun",pid=30994,fd=10))        
+LISTEN 0      4096                  100.79.36.31:443   0.0.0.0:*                                        
+LISTEN 0      4096                  100.79.36.31:65468 0.0.0.0:*                                        
+LISTEN 0      4096   [fd7a:115c:a1e0::bd01:24dc]:443      [::]:*                                        
+LISTEN 0      4096                          [::]:111      [::]:*                                        
+LISTEN 0      4096                          [::]:22       [::]:*                                        
+LISTEN 0      4096   [fd7a:115c:a1e0::bd01:24dc]:52348    [::]:*                                        
+### containers
+### journal os-study-planner
+2026-10-04T19:12:12+00:00 planner systemd[1]: os-study-planner.service: Consumed 8.831s CPU time.
+2026-10-04T19:12:12+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).
+2026-10-04T19:12:13+00:00 planner bun[10179]: API da Estante rodando em http://127.0.0.1:3001/
+2026-10-04T19:13:50+00:00 planner bun[10179]: ✅ Content index initialized: 20 PDFs indexed
+2026-10-04T20:25:26+00:00 planner systemd[1]: Stopping os-study-planner.service - OS Study Planner (API + frontend)...
+2026-10-04T20:25:26+00:00 planner systemd[1]: os-study-planner.service: Deactivated successfully.
+2026-10-04T20:25:26+00:00 planner systemd[1]: Stopped os-study-planner.service - OS Study Planner (API + frontend).
+2026-10-04T20:25:26+00:00 planner systemd[1]: os-study-planner.service: Consumed 7.993s CPU time.
+2026-10-04T20:25:26+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).
+2026-10-04T20:25:27+00:00 planner bun[11434]: API da Estante rodando em http://127.0.0.1:3001/
+2026-10-05T15:43:12+00:00 planner bun[11434]: ✅ Content index initialized: 20 PDFs indexed
+2026-10-05T19:24:09+00:00 planner systemd[1]: Stopping os-study-planner.service - OS Study Planner (API + frontend)...
+2026-10-05T19:24:09+00:00 planner systemd[1]: os-study-planner.service: Deactivated successfully.
+2026-10-05T19:24:09+00:00 planner systemd[1]: Stopped os-study-planner.service - OS Study Planner (API + frontend).
+2026-10-05T19:24:09+00:00 planner systemd[1]: os-study-planner.service: Consumed 11.916s CPU time, 51.3M memory peak, 20.2M memory swap peak.
+2026-10-05T19:24:09+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).
+2026-10-05T19:24:10+00:00 planner bun[30994]: API da Estante rodando em http://127.0.0.1:3001/
+2026-10-05T19:25:52+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed
+2026-10-05T19:26:04+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed
+2026-10-05T19:26:05+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed
+### journal cliproxy
+2026-10-05T19:35:34+00:00 planner env[7392]: [2026-10-05 19:35:34] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:35:36+00:00 planner env[7392]: [2026-10-05 19:35:36] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:35:38+00:00 planner env[7392]: [2026-10-05 19:35:38] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:35:38+00:00 planner env[7392]: [2026-10-05 19:35:38] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:35:41+00:00 planner env[7392]: [2026-10-05 19:35:41] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:05+00:00 planner env[7392]: [2026-10-05 19:36:05] [--------] [info ] [gin_logger.go:108] 200 |           2ms |       127.0.0.1 | POST    "/v0/management/oauth-callback"
+2026-10-05T19:36:06+00:00 planner env[7392]: [2026-10-05 19:36:06] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:07+00:00 planner env[7392]: Saving credentials to /home/ubuntu/cliproxy/auth/<redigido>
+2026-10-05T19:36:07+00:00 planner env[7392]: [2026-10-05 19:36:07] [--------] [info ] [events.go:141] auth file changed (CREATE): <email>, processing incrementally
+2026-10-05T19:36:07+00:00 planner env[7392]: Authentication successful! Token saved to /home/ubuntu/cliproxy/auth/<redigido>
+2026-10-05T19:36:07+00:00 planner env[7392]: You can now use Claude services through this CLI
+2026-10-05T19:36:07+00:00 planner env[7392]: [2026-10-05 19:36:07] [--------] [info ] [auth_files_oauth_callback.go:131] callback forwarder on port 54545 stopped
+2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175"
+2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v0/management/auth-files"
+2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [1d18a381] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v1/models?limit=1"
+2026-10-05T19:36:10+00:00 planner env[7392]: [2026-10-05 19:36:10] [f09611a5] [info ] [gin_logger.go:108] 200 |         1.92s |       127.0.0.1 | POST    "/v1/messages"
+2026-10-05T19:36:19+00:00 planner env[7392]: [2026-10-05 19:36:19] [7e615149] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     "/v1/models"
+### stat
+cpu  43596 5922 23016 21838021 16631 0 462 85544 0 0
+### netdev
+Inter-|   Receive                                                |  Transmit
+ face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+    lo: 204203092   27791    0    0    0     0          0         0 204203092   27791    0    0    0     0       0          0
+  ens3: 602422008  334549    0    0    0     0          0         0 315886904  448606    0    0    0     0       0          0
+tailscale0:    1516      12    0    0    0     0          0         0     2637      50    0    0    0     0       0          0

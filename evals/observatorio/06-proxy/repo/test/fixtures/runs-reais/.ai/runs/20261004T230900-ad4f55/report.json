@@ -1,0 +1,43 @@
+{
+  "runId": "20261004T230900-ad4f55",
+  "outcome": "completed",
+  "phase": "DONE",
+  "correctionLoops": 0,
+  "escalations": 0,
+  "validation": "testes=ok | tipos=ok",
+  "spend": {
+    "usd": 0.410885,
+    "usdSubscription": 0,
+    "usdEquivalent": 0.410885,
+    "usdKnown": true,
+    "tokensCached": 102296,
+    "tokensCacheCreation": 0,
+    "tokensUncached": 31447,
+    "cacheHitRate": 0.7648699371182043,
+    "inputTokens": 133743,
+    "outputTokens": 19057,
+    "tokens": 152800,
+    "llmCalls": 12,
+    "toolCalls": 34,
+    "subscriptionCalls": {},
+    "correctionLoops": 0,
+    "escalations": 0,
+    "elapsedS": 177.3
+  },
+  "runDir": "/home/robertof1lho/Documents/hrnx/observatorio/.ai/runs/20261004T230900-ad4f55",
+  "phases": [
+    "IMPLEMENT",
+    "VALIDATE",
+    "REVIEW"
+  ],
+  "review": {
+    "status": "approved"
+  },
+  "workers": {
+    "total": 0,
+    "completed": 0,
+    "failed": 0,
+    "running": 0,
+    "items": []
+  }
+}
