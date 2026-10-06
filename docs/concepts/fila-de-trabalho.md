@@ -19,7 +19,7 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 
 | Item | Estado | Onde se decide |
 |---|---|---|
-| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente | SPEC-0013 Q61, §8.2 |
+| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente: 7 de 18 tentativas feitas (7 PASS); espera o `claude-sonnet-5-5` voltar ao CLIProxy | SPEC-0013 Q61, §8.2 |
 | Workflow `spec` real num worktree mantendo `escopo-docs` verde (Q44.2, M3) | não exercitado | SPEC-0013 §8.1 (M3 parcial) |
 | Release estável `v0.1.0`: o rc exercitou tudo menos o NPM | exige o secret `NPM_TOKEN` | [Publicar uma release estável](publicar-uma-release-estavel.md) |
 | Linha `Status:` da SPEC-0013: ainda diz "na branch" para Q48–Q51, Q56 e Q57, já mesclados no `main` | corrigir | SPEC-0013 |

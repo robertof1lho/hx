@@ -1050,7 +1050,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 - **Origem:** riscos da Q59 (§9): suíte no teto (3 casos, k=1), revisor sem veredito no caso 03, solução escondida legível com backend local.
 - **Proposta (entregue):** A76–A79.
 - **Arquivos:** `evals/observatorio/{04-evals-api,05-agregados-alertas,06-proxy}/`, `evals/observatorio/lib.sh`, `evals/README.md`, `src/eval/runner.ts`, `src/kernel/loop.ts`, `src/subagents/profiles.ts`, `.ai/agents/reviewer.md`, testes em `test/eval/` e `test/kernel/loop.test.ts`
-- **Esforço** M · **Risco** oráculos novos injustos (A73) → cada um prova falha no início, passe na referência e reprova uma solução parcial · **P1** · **Implementado**
+- **Esforço** M · **Risco** oráculos novos injustos (A73) → cada um prova falha no início, passe na referência e reprova uma solução parcial · **P1** · **Implementado, exceto Q61.5** — o baseline k=3 parou em 7 de 18 tentativas (7 PASS: 01 e 02 inteiros e 03 #1, todas com `claude-sonnet-5-5` como main) porque o CLIProxy tirou o `claude-sonnet-5-5` do catálogo em 2026-10-06; com o fallback `claude-sonnet-5` o baseline misturaria dois modelos. Retoma quando o modelo voltar
 
 | # | Critério | Como se verifica |
 |---|---|---|
@@ -1058,7 +1058,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q61.2 | Teste vermelho do agente reprova o portão mesmo com verdes acima do mínimo | `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
 | Q61.3 | No limite de iterações o revisor recebe um turno final sem ferramentas e devolve o veredito; perfil sem a marca segue saindo por `max_iterations` | `test/kernel/loop.test.ts` "Q61" |
 | Q61.4 | Caso com `reference/` não roda com backend `local`; com o jail roda | `test/eval/oracle-failures.test.ts` "Q61" |
-| Q61.5 | Baseline novo da suíte com k=3 gravado | `docs/evals/baseline-observatorio-<sha>.json` (§8.2) |
+| Q61.5 | Baseline novo da suíte com k=3 gravado (**pendente**: aguarda `claude-sonnet-5-5` no proxy) | `docs/evals/baseline-observatorio-<sha>.json` (§8.2) |
 | Q61.6 | `bun run check` verde; CI verde no GitHub | `gh run list --branch worktree-evals-ampliar` |
 
 #### Q62 · Pendências condicionadas medidas com dado real
