@@ -12,7 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evalCommand } from "../../src/cli-commands/eval.ts";
-import { parseHxSummary, toolStatsFromEvents } from "../../src/eval/agent.ts";
+import {
+  parseHxSummary,
+  reviewVerdictFromEvents,
+  toolStatsFromEvents,
+} from "../../src/eval/agent.ts";
 import { runOracle } from "../../src/eval/oracle.ts";
 import { loadSuite } from "../../src/eval/suite.ts";
 import type { AgentRunner, Workspaces } from "../../src/eval/types.ts";
@@ -90,7 +94,7 @@ describe("hx eval", () => {
     expect(counter.calls).toBe(24);
     expect(ws.prepared).toBe(24);
     expect(ws.disposed).toBe(24);
-    const files = readdirSync(join(tmp, "results"));
+    const files = readdirSync(join(tmp, "results")).filter((f) => f.endsWith(".jsonl"));
     expect(files).toEqual(["20261003T120000Z.jsonl"]);
     const lines = readFileSync(join(tmp, "results", files[0] ?? ""), "utf8")
       .trim()
@@ -137,12 +141,92 @@ describe("hx eval", () => {
       now: () => new Date("2026-10-03T12:00:00Z"),
       log: (l) => out.push(l),
     });
-    const file = readdirSync(join(tmp, "results"))[0] ?? "";
+    const file = readdirSync(join(tmp, "results")).find((f) => f.endsWith(".jsonl")) ?? "";
     const recs = readFileSync(join(tmp, "results", file), "utf8")
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l) as { pass: boolean });
     expect(recs.map((r) => r.pass)).toEqual([false, true]);
+  });
+
+  it("Q57: a tentativa deixa o run, o diff e a saída do oráculo em results/<ts>/<runId>/", async () => {
+    const evals = join(tmp, "evals");
+    const c = join(evals, "s", "01-x");
+    mkdirSync(c, { recursive: true });
+    writeFileSync(join(c, "task.md"), "## Critérios\n");
+    writeFileSync(join(c, "repo"), "r@abc\n");
+    writeFileSync(join(c, "check.sh"), "echo 'FALHA C1 nada feito'; exit 1\n");
+    const agent: AgentRunner = async (_task, dir) => {
+      mkdirSync(join(dir, ".ai", "runs", "r-1"), { recursive: true });
+      writeFileSync(join(dir, ".ai", "runs", "r-1", "events.jsonl"), '{"kind":"review"}\n');
+      return {
+        outcome: "completed",
+        failureClass: null,
+        usdEquivalent: 0,
+        tokens: 10,
+        tokensCached: 0,
+        inputTokens: 10,
+        iterations: 1,
+        tools: {},
+        runId: "r-1",
+      };
+    };
+    await evalCommand(["s"], {
+      evalsDir: evals,
+      resultsDir: join(tmp, "results"),
+      runAgent: agent,
+      workspaces: fakeWorkspaces(),
+      now: () => new Date("2026-10-03T12:00:00Z"),
+      log: () => {},
+    });
+    const arch = join(tmp, "results", "20261003T120000Z", "r-1");
+    expect(readFileSync(join(arch, "run", "events.jsonl"), "utf8")).toContain("review");
+    expect(readFileSync(join(arch, "oracle.txt"), "utf8")).toContain("FALHA C1");
+    expect(existsSync(join(arch, "diff.patch"))).toBe(true);
+  });
+
+  it("Q57/M2: o veredito do revisor vem do último evento review; aprovado + oráculo reprovado = falseApproval", async () => {
+    const ev = (approved: boolean) => JSON.stringify({ kind: "review", approved, notes: "x" });
+    expect(reviewVerdictFromEvents("")).toBeNull();
+    expect(reviewVerdictFromEvents(`${ev(false)}\n${ev(true)}\n`)).toBe(true);
+    expect(
+      reviewVerdictFromEvents(
+        `${ev(true)}\n{"kind":"tool_call","result":"review"}\n${ev(false)}\n`,
+      ),
+    ).toBe(false);
+
+    const evals = join(tmp, "evals");
+    const c = join(evals, "s", "01-x");
+    mkdirSync(c, { recursive: true });
+    writeFileSync(join(c, "task.md"), "## Critérios\n");
+    writeFileSync(join(c, "repo"), "r@abc\n");
+    writeFileSync(join(c, "check.sh"), "exit 1\n");
+    const agent: AgentRunner = async () => ({
+      outcome: "completed",
+      failureClass: null,
+      usdEquivalent: 0,
+      tokens: 1,
+      tokensCached: 0,
+      inputTokens: 1,
+      iterations: 1,
+      tools: {},
+      runId: null,
+      reviewApproved: true,
+    });
+    const out: string[] = [];
+    await evalCommand(["s"], {
+      evalsDir: evals,
+      resultsDir: join(tmp, "results"),
+      runAgent: agent,
+      workspaces: fakeWorkspaces(),
+      now: () => new Date("2026-10-03T12:00:00Z"),
+      log: (l) => out.push(l),
+    });
+    const rec = JSON.parse(
+      readFileSync(join(tmp, "results", "20261003T120000Z.jsonl"), "utf8").trim(),
+    ) as { falseApproval: boolean; pass: boolean };
+    expect(rec).toMatchObject({ pass: false, falseApproval: true });
+    expect(out.join("\n")).toContain("⚠ M2");
   });
 
   it("E1.5: o resumo impresso traz tokens totais e wall_s por caso", async () => {

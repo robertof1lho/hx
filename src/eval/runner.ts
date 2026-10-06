@@ -1,6 +1,8 @@
 // SPEC-0013 Q11: roda cada caso k vezes, cada tentativa numa cópia descartável.
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { oracleFailures, runOracle } from "./oracle.ts";
-import type { AgentRunner, Attempt, Suite, Workspaces } from "./types.ts";
+import type { AgentRunner, Attempt, EvalCase, Suite, Workspaces } from "./types.ts";
 
 export interface RunSuiteOpts {
   suite: Suite;
@@ -9,6 +11,40 @@ export interface RunSuiteOpts {
   workspaces: Workspaces;
   now?: () => Date;
   onAttempt?: (a: Attempt) => void;
+  /**
+   * Q57: antes de descartar a sala, guarda `<archiveDir>/<runId>/` com o diretório do run
+   * (events.jsonl com a revisão), o diff final contra o sha do caso e a saída do oráculo.
+   * Sem isso a sala sumia com o run e não dava para ler o que o revisor viu.
+   */
+  archiveDir?: string;
+}
+
+async function diffFrom(dir: string, sha: string): Promise<string> {
+  // `add -N`: arquivo novo do agente entra no diff sem mudar o índice de verdade
+  await Bun.spawn(["git", "add", "-N", "."], { cwd: dir, stdout: "ignore", stderr: "ignore" })
+    .exited;
+  const p = Bun.spawn(["git", "diff", sha, "--", ".", ":!node_modules"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const [out] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+  return out;
+}
+
+async function archiveAttempt(
+  archiveDir: string,
+  c: EvalCase,
+  dir: string,
+  a: Attempt,
+  oracleOutput: string,
+): Promise<void> {
+  const dest = join(archiveDir, a.runId ?? `${c.id}-${a.attempt}`);
+  mkdirSync(dest, { recursive: true });
+  const runDir = a.runId ? join(dir, ".ai", "runs", a.runId) : "";
+  if (runDir && existsSync(runDir)) cpSync(runDir, join(dest, "run"), { recursive: true });
+  writeFileSync(join(dest, "diff.patch"), await diffFrom(dir, c.sha), "utf8");
+  writeFileSync(join(dest, "oracle.txt"), `${oracleOutput}\n`, "utf8");
 }
 
 export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
@@ -32,8 +68,10 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
           pass: v.exit === 0,
           oracleExit: v.exit,
           ...(v.exit === 0 ? {} : { oracleFailures: oracleFailures(v.output) }),
+          falseApproval: r.reviewApproved === true && v.exit !== 0,
           wall_s: Math.round(wall * 100) / 100,
         };
+        if (o.archiveDir) await archiveAttempt(o.archiveDir, c, dir, a, v.output);
         out.push(a);
         o.onAttempt?.(a);
       } finally {

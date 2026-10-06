@@ -53,6 +53,21 @@ export function toolStatsFromEvents(jsonl: string): Record<string, ToolStat> {
   return out;
 }
 
+/** Q57/M2: `approved` do último evento `review` do events.jsonl; null sem revisão. */
+export function reviewVerdictFromEvents(jsonl: string): boolean | null {
+  let verdict: boolean | null = null;
+  for (const line of jsonl.split("\n")) {
+    if (!line.includes('"review"')) continue;
+    try {
+      const ev = JSON.parse(line) as Record<string, unknown>;
+      if (ev.kind === "review" && typeof ev.approved === "boolean") verdict = ev.approved;
+    } catch {
+      // linha truncada: ignora
+    }
+  }
+  return verdict;
+}
+
 function num(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
@@ -69,6 +84,7 @@ export function agentResultFrom(summary: HxSummary | null, eventsJsonl: string):
       iterations: 0,
       tools: toolStatsFromEvents(eventsJsonl),
       runId: null,
+      reviewApproved: reviewVerdictFromEvents(eventsJsonl),
     };
   }
   const sp = summary.spend ?? {};
@@ -83,6 +99,7 @@ export function agentResultFrom(summary: HxSummary | null, eventsJsonl: string):
     iterations: num(sp.llmCalls),
     tools: toolStatsFromEvents(eventsJsonl),
     runId: summary.runId ?? null,
+    reviewApproved: reviewVerdictFromEvents(eventsJsonl),
   };
 }
 

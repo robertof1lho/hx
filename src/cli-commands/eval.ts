@@ -151,11 +151,13 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
     runAgent,
     workspaces,
     now,
+    archiveDir: outPath.replace(/\.jsonl$/, ""),
     onAttempt: (a) => {
       appendFileSync(outPath, `${JSON.stringify(a)}\n`, "utf8");
       log(
         `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} tokens ${a.tokens} ${a.wall_s}s`,
       );
+      if (a.falseApproval) log("    ⚠ M2: o revisor aprovou e o oráculo reprovou");
       for (const f of (a.oracleFailures ?? []).slice(0, 6)) log(`    ${f}`);
     },
   });

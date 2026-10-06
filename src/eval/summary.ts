@@ -26,6 +26,8 @@ export interface CaseSummary {
   passK: boolean;
   /** Passes sem `failureClass` (o agente também terminou limpo, não só o oráculo passou). */
   cleanPasses: number;
+  /** Q57/M2: tentativas em que o revisor aprovou e o oráculo reprovou. */
+  falseApprovals: number;
   usdMean: number;
   /** Tokens totais médios por tentativa válida (o USD não discrimina no proxy por assinatura). */
   tokensMean: number;
@@ -48,6 +50,8 @@ export interface SuiteSummary {
   /** Tentativas válidas em que o oráculo passou. */
   passes: number;
   cleanPasses: number;
+  /** Q57/M2: tentativas válidas com revisor APPROVED e oráculo reprovado (deveria ser 0). */
+  falseApprovals: number;
   usdTotal: number;
   usdPerResolved: number | null;
   costMetric: CostMetric;
@@ -95,6 +99,7 @@ export function summarize(attempts: Attempt[]): SuiteSummary {
       pass1: v.length ? passes / v.length : 0,
       passK: v.length > 0 && passes === v.length,
       cleanPasses: v.filter((a) => a.pass && a.failureClass === null).length,
+      falseApprovals: v.filter((a) => a.falseApproval === true).length,
       usdMean: mean(v.map((a) => a.usdEquivalent)),
       tokensMean: mean(v.map((a) => a.tokens)),
       wallMean: mean(v.map((a) => a.wall_s)),
@@ -122,6 +127,7 @@ export function summarize(attempts: Attempt[]): SuiteSummary {
     passK: cases.filter((c) => c.passK).length,
     passes: resolved,
     cleanPasses: valid.filter((a) => a.pass && a.failureClass === null).length,
+    falseApprovals: valid.filter((a) => a.falseApproval === true).length,
     usdTotal: Math.round(usdTotal * 1e6) / 1e6,
     usdPerResolved: resolved ? Math.round((usdTotal / resolved) * 1e6) / 1e6 : null,
     costMetric: usdTotal > 0 ? "usd" : "tokens",
@@ -149,6 +155,7 @@ export function formatSummary(s: SuiteSummary): string {
       ? `custo: USD ${s.usdTotal.toFixed(4)}; por tarefa resolvida ${s.usdPerResolved === null ? "—" : s.usdPerResolved.toFixed(4)}`
       : `custo (tokens): ${Math.round(s.tokensMean)} por tentativa; por tarefa resolvida ${s.tokensPerResolved ?? "—"} (USD equivalente é 0)`,
     `passes limpos: ${s.cleanPasses}/${s.passes} (o resto passou o oráculo com failureClass de agente)`,
+    `aprovações falsas (revisor APPROVED, oráculo reprovou; M2): ${s.falseApprovals}`,
     `tokens totais: ${s.tokensTotal} (não cacheados ${s.tokensUncached}); cacheHitRate ${s.cacheHitRate === null ? "—" : pct(s.cacheHitRate)}`,
     `iterações (média): ${s.iterationsMean.toFixed(1)}; wall_s (média): ${s.wallMean.toFixed(1)}`,
     `edit_file ERRO: ${s.editFileError.count}/${s.editFileError.calls} (${pct(s.editFileError.rate)})`,
@@ -157,7 +164,7 @@ export function formatSummary(s: SuiteSummary): string {
   ];
   for (const c of s.cases) {
     lines.push(
-      `  ${c.case}: ${c.passes}/${c.valid} pass${c.excluded ? ` (+${c.excluded} excluídas)` : ""}; USD médio ${c.usdMean.toFixed(4)}; tokens médios ${Math.round(c.tokensMean)}; wall_s médio ${c.wallMean.toFixed(1)}`,
+      `  ${c.case}: ${c.passes}/${c.valid} pass${c.excluded ? ` (+${c.excluded} excluídas)` : ""}${c.falseApprovals ? `; ${c.falseApprovals} aprovação(ões) falsa(s)` : ""}; USD médio ${c.usdMean.toFixed(4)}; tokens médios ${Math.round(c.tokensMean)}; wall_s médio ${c.wallMean.toFixed(1)}`,
     );
   }
   return lines.join("\n");

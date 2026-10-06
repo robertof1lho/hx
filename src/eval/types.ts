@@ -43,6 +43,11 @@ export interface AgentResult {
   iterations: number;
   tools: Record<string, ToolStat>;
   runId: string | null;
+  /**
+   * Q57/M2: veredito do ÚLTIMO evento `review` do run (true = APPROVED); null quando o run não
+   * chegou a revisar. Opcional para os agentes falsos dos testes.
+   */
+  reviewApproved?: boolean | null;
 }
 
 /** Uma linha do JSONL de resultados. */
@@ -56,6 +61,8 @@ export interface Attempt extends AgentResult {
   oracleExit: number;
   /** Linhas `FALHA` do oráculo (só em tentativa reprovada). */
   oracleFailures?: string[];
+  /** Q57/M2: o revisor aprovou e o oráculo reprovou — a aprovação falsa que a suíte mede. */
+  falseApproval?: boolean;
   wall_s: number;
 }
 
