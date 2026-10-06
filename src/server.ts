@@ -1,6 +1,6 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { extname, join, resolve, sep } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config } from "./config.ts";
 import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
@@ -53,42 +53,6 @@ async function eventResponse(file: string, seq: number, full: boolean): Promise<
   if (result === null) return fail(404, `evento não encontrado: ${seq}`);
   const event = { ...result.event, ts: toIso(result.event.ts) };
   return json({ ...result, event });
-}
-
-const DEFAULT_PUBLIC_DIR = join(import.meta.dir, "..", "public");
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".ico": "image/x-icon",
-};
-
-// Serve um arquivo de `publicDir`; qualquer caminho que escape dele (`..`, `%2e%2e`, absoluto) é 404.
-function serveStatic(rawPath: string, publicDir: string): Response {
-  const notFound = fail(404, "arquivo não encontrado");
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    return notFound;
-  }
-  if (decoded.includes("\0") || decoded.includes("\\")) return notFound;
-  const rel = decoded === "/" ? "index.html" : decoded.slice(1);
-  const segments = rel.split("/");
-  if (segments.some((s) => s === "" || s === "." || s === "..")) return notFound;
-  const base = resolve(publicDir);
-  const file = resolve(base, ...segments);
-  if (!file.startsWith(base + sep)) return notFound;
-  try {
-    if (!statSync(file).isFile()) return notFound;
-    const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
-    return new Response(readFileSync(file), { headers: { "content-type": type } });
-  } catch {
-    return notFound;
-  }
 }
 
 export interface ServerDeps {
@@ -146,7 +110,8 @@ function toContas(v: unknown): AlertConta[] {
 
 export function createServer(
   config: Config,
-  publicDir: string = DEFAULT_PUBLIC_DIR,
+  // Slot sem efeito: existe por compatibilidade com chamadores que passam `undefined` aqui.
+  _semUso?: undefined,
   deps: ServerDeps = {},
 ): Handler {
   const aggCache = createAggCache();
@@ -169,7 +134,7 @@ export function createServer(
     // Caminho cru: `new URL` normalizaria `.`/`..`/`%2E%2E` e esconderia o runId inválido.
     const rawPath = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
     const segments = rawPath.split("/").filter((s) => s.length > 0);
-    if (segments[0] !== "api") return serveStatic(rawPath, publicDir);
+    if (segments[0] !== "api") return fail(404, "rota não encontrada");
     // O `Bun.serve` já reduz `/runs/.` a `/runs/` e `/runs/..` a `/<projeto>/` antes do handler.
     // Barra final dentro de um projeto = segmento vazio ou de ponto: tratado como runId inválido.
     if (rawPath.endsWith("/") && segments.length > 2 && segments[0] === "api" && segments[1] === "projects") {

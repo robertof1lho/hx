@@ -195,6 +195,24 @@ async function rawStatus(port: number, target: string): Promise<{ status: number
   return { status: Number(/^HTTP\/1\.1 (\d{3})/.exec(data)?.[1] ?? 0), body: data.split("\r\n\r\n").slice(1).join("\r\n\r\n") };
 }
 
+describe("sem interface web", () => {
+  test("rotas fora de /api respondem 404 JSON {error}", async () => {
+    for (const p of ["/", "/index.html", "/format.js", "/app.js", "/styles.css", "/qualquer/coisa", "/../package.json", "/%2e%2e/package.json", "/%zz"]) {
+      const res = getRaw(p);
+      expect({ p, status: res.status }).toEqual({ p, status: 404 });
+      expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8");
+      expect(await res.json()).toEqual({ error: "rota não encontrada" });
+    }
+  });
+
+  test("rotas /api seguem iguais", async () => {
+    expect(get("/api/projects").status).toBe(200);
+    const res = get("/api/nada");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "rota não encontrada" });
+  });
+});
+
 describe("servidor (HTTP real, request-target cru)", () => {
   test("400 para runId `.`, `..` e codificados no servidor em execução", async () => {
     const server = startServer(config);

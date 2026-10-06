@@ -427,7 +427,7 @@ describe("config [alertas]", () => {
 describe("rotas /api/aggregates e /api/alerts", () => {
   const fixCfg = (): Config => ({ port: 0, projects: [{ name: "fix", root: fixRoot }] });
   const app = (config: Config): Handler =>
-    createServer(config, join(root, "pub"), { sessions: { git: failGit }, now: () => NOW, ssh: async () => ({ code: 255, stdout: "", stderr: "x" }) });
+    createServer(config, undefined, { sessions: { git: failGit }, now: () => NOW, ssh: async () => ({ code: 255, stdout: "", stderr: "x" }) });
   const get = async (h: Handler, path: string): Promise<unknown> => (await h.fetch(new Request(`http://localhost${path}`))).json();
 
   test("/api/aggregates?dias=7 devolve porDia com 7 entradas; inválido volta a 7; 1..90", async () => {
@@ -470,7 +470,7 @@ describe("rotas /api/aggregates e /api/alerts", () => {
       projects: [],
       proxies: [{ name: "px", url: "http://127.0.0.1:1", journal: { scope: "user", unit: "cliproxy" }, keyEnv: "K", usageQueue: false }],
     };
-    const h = createServer(cfg, join(root, "pub"), {
+    const h = createServer(cfg, undefined, {
       now: () => NOW,
       env: { K: "chave" },
       stateDir: join(root, "px-state"),

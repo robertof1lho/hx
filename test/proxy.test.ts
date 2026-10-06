@@ -77,7 +77,7 @@ async function body(app: ReturnType<typeof createServer>, path: string): Promise
 type Obj = ReturnType<typeof JSON.parse>;
 
 function server(cfg: Config, spy: Spy, o: { env?: Record<string, string>; refuse?: boolean; down?: boolean; stateDir?: string; now?: () => number; ssh?: SshRunner; journal?: JournalReader } = {}) {
-  return createServer(cfg, join(tmp, "pub"), {
+  return createServer(cfg, undefined, {
     fetch: makeFetch(spy, o),
     env: o.env ?? { CLIPROXY_MANAGEMENT_KEY: KEY },
     stateDir: o.stateDir ?? join(tmp, "state-default"),
@@ -275,7 +275,7 @@ describe("janelas 1/5/60 min (critério 3)", () => {
     const lines = [gin(401, "/v1/models"), gin(401, "/v1/models"), gin(200, "/v0/management/auth-files")].join("\n");
     const okAuth = JSON.stringify({ files: [JSON.parse(AUTH).files[0]] });
     const mk = (auth: string, dir: string) =>
-      createServer(config(), join(tmp, "pub"), {
+      createServer(config(), undefined, {
         fetch: async (u) => json(u.includes("auth-files") ? auth : "{}"),
         env: { CLIPROXY_MANAGEMENT_KEY: KEY },
         stateDir: join(tmp, dir),
@@ -365,7 +365,7 @@ describe("estados (critério 7)", () => {
   test("ok: com chave, sem falhas recentes", async () => {
     const quiet: JournalReader = async () => "";
     const spy = newSpy();
-    const app = createServer(config(), join(tmp, "pub"), {
+    const app = createServer(config(), undefined, {
       fetch: async (u) => json(u.includes("auth-files") ? JSON.stringify({ files: [JSON.parse(AUTH).files[0]] }) : "{}"),
       env: { CLIPROXY_MANAGEMENT_KEY: KEY },
       stateDir: join(tmp, "s"),
@@ -390,7 +390,7 @@ describe("estados (critério 7)", () => {
     expect(up.motivo).toContain("falha(s) upstream");
     const five: JournalReader = async () =>
       '2026-10-05T16:52:50-03:00 h p[1]: [x] [id] [warn ] [gin_logger.go:101] 502 |  1s | 127.0.0.1 | POST    "/v1/messages"\n';
-    const app5 = createServer(config(), join(tmp, "pub"), { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s5"), journal: five, now: () => NOW });
+    const app5 = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s5"), journal: five, now: () => NOW });
     const d5 = (await body(app5, "/api/proxies/local")).data as Obj;
     expect(d5.estado).toBe("degradado");
     expect(d5.motivo).toContain("5xx");
@@ -401,7 +401,7 @@ describe("estados (critério 7)", () => {
       const status = i < 3 ? 400 : 200;
       return `2026-10-05T16:52:${String(10 + i)}-03:00 h p[1]: [x] [id] [info ] [gin_logger.go:103] ${status} |  1s | 127.0.0.1 | POST    "/v1/messages?beta=true"`;
     }).join("\n");
-    const app = createServer(config(), join(tmp, "pub"), { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s4"), journal: async () => lines, now: () => NOW });
+    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s4"), journal: async () => lines, now: () => NOW });
     const d = (await body(app, "/api/proxies/local")).data as Obj;
     expect(d.estado).toBe("degradado");
     expect(d.motivo).toContain("4xx");
@@ -424,7 +424,7 @@ describe("estados (critério 7)", () => {
   });
 
   test("falha do leitor de journal e exceções nunca derrubam a API", async () => {
-    const app = createServer(config(), join(tmp, "pub"), {
+    const app = createServer(config(), undefined, {
       fetch: async () => {
         throw new Error("boom");
       },
@@ -499,7 +499,7 @@ describe("rotas /api/proxies (critério 8)", () => {
     const spy = newSpy();
     let t = NOW;
     let reads = 0;
-    const app = createServer(config(), join(tmp, "pub"), {
+    const app = createServer(config(), undefined, {
       fetch: makeFetch(spy),
       env: {},
       stateDir: join(tmp, "s7"),
@@ -521,7 +521,7 @@ describe("rotas /api/proxies (critério 8)", () => {
     // leitor fiel ao journalctl: só devolve linhas a partir de `since`
     const sinceReader: JournalReader = async (_j, since) =>
       JOURNAL.split("\n").filter((l) => (parseIso(l.split(" ")[0] ?? "") ?? 0) >= since).join("\n");
-    const app = createServer(config(), join(tmp, "pub"), { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s8"), journal: sinceReader, now: () => t });
+    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s8"), journal: sinceReader, now: () => t });
     const a = (await body(app, "/api/proxies/local")).data as Obj;
     t += 11_000;
     const b = (await body(app, "/api/proxies/local")).data as Obj;
