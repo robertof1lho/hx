@@ -243,8 +243,7 @@ describe("hx eval", () => {
       script,
       `import { hxAgent } from ${JSON.stringify(agentTs)};\nprocess.env.HX_RUN_TOKEN = "token-do-eval";\nconst r = await hxAgent(${JSON.stringify(fake)})("tarefa", ${JSON.stringify(tmp)}, { ui: false });\nconsole.log(r.runId);\n`,
     );
-    const env: Record<string, string | undefined> = { ...process.env };
-    delete env.HX_RUN_TOKEN;
+    const { HX_RUN_TOKEN: _herdado, ...env } = process.env;
     const p = Bun.spawn(["bun", script], { cwd: tmp, env, stdout: "pipe", stderr: "pipe" });
     const [out] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     expect(out.trim()).toBe("token-do-eval");

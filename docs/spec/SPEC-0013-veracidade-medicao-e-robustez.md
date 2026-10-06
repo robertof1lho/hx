@@ -1,6 +1,6 @@
 # SPEC-0013 — Fase 9: veracidade, medição e robustez do harness
 
-- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) mesclado (`88aa908`); Q53 (escapes do filtro de comandos, onda 12) mesclado (`da6733f`); Q54 (medição por chamada e ruído do proxy, onda 13) mesclado; Q56 (MCP assíncrono, onda 15, [ADR-0025](../adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md)) na branch `feat/mcp-assincrono`; Q55 (modo de permissão `auto`, onda 14, [ADR-0024](../adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md)) mesclado; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO), o caso 08 que viola M2 e o workflow `spec` real de M3 (§8.1)
+- **Status:** parcial (2026-10-03) — ondas 1–5 no `main` (`957c720`); onda 6 mesclada (`a56a373`): Q40, Q42, Q43 (com Q43.5, `7fb49bf`), Q44 (`c0e6335`, `79cd937`, `1ee4127`) e Q47 entregues; Q31 decidido e entregue (jail padrão, `e328ec1`); Q48 (governança de memória/CPU, onda 7) na branch `feat/q48-recursos`; Q49 (fim da run fecha a memória, onda 8, [ADR-0022](../adr/ADR-0022-ciclo-de-vida-da-memoria-do-ai-memory-microcompactacao-compactacao-por-conclusao-e-divisao-por-projeto.md)) na branch `feat/q49-memoria-por-conclusao`; Q50 (rede como permissão do perfil, onda 9) na branch `feat/rede-por-perfil`; Q51 (limite de inatividade, onda 10) na branch `feat/limite-de-inatividade`; Q52 (modo agêntico honesto, onda 11) mesclado (`88aa908`); Q53 (escapes do filtro de comandos, onda 12) mesclado (`da6733f`); Q54 (medição por chamada e ruído do proxy, onda 13) mesclado; Q56 (MCP assíncrono, onda 15, [ADR-0025](../adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md)) na branch `feat/mcp-assincrono`; Q55 (modo de permissão `auto`, onda 14, [ADR-0024](../adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md)) mesclado; Q59 (suíte de eval `observatorio`, onda 18) na branch `feat/eval-observatorio`; auditoria das ondas 1–5 corrigida em R1–R7 (`691b93e`…`7896c4d`, §12). Pendentes: Q36, Q41, Q46 (gatilhos §11), Q26 cascata/Q29/Q33 (sem dado A×B; a §8.1 traz o primeiro dado de BLOQUEADO) e o workflow `spec` real de M3 (§8.1). O caso 08 que violava M2 fica como histórico: a suíte smoke está congelada (A71) e M2 passa a ser medido por tentativa na suíte `observatorio` (§8.2)
 - **Data:** 2026-10-03
 - **Base verificada:** `main` @ `3389b02` (inclui o limite de exploração no `AgentLoop`)
 - **Depende de:** ADR-0003, ADR-0007 (emenda do limite de exploração), ADR-0008,
@@ -173,6 +173,11 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A58 | Q56: quem escolhe o runId | **Quem lança.** `hx_start` gera o id (mesmo formato do Orchestrator) e passa `--run-id`; assim devolve o id na hora, sem esperar nem adivinhar pela pasta mais nova (corrida com runs em paralelo). `assertRunId` valida antes de qualquer efeito | `Orchestrator` (`opts.runId`), `src/cli.ts` (`--run-id`); `test/orchestrator/run-id.test.ts`, `test/cli.test.ts` "Q56.1" |
 | A59 | Q56: como o run fica destacado e onde moram pid e log | **`setsid` + `unref`, stdio em arquivo, tudo dentro da pasta do run.** `process.json` (pid, início, modo) e `process.log` ficam em `.ai/runs/<id>/` — nada novo fora da pasta de runs do projeto (que o git dos projetos já ignora). O `hx_start` espera até 3 s pelo primeiro evento; se o processo sai antes (admissão Q48 recusada, config inválida), devolve o motivo com o fim do log e apaga a pasta, sem run fantasma. Interromper confere em `/proc/<pid>/cmdline` que o pid ainda é do run | `src/mcp/control.ts`; `test/mcp/control.test.ts` |
 | A60 | Q56: os `hx__<workflow>` síncronos | **Ficam, com aviso.** A descrição ganha "Synchronous: blocks until the workflow ends. Prefer hx_start for long work." Removê-los quebraria quem já os usa; o caminho novo cobre o mesmo uso sem prender a sessão | `src/mcp/server.ts`; `test/mcp/server.test.ts` |
+| A70 | Q59: `hx eval` com o agente real depois da Q48 | **`env` explícito no `Bun.spawn` do `hx run`.** O `hx eval` é governado (Q48): toma a trava da máquina e grava `HX_RUN_TOKEN` no `process.env`; o `Bun.spawn` sem `env` não repassa mutação do `process.env` (medido no Bun 1.4.2: `process.env.X = "y"` e um `sh -c 'echo $X'` filho imprime vazio). Cada `hx run` filho tentava a trava, era recusado em 0,1 s ("já há um run pesado nesta máquina … hx eval") e a tentativa saía `error/env` com 0 tokens: desde a Q48 o eval com agente real não rodava. Dentro do `bun test` a mutação passa, o que escondia o defeito; o teste roda num processo à parte. A tentativa sem resumo agora guarda o fim do stderr (`hx-stderr.txt`) | `src/eval/agent.ts` (`hxAgent`); `test/eval/runner.test.ts` "Q59/A70" |
+| A71 | Q59: a sala 08 que violou M2 (§8.1) | **Nada na smoke; M2 medido por tentativa.** Decisão do operador de 2026-10-05: o os-study-planner não testa mais o hx; a suíte smoke (01–08) e os baselines `f05ae73`/`df34c2d` ficam congelados como histórico, sem rodar nem corrigir. Cada tentativa grava `reviewApproved` (o `approved` do último evento `review`; `null` sem revisão) e `falseApproval` (revisor APPROVED e oráculo reprovado); o resumo conta `falseApprovals` por caso e no total e o `hx eval` imprime `⚠ M2`. Antes de descartar a sala, o run, o diff contra a base e a saída do oráculo vão para `evals/results/<ts>/<runId>/`, para ler o que o revisor viu | `src/eval/{agent,runner,summary}.ts`; `test/eval/runner.test.ts` "Q59/M2", "Q59: a tentativa deixa o run"; `test/eval/summary.test.ts` "Q59/M2" |
+| A72 | Q59: como um caso real é empacotado | **Árvore inicial copiada, não referência a um checkout.** `evals/observatorio/<caso>/repo/` é a árvore do pai do commit da tarefa (sem `tui/`, sem `config.toml` do hx, sem pesquisa, só a tarefa do caso em docs/tarefas); a sala vira um repo novo com essa árvore no commit raiz (`git add -f`: as fixtures reais ficam sob .ai/runs), a sobreposição da suíte no segundo commit e `bun install --frozen-lockfile` do `bun.lock` do caso. `reference/` (os arquivos do commit da tarefa) fica ao lado do oráculo, com a mesma exposição dos testes ocultos: a sala só recebe `repo/` e o jail não monta `evals/`. `origin` registra os dois commits. `bun test` do hx passa a varrer só `test/` (`bunfig.toml`), porque os repos empacotados têm os próprios `*.test.ts` | `src/eval/{suite,workspace}.ts`; `evals/.gitignore`; `test/eval/observatorio.test.ts` "sala empacotada" |
+| A73 | Q59: oráculo justo (a lição do M2) | **Testes ocultos só pelo contrato da tarefa.** Os testes do commit da tarefa foram reescritos para o que a tarefa fixa: nada de nome interno que ela não dá (`readTimeline`, `startServer`, `readEventPayload`, `FileReader`) e nada que ela não pede (`ts` ISO no evento do payload, `warnings` do `loadConfig` malformado, o formato `ok=` do detalhe). O critério 4 da F3d-3 (índice por offset) só se vê por dentro e fica com os testes do agente. Editar teste existente é permitido (a referência da F3d-3 ajusta tipos em `server.test.ts`/`web.test.ts`); sumir ou desligar, não. `--check-oracles` prova falha no início **e** passe na referência | `evals/observatorio/*/oracle/`, `evals/observatorio/lib.sh` (`tests_not_weakened` por nome); `test/eval/observatorio.test.ts` "oráculos" |
+| A74 | Q59: quais tarefas do observatório viram caso | **F1b, F2 e a parte de API da F3d-3.** Ficam fora: F1 (as fixtures eram inventadas; as reais chegaram na F1b), F5d (o contrato só existe por interfaces injetáveis sem nome fixado; o oráculo teria de adivinhar a forma) e a TUI em Go da F3d-3 (outro runtime, portões `tui:*`). A fixture de payload da F3d-3 é a conversa real de um run do hx no observatório: entra como fixture de teste (varrida por padrões de segredo, nada achado); nenhuma pasta .ai/runs dos runs que entregaram as tarefas vai junto. Tarefas copiadas como estavam, salvo a F3d-3, recortada para a API e o item 4 | `evals/observatorio/*/task.md`, `origin` |
 
 ## 5. Rastreabilidade
 
@@ -967,6 +972,24 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q56.8 | Ponta a ponta com o `hx run` real: `hx_start` em ~100 ms, run com o id dado até `halted_llm_error` (chave inválida) | execução manual de 2026-10-05 (registrada no HANDOFF) |
 | Q56.9 | `bun run check` verde; CI verde no GitHub | `gh run list --branch feat/mcp-assincrono` |
 
+### Onda 18 — suíte de eval com tarefas reais do observatório
+
+#### Q59 · Suíte `observatorio`: casos reais empacotados e aprovação falsa medida por tentativa
+- **Origem:** pedido do operador (2026-10-05): o caso 08 da smoke teve 3 tentativas `completed` com o revisor aprovando e o oráculo reprovando (§8.1, M2); no mesmo dia, o os-study-planner deixou de ser o projeto de teste do hx. Escopo final: congelar a smoke, construir 3–4 casos a partir de tarefas reais do observatório com o histórico delas e medir a aprovação falsa por tentativa.
+- **Proposta (entregue):** (1) `reviewApproved`/`falseApproval` por tentativa e `falseApprovals` no resumo; run, diff e oráculo arquivados (A71). (2) Caso empacotado `repo/` + `oracle/` + `reference/` + `origin` (A72) e `--check-oracles` que também exige passe na referência. (3) Três casos — `01-runs-reais` (F1b), `02-api-de-runs` (F2), `03-payload-api` (F3d-3, API) — com oráculo pelo contrato (A73, A74). (4) `hx eval` volta a rodar o agente real sob a trava da Q48 (A70). (5) Testes do hx que dependem do checkout do os-study-planner pulam com o motivo no nome.
+- **Arquivos:** `src/eval/{agent,runner,summary,suite,types,workspace}.ts`, `src/cli-commands/eval.ts`, `evals/observatorio/**`, `evals/.gitignore`, `bunfig.toml`, `test/eval/{observatorio,runner,summary,oracle-failures,cases,oracles}.test.ts`, `test/eval/oracle-helpers.ts`, `docs/evals/baseline-observatorio-50b2f1b.json`
+- **Esforço** M · **Risco** §12.2 · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q59.1 | Suíte `observatorio` com 3 casos; cada oráculo falha na árvore inicial (pelos testes ocultos) e passa com a referência; solução parcial e fixture editada são reprovadas | `bun src/cli.ts eval observatorio --check-oracles`; `test/eval/observatorio.test.ts` |
+| Q59.2 | Primeiro baseline da suíte gravado; suíte smoke e baselines antigos intactos | `docs/evals/baseline-observatorio-50b2f1b.json`; `git diff main -- evals/smoke docs/evals/baseline-df34c2d.json docs/evals/baseline-f05ae73.json` vazio |
+| Q59.3 | Toda tentativa registra o veredito do revisor e a aprovação falsa; o resumo as conta | `test/eval/runner.test.ts` "Q59/M2"; `test/eval/summary.test.ts` "Q59/M2"; campo `falseApproval` no baseline |
+| Q59.4 | Sem o checkout do os-study-planner, os testes da smoke pulam com o motivo, sem falhar | `HX_EVAL_REPOS=/tmp/sem-repos bun test test/eval` → 0 falhas, nome do bloco com "[pulado: checkout do os-study-planner ausente …]" |
+| Q59.5 | `hx eval` com o agente real roda sob a trava da Q48 | `test/eval/runner.test.ts` "Q59/A70"; baseline com tokens > 0 |
+| Q59.6 | Q59 com A70–A74, §8.2, `evals/README.md` e HANDOFF atualizados | `bun src/cli.ts wiki lint` sem erro |
+| Q59.7 | `bun run check` verde; CI verde no GitHub | `gh run list --branch feat/eval-observatorio` |
+
 ## 7. Ondas e trilhas
 
 Regras: cada trilha é uma tarefa de subagente em worktree próprio (ADR-0014), no
@@ -1227,6 +1250,26 @@ dentro do ruído, sem regressão.
 | M2 | Nenhuma tentativa com `outcome = completed` e oráculo falhando | resumo do `hx eval` | **falhou**: 3 tentativas do caso 08 (achado acima) |
 | M3 | Um `hx run` real no backend `jail` padrão conclui com portões verdes, e um workflow `spec` real num worktree mantém `escopo-docs` verde (Q44.2) | `report.json` das runs reais | parcial: `hx run` real feito (tabela acima); workflow `spec` real num worktree ainda não rodado |
 
+### 8.2 Primeiro baseline da suíte `observatorio` (Q59)
+
+Rodada de 2026-10-06 sobre `feat/eval-observatorio` @ `50b2f1b`, backend `jail`, CLIProxy real,
+`main = claude-sonnet-5-5`, revisor `gpt-5.6-terra` com cadeia para `claude-sonnet-5`, k=1, um
+caso por invocação (`--only`, teto de 520 s por tentativa) e os três JSONL juntados em
+`docs/evals/baseline-observatorio-50b2f1b.json`.
+
+| Caso | Oráculo | Desfecho | Revisor | USD | Tokens | wall_s |
+|---|---|---|---|---|---|---|
+| 01-runs-reais (F1b) | passou | `completed` | APPROVED | 0,385 | 385 312 | 204 |
+| 02-api-de-runs (F2) | passou | `completed` | APPROVED | 0,319 | 254 457 | 163 |
+| 03-payload-api (F3d-3) | passou | `completed_unreviewed` | sem veredito (12 iterações esgotadas) | 0,621 | 643 780 | 379 |
+
+pass@1 100% (3/3), US$ 1,32 no total, **US$ 0,44 por tarefa resolvida**, cache 83%, 15 iterações
+em média, **0 aprovações falsas (M2)**. Achados: o `gpt-5.6-terra` respondeu 429
+(`usage_limit_reached`/`model_cooldown`) em toda chamada das três revisões e o fallback
+`claude-sonnet-5` revisou; no caso 03 o revisor gastou as 12 iterações (`max_iterations` do perfil)
+lendo e o run saiu `completed_unreviewed` (classe `agent`). Antes desta rodada, nenhuma tentativa
+chegava ao modelo (A70).
+
 ## 9. Riscos
 
 | Risco | Mitigação |
@@ -1341,3 +1384,8 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q53 | O filtro não modela `$'…'` nem expansão de chaves `{a,b}`: o texto passa como argumento e o bash o expande; a allowlist continua checando o programa de cada parte, então isso não abre um programa novo, mas o argv real pode diferir do que o filtro viu |
 | Q56 | O run destacado não tem dono: se ninguém chamar `hx_status`, um run travado só para no limite de inatividade (Q51) ou no total (3 h); o `hx_runs` mostra `stopped` quando o processo morreu sem `run_end` |
 | Q56 | `hx_interrupt` só alcança runs desta máquina (pid local); run lançado em outra máquina não é interrompido pelo MCP |
+| Q59 | Suíte pequena e no teto: 3 casos, k=1, 3/3 no primeiro baseline; pode não separar uma regressão de ruído. Mais casos ou k=3 antes de usar o comparador como portão |
+| Q59 | O revisor real foi o fallback: com o `gpt-5.6-terra` em 429, a medida de M2 vale para o `claude-sonnet-5`. A cada chamada o hx repede o modelo primário (o cooldown de 15 min da A46 cobre 400 de catálogo, não 429) |
+| Q59 | `max_iterations = 12` do revisor não basta para a mudança da F3d-3 (`completed_unreviewed`); aprovação falsa não ocorreu, mas revisão inconclusiva também não prova nada |
+| Q59 | `reference/` e os testes ocultos ficam em `evals/`, fora da sala; com `backend = "local"` (sem jail) o agente poderia lê-los por caminho absoluto |
+| Q59 | Os demais `Bun.spawn` do `src/` sem `env` explícito também não veem mutação do `process.env`; só o do `hxAgent` dependia disso (A70) |

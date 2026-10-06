@@ -1,0 +1,245 @@
+{
+  "hx": "50b2f1b",
+  "suite": "observatorio",
+  "repeat": 1,
+  "ts": "2026-10-06T00:55:05.909Z",
+  "note": "um caso por invocação (--only), teto de 520 s por tentativa; resultados juntados: 20261006T005139Z.jsonl, 20261006T005513Z.jsonl, 20261006T005801Z.jsonl",
+  "summary": {
+    "attempts": 3,
+    "excluded": {
+      "provider": 0,
+      "config": 0,
+      "total": 0
+    },
+    "valid": 3,
+    "invalid": false,
+    "pass1": 1,
+    "expectedSolved": 3,
+    "passK": 3,
+    "passes": 3,
+    "cleanPasses": 2,
+    "falseApprovals": 0,
+    "usdTotal": 1.324562,
+    "usdPerResolved": 0.441521,
+    "costMetric": "usd",
+    "tokensTotal": 1283549,
+    "tokensMean": 427849.6666666667,
+    "tokensPerResolved": 427850,
+    "tokensUncached": 201066,
+    "cacheHitRate": 0.8340375480287079,
+    "iterationsMean": 15,
+    "wallMean": 248.6266666666667,
+    "failureClasses": {
+      "agent": 1
+    },
+    "editFileError": {
+      "calls": 20,
+      "count": 0,
+      "rate": 0
+    },
+    "runCommandBlocked": {
+      "calls": 27,
+      "count": 1,
+      "rate": 0.037037037037037035
+    },
+    "cases": [
+      {
+        "case": "01-runs-reais",
+        "attempts": 1,
+        "excluded": 0,
+        "valid": 1,
+        "passes": 1,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 1,
+        "falseApprovals": 0,
+        "usdMean": 0.385244,
+        "tokensMean": 385312,
+        "wallMean": 203.85
+      },
+      {
+        "case": "02-api-de-runs",
+        "attempts": 1,
+        "excluded": 0,
+        "valid": 1,
+        "passes": 1,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 1,
+        "falseApprovals": 0,
+        "usdMean": 0.318771,
+        "tokensMean": 254457,
+        "wallMean": 162.62
+      },
+      {
+        "case": "03-payload-api",
+        "attempts": 1,
+        "excluded": 0,
+        "valid": 1,
+        "passes": 1,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 0,
+        "falseApprovals": 0,
+        "usdMean": 0.620547,
+        "tokensMean": 643780,
+        "wallMean": 379.41
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "suite": "observatorio",
+      "case": "01-runs-reais",
+      "attempt": 1,
+      "ts": "2026-10-06T00:55:05.909Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.385244,
+      "tokens": 385312,
+      "tokensCached": 290918,
+      "inputTokens": 368028,
+      "iterations": 13,
+      "tools": {
+        "read_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261006T005139-be2ba1",
+      "reviewApproved": true,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 203.85
+    },
+    {
+      "suite": "observatorio",
+      "case": "02-api-de-runs",
+      "attempt": 1,
+      "ts": "2026-10-06T00:57:58.923Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.318771,
+      "tokens": 254457,
+      "tokensCached": 188195,
+      "inputTokens": 235881,
+      "iterations": 11,
+      "tools": {
+        "read_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "write_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261006T005513-668b0c",
+      "reviewApproved": true,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 162.62
+    },
+    {
+      "suite": "observatorio",
+      "case": "03-payload-api",
+      "attempt": 1,
+      "ts": "2026-10-06T01:04:22.405Z",
+      "outcome": "completed_unreviewed",
+      "failureClass": "agent",
+      "usdEquivalent": 0.620547,
+      "tokens": 643780,
+      "tokensCached": 531336,
+      "inputTokens": 607606,
+      "iterations": 21,
+      "tools": {
+        "read_file": {
+          "calls": 14,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261006T005802-96dbac",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 379.41
+    }
+  ]
+}

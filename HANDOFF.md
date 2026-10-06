@@ -289,7 +289,19 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
   - *S4:* `hx resume` confere raiz e HEAD (`--force` para HEAD avançado) e não duplica fase (`2593e29`).
   - *S5:* comando do portão no feedback; AGENTS.md ≤ 32 KiB com a nota; skill aberta sobrevive à compactação; `run_command` registra arquivos tocados (`fbef312`).
   - *S6:* preload de `TMPDIR` funciona com `--rerun-each` (`58da592`).
-- **Eval:** `evals/smoke` tem 8 casos (01–05 salas da demo com oráculos endurecidos; 06–08 de
+- **Eval — suíte `observatorio`** (SPEC-0013 Q59, §8.2). A suíte em uso: 3 tarefas reais do
+  observatório empacotadas em `evals/observatorio/<caso>/` (árvore do pai do commit da tarefa em
+  `repo/`, testes ocultos pelo contrato em `oracle/`, referência em `reference/`); `hx eval
+  observatorio --check-oracles` prova que cada oráculo falha no início e passa na referência. Toda
+  tentativa grava `reviewApproved`/`falseApproval` (M2) e arquiva run, diff e oráculo em
+  `evals/results/<ts>/<runId>/`. Baseline `docs/evals/baseline-observatorio-50b2f1b.json`: k=1,
+  3/3, US$ 0,44 por tarefa resolvida, 0 aprovações falsas; o revisor `gpt-5.6-terra` estava em 429
+  e o `claude-sonnet-5` revisou; no caso 03 o revisor esgotou as 12 iterações
+  (`completed_unreviewed`). Defeito achado ao medir (A70): desde a Q48 o `hx eval` não rodava o
+  agente real (o `hx run` filho não herdava o `HX_RUN_TOKEN` e a trava o recusava). Na sessão do
+  Claude Code, o sandbox da ferramenta Bash recusa conexão do `bun` ao proxy em loopback (o `curl`
+  passa): rode o eval fora dele.
+- **Eval — suíte `smoke` (histórico, congelada pela A71):** `evals/smoke` tem 8 casos (01–05 salas da demo com oráculos endurecidos; 06–08 de
   código, `931274a`); resumo e comparador medem tokens e `wall_s` quando o USD é 0 (`e00351a`).
   Baselines: `docs/evals/baseline-df34c2d.json` (01–08, k=3, backend jail: pass@1 87,5%,
   21/24, USD 11,47, 90% de cache; caso 08 reprovado 3/3 com `completed`) e o anterior
@@ -337,7 +349,8 @@ bun run src/cli.ts doctor     # fiação, backend/ai-jail, workers, skills, ai-m
 
 | Item | Estado |
 |---|---|
-| **Caso 08 viola M2** (SPEC-0013 §8.1): 3 tentativas `completed`, revisor aprovou, oráculo reprovou. Rodar `hx eval smoke --only 08-fila-resumo` para ler `oracleFailures` e decidir entre endurecer o revisor ou a tarefa | próximo passo |
+| Suíte `observatorio` (Q59): 3 casos, k=1, 3/3 no primeiro baseline — no teto. Somar casos (F6 agregados, F4 evals) ou rodar k=3 antes de usar o comparador como portão; revisor do caso 03 sem veredito em 12 iterações | próximo passo |
+| Caso 08 da smoke (M2, §8.1) | congelado com a suíte smoke (A71); M2 agora é medido por tentativa na `observatorio` |
 | **Q44.2 / M3:** workflow `spec` real num worktree mantendo `escopo-docs` verde | não exercitado |
 | `run_command` BLOQUEADO em 24,3% das chamadas na medição: é o dado que Q26 (cascata) e Q28 pediam | avaliar |
 | SPEC-0013 restante: Q36, Q41, Q46 (gatilhos G1, G3, G5); Q26 cascata/Q29/Q33 (sem dado A×B); riscos residuais da §12.2 | só com gatilho |

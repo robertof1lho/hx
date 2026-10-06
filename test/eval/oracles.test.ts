@@ -45,7 +45,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       expect(code).toBe(0);
       const text = out.join("\n");
       for (const id of ALL_CASES) {
-        expect(text).toMatch(new RegExp(`${id}\\s+exit=[1-9]`));
+        expect(text).toMatch(new RegExp(`${id}\\s+inicial exit=[1-9]`));
       }
     },
     SLOW,

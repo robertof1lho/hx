@@ -1,10 +1,55 @@
 # evals/
 
-Suíte de regressão do hx (`hx eval`, SPEC-0013 Q11). Cada caso roda numa cópia
-descartável do `os-study-planner` no commit fixo do arquivo `repo`; o veredito é só o
-exit do `check.sh` (sem LLM).
+Suítes de regressão do hx (`hx eval`, SPEC-0013 Q11 e Q59). Cada tentativa roda numa sala
+descartável; o veredito é só o exit do `check.sh` (sem LLM).
 
-## Casos da suíte `smoke`
+| Suíte | Estado | Sala |
+|---|---|---|
+| `observatorio` | **a suíte em uso** (Q59) | árvore inicial empacotada no próprio caso (`<caso>/repo/`) |
+| `smoke` | congelada como histórico (A71): o os-study-planner não testa mais o hx | cópia do `os-study-planner` local no commit do arquivo `repo` |
+
+## Suíte `observatorio`
+
+Três tarefas reais do observatório (`~/Documents/hrnx/observatorio`), com o histórico delas:
+
+| Caso | Tarefa | Árvore inicial (pai) → referência | O que os testes ocultos exigem |
+|---|---|---|---|
+| 01-runs-reais | F1b leitor de runs com os formatos reais | `efc593e` → `27d7178` | `ts` numérico → ISO, run real igual ao `report.json`, pasta vazia `empty`, report malformado com aviso, ordem, CLI |
+| 02-api-de-runs | F2 API HTTP dos runs | `c4448fa` → `71ba2a2` | `loadConfig`, rotas, linha do tempo sem campos grandes, 404/400, `bun src/server.ts` real |
+| 03-payload-api | F3d-3, só a API (a TUI em Go fica fora) | `c11a5e5` → `40f1598` | `/events/:seq` da fixture real (#103–#107, `?full=1`, `truncated`, `payload:false`, 404) e `RunSummary` agêntico |
+
+Cada caso: `task.md` (a tarefa do `docs/tarefas/` do observatório), `repo/` (a árvore do pai do
+commit da tarefa, sem `tui/`, sem a config do hx, sem segredo), `oracle/*.test.ts` (testes
+ocultos, reescritos dos testes do commit da tarefa para usar só o contrato público, A73),
+`reference/` (os arquivos do commit da tarefa), `origin` (os dois commits) e `check.sh`
+(`observatorio/lib.sh`: testes ocultos, testes novos do agente, fixtures intactas, nenhum teste
+removido ou desligado, sem dependência nova, `bun test` e `bun run typecheck`). A sala é um repo
+novo com a árvore no commit raiz, a sobreposição (`observatorio/overlay/config.toml`) no segundo e
+`bun install` do `bun.lock` do caso. Os perfis são os do hx (revisor `gpt-5.6-terra`).
+
+Caso novo: escolha uma tarefa com contrato público testável (nomes e rotas que a tarefa fixa),
+empacote a árvore do pai, copie a referência e escreva os testes ocultos só contra o contrato;
+`--check-oracles` precisa mostrar `inicial exit≠0` e `referência exit=0`.
+
+Toda tentativa grava `reviewApproved` e `falseApproval` (revisor APPROVED com o oráculo
+reprovando, a métrica M2); o resumo traz `aprovações falsas`. O run, o diff e a saída do oráculo
+ficam em `evals/results/<ts>/<runId>/`.
+
+```
+# provar os oráculos (sem agente, ~15 s): falham no início, passam na referência
+bun src/cli.ts eval observatorio --check-oracles
+
+# rodada (HX_PROXY_KEY no ambiente; um caso por vez cabe em 10 min)
+bun --env-file=.env src/cli.ts eval observatorio --only 01-runs-reais --budget-usd 2
+```
+
+Baseline: `docs/evals/baseline-observatorio-50b2f1b.json` (k=1: 3/3, US$ 0,44 por tarefa
+resolvida, 0 aprovações falsas; SPEC-0013 §8.2).
+
+## Casos da suíte `smoke` (histórico)
+
+Os testes do hx que precisam do checkout do `os-study-planner` pulam com o motivo quando ele
+falta (`HX_EVAL_REPOS` aponta outra raiz).
 
 | Caso | Tipo | O que exige |
 |---|---|---|
