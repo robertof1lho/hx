@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func captureClipboard(t *testing.T) *bytes.Buffer {
@@ -293,5 +294,57 @@ func TestPainelEtapaCNuncaEstoura(t *testing.T) {
 		for _, keys := range [][]string{{"tab", "tab", "down", "down"}, {"tab", "tab", "enter"}, {"tab", "tab", "tab", "down", "!"}} {
 			assertFits(t, press(m, keys...).View(), sz[0], sz[1])
 		}
+	}
+}
+
+// Os 4 gráficos de ⁴sessões ficam SEMPRE numa linha (operador, 2026-10-05: o `mem` caía para a
+// linha de baixo quando os valores cresciam, ex. "50k" e "1.5G"). Em tela estreita encolhem.
+func TestSessoesGraficosNumaLinha(t *testing.T) {
+	m := painelModel(t, 200, 50)
+	for _, cw := range []int{40, 60, 80, 90, 120, 170} {
+		rows := m.setSparkLines(cw)
+		if len(rows) != 1 {
+			t.Fatalf("largura %d: %d linhas, queria 1:\n%s", cw, len(rows), strings.Join(rows, "\n"))
+		}
+		for _, s := range []string{"ativas", "tok/min", "CPU", "mem"} {
+			if !strings.Contains(rows[0], s) {
+				t.Fatalf("largura %d: faltou %q em %q", cw, s, rows[0])
+			}
+		}
+		if w := lipgloss.Width(rows[0]); w > cw {
+			t.Fatalf("largura %d: linha com %d colunas", cw, w)
+		}
+	}
+}
+
+// Sessão do Claude Code não abre detalhe: o rodapé avisa ANTES do Enter, e o aviso do Enter é
+// direto (operador, 2026-10-05: a mensagem antiga era longa e só aparecia depois).
+func TestSessaoCCRodapeEAvisoClaros(t *testing.T) {
+	m := painelModel(t, 200, 50)
+	m.painel.focus = boxSessoes
+	rows := m.sessRows()
+	cc, hx := -1, -1
+	for i, r := range rows {
+		if r.s.Tipo == "claude" && cc < 0 {
+			cc = i
+		}
+		if r.s.Tipo == "hx" && hx < 0 {
+			hx = i
+		}
+	}
+	if cc < 0 || hx < 0 {
+		t.Fatalf("fixture sem sessão cc e hx")
+	}
+	m.painel.sessIdx = cc
+	if v := m.View(); !strings.Contains(v, "cc: sem detalhe (Enter só abre runs hx)") {
+		t.Fatalf("rodapé não avisa na sessão cc:\n%s", v)
+	}
+	m2 := press(m, "enter")
+	if f := m2.footerText(); f != "Sessão do Claude Code não tem detalhe: Enter só abre runs do hx (r = tela de runs)" {
+		t.Fatalf("aviso do Enter: %q", f)
+	}
+	m.painel.sessIdx = hx
+	if v := m.View(); strings.Contains(v, "cc: sem detalhe") || !strings.Contains(v, "run ↵") {
+		t.Fatalf("na sessão hx o rodapé deveria oferecer o detalhe do run:\n%s", v)
 	}
 }

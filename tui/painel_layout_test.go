@@ -38,8 +38,8 @@ func TestPainelRodapeDeStatusExpiraEAsTeclasVoltam(t *testing.T) {
 	now := time.Date(2026, 10, 5, 16, 50, 47, 0, time.UTC)
 	m.now = func() time.Time { return now }
 	m.painel.focus = boxSessoes
-	const dica = "! runs ─ r runs" // teclas do rodapé da ⁴
-	const aviso = "sem run para detalhar"
+	const dica = "cc: sem detalhe (Enter só abre runs hx)" // rodapé da ⁴ com uma sessão cc selecionada
+	const aviso = "Sessão do Claude Code não tem detalhe"
 
 	tm, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = tm.(model)

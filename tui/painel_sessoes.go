@@ -230,27 +230,32 @@ func (m model) setSparkLines(cw int) []string {
 		{"CPU", cpu, floatPtrVals(pts, func(x SessPonto) *float64 { return x.CPUPct })},
 		{"mem", mem, floatPtrVals(pts, func(x SessPonto) *float64 { return x.MemMb })},
 	}
-	sw := clamp((cw-2-4*8-3*2)/4, 6, 20)
-	var out []string
-	cur, curW := "", 0
+	// Sempre UMA linha (operador, 2026-10-05: com a largura estimada em 8 colunas por rótulo e
+	// valor, "50k"/"1.5G" empurravam o `mem` para baixo). A largura dos gráficos sai do texto real;
+	// em tela estreita eles encolhem (até sumir), nunca quebram a linha.
+	const gap = 2
+	texto := 0
 	for _, it := range items {
-		s := dimS(it.label) + " " + Sparkline(it.ser, sw) + " " + it.val
-		w := lipgloss.Width(it.label) + 1 + sw + 1 + lipgloss.Width(it.val)
-		if cur != "" && curW+2+w > cw {
-			out = append(out, cur)
-			cur, curW = "", 0
-		}
-		if cur != "" {
-			cur += "  "
-			curW += 2
-		}
-		cur += s
-		curW += w
+		texto += lipgloss.Width(it.label) + lipgloss.Width(it.val) + 2 // espaços em volta do gráfico
 	}
-	if cur != "" {
-		out = append(out, cur)
+	texto += gap * (len(items) - 1)
+	sw := (cw - texto) / len(items)
+	if sw > 20 {
+		sw = 20
 	}
-	return out
+	parts := make([]string, 0, len(items))
+	sep := strings.Repeat(" ", gap)
+	for _, it := range items {
+		if sw >= 1 {
+			parts = append(parts, dimS(it.label)+" "+Sparkline(it.ser, sw)+" "+it.val)
+		} else {
+			// sem espaço para gráfico: só rótulo e valor, separados por um espaço
+			parts = append(parts, dimS(it.label)+" "+it.val)
+			sep = " "
+		}
+	}
+	// último recurso em tela muito estreita: corta o fim, mas continua uma linha só
+	return []string{truncate(strings.Join(parts, sep), cw)}
 }
 
 // recentRun: run concluído mostrado no modo `!`.
@@ -512,10 +517,22 @@ func (m model) onSessaoEnter() (tea.Model, tea.Cmd) {
 	}
 	s := rows[clampIdx(p.sessIdx, len(rows))].s
 	if s.Tipo != "hx" {
-		return m.warn("sessão Claude Code: sem run para detalhar (Enter só abre sessões hx; r abre a tela de runs)")
+		return m.warn("Sessão do Claude Code não tem detalhe: Enter só abre runs do hx (r = tela de runs)")
 	}
 	if s.Projeto == nil {
 		return m.warn("sessão hx " + s.ID + " sem projeto: não dá para abrir o run")
 	}
 	return m.openRunDetailFor(*s.Projeto, s.ID)
+}
+
+// sessSelCC: a linha selecionada em ⁴sessões é uma sessão do Claude Code (não abre detalhe).
+func (m model) sessSelCC() bool {
+	if m.painel.sessRuns {
+		return false
+	}
+	rows := m.sessRows()
+	if len(rows) == 0 {
+		return false
+	}
+	return rows[clampIdx(m.painel.sessIdx, len(rows))].s.Tipo != "hx"
 }

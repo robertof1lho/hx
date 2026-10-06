@@ -212,7 +212,11 @@ func (m model) renderBox(i, w, h int) []string {
 		bottomRight = append(bottomRight, m.svcCount())
 	case boxSessoes:
 		lines, pinned, sel = m.sessView(cw)
-		bottom.left = dimS("↑ select ↓ ─ info ↵ ─ ! runs ─ r runs")
+		bottom.left = dimS("↑ select ↓ ─ run ↵ ─ ! runs ─ r runs")
+		if m.sessSelCC() {
+			// avisa antes do Enter: sessão do Claude Code não tem run para abrir
+			bottom.left = dimS("↑↓ ─ ") + colorS(colWarn, "cc: sem detalhe (Enter só abre runs hx)")
+		}
 		if p.sessRuns {
 			bottom.left = dimS("↑ select ↓ ─ run ↵ ─ ! sessões ─ r runs")
 		}
