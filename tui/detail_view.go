@@ -25,6 +25,9 @@ func (m model) renderDetailScreen() string {
 		return m.renderPayloadScreen()
 	}
 	header := m.renderDetailHeader()
+	if strip := m.nowStrip(); len(strip) > 0 {
+		header += "\n" + strings.Join(strip, "\n")
+	}
 	footer := m.renderDetailFooter()
 	var body string
 	switch {
@@ -79,8 +82,85 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-6 abas · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
+		keys = "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+	}
 	return styleDim.Render(truncate(keys, m.width))
+}
+
+// nowStrip: faixa "agora" (2 linhas, já truncadas à largura) logo abaixo do cabeçalho; vazia
+// quando o run não está em andamento ou o detalhe ainda não carregou.
+func (m model) nowStrip() []string {
+	r, ok := m.currentRun()
+	if !ok || m.detail == nil || m.detailFor != r.RunID || m.detailErr != nil {
+		return nil
+	}
+	if m.detail.Summary.Outcome != "running" {
+		return nil
+	}
+	lines := nowStripLines(m.detail.Timeline, m.detail.Summary, m.visibleRuns(), m.now())
+	for i := range lines {
+		lines[i] = styleTitle.Render(truncate(lines[i], m.width))
+	}
+	return lines
+}
+
+// detailRows: linhas úteis dos painéis do detalhe (panelRows menos a faixa "agora").
+func (m model) detailRows() int {
+	rows := m.panelRows()
+	if rows == 0 {
+		return 0
+	}
+	rows -= len(m.nowStrip())
+	if rows < 3 {
+		rows = 3
+	}
+	return rows
+}
+
+// tabExtraLines: conteúdo específico da aba no topo do painel principal (Gantt na aba fases,
+// tabela por modelo na aba modelos); `max` limita as linhas quando a altura é conhecida.
+func (m model) tabExtraLines(width, max int) []string {
+	if m.detail == nil {
+		return nil
+	}
+	var lines []string
+	switch detailTabs[m.detailTab] {
+	case "fases":
+		lines = ganttLines(ganttSpans(m.detail.Timeline), width)
+		if len(lines) == 0 {
+			lines = []string{styleDim.Render("(sem fases ou delegações)")}
+		}
+	case "modelos":
+		lines = modelTableLines(m.detail.Timeline, width)
+		if len(lines) == 0 {
+			lines = []string{styleDim.Render("(nenhuma chamada de modelo)")}
+		}
+	}
+	if max > 0 && len(lines) > max {
+		lines = lines[:max]
+	}
+	return lines
+}
+
+// sideLowerPanel: caixa de baixo à direita: "Ferramentas" na aba tools, senão erros agrupados.
+func (m model) sideLowerPanel(width, rows int) string {
+	if detailTabs[m.detailTab] != "tools" || m.detail == nil {
+		return m.renderDetailErrorsPanel(width, rows)
+	}
+	var b strings.Builder
+	b.WriteString(styleTitle.Render(truncate("Ferramentas", width)) + "\n")
+	lines := toolTableLines(m.detail.Timeline, width)
+	if len(lines) == 0 {
+		b.WriteString(styleDim.Render("(nenhuma chamada de ferramenta)"))
+		return b.String()
+	}
+	if rows > 0 && len(lines) > rows-1 {
+		lines = lines[:max(1, rows-1)]
+	}
+	b.WriteString(strings.Join(lines, "\n"))
+	return b.String()
 }
 
 // --- corpo: largura >= narrowWidth, linha do tempo e evento/erros lado a lado ----------
@@ -93,16 +173,16 @@ func (m model) renderDetailWideBody() string {
 	leftW := clamp(contentW*60/100, 30, contentW-30)
 	rightW := contentW - leftW
 
-	rows := m.panelRows()
+	rows := m.detailRows()
 	// 2 caixas empilhadas à direita: cada `boxHeight` soma +3 linhas (bordas + ajuste de
 	// `Height`) às suas `rows`; para a soma das duas igualar a caixa única da esquerda
 	// (m.box, que soma rows+3), a soma das `rows` das duas precisa ser rows-3.
 	parts := splitRows(rows-3, 2)
 	eventRows, errRows := parts[0], parts[1]
 
-	left := m.box(m.renderDetailTimelinePanel(leftW-2, rows), leftW, true)
+	left := m.boxHeight(m.renderDetailTimelinePanel(leftW-2, rows), leftW, true, rows)
 	eventBox := m.boxHeight(m.renderDetailEventPanel(rightW-2, eventRows), rightW, false, eventRows)
-	errBox := m.boxHeight(m.renderDetailErrorsPanel(rightW-2, errRows), rightW, false, errRows)
+	errBox := m.boxHeight(m.sideLowerPanel(rightW-2, errRows), rightW, false, errRows)
 	right := lipgloss.JoinVertical(lipgloss.Left, eventBox, errBox)
 
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
@@ -115,7 +195,7 @@ func (m model) renderDetailWideBody() string {
 // --- corpo: largura < narrowWidth, linha do tempo, evento e erros empilhados -----------
 
 func (m model) renderDetailNarrowBody() string {
-	rows := m.panelRows()
+	rows := m.detailRows()
 	// 3 caixas empilhadas: soma das `rows` precisa ser rows-6 (mesma conta de
 	// renderDetailWideBody, com 3 caixas em vez de 2: rows - 3*(3-1)).
 	parts := splitRows(rows-6, 3)
@@ -123,7 +203,7 @@ func (m model) renderDetailNarrowBody() string {
 
 	timeline := m.boxHeight(m.renderDetailTimelinePanel(m.width-2, timelineRows), m.width, true, timelineRows)
 	event := m.boxHeight(m.renderDetailEventPanel(m.width-2, eventRows), m.width, false, eventRows)
-	errs := m.boxHeight(m.renderDetailErrorsPanel(m.width-2, errRows), m.width, false, errRows)
+	errs := m.boxHeight(m.sideLowerPanel(m.width-2, errRows), m.width, false, errRows)
 	return lipgloss.JoinVertical(lipgloss.Left, timeline, event, errs)
 }
 
@@ -186,6 +266,17 @@ func (m model) renderDetailTimelinePanel(width, rows int) string {
 	if m.detailFiltering || m.detailFilter != "" {
 		b.WriteString(truncate("/"+m.effectiveDetailFilter(), width) + "\n")
 	}
+	if rows > 0 {
+		used := strings.Count(b.String(), "\n")
+		extraMax := (rows - used) * 2 / 3
+		for _, l := range m.tabExtraLines(width, max(1, extraMax)) {
+			b.WriteString(l + "\n")
+		}
+	} else {
+		for _, l := range m.tabExtraLines(width, 0) {
+			b.WriteString(l + "\n")
+		}
+	}
 	events := m.currentDetailEvents()
 	if len(events) == 0 {
 		b.WriteString(styleDim.Render("(nenhum evento nesta aba/filtro)"))
@@ -245,14 +336,19 @@ func (m model) renderDetailEventPanel(width, rows int) string {
 		return strings.TrimRight(b.String(), "\n")
 	}
 	b.WriteString(truncate(fmt.Sprintf("seq %d · %s", e.Seq, eventLocalTime(e.Ts)), width) + "\n")
-	b.WriteString(truncate("tipo: "+e.Kind, width) + "\n")
 	agent := e.Agent
 	if agent == "" {
 		agent = "—"
 	}
-	b.WriteString(truncate("agente: "+agent, width) + "\n")
-	b.WriteString("detalhe:\n")
 	used := 5
+	if rows > 0 && rows < 6 { // painel baixo: tipo e agente na mesma linha
+		b.WriteString(truncate("tipo: "+e.Kind+" · agente: "+agent, width) + "\n")
+		used = 4
+	} else {
+		b.WriteString(truncate("tipo: "+e.Kind, width) + "\n")
+		b.WriteString(truncate("agente: "+agent, width) + "\n")
+	}
+	b.WriteString("detalhe:\n")
 	max := rows - used
 	if max < 1 {
 		max = 1

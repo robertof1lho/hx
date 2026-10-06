@@ -327,7 +327,7 @@ func TestWrapText(t *testing.T) {
 }
 
 func TestDetailTabsOrder(t *testing.T) {
-	want := []string{"tudo", "llm", "tools", "fases", "review", "erros"}
+	want := []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos"}
 	if len(detailTabs) != len(want) {
 		t.Fatalf("esperava %d abas, veio %d", len(want), len(detailTabs))
 	}

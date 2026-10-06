@@ -1,0 +1,580 @@
+{
+  "summary": {
+    "runId": "20261004T230900-ad4f55",
+    "task": "Tarefa F1: leitor de runs do hx",
+    "outcome": "completed",
+    "phases": [
+      "IMPLEMENT",
+      "VALIDATE",
+      "REVIEW"
+    ],
+    "usdEquivalent": 0.410885,
+    "tokens": 152800,
+    "cacheHitRate": 0.7648699371182043,
+    "elapsedS": 177.3,
+    "startedAt": "2026-10-04T23:09:00.960Z",
+    "endedAt": "2026-10-04T23:11:58.250Z",
+    "lastEventAt": "2026-10-04T23:11:58.250Z",
+    "failureClass": null,
+    "warnings": [],
+    "worktree": "runs-reais",
+    "branch": null
+  },
+  "timeline": [
+    {
+      "seq": 1,
+      "ts": "2026-10-04T23:09:00.960Z",
+      "kind": "run_start",
+      "detail": "# Tarefa F1: leitor de runs do hx ## Objetivo Transformar a pasta de um run do hx (`.ai/runs/<runId>/`) num resumo tipa…"
+    },
+    {
+      "seq": 2,
+      "ts": "2026-10-04T23:09:00.980Z",
+      "kind": "snapshot",
+      "detail": ""
+    },
+    {
+      "seq": 3,
+      "ts": "2026-10-04T23:09:00.980Z",
+      "kind": "wiki_skip",
+      "detail": "reason=sem docs/index.md",
+      "reason": "sem docs/index.md"
+    },
+    {
+      "seq": 4,
+      "ts": "2026-10-04T23:09:00.980Z",
+      "kind": "workflow_start",
+      "detail": "name=implement"
+    },
+    {
+      "seq": 5,
+      "ts": "2026-10-04T23:09:00.990Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5",
+      "agent": "main",
+      "model": "claude-sonnet-5"
+    },
+    {
+      "seq": 6,
+      "ts": "2026-10-04T23:09:04.280Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=5947 out=151 usd=0.0201",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 5947,
+      "outTokens": 151,
+      "usd": 0.020106
+    },
+    {
+      "seq": 7,
+      "ts": "2026-10-04T23:09:04.360Z",
+      "kind": "tool_call",
+      "detail": "read_file: # docs/PRODUTO.md (linhas 1-54 de 54) 1 # Observatório — painel local dos runs do hx e do ambiente …",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 8,
+      "ts": "2026-10-04T23:09:04.410Z",
+      "kind": "tool_call",
+      "detail": "list_dir: d .ai - .gitignore - AGENTS.md - bun.lock - config.toml d docs - package.json d src d test - tsconf…",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 9,
+      "ts": "2026-10-04T23:09:08.030Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=7934 out=334 usd=0.0128",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 7934,
+      "outTokens": 334,
+      "usd": 0.012761
+    },
+    {
+      "seq": 10,
+      "ts": "2026-10-04T23:09:08.070Z",
+      "kind": "tool_call",
+      "detail": "list_dir: (vazio)",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 11,
+      "ts": "2026-10-04T23:09:08.120Z",
+      "kind": "tool_call",
+      "detail": "list_dir: - test/smoke.test.ts",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 12,
+      "ts": "2026-10-04T23:09:08.180Z",
+      "kind": "tool_call",
+      "detail": "read_file: # package.json (linhas 1-15 de 15) 1 { 2 \"name\": \"observatorio\", 3 \"private\": true, 4 \"type\": \"modu…",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 13,
+      "ts": "2026-10-04T23:09:08.240Z",
+      "kind": "tool_call",
+      "detail": "read_file: # tsconfig.json (linhas 1-17 de 17) 1 { 2 \"compilerOptions\": { 3 \"target\": \"ESNext\", 4 \"module\": \"E…",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 14,
+      "ts": "2026-10-04T23:09:08.300Z",
+      "kind": "tool_call",
+      "detail": "read_file: # AGENTS.md (linhas 1-11 de 11) 1 # Observatório — instruções para o agente 2 3 Leia `docs/PRODUTO.…",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 15,
+      "ts": "2026-10-04T23:09:10.430Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=9263 out=92 usd=0.0078",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 9263,
+      "outTokens": 92,
+      "usd": 0.007753
+    },
+    {
+      "seq": 16,
+      "ts": "2026-10-04T23:09:10.520Z",
+      "kind": "tool_call",
+      "detail": "read_file: # test/smoke.test.ts (linhas 1-6 de 6) 1 // Teste de fumaça do esqueleto: garante que os portões (b…",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 17,
+      "ts": "2026-10-04T23:09:13.850Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=9471 out=206 usd=0.0065",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 9471,
+      "outTokens": 206,
+      "usd": 0.006498
+    },
+    {
+      "seq": 18,
+      "ts": "2026-10-04T23:09:13.910Z",
+      "kind": "tool_call",
+      "detail": "list_dir: d .ai/runs",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 19,
+      "ts": "2026-10-04T23:09:13.930Z",
+      "kind": "tool_call",
+      "detail": "grep: docs/PRODUTO.md:12:| Runs do hx | `<raiz>/.ai/runs/<runId>/` de cada projeto configurado | `events.…",
+      "agent": "main",
+      "tool": "grep",
+      "isError": false
+    },
+    {
+      "seq": 20,
+      "ts": "2026-10-04T23:09:17.680Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=10820 out=267 usd=0.0109",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 10820,
+      "outTokens": 267,
+      "usd": 0.010899
+    },
+    {
+      "seq": 21,
+      "ts": "2026-10-04T23:09:17.740Z",
+      "kind": "tool_call",
+      "detail": "list_dir: - docs/PRODUTO.md d docs/tarefas",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 22,
+      "ts": "2026-10-04T23:09:17.790Z",
+      "kind": "tool_call",
+      "detail": "list_dir: - docs/tarefas/F1-leitor-de-runs.md",
+      "agent": "main",
+      "tool": "list_dir",
+      "isError": false
+    },
+    {
+      "seq": 23,
+      "ts": "2026-10-04T23:09:17.860Z",
+      "kind": "tool_call",
+      "detail": "read_file: # docs/tarefas/F1-leitor-de-runs.md (linhas 1-41 de 41) 1 # Tarefa F1: leitor de runs do hx 2 3 ## …",
+      "agent": "main",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 24,
+      "ts": "2026-10-04T23:09:17.860Z",
+      "kind": "exploration_nudge",
+      "detail": "",
+      "agent": "main"
+    },
+    {
+      "seq": 25,
+      "ts": "2026-10-04T23:10:49.200Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=12525 out=12175 usd=0.1910",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 12525,
+      "outTokens": 12175,
+      "usd": 0.190991
+    },
+    {
+      "seq": 26,
+      "ts": "2026-10-04T23:10:49.200Z",
+      "kind": "tool_call",
+      "detail": "note_append: ok: nota registrada (828 chars)",
+      "agent": "main",
+      "tool": "note_append",
+      "isError": false
+    },
+    {
+      "seq": 27,
+      "ts": "2026-10-04T23:10:49.230Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: src/sources/runs.ts gravado (3765 chars, 139 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 28,
+      "ts": "2026-10-04T23:10:49.260Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: src/cli.ts gravado (732 chars, 27 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 29,
+      "ts": "2026-10-04T23:10:49.300Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/fixtures/runs/.ai/runs/run-completed/events.jsonl gravado (533 chars, 5 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 30,
+      "ts": "2026-10-04T23:10:49.330Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/fixtures/runs/.ai/runs/run-completed/report.json gravado (146 chars, 6 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 31,
+      "ts": "2026-10-04T23:10:49.360Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/fixtures/runs/.ai/runs/run-running/events.jsonl gravado (232 chars, 3 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 32,
+      "ts": "2026-10-04T23:10:49.390Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/fixtures/runs/.ai/runs/run-broken-line/events.jsonl gravado (459 chars, 5 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 33,
+      "ts": "2026-10-04T23:10:49.420Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/fixtures/runs/.ai/runs/nota.txt gravado (60 chars, 2 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 34,
+      "ts": "2026-10-04T23:10:49.450Z",
+      "kind": "tool_call",
+      "detail": "write_file: ok: test/runs.test.ts gravado (2928 chars, 69 linhas)",
+      "agent": "main",
+      "tool": "write_file",
+      "isError": false
+    },
+    {
+      "seq": 35,
+      "ts": "2026-10-04T23:10:51.960Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=18493 out=148 usd=0.0239",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 18493,
+      "outTokens": 148,
+      "usd": 0.023887
+    },
+    {
+      "seq": 36,
+      "ts": "2026-10-04T23:10:52.070Z",
+      "kind": "tool_call",
+      "detail": "run_command: exit=0 bun test v1.4.2 (744846f84) test/smoke.test.ts: (pass) esqueleto: o runtime de testes funcio…",
+      "agent": "main",
+      "tool": "run_command",
+      "isError": false
+    },
+    {
+      "seq": 37,
+      "ts": "2026-10-04T23:10:52.880Z",
+      "kind": "tool_call",
+      "detail": "run_command: exit=0 $ tsc --noEmit [stderr] ▸ Jail Active: [redacted] ▸ Landlock: fully enforced",
+      "agent": "main",
+      "tool": "run_command",
+      "isError": false
+    },
+    {
+      "seq": 38,
+      "ts": "2026-10-04T23:11:04.300Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=19223 out=1147 usd=0.0249",
+      "agent": "main",
+      "model": "claude-sonnet-5",
+      "inTokens": 19223,
+      "outTokens": 1147,
+      "usd": 0.024948
+    },
+    {
+      "seq": 39,
+      "ts": "2026-10-04T23:11:04.300Z",
+      "kind": "agent_done",
+      "detail": "",
+      "agent": "main"
+    },
+    {
+      "seq": 40,
+      "ts": "2026-10-04T23:11:04.300Z",
+      "kind": "phase_done",
+      "detail": "IMPLEMENT ok=true",
+      "phase": "IMPLEMENT",
+      "ok": true
+    },
+    {
+      "seq": 41,
+      "ts": "2026-10-04T23:11:06.100Z",
+      "kind": "validation",
+      "detail": "passed=true"
+    },
+    {
+      "seq": 42,
+      "ts": "2026-10-04T23:11:06.100Z",
+      "kind": "phase_done",
+      "detail": "VALIDATE ok=true",
+      "phase": "VALIDATE",
+      "ok": true
+    },
+    {
+      "seq": 43,
+      "ts": "2026-10-04T23:11:06.210Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5",
+      "agent": "reviewer",
+      "model": "claude-sonnet-5"
+    },
+    {
+      "seq": 44,
+      "ts": "2026-10-04T23:11:10.310Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=7272 out=296 usd=0.0263",
+      "agent": "reviewer",
+      "model": "claude-sonnet-5",
+      "inTokens": 7272,
+      "outTokens": 296,
+      "usd": 0.026256
+    },
+    {
+      "seq": 45,
+      "ts": "2026-10-04T23:11:10.310Z",
+      "kind": "tool_call",
+      "detail": "run_command: BLOQUEADO: redirecionamento '>' não é permitido (comando: 'cd /tmp 2>/dev/null; true'). Permitidos:…",
+      "agent": "reviewer",
+      "tool": "run_command",
+      "isError": false
+    },
+    {
+      "seq": 46,
+      "ts": "2026-10-04T23:11:10.390Z",
+      "kind": "tool_call",
+      "detail": "read_file: # AGENTS.md (linhas 1-11 de 11) 1 # Observatório — instruções para o agente 2 3 Leia `docs/PRODUTO.…",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 47,
+      "ts": "2026-10-04T23:11:10.460Z",
+      "kind": "tool_call",
+      "detail": "read_file: # docs/PRODUTO.md (linhas 1-54 de 54) 1 # Observatório — painel local dos runs do hx e do ambiente …",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 48,
+      "ts": "2026-10-04T23:11:13.770Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=9810 out=258 usd=0.0137",
+      "agent": "reviewer",
+      "model": "claude-sonnet-5",
+      "inTokens": 9810,
+      "outTokens": 258,
+      "usd": 0.013671
+    },
+    {
+      "seq": 49,
+      "ts": "2026-10-04T23:11:13.810Z",
+      "kind": "tool_call",
+      "detail": "find_files: test/fixtures/runs/.ai/runs/nota.txt test/fixtures/runs/.ai/runs/run-broken-line/events.jsonl test/…",
+      "agent": "reviewer",
+      "tool": "find_files",
+      "isError": false
+    },
+    {
+      "seq": 50,
+      "ts": "2026-10-04T23:11:13.910Z",
+      "kind": "tool_call",
+      "detail": "run_command: exit=0 bun test v1.4.2 (744846f84) test/smoke.test.ts: (pass) esqueleto: o runtime de testes funcio…",
+      "agent": "reviewer",
+      "tool": "run_command",
+      "isError": false
+    },
+    {
+      "seq": 51,
+      "ts": "2026-10-04T23:11:14.740Z",
+      "kind": "tool_call",
+      "detail": "run_command: exit=0 $ tsc --noEmit [stderr] ▸ Jail Active: [redacted] ▸ Landlock: fully enforced",
+      "agent": "reviewer",
+      "tool": "run_command",
+      "isError": false
+    },
+    {
+      "seq": 52,
+      "ts": "2026-10-04T23:11:19.370Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=10781 out=431 usd=0.0123",
+      "agent": "reviewer",
+      "model": "claude-sonnet-5",
+      "inTokens": 10781,
+      "outTokens": 431,
+      "usd": 0.012326
+    },
+    {
+      "seq": 53,
+      "ts": "2026-10-04T23:11:19.440Z",
+      "kind": "tool_call",
+      "detail": "read_file: # test/fixtures/runs/.ai/runs/run-completed/events.jsonl (linhas 1-4 de 4) 1 {\"kind\":\"run_start\",\"t…",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 54,
+      "ts": "2026-10-04T23:11:19.520Z",
+      "kind": "tool_call",
+      "detail": "read_file: # test/fixtures/runs/.ai/runs/run-completed/report.json (linhas 1-5 de 5) 1 { 2 \"outcome\": \"success…",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 55,
+      "ts": "2026-10-04T23:11:19.590Z",
+      "kind": "tool_call",
+      "detail": "read_file: # test/fixtures/runs/.ai/runs/run-running/events.jsonl (linhas 1-2 de 2) 1 {\"kind\":\"run_start\",\"ts\"…",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 56,
+      "ts": "2026-10-04T23:11:19.680Z",
+      "kind": "tool_call",
+      "detail": "read_file: # test/fixtures/runs/.ai/runs/run-broken-line/events.jsonl (linhas 1-4 de 4) 1 {\"kind\":\"run_start\",…",
+      "agent": "reviewer",
+      "tool": "read_file",
+      "isError": false
+    },
+    {
+      "seq": 57,
+      "ts": "2026-10-04T23:11:58.230Z",
+      "kind": "llm_call",
+      "detail": "claude-sonnet-5 in=12204 out=3552 usd=0.0608",
+      "agent": "reviewer",
+      "model": "claude-sonnet-5",
+      "inTokens": 12204,
+      "outTokens": 3552,
+      "usd": 0.060789
+    },
+    {
+      "seq": 58,
+      "ts": "2026-10-04T23:11:58.230Z",
+      "kind": "agent_done",
+      "detail": "",
+      "agent": "reviewer"
+    },
+    {
+      "seq": 59,
+      "ts": "2026-10-04T23:11:58.230Z",
+      "kind": "review",
+      "detail": "approved=true"
+    },
+    {
+      "seq": 60,
+      "ts": "2026-10-04T23:11:58.240Z",
+      "kind": "phase_done",
+      "detail": "REVIEW ok=true",
+      "phase": "REVIEW",
+      "ok": true
+    },
+    {
+      "seq": 61,
+      "ts": "2026-10-04T23:11:58.240Z",
+      "kind": "workflow_end",
+      "detail": "outcome=completed"
+    },
+    {
+      "seq": 62,
+      "ts": "2026-10-04T23:11:58.250Z",
+      "kind": "snapshot_sealed",
+      "detail": ""
+    },
+    {
+      "seq": 63,
+      "ts": "2026-10-04T23:11:58.250Z",
+      "kind": "run_end",
+      "detail": "outcome=completed",
+      "phase": "DONE"
+    }
+  ]
+}

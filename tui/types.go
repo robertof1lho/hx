@@ -196,6 +196,22 @@ type TimelineEvent struct {
 	Kind   string `json:"kind"`
 	Agent  string `json:"agent,omitempty"`
 	Detail string `json:"detail"`
+	// Campos estruturados opcionais (src/sources/timeline.ts); ponteiro/"" = ausente.
+	Tool           string   `json:"tool,omitempty"`
+	IsError        *bool    `json:"isError,omitempty"`
+	Phase          string   `json:"phase,omitempty"`
+	Ok             *bool    `json:"ok,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	RequestedModel string   `json:"requestedModel,omitempty"`
+	InTokens       *int     `json:"inTokens,omitempty"`
+	OutTokens      *int     `json:"outTokens,omitempty"`
+	CachedTokens   *int     `json:"cachedTokens,omitempty"`
+	Usd            *float64 `json:"usd,omitempty"`
+	DurationMs     *float64 `json:"durationMs,omitempty"`
+	Target         string   `json:"target,omitempty"`
+	Reason         string   `json:"reason,omitempty"`
+	FromModel      string   `json:"fromModel,omitempty"`
+	ToModel        string   `json:"toModel,omitempty"`
 }
 
 // PayloadEventInfo é o campo `event` de `GET /api/projects/:name/runs/:runId/events/:seq`.
