@@ -51,6 +51,9 @@ before changing code, and work against them.
    for what is missing. Paths, APIs and signatures come from code you have read.
    Exploration stops when every Critério maps to a file:line that will change or that already
    satisfies it. Record that map with `note_append` (one line per Critério) and start writing.
+   Make your first edit (usually the first failing test) after reading only the files the task
+   points to; read more as each next edit needs it, not before. Reading many files in a row
+   without writing ends the phase on the exploration limit.
    If a quarter of your iteration budget is spent and a Critério still has no location, record it
    as an open question and start on the mapped ones.
 3. **Tracer bullet.** Build the thinnest vertical slice that crosses the system for the first
@@ -70,6 +73,9 @@ before changing code, and work against them.
   outside `Altere`, because the wiki describes the code you changed.
 - Leave your changes uncommitted in the working tree: the gates and the reviewer read the diff,
   and the orchestrator owns git.
+- Delete every scratch test, debug script, temporary dump or log you created to explore before
+  you report; the reviewer rejects new files the task does not need. Done when `git status`
+  shows only files the task asks for.
 
 ## Tools
 

@@ -342,3 +342,107 @@ test("Q22.1: o handoff do CORRECT contém o diff atual (com teto)", async () => 
   expect(correct).toContain("[truncated");
   expect(correct.length).toBeLessThan(20_000);
 });
+
+// ---------- SPEC-0013 Q57.1: IMPLEMENT no limite com mudanças vai aos portões ----------
+
+/** `sh` falso: o diff fica não vazio quando o agente "escreve" (dirty = true). */
+function salvageCtx(opts: { reason: string; edits: boolean; gates: boolean[] }) {
+  let dirty = false;
+  const agentCalls: string[] = [];
+  const gatesSeen: boolean[] = [];
+  return implementCtx({
+    reviewEnabled: true,
+    reviewer: async () => ({ approved: true, notes: "", status: "approved" }),
+    agent: async () => {
+      agentCalls.push(agentCalls.length === 0 ? "IMPLEMENT" : "CORRECT");
+      if (agentCalls.length > 1)
+        return { ok: true, output: "", iterations: 1, reason: "completed" };
+      if (opts.edits) dirty = true;
+      return { ok: false, output: "", iterations: 30, reason: opts.reason };
+    },
+    gates: async () => {
+      const passed = opts.gates[gatesSeen.length] ?? true;
+      gatesSeen.push(passed);
+      return fakeReport(passed);
+    },
+  }).then(({ ctx }) => {
+    ctx.sh = async () => ({ exitCode: 0, stdout: dirty ? "diff --git a/x b/x" : "", stderr: "" });
+    return { ctx, agentCalls, gatesSeen };
+  });
+}
+
+test("Q57.1a: limite com mudanças e portões verdes → REVIEW (implement_limit_salvaged)", async () => {
+  for (const reason of ["max_iterations", "exploration_limit"]) {
+    const { ctx, agentCalls, gatesSeen } = await salvageCtx({ reason, edits: true, gates: [true] });
+    const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+    expect(s.outcome).toBe("completed");
+    expect(s.phases).toEqual(["IMPLEMENT", "VALIDATE", "REVIEW"]);
+    expect(agentCalls).toEqual(["IMPLEMENT"]);
+    expect(gatesSeen).toEqual([true]);
+    const ev = events(ctx.runDir).find((e) => e.kind === "implement_limit_salvaged");
+    expect(ev?.reason).toBe(reason);
+  }
+});
+
+test("Q57.1b: limite com mudanças e portões vermelhos → CORRECT como de costume", async () => {
+  const { ctx, agentCalls, gatesSeen } = await salvageCtx({
+    reason: "max_iterations",
+    edits: true,
+    gates: [false, true],
+  });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("completed");
+  expect(agentCalls).toEqual(["IMPLEMENT", "CORRECT"]);
+  expect(gatesSeen).toEqual([false, true]);
+  expect(s.phases).toContain("CORRECT");
+});
+
+test("Q57.1c: limite sem mudanças continua halted_no_progress, sem portões", async () => {
+  const { ctx, gatesSeen } = await salvageCtx({
+    reason: "exploration_limit",
+    edits: false,
+    gates: [],
+  });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_no_progress");
+  expect(gatesSeen).toHaveLength(0);
+  expect(events(ctx.runDir).some((e) => e.kind === "implement_limit_salvaged")).toBe(false);
+});
+
+test("Q57.1d: diff indisponível (git falhou) não salva — halt como antes", async () => {
+  const { ctx, gatesSeen } = await salvageCtx({ reason: "max_iterations", edits: true, gates: [] });
+  ctx.sh = async () => ({ exitCode: 128, stdout: "", stderr: "not a git repository" });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_no_progress");
+  expect(gatesSeen).toHaveLength(0);
+});
+
+test("Q57.1e: repetition_limit com mudanças não é salvo (só limites de iteração/exploração)", async () => {
+  const { ctx, gatesSeen } = await salvageCtx({
+    reason: "repetition_limit",
+    edits: true,
+    gates: [],
+  });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("halted_no_progress");
+  expect(gatesSeen).toHaveLength(0);
+});
+
+test("Q57.3: VALIDATE emite stray_file_suspect uma vez por arquivo novo suspeito", async () => {
+  const { ctx } = await implementCtx({
+    gates: (() => {
+      let n = 0;
+      return async () => fakeReport(n++ > 0);
+    })(),
+  });
+  ctx.sh = async (cmd) => ({
+    exitCode: 0,
+    stdout: cmd.includes("git diff") ? "" : "src/a.ts\ntest/scratch.test.ts\nout.log\n",
+    stderr: "",
+  });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("completed");
+  expect(s.phases.filter((p) => p === "VALIDATE")).toHaveLength(2);
+  const stray = events(ctx.runDir).filter((e) => e.kind === "stray_file_suspect");
+  expect(stray.map((e) => e.path)).toEqual(["test/scratch.test.ts", "out.log"]);
+});

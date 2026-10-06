@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { parseVerdict, reviewRequest } from "../../src/prompts/review.ts";
+import {
+  isStrayFile,
+  newFilesBlock,
+  parseVerdict,
+  reviewRequest,
+} from "../../src/prompts/review.ts";
 
 test("veredito: APPROVED/REJECTED e o legado APROVADO/REPROVADO", () => {
   expect(parseVerdict("APPROVED\nok")).toBe(true);
@@ -28,4 +33,31 @@ test("pedido ao revisor: tarefa em <task>, blocos extras e formato do veredito",
   ).toBe(true);
   expect(text).toContain("the first line is exactly APPROVED or REJECTED");
   expect(text).toContain("Brazilian Portuguese");
+});
+
+test("Q57.3: pedido ao revisor lista os arquivos novos e manda recusar os desnecessários", () => {
+  const block = newFilesBlock(["src/a.ts", "test/scratch.test.ts"]);
+  expect(block).toContain("## New untracked files");
+  expect(block).toContain("- src/a.ts\n- test/scratch.test.ts");
+  expect(block).toContain("the task does not need");
+  expect(newFilesBlock([])).toBe("");
+  expect(reviewRequest("x", [newFilesBlock(["a.log"])])).toContain("- a.log");
+});
+
+test("Q57.3: suspeita de arquivo de depuração por padrão de nome", () => {
+  const suspeitos = [
+    "test/scratch.test.ts",
+    "scratch.ts",
+    "tmp/x.json",
+    "src/tmp-dump.json",
+    "debug.ts",
+    "test/debug_parse.test.ts",
+    "out.log",
+    "logs/run.LOG",
+    "a/temp.txt",
+    "x.tmp",
+  ];
+  const limpos = ["src/debugger.ts", "src/template.ts", "test/a.test.ts", "docs/scratchpad.md"];
+  expect(suspeitos.filter(isStrayFile)).toEqual(suspeitos);
+  expect(limpos.filter(isStrayFile)).toEqual([]);
 });

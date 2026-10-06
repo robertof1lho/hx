@@ -812,8 +812,8 @@ const nudges = (msgs: Message[]) =>
 const kinds = (events: Record<string, unknown>[], kind: string) =>
   events.filter((e) => e.kind === kind);
 
-test("exploração: defaults nudge 12, stop 20", () => {
-  expect(DEFAULT_COMPACTION.explorationNudgeAfter).toBe(12);
+test("exploração: defaults nudge 8 (Q57.4), stop 20", () => {
+  expect(DEFAULT_COMPACTION.explorationNudgeAfter).toBe(8);
   expect(DEFAULT_COMPACTION.explorationStopAfter).toBe(20);
 });
 

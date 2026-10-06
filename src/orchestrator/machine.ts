@@ -38,7 +38,7 @@ import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
-import { parseVerdict, reviewRequest } from "../prompts/review.ts";
+import { newFilesBlock, parseVerdict, reviewRequest } from "../prompts/review.ts";
 import {
   type RunContext,
   type RunEnvironment,
@@ -104,7 +104,7 @@ import {
   llmFailureClass,
 } from "../workflows/types.ts";
 import { type AgenticIncomplete, AgenticLedger } from "./agentic-outcome.ts";
-import { formatDiff, repoDiff } from "./handoff.ts";
+import { formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -1492,6 +1492,8 @@ export class Orchestrator {
     const repo = await repoDiff((cmd) => ops.run(cmd, this.cfg.operations.timeout));
     if (repo.error) this.log.emit("review_diff_unavailable", { error: repo.error });
     const diff = formatDiff(repo);
+    // Q57.3: arquivos novos listados à parte, para o revisor recusar os que sobram.
+    const fresh = await untrackedFiles((cmd) => ops.run(cmd, this.cfg.operations.timeout));
     const runContext = this.runContextFor({
       workflow: this.position.workflow,
       phase: "REVIEW",
@@ -1499,9 +1501,14 @@ export class Orchestrator {
       tools: subset,
       budget,
     });
-    const res = await child.run(profile, subset, reviewRequest(task, [uiBlock, extra, diff]), {
-      extraContext: runContext,
-    });
+    const res = await child.run(
+      profile,
+      subset,
+      reviewRequest(task, [uiBlock, extra, diff, newFilesBlock(fresh ?? [])]),
+      {
+        extraContext: runContext,
+      },
+    );
     // SPEC-0013 Q02 / .ai/PROMPTING.md: APPROVED/REJECTED (e o legado APROVADO/REPROVADO).
     const verdict = parseVerdict(res.output);
 

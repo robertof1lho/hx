@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 // paridade: reference/tests/test_eager_skills.py (parcial), profiles no e2e
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadProfiles, profileTools } from "../../src/subagents/profiles.ts";
@@ -116,4 +116,23 @@ test("NET.3: profileTools só entrega web_fetch/web_search a perfil com network 
   expect(() => profileTools(reg, { ...base, tools: ["web_fetch"] })).toThrow(/network: open/);
   // runtime claude_agent traz as próprias ferramentas; as de rede do hx ficam fora sem `open`
   expect(profileTools(reg, { ...base, runtime: "claude_agent" }).names()).toEqual(["read_file"]);
+});
+
+// SPEC-0013 Q57.3/Q57.4: perfis padrão pedem escrita cedo e proíbem arquivos de rascunho.
+const AGENTS = join(import.meta.dir, "..", "..", ".ai", "agents");
+const perfil = (nome: string) => readFileSync(join(AGENTS, `${nome}.md`), "utf8");
+
+test("Q57.3: revisor recusa arquivos novos desnecessários; implementadores não os deixam", () => {
+  const rev = perfil("reviewer");
+  expect(rev).toContain("New untracked files");
+  expect(rev).toContain("a new file the task does not need");
+  for (const nome of ["main", "implementer"]) {
+    expect([nome, perfil(nome).includes("Delete every scratch test")]).toEqual([nome, true]);
+  }
+});
+
+test("Q57.4: main e implementer pedem a primeira edição depois de ler só o que a tarefa aponta", () => {
+  for (const nome of ["main", "implementer"]) {
+    expect([nome, perfil(nome).includes("Make your first edit")]).toEqual([nome, true]);
+  }
 });
