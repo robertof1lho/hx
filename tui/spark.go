@@ -1,4 +1,4 @@
-// Primitivas de desenho do painel: sparkline braille, barra de medidor e cor por carga.
+// Primitivas de desenho do painel: sparkline de blocos, barra de medidor e cor por carga.
 package main
 
 import (
@@ -8,42 +8,33 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// Bits braille por coluna, de baixo para cima (nível 1 = ponto de baixo).
-// Coluna esquerda: pontos 7,3,2,1; direita: 8,6,5,4.
-var (
-	brailleEsq = [4]rune{0x40, 0x04, 0x02, 0x01}
-	brailleDir = [4]rune{0x80, 0x20, 0x10, 0x08}
-)
-
 const (
-	brailleBase = '\u2800'
-	sparkVazio  = '·'
-	sparkMargem = '\u2800' // célula braille em branco: preenche à esquerda séries curtas
+	sparkVazio  = '·' // amostra ausente (NaN/Inf) ou série vazia
+	sparkMargem = ' ' // à esquerda, quando a série é mais curta que a largura
 	gaugeCheio  = '■'
 	gaugeVazio  = '□'
 )
 
-func colunaBraille(col [4]rune, nivel int) rune {
-	var bits rune
-	for i := 0; i < nivel && i < 4; i++ {
-		bits |= col[i]
-	}
-	return bits
-}
+// sparkBlocos: 8 alturas, de baixo para cima. ▁ também é a linha de base (valor zero).
+var sparkBlocos = []rune("▁▂▃▄▅▆▇█")
+
+var (
+	sparkCor  = lipgloss.NewStyle().Foreground(lipgloss.Color("#5fafd7"))
+	sparkZero = lipgloss.NewStyle().Foreground(lipgloss.Color("#4e4e4e"))
+)
 
 func validoSpark(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
-// Sparkline desenha a série em `width` células braille; cada célula = 2 amostras
-// (esquerda, direita), 4 níveis de altura (⣀ ⣤ ⣶ ⣿ quando as duas colunas têm o mesmo nível).
+// Sparkline desenha a série em `width` células de bloco (▁▂▃▄▅▆▇█): um ponto por célula, 8
+// alturas, escala a partir de ZERO até o máximo da série — metade do máximo é meia altura, e
+// ruído perto do máximo fica parelho (a versão braille, 2 pontos por célula e escala mín→máx,
+// fundia vizinhos e transformava 0,1 vs 0,2 em pico; operador, 2026-10-05).
 //
-//   - Escala própria da série: mínimo → nível 1, máximo → nível 4 (só amostras válidas).
-//   - Série constante: nível 1 uniforme (linha baixa).
-//   - Série com mais de 2*width amostras: usa as ÚLTIMAS 2*width (as mais recentes).
-//   - Série mais curta que 2*width: células em branco (U+2800) à esquerda completam a largura.
-//   - NaN/Inf (ausente): coluna sem pontos; célula com as duas amostras ausentes vira `·`.
-//   - Série vazia (ou width <= 0 → ""): `·` repetido `width` vezes.
-//
-// A largura do resultado é sempre `width` runes.
+//   - Valor ≤ 0: ▁ cinza (linha de base). Positivo: altura ceil(v/máx·8), na cor de destaque.
+//   - Mais amostras que `width`: usa as ÚLTIMAS `width` (as mais recentes).
+//   - Menos amostras: espaços à esquerda completam a largura.
+//   - NaN/Inf: `·`. Série vazia: `·` repetido. Largura do resultado: sempre `width` runes
+//     (sem terminal colorido, o texto é só os blocos).
 func Sparkline(values []float64, width int) string {
 	if width <= 0 {
 		return ""
@@ -51,43 +42,33 @@ func Sparkline(values []float64, width int) string {
 	if len(values) == 0 {
 		return strings.Repeat(string(sparkVazio), width)
 	}
-	if len(values) > 2*width {
-		values = values[len(values)-2*width:]
+	if len(values) > width {
+		values = values[len(values)-width:]
 	}
-	lo, hi := math.Inf(1), math.Inf(-1)
+	hi := 0.0
 	for _, v := range values {
-		if validoSpark(v) {
-			lo = math.Min(lo, v)
-			hi = math.Max(hi, v)
+		if validoSpark(v) && v > hi {
+			hi = v
 		}
 	}
-	nivel := func(v float64) int {
-		if !validoSpark(v) {
-			return 0
-		}
-		if hi == lo {
-			return 1
-		}
-		n := 1 + int((v-lo)/(hi-lo)*4)
-		if n > 4 {
-			n = 4
-		}
-		return n
-	}
-	cells := (len(values) + 1) / 2
 	var b strings.Builder
-	b.WriteString(strings.Repeat(string(sparkMargem), width-cells))
-	for i := 0; i < len(values); i += 2 {
-		l := values[i]
-		r := math.NaN()
-		if i+1 < len(values) {
-			r = values[i+1]
-		}
-		if !validoSpark(l) && !validoSpark(r) {
+	b.WriteString(strings.Repeat(string(sparkMargem), width-len(values)))
+	for _, v := range values {
+		switch {
+		case !validoSpark(v):
 			b.WriteRune(sparkVazio)
-			continue
+		case v <= 0 || hi <= 0:
+			b.WriteString(sparkZero.Render(string(sparkBlocos[0])))
+		default:
+			n := int(math.Ceil(v / hi * float64(len(sparkBlocos))))
+			if n < 1 {
+				n = 1
+			}
+			if n > len(sparkBlocos) {
+				n = len(sparkBlocos)
+			}
+			b.WriteString(sparkCor.Render(string(sparkBlocos[n-1])))
 		}
-		b.WriteRune(brailleBase | colunaBraille(brailleEsq, nivel(l)) | colunaBraille(brailleDir, nivel(r)))
 	}
 	return b.String()
 }
@@ -133,4 +114,36 @@ func GaugeColored(frac float64, width int) string {
 	on := lipgloss.NewStyle().Foreground(CargaColor(frac)).Render(string(g[:cheio]))
 	off := lipgloss.NewStyle().Foreground(lipgloss.Color("#585858")).Render(string(g[cheio:]))
 	return on + off
+}
+
+// nomeConta: "claude#4c6d71a0a4b1b91e" → "Claude". O id (pseudônimo do auth_index) só aparece,
+// curto ("Claude ·4c6d"), quando há mais de uma conta do mesmo provedor na lista.
+func nomeConta(conta string, todas []ProxyConta) string {
+	prov, id, _ := strings.Cut(conta, "#")
+	var b strings.Builder
+	for i, parte := range strings.FieldsFunc(prov, func(r rune) bool { return r == '-' || r == '_' }) {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		r := []rune(parte)
+		b.WriteString(strings.ToUpper(string(r[0])) + string(r[1:]))
+	}
+	nome := b.String()
+	if nome == "" {
+		nome = conta
+	}
+	mesmos := 0
+	for _, c := range todas {
+		if p, _, _ := strings.Cut(c.Conta, "#"); p == prov {
+			mesmos++
+		}
+	}
+	if mesmos > 1 && id != "" {
+		curto := []rune(id)
+		if len(curto) > 4 {
+			curto = curto[:4]
+		}
+		nome += " ·" + string(curto)
+	}
+	return nome
 }

@@ -168,14 +168,8 @@ func TestPainelVmsQuatroEstados(t *testing.T) {
 			t.Fatalf("faltou %q:\n%s", s, v)
 		}
 	}
-	braille := false
-	for _, r := range v {
-		if r >= 0x2800 && r <= 0x28FF {
-			braille = true
-		}
-	}
-	if !braille {
-		t.Fatalf("faltou sparkline braille:\n%s", v)
+	if !strings.ContainsAny(v, "▂▃▄▅▆▇█") {
+		t.Fatalf("faltou sparkline de blocos:\n%s", v)
 	}
 }
 
@@ -183,7 +177,7 @@ func TestPainelVmsQuatroEstados(t *testing.T) {
 func TestPainelProxyLocalEPlanner(t *testing.T) {
 	m := painelModel(t, 140, 50)
 	v := m.View()
-	for _, s := range []string{"local", "degradado", "req/min", "p95", "erro", "claude#a1b2c3d4e5f67890", "codex#0f9e8d7c6b5a4321",
+	for _, s := range []string{"local", "degradado", "req/min", "p95", "erro", "Claude", "Codex",
 		"cooldown", "✓", "claude-opus-5-5", "tok/s p50", "falhas upstream: 2"} {
 		if !strings.Contains(v, s) {
 			t.Fatalf("faltou %q:\n%s", s, v)

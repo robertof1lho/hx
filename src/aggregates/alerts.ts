@@ -29,7 +29,9 @@ export interface AlertInput {
 }
 
 export const RUN_PARADO_MS = 30 * 60_000;
-export const RUN_FALHOU_JANELA_MS = 24 * 3_600_000;
+// Falha alerta por 6 h; depois é histórico (tela de runs). Com 24 h o selo mostrava tentativas
+// já resolvidas por outros meios (2026-10-05).
+export const RUN_FALHOU_JANELA_MS = 6 * 3_600_000;
 export const RUN_ABANDONADO_MS = 24 * 3_600_000;
 
 function iso(ms: number): string {

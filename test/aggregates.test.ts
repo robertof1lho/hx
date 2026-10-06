@@ -353,6 +353,8 @@ describe("computeAlerts", () => {
     expect(a[1]?.motivo).toContain("halted_budget");
     expect(a[1]?.motivo).toContain("orcamento");
     expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 25 * H })] })).toEqual([]);
+    // janela de 6 h (2026-10-05): falha de 7 h atrás já é histórico, fica na tela de runs
+    expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 7 * H })] })).toEqual([]);
     expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "completed", lastEventAt: T - H })] })).toEqual([]);
   });
 

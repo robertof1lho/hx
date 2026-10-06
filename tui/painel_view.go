@@ -678,7 +678,7 @@ func (m model) proxyLines(cw int) []string {
 				pts = append(pts, float64(s.Success+s.Failed))
 			}
 			spark := Sparkline(pts, 8)
-			name := truncate(ct.Conta, clamp(cw-34, 8, 26))
+			name := truncate(nomeConta(ct.Conta, d.Contas), clamp(cw-34, 8, 26))
 			out = append(out, "  "+colorS(mc, mark)+" "+padRight(name, clamp(cw-34, 8, 26))+" "+
 				padRight(truncate(ct.Status, 10), 10)+fmt.Sprintf(" ✓%-5d ✗%-4d ", ct.Success, ct.Failed)+spark)
 		}
