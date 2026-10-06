@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evalCommand } from "../../src/cli-commands/eval.ts";
 import {
+  hxAgent,
   parseHxSummary,
   reviewVerdictFromEvents,
   toolStatsFromEvents,
@@ -227,6 +228,26 @@ describe("hx eval", () => {
     ) as { falseApproval: boolean; pass: boolean };
     expect(rec).toMatchObject({ pass: false, falseApproval: true });
     expect(out.join("\n")).toContain("⚠ M2");
+  });
+
+  it("Q59/A70: o `hx run` filho herda o HX_RUN_TOKEN que o `hx eval` gravou no process.env (senão a trava o recusa)", async () => {
+    // Fora do `bun test` o Bun.spawn sem `env` não vê mutação do process.env: roda num script à parte.
+    const fake = join(tmp, "fake-cli.ts");
+    writeFileSync(
+      fake,
+      'console.log("log");\nconsole.log(JSON.stringify({ runId: process.env.HX_RUN_TOKEN ?? "sem-token", outcome: "completed" }, null, 2));\n',
+    );
+    const agentTs = join(import.meta.dir, "..", "..", "src", "eval", "agent.ts");
+    const script = join(tmp, "eval-like.ts");
+    writeFileSync(
+      script,
+      `import { hxAgent } from ${JSON.stringify(agentTs)};\nprocess.env.HX_RUN_TOKEN = "token-do-eval";\nconst r = await hxAgent(${JSON.stringify(fake)})("tarefa", ${JSON.stringify(tmp)}, { ui: false });\nconsole.log(r.runId);\n`,
+    );
+    const env: Record<string, string | undefined> = { ...process.env };
+    delete env.HX_RUN_TOKEN;
+    const p = Bun.spawn(["bun", script], { cwd: tmp, env, stdout: "pipe", stderr: "pipe" });
+    const [out] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+    expect(out.trim()).toBe("token-do-eval");
   });
 
   it("E1.5: o resumo impresso traz tokens totais e wall_s por caso", async () => {

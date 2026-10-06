@@ -56,6 +56,8 @@ export interface AgentResult {
    * chegou a revisar. Opcional para os agentes falsos dos testes.
    */
   reviewApproved?: boolean | null;
+  /** Q59: fim do stderr do `hx run` quando ele não devolveu resumo (run que nem começou). */
+  stderrTail?: string;
 }
 
 /** Uma linha do JSONL de resultados. */

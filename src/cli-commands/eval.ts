@@ -180,6 +180,8 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
       log(
         `${a.case} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) USD ${a.usdEquivalent.toFixed(4)} tokens ${a.tokens} ${a.wall_s}s`,
       );
+      if (a.stderrTail)
+        log(`    hx run sem resumo; stderr: ${a.stderrTail.split("\n").slice(-3).join(" | ")}`);
       if (a.falseApproval) log("    ⚠ M2: o revisor aprovou e o oráculo reprovou");
       for (const f of (a.oracleFailures ?? []).slice(0, 6)) log(`    ${f}`);
     },

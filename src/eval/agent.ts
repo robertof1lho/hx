@@ -109,8 +109,15 @@ export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): Agent
     const args = ["bun", hxCli, "run", task, "--root", workdir];
     if (ui) args.push("--ui");
     if (opts.budgetUsd) args.push("--budget-usd", opts.budgetUsd);
-    const proc = Bun.spawn(args, { cwd: workdir, stdout: "pipe", stderr: "pipe" });
-    const [stdout] = await Promise.all([
+    // Q59/A70: `env` explícito. O `hx eval` governado grava HX_RUN_TOKEN no process.env (Q48) e o
+    // Bun.spawn sem `env` não vê essa mutação: o filho tentava a trava da máquina e era recusado.
+    const proc = Bun.spawn(args, {
+      cwd: workdir,
+      env: { ...process.env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr] = await Promise.all([
       new Response(proc.stdout).text(),
       new Response(proc.stderr).text(),
       proc.exited,
@@ -120,6 +127,7 @@ export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): Agent
       summary?.runDir && existsSync(join(summary.runDir, "events.jsonl"))
         ? readFileSync(join(summary.runDir, "events.jsonl"), "utf8")
         : "";
-    return agentResultFrom(summary, events);
+    const r = agentResultFrom(summary, events);
+    return summary ? r : { ...r, stderrTail: stderr.trim().split("\n").slice(-20).join("\n") };
   };
 }

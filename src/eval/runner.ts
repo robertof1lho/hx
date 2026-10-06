@@ -46,6 +46,7 @@ async function archiveAttempt(
   if (runDir && existsSync(runDir)) cpSync(runDir, join(dest, "run"), { recursive: true });
   writeFileSync(join(dest, "diff.patch"), await diffFrom(dir, c.sha), "utf8");
   writeFileSync(join(dest, "oracle.txt"), `${oracleOutput}\n`, "utf8");
+  if (a.stderrTail) writeFileSync(join(dest, "hx-stderr.txt"), `${a.stderrTail}\n`, "utf8");
 }
 
 export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
