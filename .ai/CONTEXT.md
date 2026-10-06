@@ -9,7 +9,8 @@ A `.md` file with frontmatter in `.ai/agents/` that declares an agent role: `mod
 
 ## Runtime
 How a profile is executed: `model` (our `AgentLoop`, paid per token) or
-`claude_agent`/`claude_api` (`claude -p`; Claude Code runs the loop). See ADR-0004.
+`claude_agent`/`claude_api` (`claude -p`; Claude Code runs the loop, `src/kernel/runners.ts`). No
+profile in this repository uses them: every model comes through the CLIProxy (ADR-0010, ADR-0013).
 
 ## Eager vs. lazy skill
 Eager: the skill body is appended to the system prompt when the profile is built (`eager_skills`
@@ -60,6 +61,6 @@ outside `docs/` changed since the start. Other profiles propose; the curator wri
 The human gate is still the PR review.
 
 ## Cota vs. dólar (quota vs. dollars)
-Two budgets of different nature: `max_usd` (LiteLLM path, you pay per token) and
-`max_subscription_calls` (`claude -p` path on a subscription, spending quota shared with
-interactive Claude Code). See ADR-0004.
+Through the CLIProxy the real spend is subscription quota, not dollars: the report's `usd` is an
+estimate from `[prices]` (`usdKnown` says whether every model had a price). Hard caps are
+`max_usd`, `max_tokens` and `max_subscription_calls` per provider in `[budget]` (ADR-0013).

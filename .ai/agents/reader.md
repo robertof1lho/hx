@@ -1,6 +1,6 @@
 ---
 name: reader
-description: Light reader. Reads directories and files and runs simple allowed commands; does not edit. Cheap, fast model.
+description: Cheap, fast read-only helper - lists, locates, reads files and runs one allowed command such as the test suite. Use when the answer needs no synthesis: does X exist, where is Y, run the tests.
 model: gpt-oss-120b-medium
 tools: read_file, list_dir, grep, find_files, run_command
 network: none

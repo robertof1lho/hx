@@ -110,7 +110,7 @@ O SDK `langfuse` é `optional-dependencies`, importado dentro do `__init__` do e
 | `harness/cli.py` | `hx doctor` imprime `base_url`, o mapa de cota resolvido, `observability`, e faz um `GET {base_url}/models` com timeout curto — avisa se o proxy não responde (não falha). | baixo |
 | `config.toml` | Novas seções (ver §5). `[models]` aponta para ids do proxy. | — |
 | `pyproject.toml` | Remove `litellm` de `dependencies`. Adiciona `observability = ["langfuse>=2"]` em `optional-dependencies`. | — |
-| `.ai/AGENTS.md` | "depende apenas da stdlib + litellm" → "depende apenas da stdlib". | — |
+| `AGENTS.md` (até 2026-10-06 em .ai/) | "depende apenas da stdlib + litellm" → "depende apenas da stdlib". | — |
 
 ---
 

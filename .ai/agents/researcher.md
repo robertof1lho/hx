@@ -1,6 +1,6 @@
 ---
 name: researcher
-description: Researches one question in the repository and on the web and returns a dense, cited summary. Read-only.
+description: Researches one question in the repository and on the web and returns a dense, cited summary; read-only. Use when the answer needs synthesis across many files or outside facts (library APIs, standards).
 model: gpt-oss-120b-medium
 tools: read_file, list_dir, grep, find_files, skill_open, web_search, web_fetch
 network: open

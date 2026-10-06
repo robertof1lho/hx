@@ -1,7 +1,7 @@
 # Prompt standard for hx
 
 Every text hx sends to a model follows this standard: agent profiles (`.ai/agents/*.md`), skills
-(`.ai/skills/*/SKILL.md`), project instructions (`.ai/AGENTS.md`, `.ai/CONTEXT.md`) and every
+(`.ai/skills/*/SKILL.md`), project instructions (`AGENTS.md`, `.ai/CONTEXT.md`) and every
 string the code builds into a prompt (phase instructions, tool descriptions, tool results,
 injected blocks, the compaction summary request). Read it before writing or editing any of them.
 

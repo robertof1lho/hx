@@ -700,7 +700,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 | **Q34** Saída estruturada de subagente | H24 | `delegate` devolve texto livre (`subagent.ts`); 0 usos nos runs | Q34.1: perfil com `output_schema` termina com `complete_task` validado; erro de schema → ≤ 1 nudge | `test/tools/subagent.test.ts` "Q34.1" | `src/tools/subagent.ts`, `src/tools/team.ts`, `src/subagents/profiles.ts` | M |
 | **Q35** Compactação que preserva o essencial | H25 | `microcompact` elide qualquer `role:"tool"` do meio, inclusive `skill_open` (`compaction.ts:94-110`); nunca disparou | Q35.1: `skill_open` nunca elidido; Q35.2: resumo traz "Arquivos tocados"; Q35.3: transcript pré-resumo em `history-<n>.jsonl` redigido | `test/kernel/compaction.test.ts` "Q35.1–3" | `src/kernel/compaction.ts` | M |
 | **Q36** Fase PLAN por capacidade (condicionada) | H26 (A11) | `implement.ts:23-119` não tem PLAN | Q36.1: `plan: true` roda PLAN com `writePaths=[.ai/runs/<id>/plan.md]`; escrita fora negada; Q36.2: tier próprio | `test/workflows/runner.test.ts` "Q36.1–2" | `src/workflows/implement.ts`, `src/orchestrator/machine.ts` | M |
-| **Q37** AGENTS.md hierárquico com teto e aviso | H27 | só `.ai/AGENTS.md` (`config.ts:364`, `machine.ts:308-313`) | Q37.1: AGENTS.md da raiz ao cwd concatenados; > 32 KiB emite `instructions_truncated` | `test/orchestrator/project-context.test.ts` "Q37.1" | `src/config.ts`, `src/orchestrator/machine.ts` | P |
+| **Q37** AGENTS.md hierárquico com teto e aviso | H27 | só `AGENTS.md` (até 2026-10-06 em .ai/) (`config.ts:364`, `machine.ts:308-313`) | Q37.1: AGENTS.md da raiz ao cwd concatenados; > 32 KiB emite `instructions_truncated` | `test/orchestrator/project-context.test.ts` "Q37.1" | `src/config.ts`, `src/orchestrator/machine.ts` | P |
 | **Q38** Rede por allowlist de domínio no jail | H28 | `network[]` lança erro (`workers/runner.ts:63-67`) | Q38.1: `network: ["registry.npmjs.org"]` libera só esse host; Q38.2: negação emite `network_denied` | `test/operations/jail.test.ts` "Q38.1–2" (integração) | `src/operations/jail.ts`, `src/workers/runner.ts` | G |
 | **Q39** Keep Rate dos commits | H29 | sem métrica de permanência de código | Q39.1: `hx stats --keep-rate --since 30d` calcula via `git blame` as linhas da tool `commit` ainda no HEAD | `test/cli-commands/stats.test.ts` "Q39.1" | `src/cli-commands/stats.ts` | M |
 
@@ -800,15 +800,15 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q46.1 | `hx wiki ingest <arquivo exportado do ai-memory>` grava a fonte imutável com sha256 | `test/wiki/command.test.ts` "Q46.1" |
 
 #### Q47 · Fronteira entre as camadas de memória (docs)
-- **Origem:** sessão da wiki. **Problema:** nenhum documento dizia onde mora "lembre disto" nem a ordem de confiança entre wiki, ai-memory, auto-memory do Claude Code e scratchpad; `.ai/AGENTS.md` (que entra em toda run) não tinha regra.
-- **Proposta:** ADR-0021 + seção curta em `.ai/AGENTS.md`.
-- **Arquivos:** `docs/adr/ADR-0021-fronteira-entre-as-camadas-de-memoria-do-agente.md`, `.ai/AGENTS.md`.
+- **Origem:** sessão da wiki. **Problema:** nenhum documento dizia onde mora "lembre disto" nem a ordem de confiança entre wiki, ai-memory, auto-memory do Claude Code e scratchpad; `AGENTS.md` (até 2026-10-06 em .ai/) (que entra em toda run) não tinha regra.
+- **Proposta:** ADR-0021 + seção curta em `AGENTS.md` (até 2026-10-06 em .ai/).
+- **Arquivos:** `docs/adr/ADR-0021-fronteira-entre-as-camadas-de-memoria-do-agente.md`, `AGENTS.md` (até 2026-10-06 em .ai/).
 - **Esforço** P · **Risco** nenhum · **P1** · **Implementado**
 
 | # | Critério | Como se verifica |
 |---|---|---|
 | Q47.1 | ADR-0021 criado por `hx wiki new adr` e listado no índice | `bun src/cli.ts wiki lint` sem erro; `docs/index.md` |
-| Q47.2 | `.ai/AGENTS.md` tem a regra de memória e continua < 100 linhas | `wc -l .ai/AGENTS.md` |
+| Q47.2 | `AGENTS.md` (até 2026-10-06 em .ai/) tem a regra de memória e continua < 100 linhas | `wc -l .ai/AGENTS.md` |
 
 ### Onda 7 — governança de recursos da máquina
 
@@ -1165,7 +1165,7 @@ gatilho registrado; nenhum regride a suíte.
 | W6-T1 wiki/git | Q40 (feito) | `src/workflows/wiki.ts`, `src/workflows/spec.ts`; `test/workflows/wiki-git.test.ts` |
 | W6-T2 memória | Q43 (feito, com Q43.5) | `src/memory/exporter.ts`, `src/cli.ts` (só `doctor`), `src/orchestrator/machine.ts` (só a fiação do exportador); `test/memory/exporter.test.ts`, `test/cli.test.ts` |
 | W6-T3 guarda | Q42 (feito) | `test/kernel/compaction-wiki.test.ts` |
-| W6-T4 docs | Q47 (feito) | `docs/adr/ADR-0021-*.md`, `.ai/AGENTS.md` |
+| W6-T4 docs | Q47 (feito) | `docs/adr/ADR-0021-*.md`, `AGENTS.md` (até 2026-10-06 em .ai/) |
 | W6-T5 cache | Q41 (após Q12) | `src/wiki/briefing.ts`, `src/orchestrator/machine.ts` (`contextBlock`) |
 | — | Q44 (feito, após Q31), Q45 (com Q24, W4-T3), Q46 (com dado) | ver cada item |
 

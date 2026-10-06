@@ -11,6 +11,7 @@ import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
 import { PERMISSION_MODES, type PermissionMode } from "./permissions/mode.ts";
 import type { GateSpec } from "./validation/gates.ts";
+import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "./wiki/briefing.ts";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
 const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
@@ -45,7 +46,11 @@ const DEFAULT_MEMORY = {
 
 // Wiki de conhecimento (ADR-0020). Ligada por padrão, mas só atua quando o projeto tem
 // `docs/index.md`: sem wiki, nada muda.
-const DEFAULT_WIKI = { enabled: true, maxPreloadBytes: 24 * 1024, maxCatalog: 60 } as const;
+const DEFAULT_WIKI = {
+  enabled: true,
+  maxPreloadBytes: DEFAULT_MAX_PRELOAD_BYTES,
+  maxCatalog: DEFAULT_MAX_CATALOG,
+} as const;
 
 // SPEC-0013 Q51 (decisão do operador, 2026-10-05): o run para em 3 h de parede e em 1 h sem
 // nenhum evento; trabalhando, segue até as 3 h. Vale para [budget] e [budget_agentic].
@@ -151,7 +156,6 @@ export interface Config {
   agentsDirs: string[];
   skillsDirs: string[];
   runsDir: string;
-  projectInstructions: string;
   /** SPEC-0013 Q37: AGENTS.md em ordem geral → específico: `.ai/AGENTS.md`, depois
    *  o `AGENTS.md` de cada diretório da raiz do projeto até o cwd (inclusive).
    *  Candidatos: a existência é checada na leitura. */
@@ -536,7 +540,6 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     // versionadas que `hx init` baixa em `.hx/lib/skills` são o piso (vanilla).
     skillsDirs: [...floor.skills, globalSkills, join(abs, ".ai/skills")],
     runsDir: join(abs, ".ai/runs"),
-    projectInstructions: join(abs, ".ai/AGENTS.md"),
     instructionFiles: instructionFileCandidates(abs, opts.cwd ?? process.cwd()),
     projectContext: join(abs, ".ai/CONTEXT.md"),
     operations: {

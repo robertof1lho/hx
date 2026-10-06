@@ -78,9 +78,9 @@ VALIDATE (só o que a run piorou), impacto no revisor e log. `hx doctor` mostra 
 ## Estrutura
 
 ```
+AGENTS.md                instruções do projeto para todo agente (o CLAUDE.md importa)
 config.toml              modelos, fallback, orçamento, allowlist, portões, backend
 .ai/
-  AGENTS.md              instruções do projeto (curto de propósito)
   agents/*.md            perfis: main, manager, implementer, reviewer, researcher, reader, curator
   skills/*/SKILL.md      procedimentos carregados sob demanda
   hooks/*.ts             hooks interceptivos
@@ -110,7 +110,7 @@ docs/                    wiki: adr/, spec/, concepts/, research/, evals/
 | Trocar de modelo | `[models]` / `model:` do perfil / `[fallback_models]` | não |
 | Nova ferramenta | código em `src/tools/` + registro em `src/tools/registry.ts` | sim |
 
-Texto que vai para um modelo (perfis, skills, `.ai/AGENTS.md`) é em inglês, no formato de
+Texto que vai para um modelo (perfis, skills, `AGENTS.md`) é em inglês, no formato de
 [`.ai/PROMPTING.md`](.ai/PROMPTING.md).
 
 ## Modelos

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independent reviewer. Runs on a model from a different family than the coder.
+description: Independent reviewer and tester on a different model family - runs the tests and checks every Critério against the diff, first line APPROVED or REJECTED. Use when a change is ready to be judged before delivery.
 model: gpt-5.6-terra
 tools: read_file, grep, find_files, run_command
 network: none

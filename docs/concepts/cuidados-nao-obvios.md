@@ -22,7 +22,7 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   avisa `unsandboxed_run`); testes e projetos que precisam de rede nos portões o declaram,
   como o `config.toml` deste repositório (ADR-0009, Q31).
 - **`ContainerOperations` não é isolamento forte:** kernel compartilhado (ADR-0009).
-- **AGENTS.md hierárquico** (Q37): entram o `.ai/AGENTS.md` e os `AGENTS.md` da raiz até o
+- **AGENTS.md hierárquico** (Q37): entram o .ai/AGENTS.md (legado; neste repo o canônico é o `AGENTS.md` da raiz desde 2026-10-06) e os `AGENTS.md` da raiz até o
   cwd, com teto de 32 KiB (`INSTRUCTIONS_MAX_BYTES` em `src/config.ts`); acima dele perde-se
   o mais **geral**, nunca o mais específico, e um symlink que sai da raiz é ignorado
   (`instructions_skipped`).
@@ -65,8 +65,9 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   loopback (o `curl` passa); rode o eval fora dele. Observado durante a Q59 (2026-10-05) e
   não reproduzido nesta revisão.
 - **Precedência de config** (o último vence): `~/.hx/config.toml` < `.hx/config.toml` <
-  `config.toml` da raiz; skills `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis
-  `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/` (ADR-0018, Fase 8c).
+  `config.toml` da raiz; skills piso embutido < `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis piso
+  embutido < `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/` (ADR-0018,
+  Fase 8c; o piso embutido é da Q63 e garante os perfis e skills padrão em todo projeto).
 - **CLIProxy:** `503 auth_unavailable` pede refazer o login do provedor no proxy; o
   catálogo do proxy pode ficar sem um modelo se o refresh falhar no boot, e o hx então o
   tira da cadeia por 15 min (Q54). Nunca leia nem versione `.env` ou o `config.yaml` do

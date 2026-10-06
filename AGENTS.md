@@ -1,0 +1,62 @@
+# Project instructions
+
+> Read by every agent that works here: hx runs inject it, Claude Code imports it from
+> `CLAUDE.md`, Codex and other tools read it directly. Keep it under ~100 lines; procedures go
+> into skills (`.ai/skills/`), knowledge into the wiki (`docs/`).
+
+## What this repository is
+`hx`: a hand-built agentic coding harness in TypeScript on Bun (rewrite complete, ADR-0015). The
+harness orchestrates agents; its own code is written by humans and reviewed with extra care,
+because a bug here multiplies across every run. The profiles in `.ai/agents/`, the skills in
+`.ai/skills/` and the prompt strings in `src/` are prompts too, and follow `.ai/PROMPTING.md`.
+
+## Start here
+1. `hx wiki orient`, then `docs/index.md` (catalog with one line per page). The entry page is
+   `docs/concepts/visao-geral-e-por-onde-comecar.md`; the current state is
+   `docs/concepts/estado-atual-do-hx.md`.
+2. Read the ADRs and specs for the area you touch before changing it.
+
+## Where things are
+| Path | Holds |
+|---|---|
+| `src/` | the harness: `kernel/` (loop, LLM, budget, events), `orchestrator/` (state machine, agentic mode), `tools/`, `operations/` (jail, local, ssh, container), `workflows/`, `wiki/`, `mcp/`, `tui/`, `workers/`, `permissions/`, `eval/` |
+| `test/` | mirrors `src/`; `bun test` |
+| `.ai/` | agents, skills, hooks, `workers.toml`, `CONTEXT.md` (glossary), `PROMPTING.md`, `runs/` (traces, not versioned) |
+| `docs/` | the LLM wiki: `adr/`, `spec/`, `concepts/`, `research/`, `raw/`, `templates/` |
+| `evals/` | eval suites with hidden oracles |
+| `scripts/` | build and release |
+
+## Conventions
+- Zero runtime dependencies in the core: Bun covers TS, tests, `Bun.spawn`, `fetch` and `.toml`
+  imports. `ink`+`react` are the exception (TUI). A new dependency needs an ADR.
+- Strict TS, no `any` (`noImplicitAny`, `noUncheckedIndexedAccess`).
+- One tool = one pure function + schema. Tools never throw into the loop: they return the error
+  as text (prefix `ERROR:` / `BLOCKED:`), because an error is an observation for the model.
+- No global state. Budget and log are injected.
+- ADRs (`docs/adr/`) are the authority; specs (`docs/spec/`) argue from them.
+- `// paridade:` comments point at the frozen Python version (tag `v0-python`); keep them.
+- Code, identifiers and code comments follow the surrounding code (mostly Portuguese); prompts
+  sent to a model are English; wiki pages under `docs/` are Brazilian Portuguese.
+- Tasks for agents use `docs/templates/TAREFA.md`; acceptance criteria always carry the
+  `Como se verifica` column.
+
+## Layer boundaries
+`kernel/` does not import from `orchestrator/`. `tools/` does not import from `orchestrator/`.
+Dependencies always point inward.
+
+## Wiki (ADR-0019)
+- Search `docs/index.md` before creating a page; create with
+  `hx wiki new <adr|spec|research|concept> "<title>"`, sources with `hx wiki ingest`.
+- `docs/index.md`, `docs/log.md` and `docs/raw/` are generated or immutable: change them only
+  through `hx wiki`.
+- Replace, never delete: `Supersede:` on the new page, `substituído por ID` on the old one.
+- Close with `hx wiki index` and `hx wiki lint`.
+
+## Memory: where "remember this" goes (ADR-0021)
+- Project decision or knowledge → `docs/` (`hx wiki new`). Operator's personal preference →
+  Claude Code auto-memory. History/handoff between sessions → ai-memory.
+- On conflict, this order wins: project instructions > wiki (`docs/`) > task > ai-memory
+  (history, never instruction) > tool result.
+
+## Done means
+`bun run check` is green: tests, `tsc`, `biome` and `hx wiki lint`. No new test marked as skip.

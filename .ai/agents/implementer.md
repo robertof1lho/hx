@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Implements and edits code for one self-contained assignment. Narrow scope - it does not decompose, delegate or commit; it executes the task it received.
+description: Writes code for one self-contained assignment and reports each Critério with evidence; it does not decompose, delegate or commit. Use when a slice of the plan needs code and tests.
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open
 network: none
 eager_skills: tdd

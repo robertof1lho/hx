@@ -3,7 +3,7 @@
 - **Status:** implementada — 6a–6d mergeadas (PRs #3–#9; 6d em `09a277f`); status corrigido em 2026-10-01
 - **Data:** 2026-09-05
 - **Depende de:** SPEC-0005..0009 (reescrita TS completa, `main` `8d6f9b5`), ADR-0006 (modo agêntico), ADR-0008 (hooks), ADR-0009 (operations), ADR-0011 (observabilidade).
-- **Origem:** `docs/superpowers/specs/2026-09-04-orquestracao-claude-code-hx-design.md` (deliberação + benchmarks) e as sessões de 2026-09-04/05.
+- **Origem:** a deliberação de 2026-09-04 sobre orquestração Claude Code + hx (deliberação + benchmarks; removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`) e as sessões de 2026-09-04/05.
 - **Abre:** a fila "Fases 6+" do `docs/spec/ROADMAP-lacunas-conhecidas.md`.
 - **Papel:** esta spec é um **charter de 4 fases** (6a/6b/6c/6d), como a ADR-0015 foi
   para a reescrita. Cada fase vira seu próprio plano de implementação e sua própria
@@ -676,7 +676,7 @@ Fase 6a, e só ela:
 git switch -c ts-fase-6a
 ```
 
-Escrever `docs/superpowers/plans/<data>-fase-6a-workflow-registry.md` a partir das
+Escrever o plano da fase 6a (workflow registry) a partir das
 §4.1/§4.2 e dos critérios F1–F7. A ordem dentro da fase é: **primeiro** provar F1
 (os testes de `e2e-fake-llm.test.ts` continuam passando contra um `implement`
 portado), **depois** generalizar.

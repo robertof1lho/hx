@@ -44,7 +44,7 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 ## Por onde começar (sessão nova)
 
 1. `bun src/cli.ts wiki orient` e `docs/index.md`; abra só as páginas da tarefa.
-2. Leia `.ai/AGENTS.md` (curto de propósito), `CLAUDE.md` (operativo do agente) e
+2. Leia `AGENTS.md` (instruções do projeto, curto de propósito; o `CLAUDE.md` o importa e só acrescenta regras do operador) e
    `docs/spec/ROADMAP-lacunas-conhecidas.md`.
 3. `bun install` e `bun run check` antes de mexer em qualquer coisa.
 4. Suba o CLIProxy (`http://127.0.0.1:8317/v1`, chave em `$HX_PROXY_KEY`) e rode

@@ -52,6 +52,7 @@ const commandArgs =
 const [cmd, ...rest] = commandArgs;
 
 const VALUE_FLAGS = new Set([
+  "--version",
   "--budget-usd",
   "--spec",
   "--workflow",
@@ -152,13 +153,14 @@ function outcomeExit(outcome: string): number {
 }
 
 if (cmd === "init") {
-  // hx init <dir> [--version v1.2.3] [--dry-run] [--force]
+  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force]
   const dir = positional() || ".";
   const versionFlag = flag("--version");
   const opts = {
     version: versionFlag ?? undefined,
     dry: rest.includes("--dry-run"),
     force: rest.includes("--force"),
+    offline: rest.includes("--offline"),
   };
   try {
     await initProject(dir, opts);

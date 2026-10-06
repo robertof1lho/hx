@@ -1,6 +1,6 @@
 ---
 name: main
-description: Main agent. Implements the task end to end.
+description: Implements one task end to end in the implement workflow (IMPLEMENT and CORRECT phases). Use when a single agent should carry a well-specified task from code to green gates.
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open, delegate
 network: none
 eager_skills: tdd
