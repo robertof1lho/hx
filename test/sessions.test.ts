@@ -122,8 +122,8 @@ describe("sessões Claude das fixtures", () => {
     expect(s.titulo).toBe("auto");
     expect(s.inicio).toBe("2026-10-05T20:32:13.082Z");
     expect(s.ultimaAtividade).toBe("2026-10-05T20:44:50.318Z");
-    // (234*15 + 161746*75 + 16410559*1.5 + 427401*18.75) / 1e6, feito à mão
-    expect(s.usdEquivalente).toBeCloseTo(44.76406725, 6);
+    // (234*4 + 161746*20 + 16410559*0.2 + 427401*5) / 1e6, feito à mão (preços do Opus 5.5 no hx)
+    expect(s.usdEquivalente).toBeCloseTo(8.6549728, 6);
   });
 
   test("llm19: 108 respostas somadas", async () => {
@@ -218,9 +218,9 @@ describe("sessões Claude das fixtures", () => {
     if (s === undefined || s.tipo !== "claude") throw new Error("esperava sessão claude");
     expect(s.modelos).toEqual(["<synthetic>", "claude-opus-5-5", "modelo-x"]);
     expect(s.usdEquivalente).toBeGreaterThan(0);
-    expect(s.usdEquivalente).toBeCloseTo(44.76406725, 6);
+    expect(s.usdEquivalente).toBeCloseTo(8.6549728, 6);
     expect(s.modelosSemPreco).toEqual(["modelo-x"]);
-    expect(res.total.usd).toBeCloseTo(44.76406725, 6);
+    expect(res.total.usd).toBeCloseTo(8.6549728, 6);
   });
 
   test("só <synthetic> => usdEquivalente null e modelosSemPreco vazio", async () => {
@@ -592,8 +592,8 @@ describe("totais", () => {
     expect(res.total.tokens.cacheLeitura).toBe(200);
     expect(res.total.tokens.cacheCriacao).toBe(100);
     expect(res.total.tokensPorMin).toBeCloseTo(sum((s) => s.tokensPorMin), 9);
-    // US$: 0.75 (hx) + (1000*3 + 10*15 + 100*0.3 + 50*3.75)/1e6 + (2000*3 + ...)/1e6
-    const claudeUsd = (3000 + 150 + 30 + 187.5) / 1e6 + (6000 + 150 + 30 + 187.5) / 1e6;
+    // US$: 0.75 (hx) + (1000*2 + 10*10 + 100*0.2 + 50*2.5)/1e6 + (2000*2 + ...)/1e6 — Sonnet 5 no hx
+    const claudeUsd = (2000 + 100 + 20 + 125) / 1e6 + (4000 + 100 + 20 + 125) / 1e6;
     expect(res.total.usd).toBeCloseTo(0.75 + claudeUsd, 9);
     expect(res.total.usd).toBeCloseTo(
       sum((s) => (s.tipo === "hx" ? s.usd : (s.usdEquivalente ?? 0))),

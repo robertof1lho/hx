@@ -4,7 +4,7 @@
       "t": 1791233122089,
       "ativas": 3,
       "tokensPorMin": 1438377.8,
-      "usdPorMin": 3.0897613000000006,
+      "usdPorMin": 0.61396884,
       "cpuPct": null,
       "memMb": 411.30078125,
       "porSessao": {
@@ -29,7 +29,7 @@
       "t": 1791233132089,
       "ativas": 3,
       "tokensPorMin": 1415794.6,
-      "usdPorMin": 3.040188100000001,
+      "usdPorMin": 0.60518228,
       "cpuPct": 120.99999999999999,
       "memMb": 412.08203125,
       "porSessao": {
@@ -54,7 +54,7 @@
       "t": 1791233142089,
       "ativas": 3,
       "tokensPorMin": 1229591.4,
-      "usdPorMin": 2.6592769000000005,
+      "usdPorMin": 0.5402945199999999,
       "cpuPct": 120.99999999999999,
       "memMb": 412.86328125,
       "porSessao": {
@@ -79,7 +79,7 @@
       "t": 1791233152089,
       "ativas": 3,
       "tokensPorMin": 1087748.2,
-      "usdPorMin": 2.3942973999999997,
+      "usdPorMin": 0.4976709199999999,
       "cpuPct": 120.99999999999999,
       "memMb": 413.64453125,
       "porSessao": {
@@ -104,7 +104,7 @@
       "t": 1791233162089,
       "ativas": 3,
       "tokensPorMin": 884603.2000000001,
-      "usdPorMin": 2.0091894999999993,
+      "usdPorMin": 0.4352885999999999,
       "cpuPct": 120.99999999999999,
       "memMb": 414.42578125,
       "porSessao": {
@@ -129,7 +129,7 @@
       "t": 1791233172089,
       "ativas": 3,
       "tokensPorMin": 752367.8,
-      "usdPorMin": 1.7440838499999998,
+      "usdPorMin": 0.3907316799999999,
       "cpuPct": 120.99999999999999,
       "memMb": 415.20703125,
       "porSessao": {
@@ -154,7 +154,7 @@
       "t": 1791233182089,
       "ativas": 3,
       "tokensPorMin": 715666.4,
-      "usdPorMin": 1.65361465,
+      "usdPorMin": 0.37380331999999994,
       "cpuPct": 120.99999999999999,
       "memMb": 415.98828125,
       "porSessao": {
@@ -179,7 +179,7 @@
       "t": 1791233192089,
       "ativas": 3,
       "tokensPorMin": 715666.4,
-      "usdPorMin": 1.65361465,
+      "usdPorMin": 0.37380331999999994,
       "cpuPct": 120.99999999999999,
       "memMb": 416.76953125,
       "porSessao": {
@@ -204,7 +204,7 @@
       "t": 1791233202089,
       "ativas": 3,
       "tokensPorMin": 604564.6,
-      "usdPorMin": 1.41795175,
+      "usdPorMin": 0.3328182,
       "cpuPct": 120.99999999999999,
       "memMb": 417.55078125,
       "porSessao": {
@@ -229,7 +229,7 @@
       "t": 1791233212089,
       "ativas": 3,
       "tokensPorMin": 604564.6,
-      "usdPorMin": 1.41795175,
+      "usdPorMin": 0.3328182,
       "cpuPct": 120.99999999999999,
       "memMb": 418.33203125,
       "porSessao": {
@@ -254,7 +254,7 @@
       "t": 1791233222089,
       "ativas": 3,
       "tokensPorMin": 529437.8,
-      "usdPorMin": 1.2137033500000003,
+      "usdPorMin": 0.29303548,
       "cpuPct": 120.99999999999999,
       "memMb": 419.11328125,
       "porSessao": {
@@ -279,7 +279,7 @@
       "t": 1791233232089,
       "ativas": 3,
       "tokensPorMin": 415272.2,
-      "usdPorMin": 0.9479435500000001,
+      "usdPorMin": 0.24449044,
       "cpuPct": 120.99999999999999,
       "memMb": 419.89453125,
       "porSessao": {
