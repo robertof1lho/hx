@@ -125,7 +125,7 @@ keep_last_turns      = 6
 # Após nudge_after o loop injeta UM aviso; após stop_after encerra o agente com
 # reason "exploration_limit". note_append é neutro. Agente sem ferramenta de
 # escrita (reviewer/researcher) não é afetado. 0 desliga cada limite.
-# exploration_nudge_after = 12
+# exploration_nudge_after = 8   # Q57.4: era 12
 # exploration_stop_after  = 20
 
 # Hooks interceptivos (ADR-0008). Módulos .ts em .ai/hooks/*.ts. Executam com

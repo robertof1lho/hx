@@ -94,7 +94,7 @@ antes que dependam de sobreviver a uma compactação.
 > escritas, apesar de tarefa com arquivo:linha e perfil mandando parar. Instrução
 > em texto não bastou; o `AgentLoop` passa a impor em código: leitura = ferramenta
 > executada sem `mutates`; escrita = `mutates` (zera a sequência e rearma o aviso);
-> `note_append` é neutro. Após `[context] exploration_nudge_after` (12) leituras
+> `note_append` é neutro. Após `[context] exploration_nudge_after` (12; 8 desde SPEC-0013 Q57.4) leituras
 > seguidas, injeta UMA mensagem `[exploração] …` e emite `exploration_nudge`; após
 > `exploration_stop_after` (20), encerra com `reason: "exploration_limit"`
 > (ok=false, sem lançar) e emite `exploration_limit`. 0 desliga cada um; registry

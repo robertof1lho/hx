@@ -74,6 +74,18 @@ export async function repoDiff(sh: Shell): Promise<RepoDiff> {
   return { stat: stat.out, diff: diff.out };
 }
 
+/**
+ * SPEC-0013 Q57.3: arquivos não rastreados e não ignorados (os novos da mudança), relativos
+ * à raiz do repo, sem o estado do hx. `null` quando o git falha.
+ */
+export async function untrackedFiles(sh: Shell): Promise<string[] | null> {
+  const r = await gitOut(
+    sh,
+    `cd "$(git rev-parse --show-toplevel)" && git -c core.quotePath=false ls-files --others --exclude-standard -- . ${RUNS_EXCLUDE}`,
+  );
+  return "error" in r ? null : r.out.split("\n").filter(Boolean);
+}
+
 /** Bloco markdown de um `RepoDiff`: vazio só quando o repo está limpo; falha vira aviso explícito. */
 export function formatDiff(d: RepoDiff, maxChars = DIFF_MAX_CHARS): string {
   if (d.error) {

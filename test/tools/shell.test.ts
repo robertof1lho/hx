@@ -101,6 +101,42 @@ test("Q04.4: cd dentro do root é neutro; cd para fora bloqueia", async () => {
   expect(await run!.fn({ command: "cd ../.. && bun test" })).toMatch(/^BLOCKED:/);
 });
 
+test("Q57.2: FORCE_COLOR/NO_COLOR/CI/TERM com valor simples podem prefixar comando liberado", async () => {
+  const calls: string[] = [];
+  const [run] = shellTools(new Sandbox(fakeOps("/proj", calls)), ["bun test", "git diff"]);
+  for (const c of [
+    "FORCE_COLOR=0 bun test",
+    "NO_COLOR=1 CI=true bun test test/a.test.ts 2>&1 | tail -n 40",
+    "TERM=dumb git diff",
+    "CI= bun test",
+    'FORCE_COLOR="0" bun test',
+    "cd sub && CI=1 bun test",
+  ]) {
+    expect([c, await run!.fn({ command: c })]).toEqual([c, expect.stringMatching(/^exit=0/)]);
+  }
+});
+
+test("Q57.2: outras atribuições, valores complexos ou atribuição sozinha seguem bloqueados", async () => {
+  const calls: string[] = [];
+  const [run] = shellTools(new Sandbox(fakeOps("/proj", calls)), ["bun test"]);
+  for (const c of [
+    "PATH=/tmp bun test",
+    "LD_PRELOAD=/tmp/x.so bun test",
+    "FORCE_COLOR=$(id) bun test",
+    "FORCE_COLOR=`id` bun test",
+    "FORCE_COLOR=a/b bun test",
+    "FORCE_COLOR=a:b bun test",
+    `FORCE_COLOR=${"x".repeat(33)} bun test`,
+    "FORCE_COLOR=0",
+    "FORCE_COLOR=0 rm -rf x",
+    "force_color=0 bun test",
+    "bun test FORCE_COLOR=0 && FORCE_COLOR=0 curl x",
+  ]) {
+    expect([c, await run!.fn({ command: c })]).toEqual([c, expect.stringMatching(/^BLOCKED:/)]);
+  }
+  expect(calls).toEqual([]);
+});
+
 // --- SPEC-0013 Q03.3: efeito do run_command pelo que ele mudou de fato ---
 test("Q03.3: run_command que altera arquivo é write; leitura é read (repo git)", async () => {
   const { LocalOperations } = await import("../../src/operations/local.ts");

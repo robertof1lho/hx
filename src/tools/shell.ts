@@ -184,6 +184,19 @@ export function parsePrefixes(allowPrefixes: readonly string[]): string[][] {
 }
 
 /**
+ * SPEC-0013 Q57.2 (A62): atribuições de ambiente que podem preceder um comando liberado no
+ * modo strict — lista fechada de variáveis de saída/terminal, valor simples. `PATH=`,
+ * `LD_PRELOAD=` e qualquer outra seguem fora: o prefixo da allowlist casa depois delas.
+ */
+const ENV_PREFIX = /^(FORCE_COLOR|NO_COLOR|CI|TERM)=[A-Za-z0-9_.-]{0,32}$/;
+
+function withoutEnvPrefix(tokens: string[]): string[] {
+  let k = 0;
+  while (k < tokens.length && ENV_PREFIX.test(tokens[k] ?? "")) k++;
+  return tokens.slice(k);
+}
+
+/**
  * Q04: motivo do bloqueio pela allowlist (com a parte culpada), ou `null` se toda parte
  * casa um prefixo. `cd` só para dentro de `rootNorm`; após `|`, os filtros de pipe.
  */
@@ -195,7 +208,7 @@ export function allowlistReason(
   const parsed = parseCommand(cmd);
   if ("error" in parsed) return parsed.error;
   for (const { tokens: raw, afterPipe } of parsed.parts) {
-    const tokens = raw.filter((t) => t !== "2>&1");
+    const tokens = withoutEnvPrefix(raw.filter((t) => t !== "2>&1"));
     const part = raw.join(" ");
     if (tokens.length === 0) return `empty part in '${cmd}'`;
     if (tokens[0] === "cd") {
@@ -294,7 +307,8 @@ export function shellTools(
         "Run a shell command in the project directory; returns `exit=<code>` then stdout " +
         "(stderr after `[stderr]`), capped at 8000 chars, plus the files the command changed. " +
         "Runs only when every part's leading tokens match an allowed prefix; parts may be " +
-        "joined with `&&`, `||`, `;` and piped only into head, tail, grep or wc. Redirection " +
+        "joined with `&&`, `||`, `;` and piped only into head, tail, grep or wc. A part may " +
+        "start with FORCE_COLOR, NO_COLOR, CI or TERM assignments (simple values). Redirection " +
         "(`>`, `<`, except `2>&1`), `$(`, backticks, newlines and background `&` are blocked. " +
         "The command is killed at its timeout or at the end of the run's time budget. To read " +
         "or search files, prefer read_file and grep.",

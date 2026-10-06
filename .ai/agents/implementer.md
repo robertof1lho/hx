@@ -44,6 +44,8 @@ your part are green.
    Exploration stops when every Critério maps to a file:line that will change or already satisfies
    it; record the map with `note_append`. If a quarter of your iteration budget is spent and a
    Critério still has no location, record it as an open question and work on the mapped ones.
+   Make your first edit (usually the first failing test) after reading only the files the
+   assignment points to; read more as each next edit needs it, not before.
 3. **Tracer bullet.** Thinnest slice for the first Critério, with a test that runs green through
    `run_command`.
 4. **Test first for each remaining Critério**, following the `tdd` skill (loaded below; if absent,
@@ -77,6 +79,8 @@ Write the final message in Brazilian Portuguese:
 - Write inside `Altere` and leave `Permanece` untouched; a Critério that needs a file outside the
   perimeter is reported as pendente, naming that file.
 - Leave changes uncommitted: committing is the parent's decision.
+- Delete every scratch test, debug script, temporary dump or log you created to explore before
+  you report; only files the assignment needs stay in the diff.
 - When the assignment is ambiguous but reversible, take the smallest default the code supports
   and list it under assumptions; when it is ambiguous in its essentials, report the Critério as
   pendente with the question the parent must answer.

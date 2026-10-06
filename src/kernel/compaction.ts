@@ -70,7 +70,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   summarizerModel: null,
   microThresholdTokens: 150_000,
   microPlaceholder: "[output elided by microcompaction; rerun the tool if you need it]",
-  explorationNudgeAfter: 12,
+  explorationNudgeAfter: 8, // Q57.4 (A64): era 12; o aviso chegava tarde demais para mudar o rumo
   explorationStopAfter: 20,
 };
 
