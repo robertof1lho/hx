@@ -76,6 +76,8 @@ export interface RunStat {
   outcome: string | null;
   failureClass: string | null;
   usd: number;
+  /** Título da tarefa ("" quando o run não gravou run_start). */
+  tarefa: string;
 }
 
 function dayStart(ms: number): number {
@@ -112,6 +114,7 @@ export function listRunStats(projects: Project[], opts: Omit<AggregatesOpts, "di
     outcome: r.outcome,
     failureClass: r.failureClass,
     usd: r.state.calls.reduce((s, c) => s + c.usd, 0),
+    tarefa: r.state.tarefa ?? "",
   }));
 }
 

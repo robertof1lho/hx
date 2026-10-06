@@ -30,6 +30,7 @@ export interface AlertInput {
 
 export const RUN_PARADO_MS = 30 * 60_000;
 export const RUN_FALHOU_JANELA_MS = 24 * 3_600_000;
+export const RUN_ABANDONADO_MS = 24 * 3_600_000;
 
 function iso(ms: number): string {
   return new Date(ms).toISOString();
@@ -39,11 +40,31 @@ export function computeAlerts(input: AlertInput): Alerta[] {
   const { now } = input;
   const out: Alerta[] = [];
 
+  // Falha "refeita": um run posterior da mesma tarefa, no mesmo projeto, terminou `completed`.
+  const refeitaDepois = (r: RunStat): boolean =>
+    r.tarefa !== "" &&
+    input.runs.some(
+      (o) =>
+        o.projeto === r.projeto &&
+        o.tarefa === r.tarefa &&
+        o.outcome === "completed" &&
+        (o.startedAt ?? 0) > (r.startedAt ?? 0),
+    );
+
   for (const r of input.runs) {
     const last = r.lastEventAt;
     if (last === null) continue;
     const alvo = `${r.projeto}/${r.runId}`;
-    if (!r.ended && now - last > RUN_PARADO_MS) {
+    if (!r.ended && now - last > RUN_ABANDONADO_MS) {
+      // Mudo há mais de um dia sem run_end: o processo morreu. Um aviso só, não "parado" para sempre.
+      out.push({
+        nivel: "atencao",
+        tipo: "run_abandonado",
+        alvo,
+        motivo: `sem run_end e sem eventos há ${Math.floor((now - last) / 3_600_000)} h (processo morto?)`,
+        desde: iso(last),
+      });
+    } else if (!r.ended && now - last > RUN_PARADO_MS) {
       out.push({
         nivel: "atencao",
         tipo: "run_parado",
@@ -52,7 +73,13 @@ export function computeAlerts(input: AlertInput): Alerta[] {
         desde: iso(last),
       });
     }
-    if (r.outcome !== null && (r.outcome.startsWith("halted_") || r.outcome.startsWith("failed_")) && now - last <= RUN_FALHOU_JANELA_MS) {
+    if (
+      r.outcome !== null &&
+      (r.outcome.startsWith("halted_") || r.outcome.startsWith("failed_")) &&
+      r.outcome !== "halted_user" && // parada pedida pelo operador, não falha
+      now - last <= RUN_FALHOU_JANELA_MS &&
+      !refeitaDepois(r)
+    ) {
       out.push({
         nivel: "critico",
         tipo: "run_falhou",
@@ -64,17 +91,23 @@ export function computeAlerts(input: AlertInput): Alerta[] {
   }
 
   for (const p of input.proxies) {
+    const semCota = (p.contas ?? []).filter(
+      (c) => c.status.includes("usage_limit_reached") || c.mensagem.includes("usage_limit_reached"),
+    );
     if (p.estado === "fora" || p.estado === "chave recusada" || p.estado === "degradado") {
+      // A conta sem cota costuma ser o próprio motivo do "degradado": um alerta só, com o motivo junto.
+      const cota = semCota.length > 0 ? ` — usage_limit_reached: ${semCota.map((c) => c.conta).join(", ")}` : "";
       out.push({
         nivel: p.estado === "degradado" ? "atencao" : "critico",
         tipo: "proxy",
         alvo: p.name,
-        motivo: p.motivo !== "" ? `${p.estado}: ${p.motivo}` : p.estado,
+        motivo: `${p.motivo !== "" ? `${p.estado}: ${p.motivo}` : p.estado}${cota}`,
         desde: iso(now),
       });
+      continue;
     }
-    for (const c of p.contas ?? []) {
-      if (c.status.includes("usage_limit_reached") || c.mensagem.includes("usage_limit_reached")) {
+    for (const c of semCota) {
+      {
         out.push({
           nivel: "atencao",
           tipo: "proxy_conta",

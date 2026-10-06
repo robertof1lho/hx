@@ -294,7 +294,38 @@ describe("computeAlerts", () => {
     outcome: null,
     failureClass: null,
     usd: 0,
+    tarefa: "Tarefa F3d-1: TUI em Go",
     ...o,
+  });
+
+  // Ruído visto pelo operador em 2026-10-05: ⚠ 11 com 1–2 alertas de verdade.
+  test("halted_user é parada do operador, não falha", () => {
+    const r = run({ ended: true, outcome: "halted_user", failureClass: "user" });
+    expect(computeAlerts({ ...base, runs: [r] })).toEqual([]);
+  });
+
+  test("falha refeita depois e concluída (mesma tarefa) não alerta; refeita ainda falhando, alerta", () => {
+    const falhou = run({ runId: "r1", ended: true, outcome: "halted_no_progress", failureClass: "agent", startedAt: T - 3 * H, lastEventAt: T - 2 * H });
+    const refeita = run({ runId: "r2", ended: true, outcome: "completed", startedAt: T - H, lastEventAt: T - 30 * MIN });
+    expect(computeAlerts({ ...base, runs: [falhou, refeita] })).toEqual([]);
+    const outraTarefa = { ...refeita, tarefa: "Tarefa F4: evals" };
+    expect(computeAlerts({ ...base, runs: [falhou, outraTarefa] }).map((a) => a.tipo)).toEqual(["run_falhou"]);
+    const refeitaFalhou = { ...refeita, outcome: "halted_llm_error" };
+    expect(computeAlerts({ ...base, runs: [falhou, refeitaFalhou] }).map((a) => a.alvo)).toEqual(["p/r1", "p/r2"]);
+  });
+
+  test("run sem fim e mudo há mais de 24 h vira abandonado (atenção), não parado para sempre", () => {
+    const a = computeAlerts({ ...base, runs: [run({ lastEventAt: T - 25 * H })] });
+    expect(a).toEqual([
+      { nivel: "atencao", tipo: "run_abandonado", alvo: "p/r1", motivo: "sem run_end e sem eventos há 25 h (processo morto?)", desde: new Date(T - 25 * H).toISOString() },
+    ]);
+  });
+
+  test("proxy degradado pela conta sem cota vira UM alerta, não dois", () => {
+    const proxies = [{ name: "local", estado: "degradado", motivo: "conta(s) indisponível(is): codex#1 (error)", contas: [{ conta: "codex#1", status: "error", mensagem: '{"type":"usage_limit_reached"}', indisponivel: true }] }];
+    const a = computeAlerts({ ...base, proxies });
+    expect(a.map((x) => x.tipo)).toEqual(["proxy"]);
+    expect(a[0]?.motivo).toContain("usage_limit_reached");
   });
 
   test("tudo normal: nenhum alerta", () => {
@@ -446,9 +477,12 @@ describe("rotas /api/aggregates e /api/alerts", () => {
         new Response(u.includes("/auth-files") ? auth : "{}", { status: 200, headers: { "content-type": "application/json" } }),
     });
     const alerts = (await get(h, "/api/alerts")) as Alerta[];
-    const conta = alerts.filter((a) => a.tipo === "proxy_conta");
-    expect(conta).toHaveLength(1);
-    expect(conta[0]).toMatchObject({ nivel: "atencao", alvo: "px/codex#a1" });
+    // A conta sem cota é o motivo do "degradado": um alerta só, que nomeia a conta (2026-10-05).
+    expect(alerts.filter((a) => a.tipo === "proxy_conta")).toHaveLength(0);
+    const proxy = alerts.filter((a) => a.tipo === "proxy");
+    expect(proxy).toHaveLength(1);
+    expect(proxy[0]).toMatchObject({ nivel: "atencao", alvo: "px" });
+    expect(proxy[0]?.motivo).toContain("usage_limit_reached: codex#a1");
   });
 
   test("/api/alerts: VM inacessível e limite de gasto baixo geram alertas", async () => {

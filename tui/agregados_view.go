@@ -214,15 +214,26 @@ func (m model) renderAlertas() string {
 	case len(alerts) == 0:
 		body = []string{dimS("nenhum alerta")}
 	default:
-		fixed := []int{9, 14, 20, 11}
+		// O alvo de run é "projeto/<runId>" (~35 colunas): com 20 fixas saía "observatorio/202610…"
+		// e o run não dava para identificar (visto em 2026-10-05). Agora cresce com a tela até caber.
+		aw := 20
+		for _, a := range alerts {
+			if w := len([]rune(a.Alvo)); w > aw {
+				aw = w
+			}
+		}
+		if max := cw / 3; aw > max {
+			aw = max
+		}
+		fixed := []int{9, 15, aw, 11}
 		fw := flexWidth(cw, fixed)
 		// colunas: nível, tipo, alvo, motivo (flexível), desde
 		for _, a := range alerts {
 			label, col := nivelLabel(a.Nivel)
 			iso := a.Desde
 			desde := formatLocal(&iso)
-			body = append(body, colorS(col, cell(label, 9, false))+"  "+cell(a.Tipo, 14, false)+"  "+
-				cell(a.Alvo, 20, false)+"  "+cell(a.Motivo, fw, false)+"  "+cell(desde, 11, false))
+			body = append(body, colorS(col, cell(label, 9, false))+"  "+cell(a.Tipo, 15, false)+"  "+
+				cell(a.Alvo, aw, false)+"  "+cell(a.Motivo, fw, false)+"  "+cell(desde, 11, false))
 		}
 	}
 	right := ""

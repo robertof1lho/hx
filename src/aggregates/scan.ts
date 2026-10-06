@@ -40,6 +40,8 @@ export interface FileState {
   ended: boolean;
   outcome: string | null;
   failureClass: string | null;
+  /** Título da tarefa (1ª linha do `task` do run_start), para saber se uma falha foi refeita. */
+  tarefa: string | null;
   calls: CallRec[];
   errors: ErrRec[];
   fallbacks: FallbackRec[];
@@ -71,6 +73,7 @@ function freshState(): FileState {
     ended: false,
     outcome: null,
     failureClass: null,
+    tarefa: null,
     calls: [],
     errors: [],
     fallbacks: [],
@@ -119,6 +122,13 @@ function applyLine(st: FileState, line: string): boolean {
     if (st.lastTs === null || ts > st.lastTs) st.lastTs = ts;
   }
   switch (kind) {
+    case "run_start":
+    case "agentic_run_start": {
+      const task = typeof o.task === "string" ? o.task : "";
+      const head = task.split("\n").find((l) => l.trim() !== "") ?? "";
+      st.tarefa = short(head.replace(/^#+\s*/, "").trim()) || null;
+      break;
+    }
     case "llm_call":
       st.calls.push({
         ts,
