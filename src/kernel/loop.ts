@@ -54,6 +54,10 @@ const COMPLETE_TASK_SCHEMA = {
 const COMPLETION_NUDGE =
   "[completion] A reply without tool calls does not end your run; only complete_task{summary} does. If the work is done, call complete_task now with the summary; otherwise continue with the next tool call.";
 
+/** Q61: último turno do revisor no limite de iterações (sem ferramentas). */
+const FINAL_VERDICT_PROMPT =
+  "[final verdict] You have used all your iterations; tools are no longer available. Give your verdict now from what you have already read: the first line is exactly APPROVED or REJECTED, then the reasons in Brazilian Portuguese. If you could not verify something, say which criterion and reject only when what you saw contradicts it.";
+
 /** Desfecho de um turno de tools que encerra o agente (Q16/Q17/Q20). */
 interface TurnStop {
   reason: string;
@@ -554,11 +558,53 @@ export class AgentLoop {
       }
     }
     this.log.emit("agent_max_iterations", { agent: profile.name });
+    if (profile.finalVerdict && !this.cancel?.aborted && !this.signal?.aborted) {
+      return this.finalVerdictTurn(profile, messages, profile.maxIterations);
+    }
     const res: AgentResult = {
       ok: false,
       output: "iteration limit reached",
       iterations: profile.maxIterations,
       reason: "max_iterations",
+    };
+    this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+    return res;
+  }
+
+  /**
+   * Q61: no limite de iterações, um perfil com `final_verdict: true` (o revisor) recebe um último
+   * turno SEM ferramentas pedindo o veredito do que já leu. Antes, o revisor que gastava as
+   * iterações lendo saía sem veredito e o run virava `completed_unreviewed` (caso 03 da suíte
+   * observatorio). Uma chamada a mais; o veredito ainda passa pelo `parseVerdict` de quem chamou.
+   */
+  private async finalVerdictTurn(
+    profile: AgentProfile,
+    messages: Message[],
+    iterations: number,
+  ): Promise<AgentResult> {
+    messages.push({ role: "user", content: FINAL_VERDICT_PROMPT });
+    const rep = await this.llm.complete(
+      messages,
+      null,
+      profile.model || null,
+      this.onChunk,
+      {
+        runId: this.log.runId,
+        ...(this.sessionId ? { sessionId: this.sessionId } : {}),
+        agent: profile.name,
+        iteration: iterations + 1,
+      },
+      this.signal,
+    );
+    this.spend.addLlm(rep.usage);
+    if (rep.provider) this.spend.bumpSubscription(rep.provider);
+    messages.push({ role: "assistant", content: rep.content ?? "" });
+    this.log.emit("agent_final_verdict", { agent: profile.name });
+    const res: AgentResult = {
+      ok: true,
+      output: rep.content ?? "",
+      iterations: iterations + 1,
+      reason: "final_verdict",
     };
     this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
     return res;

@@ -13,3 +13,10 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-05] edit | criada docs/adr/ADR-0023-suporte-so-a-ubuntu.md
 ## [2026-10-05] edit | criada docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md
 ## [2026-10-05] edit | criada docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md
+## [2026-10-06] edit | criada docs/concepts/visao-geral-e-por-onde-comecar.md
+## [2026-10-06] edit | criada docs/concepts/historia-do-hx.md
+## [2026-10-06] edit | criada docs/concepts/estado-atual-do-hx.md
+## [2026-10-06] edit | criada docs/concepts/limitacoes-conhecidas.md
+## [2026-10-06] edit | criada docs/concepts/fila-de-trabalho.md
+## [2026-10-06] edit | criada docs/concepts/cuidados-nao-obvios.md
+## [2026-10-06] edit | HANDOFF.md substituído pelas páginas de conceito visao-geral-e-por-onde-comecar, historia-do-hx, estado-atual-do-hx, limitacoes-conhecidas, fila-de-trabalho e cuidados-nao-obvios; referências vivas atualizadas

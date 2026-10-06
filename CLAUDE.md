@@ -1,7 +1,8 @@
 # hx — instruções para o agente
 
-Contexto completo do projeto: **`HANDOFF.md`** (leia primeiro numa sessão nova) e
-`docs/adr/`. Este arquivo é só o operativo — o que fazer e o que não fazer.
+Numa sessão nova, comece por **`hx wiki orient`** e **`docs/index.md`** (a wiki em `docs/`,
+ADR-0019; a porta de entrada é `docs/concepts/visao-geral-e-por-onde-comecar.md`).
+Este arquivo é só o operativo — o que fazer e o que não fazer.
 
 ## Worktree dedicado por padrão (ADR-0014)
 

@@ -1,0 +1,56 @@
+---
+title: Fila de trabalho
+type: concept
+status: vigente
+updated: 2026-10-06
+confidence: medium
+summary: O que falta fazer no hx, por ordem de prontidão — próximos passos, itens só com gatilho e o que está fora de escopo —, apontando para a spec ou o item que decide cada um.
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/spec/ROADMAP-lacunas-conhecidas.md, docs/debts/technical/2026-09-04-control-center-e-observabilidade.md, docs/spec/SPEC-0012-contrato-de-design-web.md, docs/concepts/publicar-uma-release-estavel.md
+---
+
+# Fila de trabalho
+
+A fila do antigo `HANDOFF.md`, revista contra a SPEC-0013 até a Q62 (2026-10-06). A
+fonte de verdade de cada linha é a spec citada; esta página só ordena. Princípio do
+projeto: item "só com gatilho" não se constrói antes do gatilho disparar
+([Visão geral](visao-geral-e-por-onde-comecar.md)).
+
+## Próximos passos
+
+| Item | Estado | Onde se decide |
+|---|---|---|
+| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente: 7 de 18 tentativas feitas (7 PASS); espera o `claude-sonnet-5-5` voltar ao CLIProxy | SPEC-0013 Q61, §8.2 |
+| Workflow `spec` real num worktree mantendo `escopo-docs` verde (Q44.2, M3) | não exercitado | SPEC-0013 §8.1 (M3 parcial) |
+| Release estável `v0.1.0`: o rc exercitou tudo menos o NPM | exige o secret `NPM_TOKEN` | [Publicar uma release estável](publicar-uma-release-estavel.md) |
+| Linha `Status:` da SPEC-0013: ainda diz "na branch" para Q48–Q51, Q56 e Q57, já mesclados no `main` | corrigir | SPEC-0013 |
+| SPEC-0012 8a.4 | pendente | SPEC-0012 |
+
+## Só com gatilho (Q62 mediu; nenhum disparou)
+
+| Item | Gatilho | Medição mais recente (Q62, A80) |
+|---|---|---|
+| Q36 (PLAN) | G1: ≥ 2 de 5 tarefas falhando por plano errado | 0 de 2 |
+| Q41 | G3: `cacheHitRate` de ≥ 3 runs reais com wiki ativa | 0 runs com wiki ativa |
+| Q35 (compactação) | L14: `compaction` em ≥ 1 run | máx. 112k tokens por chamada |
+| Q46 | G5: ≥ 5 casos de informação só no ai-memory | 0 em 28 runs; fechado até o primeiro caso |
+| MCP cliente / LSP | G2: tarefa real que exija ferramenta de terceiro ou erro de navegação que `grep`+`tsc` não resolvam | — |
+| Replay; isolamento acima de container | `ROADMAP-lacunas-conhecidas.md` | — |
+
+## Fechados com dado (não reabrir sem dado novo)
+
+- **Q26 cascata** (edição tolerante): ERRO de `edit_file` 1,47% contra o limiar de 5%.
+- **Q29** (spill de saída grande): o excesso arrastado no histórico é ~3,1%.
+- **Q33** (leituras paralelas): economizaria 0,67% do `wall_s`.
+- **BLOQUEADO do `run_command`:** 5,5% nos runs reais; os 24,3% eram da suíte smoke
+  `df34c2d`, não do uso real (SPEC-0013 §11, L8).
+- **Exploração sem fim** (L13): o corte do `AgentLoop` disparou 3× em runs reais e o aviso
+  41×; o limite em código já existe.
+- **Caso 08 da smoke** (M2): congelado com a suíte smoke (A71); a aprovação falsa agora é
+  medida por tentativa na `observatorio`.
+
+## Fora de escopo até decisão de produto
+
+- Débitos #3/#4 (`docs/debts/technical/2026-09-04-control-center-e-observabilidade.md`):
+  sessão viva com `runtime: claude_agent` no modo interativo.
+- Workers com runtime `claude_agent`/`claude_api` (recusados por desenho, ver
+  [Limitações conhecidas](limitacoes-conhecidas.md)).

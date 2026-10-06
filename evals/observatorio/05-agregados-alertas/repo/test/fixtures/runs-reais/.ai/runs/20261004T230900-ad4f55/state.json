@@ -1,0 +1,75 @@
+{
+  "runId": "20261004T230900-ad4f55",
+  "phase": "DONE",
+  "history": [
+    {
+      "phase": "IMPLEMENT",
+      "ok": true,
+      "reason": "completed"
+    },
+    {
+      "phase": "VALIDATE",
+      "ok": true,
+      "reason": "passed"
+    },
+    {
+      "phase": "REVIEW",
+      "ok": true,
+      "reason": "approved"
+    }
+  ],
+  "correctionLoops": 0,
+  "escalations": 0,
+  "artifacts": {},
+  "data": {
+    "resume": {
+      "task": "# Tarefa F1: leitor de runs do hx\n\n## Objetivo\nTransformar a pasta de um run do hx (`.ai/runs/<runId>/`) num resumo tipado e listar os runs de\num projeto no terminal.\n\n## Contexto\n- Leia `docs/PRODUTO.md` (seção \"Fontes de dados\": eventos de `events.jsonl` e campos do\n  `report.json`) e `AGENTS.md`.\n- O repositório só tem o esqueleto: nenhum código de produto ainda.\n\n## Escopo\n- Crie `src/sources/runs.ts` com:\n  - `type RunSummary = { runId, task, outcome, phases, usdEquivalent, tokens, cacheHitRate, elapsedS, startedAt, endedAt, failureClass, warnings }`\n    (`outcome` é `\"running\"` quando não há `run_end`; `phases` são as fases de `phase_done` em ordem;\n    `task` é a primeira linha não vazia da tarefa de `run_start`, sem `#`, até 80 caracteres).\n  - `readRun(runDir: string): RunSummary` — usa `report.json` quando existe e cai para os eventos\n    (`run_end.spend`) quando não existe.\n  - `listRuns(projectRoot: string): RunSummary[]` — todos os runs de `<projectRoot>/.ai/runs/`,\n    do mais recente para o mais antigo.\n- Crie `src/cli.ts` com `bun src/cli.ts runs <projectRoot>`: uma linha por run com runId,\n  outcome, USD (4 casas), tokens e a tarefa.\n- Testes em `test/runs.test.ts` com fixtures em `test/fixtures/runs/` (crie pelo menos 3 runs:\n  um concluído, um em andamento sem `run_end`, um com linha JSON quebrada no `events.jsonl`).\n\n## Critérios\n| # | Critério | Como se verifica |\n|---|---|---|\n| 1 | `readRun` de um run concluído traz outcome, fases em ordem, USD equivalente, tokens, cacheHitRate e duração do `report.json` | teste em `test/runs.test.ts` |\n| 2 | Run sem `run_end` e sem `report.json` sai com `outcome = \"running\"` e sem lançar erro | teste |\n| 3 | Linha JSON quebrada é ignorada e registrada em `warnings`; o resto do run é lido | teste |\n| 4 | Pasta sem `report.json` usa `run_end.spend` dos eventos | teste |\n| 5 | `listRuns` ordena do mais recente para o mais antigo e ignora entradas que não são pastas | teste |\n| 6 | `bun src/cli.ts runs <raiz>` imprime uma linha por run | teste que roda a CLI sobre as fixtures |\n| 7 | Portões verdes | `bun test` e `bun run typecheck` |\n\n## Pronto quando\nOs 7 critérios verificados, portões verdes, sem dependência nova.\n\n## Relatório\nTabela critério → estado → evidência (arquivo:linha); arquivos criados; suposições.",
+      "ui": false
+    },
+    "context": "<instrucoes_do_projeto>\n# Observatório — instruções para o agente\n\nLeia `docs/PRODUTO.md` antes de começar: fontes, arquitetura, regras e roteiro.\n\n- TypeScript estrito, sem `any`. Bun puro: **nenhuma dependência de runtime** (só `typescript`\n  e `@types/bun` em dev). Nada de framework de UI: `public/` é HTML/CSS/JS sem build.\n- Funções de leitura recebem caminhos por parâmetro; sondas recebem `fetch`/leitor de\n  arquivo injetáveis. Nada de caminho absoluto da máquina no código.\n- Todo comportamento novo vem com teste `bun:test`; dados de teste em `test/fixtures/`.\n- Portões: `bun test` e `bun run typecheck` verdes.\n- Nunca leia `.env` nem o `config.yaml` do proxy; a chave do proxy só via `HX_PROXY_KEY`.\n</instrucoes_do_projeto>\n\n<skills_disponiveis>\n- adr: How to record an architectural decision (ADR) in this project. Use when the task involves a choice that is costly to reverse.\n- diagnostico-de-bugs: Disciplined loop for hard bugs and performance regressions. Use when the normal fix fails more than once or the bug is intermittent.\n- modelo-de-dominio: Build and maintain a shared domain vocabulary in .ai/CONTEXT.md. Use when a domain term is ambiguous or when a naming decision is made.\n- modulos-profundos: Vocabulary and discipline for designing deep modules — a lot of functionality behind a small interface. Use when deciding where to put a new piece of behavior.\n- orquestracao-de-time: Discipline for a manager agent that decomposes work and delegates it to a team of worker agents. Use when planning how to split a large task across several agents.\n- pesquisa-com-evidencias: Discipline for investigating a question and returning a dense, verifiable report. Use before acting on something you have not confirmed in the code.\n- revisao-dois-eixos: Code review on two independent axes — patterns and specification — so that one does not mask the other. Use when reviewing a diff before approving it.\n- tdd: Test-driven development with the red-green-refactor cycle. Use when building a new feature or fixing a bug in a test-first way.\n- wiki: Como ler, escrever e manter a wiki de conhecimento do projeto em docs/ (ADRs, SPECs, pesquisas, conceitos, fontes brutas). Use ao documentar, especificar, ingerir uma fonte ou antes de criar qualquer página.\n</skills_disponiveis>\n\n<portoes_de_validacao>\n- testes: bun test\n- tipos: bun run typecheck\n</portoes_de_validacao>",
+    "reviewEnabled": true,
+    "validation": {
+      "results": [
+        {
+          "name": "testes",
+          "passed": true,
+          "exitCode": 0,
+          "output": "bun test v1.4.2 (744846f84)\n▸ Jail Active: /home/robertof1lho/Documents/hrnx/observatorio\n▸ Landlock: fully enforced\n\ntest/smoke.test.ts:\n(pass) esqueleto: o runtime de testes funciona [0.04ms]\n\ntest/runs.test.ts:\n(pass) readRun > run concluído traz outcome, fases em ordem, usd, tokens, cacheHitRate e duração do report.json [0.60ms]\n(pass) readRun > run sem run_end e sem report.json sai com outcome running sem lançar erro [0.10ms]\n(pass) readRun > linha JSON quebrada é ignorada e registrada em warnings; resto do run é lido [0.11ms]\n(pass) readRun > pasta sem report.json usa run_end.spend dos eventos [0.05ms]\n(pass) listRuns > ordena do mais recente para o mais antigo e ignora entradas que não são pastas [0.56ms]\n(pass) cli > bun src/cli.ts runs <raiz> imprime uma linha por run [9.05ms]\n\n 7 pass\n 0 fail\n 31 expect() calls\nRan 7 tests across 2 files. [16.00ms]",
+          "skipped": false,
+          "cmd": "bun test"
+        },
+        {
+          "name": "tipos",
+          "passed": true,
+          "exitCode": 0,
+          "output": "▸ Jail Active: /home/robertof1lho/Documents/hrnx/observatorio\n▸ Landlock: fully enforced\n$ tsc --noEmit",
+          "skipped": false,
+          "cmd": "bun run typecheck"
+        }
+      ]
+    },
+    "reviewStatus": "approved"
+  },
+  "workers": {},
+  "root": "/home/robertof1lho/Documents/hrnx/observatorio",
+  "head": "9de4a061b3b89c1155045aa9a1ad65caf321ee11",
+  "spend": {
+    "usd": 0.410885,
+    "usdSubscription": 0,
+    "usdEquivalent": 0.410885,
+    "usdKnown": true,
+    "tokensCached": 102296,
+    "tokensCacheCreation": 0,
+    "tokensUncached": 31447,
+    "cacheHitRate": 0.7648699371182043,
+    "inputTokens": 133743,
+    "outputTokens": 19057,
+    "tokens": 152800,
+    "llmCalls": 12,
+    "toolCalls": 34,
+    "subscriptionCalls": {},
+    "correctionLoops": 0,
+    "escalations": 0,
+    "elapsedS": 177.28
+  }
+}

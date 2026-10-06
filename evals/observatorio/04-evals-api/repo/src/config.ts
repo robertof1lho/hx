@@ -1,0 +1,202 @@
+// Configuração do observatório (observatorio.toml). Só leitura.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import type { ProxyConfig } from "./proxy/types.ts";
+import type { VmConfig, VmProjectConfig } from "./vms/types.ts";
+
+export interface ProjectConfig {
+  name: string;
+  root: string;
+}
+
+export interface SessionsConfig {
+  claude_projects_dir?: string;
+  active_window_s?: number;
+  include_claude?: boolean;
+}
+
+export interface Config {
+  port: number;
+  projects: ProjectConfig[];
+  // VMs observadas por ssh; ausente = nenhuma.
+  vms?: VmConfig[];
+  // CLIProxy observados; ausente = nenhum.
+  proxies?: ProxyConfig[];
+  // `[sessions]`; só presente quando a tabela existe no arquivo.
+  sessions?: SessionsConfig;
+  // Presente só quando o arquivo existe mas não pôde ser lido.
+  warnings?: string[];
+}
+
+export const DEFAULT_PORT = 4317;
+
+export function defaultConfig(): Config {
+  return { port: DEFAULT_PORT, projects: [] };
+}
+
+// Raízes relativas são resolvidas a partir da pasta do arquivo de configuração.
+export function loadConfig(path: string): Config {
+  if (!existsSync(path)) return defaultConfig();
+  let parsed: unknown;
+  try {
+    parsed = Bun.TOML.parse(readFileSync(path, "utf8"));
+  } catch {
+    // Arquivo malformado não derruba o observatório: padrão + aviso.
+    return { ...defaultConfig(), warnings: [`configuração ilegível ou malformada: ${path}`] };
+  }
+  const table = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+
+  const port = typeof table.port === "number" && Number.isInteger(table.port) ? table.port : DEFAULT_PORT;
+
+  const projects: ProjectConfig[] = [];
+  if (Array.isArray(table.projects)) {
+    for (const item of table.projects as unknown[]) {
+      if (typeof item !== "object" || item === null) continue;
+      const entry = item as Record<string, unknown>;
+      if (typeof entry.name !== "string" || typeof entry.root !== "string") continue;
+      projects.push({ name: entry.name, root: resolve(dirname(path), entry.root) });
+    }
+  }
+  const warnings: string[] = [];
+  const vms = parseVms(table.vms, warnings);
+  const proxies = parseProxies(table.proxies, warnings);
+  const sessions = parseSessions(table.sessions, warnings);
+  const config: Config = { port, projects };
+  // `sessions` só aparece quando a tabela existe; ausente = padrões (`resolveSessions`).
+  if (table.sessions !== undefined) config.sessions = sessions;
+  // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
+  if (vms.length > 0) config.vms = vms;
+  if (proxies.length > 0) config.proxies = proxies;
+  if (warnings.length > 0) config.warnings = warnings;
+  return config;
+}
+
+export const DEFAULT_ACTIVE_WINDOW_S = 300;
+
+// `[sessions]`: valores malformados viram aviso e o padrão é aplicado.
+function parseSessions(raw: unknown, warnings: string[]): SessionsConfig {
+  const out: SessionsConfig = {};
+  if (raw === undefined) return out;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[sessions] malformado: esperava uma tabela; padrões aplicados");
+    return out;
+  }
+  const t = raw as Record<string, unknown>;
+  if (t.claude_projects_dir !== undefined) {
+    const dir = str(t.claude_projects_dir);
+    if (dir === undefined) warnings.push("sessions.claude_projects_dir malformado: padrão aplicado");
+    else out.claude_projects_dir = dir;
+  }
+  if (t.active_window_s !== undefined) {
+    if (typeof t.active_window_s === "number" && Number.isFinite(t.active_window_s) && t.active_window_s > 0) {
+      out.active_window_s = t.active_window_s;
+    } else {
+      warnings.push(`sessions.active_window_s malformado: padrão ${DEFAULT_ACTIVE_WINDOW_S} aplicado`);
+    }
+  }
+  if (t.include_claude !== undefined) {
+    if (typeof t.include_claude === "boolean") out.include_claude = t.include_claude;
+    else warnings.push("sessions.include_claude malformado: padrão true aplicado");
+  }
+  return out;
+}
+
+/** Valores efetivos de `[sessions]`; o diretório padrão sai de `os.homedir()` em tempo de execução. */
+export function resolveSessions(config: Config): {
+  claudeProjectsDir: string;
+  activeWindowS: number;
+  includeClaude: boolean;
+} {
+  const s = config.sessions ?? {};
+  return {
+    claudeProjectsDir: s.claude_projects_dir ?? join(homedir(), ".claude", "projects"),
+    activeWindowS: s.active_window_s ?? DEFAULT_ACTIVE_WINDOW_S,
+    includeClaude: s.include_claude ?? true,
+  };
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v : undefined;
+}
+
+// `[[proxies]]`: `journal = "user:cliproxy"` ou `"system:cliproxy"` (sem prefixo = system).
+// Entradas malformadas viram aviso e são ignoradas. O valor da chave nunca passa pelo arquivo:
+// só o nome da variável (`key_env`).
+function parseProxies(raw: unknown, warnings: string[]): ProxyConfig[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("[[proxies]] malformado: esperava uma lista de tabelas");
+    return [];
+  }
+  const out: ProxyConfig[] = [];
+  raw.forEach((item: unknown, i: number) => {
+    const entry = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+    const name = str(entry.name);
+    const url = str(entry.url);
+    const vm = str(entry.vm);
+    const journalRaw = str(entry.journal);
+    if (name === undefined || (url === undefined && vm === undefined) || journalRaw === undefined) {
+      warnings.push(`proxies[${i}] ignorado: faltam name, journal e url ou vm`);
+      return;
+    }
+    const m = /^(?:(user|system):)?([A-Za-z0-9@._-]+)$/.exec(journalRaw);
+    if (m === null || m[2] === undefined) {
+      warnings.push(`proxies[${name}].journal inválido: use "user:<unidade>" ou "system:<unidade>"`);
+      return;
+    }
+    const proxy: ProxyConfig = {
+      name,
+      journal: { scope: m[1] === "user" ? "user" : "system", unit: m[2] },
+      usageQueue: entry.usage_queue === true,
+    };
+    if (url !== undefined) proxy.url = url;
+    if (vm !== undefined) proxy.vm = vm;
+    const keyEnv = str(entry.key_env);
+    if (keyEnv !== undefined) proxy.keyEnv = keyEnv;
+    out.push(proxy);
+  });
+  return out;
+}
+
+// `[[vms]]` com `[[vms.projects]]`. Entradas malformadas viram aviso e são ignoradas.
+function parseVms(raw: unknown, warnings: string[]): VmConfig[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    warnings.push("[[vms]] malformado: esperava uma lista de tabelas");
+    return [];
+  }
+  const vms: VmConfig[] = [];
+  raw.forEach((item: unknown, i: number) => {
+    const entry = typeof item === "object" && item !== null ? (item as Record<string, unknown>) : {};
+    const name = str(entry.name);
+    const ssh = str(entry.ssh);
+    if (name === undefined || ssh === undefined) {
+      warnings.push(`vms[${i}] ignorada: faltam name e/ou ssh`);
+      return;
+    }
+    const projects: VmProjectConfig[] = [];
+    const rawProjects = entry.projects;
+    if (rawProjects !== undefined && !Array.isArray(rawProjects)) {
+      warnings.push(`vms[${name}].projects malformado: ignorado`);
+    } else {
+      (rawProjects as unknown[] | undefined)?.forEach((p: unknown, j: number) => {
+        const pe = typeof p === "object" && p !== null ? (p as Record<string, unknown>) : {};
+        const pname = str(pe.name);
+        const service = str(pe.service);
+        if (pname === undefined || service === undefined) {
+          warnings.push(`vms[${name}].projects[${j}] ignorado: faltam name e/ou service`);
+          return;
+        }
+        const project: VmProjectConfig = { name: pname, service };
+        const dir = str(pe.dir);
+        const health = str(pe.health);
+        if (dir !== undefined) project.dir = dir;
+        if (health !== undefined) project.health = health;
+        projects.push(project);
+      });
+    }
+    vms.push({ name, ssh, projects });
+  });
+  return vms;
+}

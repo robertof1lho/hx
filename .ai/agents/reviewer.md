@@ -6,6 +6,7 @@ tools: read_file, grep, find_files, run_command
 network: none
 eager_skills: revisao-dois-eixos
 max_iterations: 12
+final_verdict: true
 ---
 ## Role
 

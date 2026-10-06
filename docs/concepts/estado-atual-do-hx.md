@@ -1,0 +1,109 @@
+---
+title: Estado atual do hx
+type: concept
+status: vigente
+updated: 2026-10-06
+confidence: high
+summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, config.toml, src/config.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .ai/workers.toml
+---
+
+# Estado atual do hx
+
+Base: `main` @ `bb65272` (último merge, Q60) mais o commit `093019a` da branch
+`worktree-evals-ampliar` (Q61, Q62), conferidos em 2026-10-06. Cada bullet cita o item
+da SPEC-0013 e onde se confere. O que muda depois disto entra aqui, não num arquivo à
+parte; a cronologia fica em [História do hx](historia-do-hx.md).
+
+Para conferir por conta própria: `bun run check` (testes, `tsc`, biome, `wiki lint`) e
+`bun --env-file=.env run src/cli.ts doctor` (fiação, backend/ai-jail, workers, skills,
+ai-memory, ping no CLIProxy). O número de testes não é registrado aqui de propósito:
+envelhece a cada merge.
+
+## Sandbox, rede e tempo
+
+- **`jail` é o backend padrão, com falha fechada** (Q31, adendo ao ADR-0009). Sem
+  `[operations].backend` vale `jail` (`src/config.ts`); sem `ai-jail` no PATH o hx recusa
+  montar as operações. `local` é opt-out explícito e o report avisa `unsandboxed_run`. O
+  `config.toml` deste repositório declara `local` (testes com rede nos portões).
+- **Rede é permissão do perfil** (Q50). Todo comando no jail roda com `--no-network`
+  (loopback continua; `src/operations/jail.ts`). Internet só como ferramenta
+  (`web_fetch`/`web_search`, `src/tools/web.ts`) para perfil com `network: open` — hoje só
+  `.ai/agents/researcher.md`. Cada acesso vira `web_access` no `events.jsonl`.
+- **3 h de parede, 1 h ociosa** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
+  3600` (padrão em `src/config.ts`); uma hora sem evento para em `halted_idle`, retomável
+  com `hx resume`. Filho de `delegate`/`spawn_team` herda o teto do pai (A38).
+- **Recursos da máquina** (Q48): teto de memória/CPU e um run pesado por vez, com trava
+  por `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
+- **Git em worktree dentro do jail:** o `.git` comum é montado por entrada, escrita só em
+  `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree (`src/operations/jail.ts`).
+
+## Permissão e modo agêntico
+
+- **Modo `auto`** (Q55, ADR-0024): `[permissions] mode = "strict"` (padrão) ou `"auto"`
+  (`--permission-mode auto`). No auto a barreira é o jail mais um piso que ninguém
+  autoriza; o destrutivo roda só para perfil com `authority: true` (o `manager`) ou com
+  `authorize` dele. Auditoria por `hx authorizations --json` (`src/permissions/auto.ts`).
+- **Modo agêntico honesto** (Q52): gerente e filhos usam `[budget_agentic]`; o `commit`
+  passa a identidade git resolvida no host (projeto → `[git]` → `hx <hx@localhost>`,
+  `src/tools/agentic.ts`); commit ou delegação falhos viram `halted_commit_failed` /
+  `halted_delegation_failed` (`src/orchestrator/agentic-outcome.ts`).
+- **Filtro de comandos fiel ao bash** (Q53): barras invertidas tratadas como no bash.
+- **Lições do observatório** (Q57): IMPLEMENT que bate o limite depois de escrever roda os
+  portões (`implement_limit_salvaged`); `exploration_nudge_after` caiu de 12 para 8
+  (`config.toml`). O corte por exploração já disparou em runs reais (L13, Q62).
+
+## Modelos e proxy
+
+- Tudo pelo **CLIProxyAPI** local (`127.0.0.1:8317/v1`, dialeto OpenAI, ADR-0010). No
+  `config.toml`: `main = claude-sonnet-5-5`, `strong` vazio até o Opus 5.5 responder no
+  proxy; perfis: `manager` em `claude-opus-5-5`, `reviewer` em `gpt-5.6-terra` (família
+  diferente da implementação, ADR-0013), `reader`/`researcher` em `gpt-oss-120b-medium`.
+- **Cadeia de fallback** em `[fallback_models]`, sem ciclo; o `llm_call` registra
+  `requestedModel`, modelo servido, duração e cache, e `model_fallback` marca cada troca
+  (Q54, `src/kernel/llm.ts`).
+- **Modelo fora da cadeia por 15 min** quando o proxy não o conhece (`model_not_found`,
+  Q54) ou a cota acabou (429 `usage_limit_reached`/`insufficient_quota`, Q60); o 429
+  comum segue sem memória (`test/kernel/llm-medicao.test.ts` "Q60").
+- **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
+  fallback (`llm_stream_disabled`).
+- **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):
+  o trace fica no `events.jsonl`, lido pelo observatório.
+
+## MCP, workers, wiki e memória
+
+- **MCP como plano de controle assíncrono** (Q56, ADR-0025): `hx mcp` roda fora do jail;
+  `hx_start` lança o run destacado e devolve o id, mais `hx_status`, `hx_wait` (≤ 300 s),
+  `hx_report`, `hx_runs`, `hx_interrupt` (`src/mcp/control-tools.ts`); pid e log em
+  `.ai/runs/<id>/process.{json,log}`. Registro pelo `.mcp.json` do repositório. Validado
+  ponta a ponta com o `hx run` real em 2026-10-05: `hx_start` em ~100 ms e chave inválida
+  terminando em `halted_llm_error` em segundos (Q56.8).
+- **Workers** (ADR-0016, SPEC-0011): rodam fora do `--lockdown` do ai-jail, com
+  endurecimento explícito; leitura no processo do hx sob `src/workers/scoped-fs.ts`,
+  escrita executada no jail só nos `write_paths`; jail indisponível falha antes do modelo
+  (`WorkerSetupError`, A18).
+- **Curador da wiki como worker** (Q44): DRAFT e CORRECT do workflow `spec` rodam no
+  worker `wiki-curator` (`.ai/workers.toml`), que só escreve em `docs/**`.
+- **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
+  (`src/config.ts`); o fim da run fecha a memória sem apagar histórico (Q49).
+
+## Medição
+
+- **Suíte `observatorio`** (Q59, Q61): 6 casos reais em `evals/observatorio/` (F1b, F2,
+  F3d-3, F4, F6, F5c — só API), cada um com `repo/`, `oracle/` oculto e `reference/`;
+  `hx eval observatorio --check-oracles` prova que o oráculo falha no início e passa na
+  referência. Toda tentativa grava `reviewApproved`/`falseApproval`.
+- **Portão do eval vê teste vermelho** (Q61, A77) e o **revisor sempre dá veredito**:
+  `final_verdict: true` em `.ai/agents/reviewer.md` dá um turno final sem ferramentas.
+  `hx eval` recusa caso com `reference/` em sala com backend `local` (A79).
+- **Baselines** em `docs/evals/`: `baseline-observatorio-50b2f1b.json` (3 casos, k=1,
+  3/3, 0 aprovações falsas). O baseline k=3 dos 6 casos (Q61.5) ainda não está gravado.
+  A suíte `smoke` está congelada (A71), com `baseline-df34c2d.json` como referência.
+- **Pendências medidas** (Q62, A80): nenhum gatilho disparou em 28 runs reais; Q26
+  cascata, Q29, Q33 e Q46 fechados com dado; reproduza com
+  `python3 scripts/gatilhos-q62/medir.py`.
+
+## Distribuição
+
+`v0.1.0-rc1` publicada pelo `release.yml` e instalada por `hx init` (ADR-0018). A release
+estável e o NPM seguem pendentes: [Publicar uma release estável](publicar-uma-release-estavel.md).

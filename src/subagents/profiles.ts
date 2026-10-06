@@ -61,6 +61,11 @@ export interface AgentProfile {
    * continua valendo. Hoje só o `manager`.
    */
   authority?: boolean;
+  /**
+   * SPEC-0013 Q61: `final_verdict: true` — no limite de iterações, um último turno sem ferramentas
+   * pede o veredito do que já foi lido, em vez de sair sem veredito. Hoje só o `reviewer`.
+   */
+  finalVerdict?: boolean;
   /** SPEC-0013 Q16: limiares do detector de repetição (default em repetition.ts). */
   repetition?: { warnAfter: number; stopAfter: number };
   /** SPEC-0013 Q34: JSON Schema da saída; o filho entrega JSON validado via `complete_task`. */
@@ -120,6 +125,7 @@ function fromFile(path: string): AgentProfile {
     eagerSkills: splitList(meta.eager_skills),
     requireCompletion: meta.require_completion === "true",
     authority: meta.authority === "true",
+    ...(meta.final_verdict === "true" ? { finalVerdict: true } : {}),
     network,
     ...(outputSchema ? { outputSchema } : {}),
     ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined

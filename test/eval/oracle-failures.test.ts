@@ -94,3 +94,69 @@ test("OF.3: a tentativa reprovada grava oracleFailures; a aprovada não", async 
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// Q59 (risco): `reference/` e os testes ocultos ficam em `evals/`, fora da sala, e só o jail
+// impede o agente de lê-los por caminho absoluto. Sala com `backend = "local"` não roda caso que
+// tem solução escondida.
+test("Q61: caso com referência escondida não roda com backend local; com o jail roda", async () => {
+  const tmp = mkdtempSync(join(tmpdir(), "hx-of-"));
+  try {
+    const check = join(tmp, "c.sh");
+    writeFileSync(check, "#!/usr/bin/env bash\nexit 0\n");
+    chmodSync(check, 0o755);
+    const suite: Suite = {
+      name: "s",
+      dir: tmp,
+      overlayDir: null,
+      ui: false,
+      cases: [
+        {
+          id: "escondido",
+          dir: tmp,
+          task: "t",
+          repo: "",
+          sha: "s",
+          checkPath: check,
+          ui: false,
+          overlayDir: null,
+          repoDir: tmp,
+          referenceDir: join(tmp, "reference"),
+        },
+      ],
+    };
+    let chamadas = 0;
+    const r: AgentResult = {
+      outcome: "completed",
+      failureClass: null,
+      usdEquivalent: 0,
+      tokens: 0,
+      tokensCached: 0,
+      inputTokens: 0,
+      iterations: 0,
+      tools: {},
+      runId: null,
+    };
+    const sala = (backend: string | null) => ({
+      prepare: async () => {
+        const d = mkdtempSync(join(tmp, "w-"));
+        if (backend)
+          writeFileSync(join(d, "config.toml"), `[operations]\nbackend = "${backend}"\n`);
+        return d;
+      },
+      dispose: async (d: string) => rmSync(d, { recursive: true, force: true }),
+    });
+    const runAgent = async () => {
+      chamadas += 1;
+      return r;
+    };
+    await expect(
+      runSuite({ suite, repeat: 1, runAgent, workspaces: sala("local") }),
+    ).rejects.toThrow(/backend.*local/);
+    expect(chamadas).toBe(0);
+    const out = await runSuite({ suite, repeat: 1, runAgent, workspaces: sala(null) });
+    expect(chamadas).toBe(1);
+    expect(out[0]?.pass).toBe(true);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

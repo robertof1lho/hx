@@ -1,0 +1,1 @@
+não é uma pasta de run; listRuns deve ignorar esta entrada.
