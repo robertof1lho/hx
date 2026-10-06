@@ -2,7 +2,7 @@
 
 ## Objetivo
 
-Responder sem abrir terminal: **o que o hx rodou, quanto custou, onde falhou, como foram os
+Responder numa TUI local (Go, em `tui/`, sobre a API do `src/server.ts`): **o que o hx rodou, quanto custou, onde falhou, como foram os
 evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 
 ## Fontes de dados (somente leitura)
@@ -26,12 +26,14 @@ Um run sem `run_end` está em andamento ou foi morto.
 
 ## Arquitetura
 
-- **Bun puro.** `Bun.serve` serve a API e a interface web; a interface web é HTML/CSS/JS sem
-  build em `public/`. Única exceção de dependência de runtime: `ink` + `react` para a TUI
-  (`src/tui/`), a mesma exceção que o hx abre para a TUI dele.
+- **Só TUI + API, sem interface web.** A interface é a TUI em Go (Bubble Tea), em `tui/`;
+  `tui/launcher.go` sobe `bun src/server.ts` quando a API não responde (`--spawn`). O servidor
+  Bun (`Bun.serve`) é só API: rotas `GET /api/...`; qualquer rota fora de `/api` responde 404
+  em JSON. Bun puro: nenhuma dependência de runtime no lado TypeScript.
 - `src/sources/` — leitores puros de arquivos (recebem caminhos; nada de caminho fixo).
-- `src/health/` — sondas com `fetch` e leitor de `/proc` **injetáveis** (testáveis sem rede).
-- `src/server.ts` — rotas `GET /api/...` e arquivos estáticos; porta padrão `4317`.
+- `src/vms/`, `src/proxy/`, `src/sessions/`, `src/aggregates/` — coletores e agregados, com
+  SSH, `fetch`, journal e leitores de `/proc` **injetáveis** (testáveis sem rede).
+- `src/server.ts` — rotas `GET /api/...` (backend da TUI); porta padrão `4317`.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.
@@ -50,8 +52,9 @@ Um run sem `run_end` está em andamento ou foi morto.
 |---|---|
 | F1 | Leitor de runs: `RunSummary` a partir de `events.jsonl`/`report.json` + `bun src/cli.ts runs <raiz>` |
 | F2 | API: `GET /api/runs`, `GET /api/runs/:id` (linha do tempo de eventos) |
-| F3 | Interface web: lista de runs e detalhe com linha do tempo |
-| F3b | TUI em Ink: projetos → runs → linha do tempo no terminal (também por `ssh`/`tmux` num servidor) |
+| F3 | ~~Interface web: lista de runs e detalhe com linha do tempo~~ — **removida na F7** |
+| F3b | TUI: projetos → runs → linha do tempo no terminal (também por `ssh`/`tmux` num servidor); começou em Ink e hoje é a TUI Go em `tui/` |
 | F4 | Evals: tentativas, taxa de aprovação por caso, `oracleFailures`, comparação entre baselines |
-| F5 | Saúde do ambiente: sondas do CLIProxy, Langfuse, ai-memory e sistema; VMs da Oracle (`planner`, `oficina`) pela Tailscale com SSH somente leitura (carga, memória, disco, serviços) e alerta de risco de recuperação por ociosidade do Always Free (CPU, rede e memória < 20% no p95 por 7 dias); `GET /api/health`; cartão na web e na TUI |
+| F5 | Saúde do ambiente: sondas do CLIProxy, Langfuse, ai-memory e sistema; VMs da Oracle (`planner`, `oficina`) pela Tailscale com SSH somente leitura (carga, memória, disco, serviços) e alerta de risco de recuperação por ociosidade do Always Free (CPU, rede e memória < 20% no p95 por 7 dias); `GET /api/health`; cartão na TUI |
 | F6 | Agregados e alertas: custo por dia, falhas mais comuns, run sem `run_end` há mais de 30 min |
+| F7 | Remoção da interface web: só TUI + API |

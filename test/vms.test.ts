@@ -337,7 +337,7 @@ describe("API /api/vms", () => {
       calls++;
       return ok(stdout());
     };
-    const app = createServer(config, join(tmp, "public"), { ssh, now: () => clock });
+    const app = createServer(config, undefined, { ssh, now: () => clock });
     return {
       get: (p) => fx(app, new Request(`http://localhost${p}`)),
       calls: () => calls,
@@ -399,14 +399,14 @@ describe("API /api/vms", () => {
 
   test("VM inacessível: 200 com estado e motivo", async () => {
     const ssh: SshRunner = async () => ({ code: 255, stdout: "", stderr: "Permission denied (publickey)" });
-    const app = createServer(config, join(tmp, "public"), { ssh, now: () => 5 });
+    const app = createServer(config, undefined, { ssh, now: () => 5 });
     const res = fx(app, new Request("http://localhost/api/vms/planner"));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ estado: "erro de autenticação", snapshot: null });
   });
 
   test("sem [[vms]]: lista vazia", async () => {
-    const app = createServer({ port: 0, projects: [] }, join(tmp, "public"));
+    const app = createServer({ port: 0, projects: [] });
     expect(await fx(app, new Request("http://localhost/api/vms")).json()).toEqual([]);
   });
 });
@@ -421,7 +421,7 @@ describe("histórico e /series", () => {
     let i = 0;
     let clock = 0;
     const ssh: SshRunner = async () => ok(probes[Math.min(i++, 1)] ?? PROBE);
-    const app = createServer({ port: 0, projects: [], vms: [VM] }, join(tmp, "public"), { ssh, now: () => clock });
+    const app = createServer({ port: 0, projects: [], vms: [VM] }, undefined, { ssh, now: () => clock });
     const series = async (): Promise<Record<string, unknown>> => (await fx(app, new Request("http://localhost/api/vms/planner/series")).json()) as Record<string, unknown>;
 
     const first = await series();
@@ -444,7 +444,7 @@ describe("histórico e /series", () => {
   test("séries por contêiner", async () => {
     const probe = PROBE.replace("### containers\n", `### containers\n${PS}\n### container-stats\n${STATS}\n`);
     const ssh: SshRunner = async () => ok(probe);
-    const app = createServer({ port: 0, projects: [], vms: [VM] }, join(tmp, "public"), { ssh, now: () => 0 });
+    const app = createServer({ port: 0, projects: [], vms: [VM] }, undefined, { ssh, now: () => 0 });
     const s = (await fx(app, new Request("http://localhost/api/vms/planner/series")).json()) as {
       containers: Record<string, { cpu: number[]; mem: number[] }>;
     };
@@ -456,7 +456,7 @@ describe("histórico e /series", () => {
   test("/series limita a 360 coletas", async () => {
     let clock = 0;
     const ssh: SshRunner = async () => ok(PROBE);
-    const app = createServer({ port: 0, projects: [], vms: [VM] }, join(tmp, "public"), { ssh, now: () => clock });
+    const app = createServer({ port: 0, projects: [], vms: [VM] }, undefined, { ssh, now: () => clock });
     let last: { t: number[]; cpu: unknown[]; containers: Record<string, unknown> } = { t: [], cpu: [], containers: {} };
     for (let n = 0; n < 400; n++) {
       clock = n * 11_000;
