@@ -1,0 +1,120 @@
+// Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join, resolve, sep } from "node:path";
+import { loadConfig, type Config } from "./config.ts";
+import { listRuns, readRun } from "./sources/runs.ts";
+import { readTimeline } from "./sources/timeline.ts";
+
+const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+function fail(status: number, error: string): Response {
+  return json({ error }, status);
+}
+
+function isDir(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export interface Handler {
+  fetch(req: Request): Response;
+}
+
+const DEFAULT_PUBLIC_DIR = join(import.meta.dir, "..", "public");
+
+const CONTENT_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+};
+
+// Serve um arquivo de `publicDir`; qualquer caminho que escape dele (`..`, `%2e%2e`, absoluto) é 404.
+function serveStatic(rawPath: string, publicDir: string): Response {
+  const notFound = fail(404, "arquivo não encontrado");
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    return notFound;
+  }
+  if (decoded.includes("\0") || decoded.includes("\\")) return notFound;
+  const rel = decoded === "/" ? "index.html" : decoded.slice(1);
+  const segments = rel.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return notFound;
+  const base = resolve(publicDir);
+  const file = resolve(base, ...segments);
+  if (!file.startsWith(base + sep)) return notFound;
+  try {
+    if (!statSync(file).isFile()) return notFound;
+    const type = CONTENT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream";
+    return new Response(readFileSync(file), { headers: { "content-type": type } });
+  } catch {
+    return notFound;
+  }
+}
+
+export function createServer(config: Config, publicDir: string = DEFAULT_PUBLIC_DIR): Handler {
+  const roots = new Map(config.projects.map((p) => [p.name, p.root]));
+
+  function handle(req: Request): Response {
+    if (req.method !== "GET") return fail(405, "método não permitido");
+    // Caminho cru: `new URL` normalizaria `.`/`..`/`%2E%2E` e esconderia o runId inválido.
+    const rawPath = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
+    const segments = rawPath.split("/").filter((s) => s.length > 0);
+    if (segments[0] !== "api") return serveStatic(rawPath, publicDir);
+    // O `Bun.serve` já reduz `/runs/.` a `/runs/` e `/runs/..` a `/<projeto>/` antes do handler.
+    // Barra final dentro de um projeto = segmento vazio ou de ponto: tratado como runId inválido.
+    if (rawPath.endsWith("/") && segments.length > 2 && segments[0] === "api" && segments[1] === "projects") {
+      return fail(400, "runId inválido");
+    }
+    let parts: string[];
+    try {
+      parts = segments.map((s) => decodeURIComponent(s));
+    } catch {
+      return fail(400, "caminho inválido");
+    }
+    const [api, projects, name, runsSeg, runId, ...rest] = parts;
+    if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");
+
+    if (name === undefined) {
+      return json(config.projects.map((p) => ({ name: p.name, runs: listRuns(p.root).length })));
+    }
+    const root = roots.get(name);
+    if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
+    if (runsSeg === undefined) return fail(404, "rota não encontrada");
+    if (runsSeg !== "runs") return fail(404, "rota não encontrada");
+    if (runId === undefined) return json(listRuns(root));
+
+    if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
+    const runDir = join(root, ".ai", "runs", runId);
+    if (!isDir(runDir)) return fail(404, `run não encontrado: ${runId}`);
+    return json({ summary: readRun(runDir), timeline: readTimeline(runDir) });
+  }
+
+  return { fetch: handle };
+}
+
+export function startServer(config: Config): Bun.Server<undefined> {
+  const handler = createServer(config);
+  return Bun.serve({ port: config.port, fetch: (req) => handler.fetch(req) });
+}
+
+if (import.meta.main) {
+  const config = loadConfig(process.argv[2] ?? "observatorio.toml");
+  for (const w of config.warnings ?? []) console.warn(`aviso: ${w}`);
+  const server = startServer(config);
+  console.log(`observatório em http://localhost:${server.port}`);
+}

@@ -1,0 +1,99 @@
+// Linha do tempo de um run: eventos de events.jsonl em ordem de `seq`, com `detail` curto.
+// Campos grandes (inputMessages, toolCallDetails, args, result inteiros) nunca saem daqui.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { toIso } from "./runs.ts";
+
+export interface TimelineEvent {
+  seq: number;
+  ts: string;
+  kind: string;
+  agent?: string;
+  detail: string;
+}
+
+export const DETAIL_MAX_LEN = 200;
+
+type Raw = Record<string, unknown>;
+
+function clip(text: string, max = DETAIL_MAX_LEN): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+function str(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+function resultStart(v: unknown): string {
+  if (typeof v === "string") return clip(v, 100);
+  if (v === undefined || v === null) return "";
+  return clip(JSON.stringify(v), 100);
+}
+
+function buildDetail(e: Raw): string {
+  const kind = str(e.kind) ?? "";
+  switch (kind) {
+    case "tool_call": {
+      const res = resultStart(e.result);
+      return clip(`${str(e.tool) ?? "?"}${res ? `: ${res}` : ""}`);
+    }
+    case "phase_done":
+      return clip(`${str(e.phase) ?? "?"} ok=${String(e.ok)}`);
+    case "llm_call": {
+      const usd = typeof e.usd === "number" ? e.usd.toFixed(4) : "?";
+      return clip(`${str(e.model) ?? "?"} in=${String(e.inTokens ?? "?")} out=${String(e.outTokens ?? "?")} usd=${usd}`);
+    }
+    case "run_start":
+      return clip(str(e.task) ?? "", 120);
+    case "validation":
+      return clip(`passed=${String(e.passed)}`);
+    case "review":
+      return clip(`approved=${String(e.approved)}`);
+    case "run_end":
+      return clip(`outcome=${str(e.outcome) ?? "?"}`);
+    default: {
+      const parts: string[] = [];
+      for (const key of ["name", "phase", "reason", "outcome", "ok", "passed", "approved", "model"]) {
+        const v = e[key];
+        if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+          parts.push(`${key}=${String(v)}`);
+        }
+      }
+      return clip(parts.join(" "));
+    }
+  }
+}
+
+export function readTimeline(runDir: string): TimelineEvent[] {
+  const path = join(runDir, "events.jsonl");
+  if (!existsSync(path)) return [];
+  const out: { event: TimelineEvent; order: number }[] = [];
+  const lines = readFileSync(path, "utf8").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = (lines[i] ?? "").trim();
+    if (trimmed.length === 0) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      continue; // linha quebrada: o aviso já sai no RunSummary.warnings
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+    const raw = parsed as Raw;
+    // Contrato: todo evento tem `ts` ISO; evento sem data válida é ignorado.
+    const ts = toIso(raw.ts);
+    if (ts === null) continue;
+    const event: TimelineEvent = {
+      seq: typeof raw.seq === "number" ? raw.seq : i + 1,
+      ts,
+      kind: str(raw.kind) ?? "unknown",
+      detail: buildDetail(raw),
+    };
+    const agent = str(raw.agent);
+    if (agent !== null) event.agent = agent;
+    out.push({ event, order: i });
+  }
+  out.sort((a, b) => a.event.seq - b.event.seq || a.order - b.order);
+  return out.map((o) => o.event);
+}

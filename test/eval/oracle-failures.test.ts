@@ -53,6 +53,8 @@ test("OF.3: a tentativa reprovada grava oracleFailures; a aprovada não", async 
       checkPath,
       ui: false,
       overlayDir: null,
+      repoDir: null,
+      referenceDir: null,
     });
     const suite: Suite = {
       name: "s",

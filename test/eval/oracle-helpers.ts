@@ -16,6 +16,15 @@ import { gitWorkspaces } from "../../src/eval/workspace.ts";
 export const EVALS = join(import.meta.dir, "..", "..", "evals");
 export const REPOS = process.env.HX_EVAL_REPOS ?? findReposRoot(EVALS, "os-study-planner") ?? "";
 export const HAS_REPO = REPOS !== "" && existsSync(join(REPOS, "os-study-planner", ".git"));
+/**
+ * Q59: a suíte smoke é histórica (o os-study-planner não testa mais o hx) e o checkout pode não
+ * existir — na CI nunca existe. Sem ele, os testes de oráculo da smoke pulam com o motivo no nome
+ * e um aviso, em vez de falhar. A suíte observatorio é empacotada e não depende de checkout.
+ */
+export const SKIP_REASON = HAS_REPO
+  ? ""
+  : ` [pulado: checkout do os-study-planner ausente em '${REPOS || "(nenhuma raiz achada)"}'; defina HX_EVAL_REPOS]`;
+if (!HAS_REPO) console.warn(`hx eval smoke:${SKIP_REASON}`);
 
 /** Commit do os-study-planner com as salas 01, 03, 04 e 05 já alinhadas (referência de UI). */
 const ALIGNED = "c85ec1b";

@@ -30,6 +30,20 @@ describe("summarize", () => {
     expect(formatSummary(s)).toContain("excluídas");
   });
 
+  it("Q59/M2: conta a aprovação falsa (revisor APPROVED, oráculo reprovou) por caso e no total", () => {
+    const s = summarize([
+      attempt({ case: "a", attempt: 1, pass: false, falseApproval: true }),
+      attempt({ case: "a", attempt: 2, pass: true, falseApproval: false }),
+      attempt({ case: "b", attempt: 1, pass: false }),
+    ]);
+    expect(s.falseApprovals).toBe(1);
+    expect(s.cases.find((c) => c.case === "a")?.falseApprovals).toBe(1);
+    expect(s.cases.find((c) => c.case === "b")?.falseApprovals).toBe(0);
+    expect(formatSummary(s)).toContain(
+      "aprovações falsas (revisor APPROVED, oráculo reprovou; M2): 1",
+    );
+  });
+
   it("Q11.4: mais de 1/3 de provider/config invalida a comparação", () => {
     const s = summarize([
       attempt({ case: "a", attempt: 1, failureClass: "provider", pass: false }),

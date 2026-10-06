@@ -1,0 +1,39 @@
+# Config do hx nos casos da suíte observatorio (sobreposta à árvore inicial empacotada, que não
+# traz o config.toml do projeto). Espelha o config.toml do observatório real, sem a TUI em Go:
+# os casos são só TypeScript. Perfis: os do hx (sem sobreposição), revisor gpt-5.6-terra.
+# Observabilidade desligada: a medição sai do report.json/events.jsonl do run.
+
+[llm]
+base_url = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"
+timeout_s = 900
+
+[models]
+main = "claude-sonnet-5-5"
+
+[fallback_models]
+claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
+"gpt-5.6-terra" = ["claude-sonnet-5"]
+
+[budget]
+max_llm_calls = 80
+# Teto por tentativa abaixo de 10 min: o baseline roda cada caso numa chamada em primeiro plano.
+max_wall_seconds = 520
+max_correction_loops = 2
+
+[tools]
+allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
+
+[validation]
+review_enabled = true
+
+[[validation.gates]]
+name = "testes"
+cmd = "bun test"
+
+[[validation.gates]]
+name = "tipos"
+cmd = "bun run typecheck"
+
+[observability]
+enabled = false
