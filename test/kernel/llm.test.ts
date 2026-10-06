@@ -461,3 +461,96 @@ test("MNF.1: modelo que o proxy não conhece cai no fallback; outro 400 continua
     s2.stop();
   }
 });
+
+// Visto no run 20261006T003651-79e48c (observatório F3e, 2026-10-05): o researcher em
+// gpt-oss-120b-medium recebeu 400 "stream_options can only be set if stream is true" do proxy —
+// o caminho do provedor transforma o pedido em não-streaming e esquece o stream_options. O hx
+// mandava os dois juntos (pedido válido), mas a delegação morria sem cair no fallback.
+const STREAM_400 = {
+  error: {
+    code: 400,
+    message:
+      "[{'type': 'value_error', 'loc': ('body',), 'msg': 'Value error, stream_options can only be set if stream is true'}]",
+  },
+};
+
+test("stream recusado pelo provedor: repete o MESMO modelo sem streaming e lembra a escolha", async () => {
+  const seen: { model: string; stream: boolean }[] = [];
+  const s = fakeServer((body) => {
+    const b = body as { model: string; stream?: boolean; stream_options?: unknown };
+    seen.push({ model: b.model, stream: b.stream === true });
+    if (b.stream) return Response.json(STREAM_400, { status: 400 });
+    expect(b.stream_options).toBeUndefined();
+    return Response.json({
+      model: b.model,
+      choices: [
+        { message: { role: "assistant", content: "resposta inteira" }, finish_reason: "stop" },
+      ],
+      usage: { prompt_tokens: 3, completion_tokens: 2 },
+    });
+  });
+  try {
+    const events: string[] = [];
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "gpt-oss-120b-medium",
+      fallbackModels: { "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"] },
+      onEvent: (kind) => events.push(kind),
+    });
+    const chunks: string[] = [];
+    const r = await c.complete([{ role: "user", content: "oi" }], null, null, (d) =>
+      chunks.push(d),
+    );
+    expect(r.content).toBe("resposta inteira");
+    expect(chunks.join("")).toBe("resposta inteira"); // quem pediu stream recebe o texto inteiro
+    expect(seen).toEqual([
+      { model: "gpt-oss-120b-medium", stream: true },
+      { model: "gpt-oss-120b-medium", stream: false },
+    ]);
+    expect(events).toContain("llm_stream_disabled");
+    // segunda chamada: já vai sem streaming, sem a tentativa que falha
+    await c.complete([{ role: "user", content: "de novo" }], null, null, () => {});
+    expect(seen.at(-1)).toEqual({ model: "gpt-oss-120b-medium", stream: false });
+    expect(seen.length).toBe(3);
+  } finally {
+    s.stop();
+  }
+});
+
+test("stream recusado e o modelo segue falhando sem stream: cai na cadeia de fallback", async () => {
+  const seen: string[] = [];
+  const s = fakeServer((body) => {
+    const b = body as { model: string; stream?: boolean };
+    seen.push(b.model);
+    if (b.model === "gpt-oss-120b-medium") return Response.json(STREAM_400, { status: 400 });
+    // o haiku aceita streaming: responde em SSE como o proxy de verdade
+    const chunks = [
+      JSON.stringify({ choices: [{ delta: { content: "haiku respondeu" } }] }),
+      JSON.stringify({
+        choices: [{ delta: {} }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    ];
+    return new Response(`${chunks.map((c) => `data: ${c}`).join("\n\n")}\n\ndata: [DONE]\n\n`, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  });
+  try {
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "gpt-oss-120b-medium",
+      fallbackModels: { "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"] },
+    });
+    const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
+    expect(r.content).toBe("haiku respondeu");
+    expect(seen).toEqual([
+      "gpt-oss-120b-medium",
+      "gpt-oss-120b-medium",
+      "claude-haiku-4-5-20251001",
+    ]);
+  } finally {
+    s.stop();
+  }
+});

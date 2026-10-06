@@ -173,6 +173,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A58 | Q56: quem escolhe o runId | **Quem lança.** `hx_start` gera o id (mesmo formato do Orchestrator) e passa `--run-id`; assim devolve o id na hora, sem esperar nem adivinhar pela pasta mais nova (corrida com runs em paralelo). `assertRunId` valida antes de qualquer efeito | `Orchestrator` (`opts.runId`), `src/cli.ts` (`--run-id`); `test/orchestrator/run-id.test.ts`, `test/cli.test.ts` "Q56.1" |
 | A59 | Q56: como o run fica destacado e onde moram pid e log | **`setsid` + `unref`, stdio em arquivo, tudo dentro da pasta do run.** `process.json` (pid, início, modo) e `process.log` ficam em `.ai/runs/<id>/` — nada novo fora da pasta de runs do projeto (que o git dos projetos já ignora). O `hx_start` espera até 3 s pelo primeiro evento; se o processo sai antes (admissão Q48 recusada, config inválida), devolve o motivo com o fim do log e apaga a pasta, sem run fantasma. Interromper confere em `/proc/<pid>/cmdline` que o pid ainda é do run | `src/mcp/control.ts`; `test/mcp/control.test.ts` |
 | A60 | Q56: os `hx__<workflow>` síncronos | **Ficam, com aviso.** A descrição ganha "Synchronous: blocks until the workflow ends. Prefer hx_start for long work." Removê-los quebraria quem já os usa; o caminho novo cobre o mesmo uso sem prender a sessão | `src/mcp/server.ts`; `test/mcp/server.test.ts` |
+| A67 | Q58: 400 `stream_options can only be set if stream is true` | **Repete o mesmo modelo sem streaming, uma vez, e lembra para as próximas chamadas; se ainda falhar, vai para a cadeia de fallback.** O hx só manda `stream_options` junto com `stream: true` (pedido válido); quem erra é o caminho do provedor no proxy, que converte o pedido em não-streaming e esquece o campo (visto com `gpt-oss-120b-medium`, run `20261006T003651-79e48c`: a delegação ao researcher morreu com 400 sem cair no Haiku). O modelo funciona — só o streaming não —, então trocar de modelo de cara desperdiçaria o preferido; e um 400 genérico continua fatal (A46). Quem pediu stream recebe a resposta inteira num pedaço só; evento `llm_stream_disabled` | `streamUnsupported` e `#noStream` em `src/kernel/llm.ts`; `test/kernel/llm.test.ts` (dois casos) |
 
 ## 5. Rastreabilidade
 
@@ -967,6 +968,20 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q56.8 | Ponta a ponta com o `hx run` real: `hx_start` em ~100 ms, run com o id dado até `halted_llm_error` (chave inválida) | execução manual de 2026-10-05 (registrada no HANDOFF) |
 | Q56.9 | `bun run check` verde; CI verde no GitHub | `gh run list --branch feat/mcp-assincrono` |
 
+### Onda 17 — streaming recusado pelo provedor
+
+#### Q58 · 400 de `stream_options` não derruba a delegação
+- **Origem:** run `20261006T003651-79e48c` (observatório F3e, 2026-10-05): `delegate` ao researcher (`gpt-oss-120b-medium`) morreu com `HTTP 400 … stream_options can only be set if stream is true`, sem cair na cadeia `gpt-oss-120b-medium → claude-haiku-4-5-20251001`.
+- **Proposta (entregue):** A67.
+- **Arquivos:** `src/kernel/llm.ts`, `test/kernel/llm.test.ts`
+- **Esforço** P · **Risco** a detecção é por texto da mensagem do provedor (§12.2) · **P1** · **Implementado**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| Q58.1 | Com o 400 de `stream_options`, o mesmo modelo é chamado de novo sem `stream`/`stream_options`; quem pediu stream recebe o texto inteiro; a próxima chamada ao modelo já vai sem stream | `test/kernel/llm.test.ts` "stream recusado pelo provedor" |
+| Q58.2 | Se o modelo falha também sem stream, a chamada cai na cadeia de fallback | `test/kernel/llm.test.ts` "…cai na cadeia de fallback" |
+| Q58.3 | `bun run check` verde; CI verde no GitHub | `gh run list --branch fix/stream-options-gpt-oss` |
+
 ## 7. Ondas e trilhas
 
 Regras: cada trilha é uma tarefa de subagente em worktree próprio (ADR-0014), no
@@ -1341,3 +1356,4 @@ Atualizada depois de R8 e S1–S6; o que essas trilhas fecharam saiu da tabela.
 | Q53 | O filtro não modela `$'…'` nem expansão de chaves `{a,b}`: o texto passa como argumento e o bash o expande; a allowlist continua checando o programa de cada parte, então isso não abre um programa novo, mas o argv real pode diferir do que o filtro viu |
 | Q56 | O run destacado não tem dono: se ninguém chamar `hx_status`, um run travado só para no limite de inatividade (Q51) ou no total (3 h); o `hx_runs` mostra `stopped` quando o processo morreu sem `run_end` |
 | Q56 | `hx_interrupt` só alcança runs desta máquina (pid local); run lançado em outra máquina não é interrompido pelo MCP |
+| Q58 | A detecção é pelo texto do erro do provedor; se ele mudar a mensagem, o 400 volta a ser fatal (e o teste não percebe). O modelo marcado como sem streaming fica assim até o processo acabar |
