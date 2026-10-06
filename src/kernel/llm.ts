@@ -143,6 +143,14 @@ function modelUnavailable(status: number, detail: string): boolean {
   );
 }
 /**
+ * 429 de cota esgotada (Codex `usage_limit_reached`, OpenAI `insufficient_quota`): a cota da conta
+ * volta em horas, não em segundos como o cooldown por credencial (SPEC-0013 Q60). Fica fora da
+ * cadeia como o `model_not_found`; o 429 comum segue sem memória (A46).
+ */
+function quotaExhausted(status: number, detail: string): boolean {
+  return status === 429 && /usage_limit_reached|insufficient_quota|quota exceeded/i.test(detail);
+}
+/**
  * 400 "stream_options can only be set if stream is true": o caminho do provedor no proxy (visto com
  * gpt-oss-120b-medium, 2026-10-05) converte o pedido em não-streaming e esquece o `stream_options`
  * que o hx mandou junto com `stream: true`. O modelo funciona; só o streaming falha.
@@ -159,7 +167,7 @@ function proxyAliasFailure(status: number, detail: string): boolean {
   return status === 500 && /restore Claude OAuth (?:MCP )?tool/i.test(detail);
 }
 /**
- * Quanto tempo um modelo que deu `model_not_found` fica fora da cadeia (Q54.2). O CLIProxy
+ * Quanto tempo um modelo que deu `model_not_found` ou cota esgotada (Q60) fica fora da cadeia (Q54.2). O CLIProxy
  * recarrega o catálogo a cada 3 h; 15 min evita repedir a cada chamada sem prender o run
  * inteiro num fallback se o proxy voltar a servir o modelo.
  */
@@ -219,7 +227,7 @@ export class LLMClient {
   /** Modelos sem preço já avisados — `cost_unknown` sai uma vez por cliente (run). */
   readonly #unpricedWarned = new Set<string>();
   readonly #now: () => number;
-  /** Modelo → instante até o qual não é pedido de novo (deu `model_not_found`). */
+  /** Modelo → instante até o qual não é pedido de novo (deu `model_not_found` ou cota esgotada). */
   readonly #unavailableUntil = new Map<string, number>();
   /** Modelos cujo caminho no proxy recusou streaming (400 stream_options): vão sem stream daqui em diante. */
   readonly #noStream = new Set<string>();
@@ -408,9 +416,10 @@ export class LLMClient {
           continue;
         }
         // Modelo que o proxy não conhece (catálogo atualizado, modelo retirado): a cadeia de
-        // fallback existe para isso; o 400 de stream que persiste sem stream também (Q58).
-        // Outro 400 (pedido inválido) continua fatal.
-        const unavailable = modelUnavailable(resp.status, detail);
+        // fallback existe para isso; a cota esgotada também, e fica lembrada como ele (Q60); o 400
+        // de stream que persiste sem stream também (Q58). Outro 400 (pedido inválido) continua fatal.
+        const unavailable =
+          modelUnavailable(resp.status, detail) || quotaExhausted(resp.status, detail);
         const transient = resp.status === 429 || retryable || unavailable || semStream;
         throw new LLMError(httpMessage(resp.status, detail), resp.status, transient, unavailable);
       }

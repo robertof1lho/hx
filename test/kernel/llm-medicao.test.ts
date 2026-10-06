@@ -157,6 +157,71 @@ test("Q54.2: a memória do modelo indisponível expira (o proxy recarrega o cat�
   }
 });
 
+// 2026-10-05: a conta do Codex esgotou a cota e o proxy passou a devolver 429
+// `usage_limit_reached` para `gpt-5.6-terra`; o revisor pedia o modelo, levava o 429 e caía no
+// Sonnet em TODA chamada. A cota volta em horas, não em segundos como o cooldown por credencial.
+const quotaExhausted = () =>
+  Response.json(
+    {
+      error: {
+        type: "usage_limit_reached",
+        message: "The usage limit has been reached",
+        resets_in_seconds: 9000,
+      },
+    },
+    { status: 429 },
+  );
+
+test("Q60: 429 de cota esgotada não é repedido a cada chamada; a memória expira", async () => {
+  let esgotada = true;
+  const s = fakeProxy((b) => (b.model === "terra" && esgotada ? quotaExhausted() : ok(b.model)));
+  let now = 1_000_000;
+  try {
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "terra",
+      fallbackModels: { terra: ["sonnet"] },
+      now: () => now,
+    });
+    await c.complete([{ role: "user", content: "1" }]);
+    const r2 = await c.complete([{ role: "user", content: "2" }]);
+    expect(r2.model).toBe("sonnet");
+    expect(s.seen).toEqual(["terra", "sonnet", "sonnet"]);
+    esgotada = false;
+    now += 16 * 60_000;
+    const r3 = await c.complete([{ role: "user", content: "3" }]);
+    expect(r3.model).toBe("terra");
+  } finally {
+    s.stop();
+  }
+});
+
+test("Q60: 429 de rate limit (cooldown curto) segue sem memória", async () => {
+  let n = 0;
+  const s = fakeProxy((b) => {
+    if (b.model !== "terra") return ok(b.model);
+    n += 1;
+    return n === 1
+      ? Response.json({ error: { message: "rate limit exceeded, cooling down" } }, { status: 429 })
+      : ok(b.model);
+  });
+  try {
+    const c = new LLMClient({
+      baseUrl: s.url,
+      apiKey: "k",
+      defaultModel: "terra",
+      fallbackModels: { terra: ["sonnet"] },
+    });
+    await c.complete([{ role: "user", content: "1" }]);
+    const r2 = await c.complete([{ role: "user", content: "2" }]);
+    expect(r2.model).toBe("terra");
+    expect(s.seen).toEqual(["terra", "sonnet", "terra"]);
+  } finally {
+    s.stop();
+  }
+});
+
 // observatorio-f5a, run 20261005T203037-248ba4: o CLIProxy reescreve nomes de ferramenta em
 // aliases aleatórios para o OAuth do Claude e, às vezes, não consegue desfazer na resposta.
 test("Q54.4: 500 de alias de ferramenta não restaurado pelo proxy repete a chamada", async () => {
