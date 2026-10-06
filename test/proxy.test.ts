@@ -289,7 +289,7 @@ describe("janelas 1/5/60 min (critério 3)", () => {
     expect(list[0].erroPct).toBeNull();
     const bad = (await body(mk(AUTH, "se2"), "/api/proxies/local")).data as Obj;
     expect(bad.estado).toBe("degradado");
-    expect(bad.motivo).toContain("codex#0f9e8d7c6b5a4321");
+    expect(bad.motivo).toContain("Codex (cooldown)");
   });
 
   test("relógio injetável: janela vazia no futuro", () => {
@@ -382,7 +382,7 @@ describe("estados (critério 7)", () => {
     // a fixture termina às 19:52:43Z; as falhas upstream são de 19:19–19:20Z → só a conta em cooldown conta em NOW
     const d = (await body(server(config(), newSpy()), "/api/proxies/local")).data as Obj;
     expect(d.estado).toBe("degradado");
-    expect(d.motivo).toContain("codex#0f9e8d7c6b5a4321");
+    expect(d.motivo).toContain("Codex (cooldown)");
     // relógio logo após a falha upstream das 19:20:02Z, sem gerência
     const at = Date.parse("2026-10-05T16:21:00-03:00");
     const up = (await body(server(config(), newSpy(), { env: {}, now: () => at }), "/api/proxies/local")).data as Obj;

@@ -1,4 +1,5 @@
 // Regras de alerta do observatório: função pura sobre runs, VMs, proxies e gasto do dia.
+import { nomeConta } from "../proxy/nome.ts";
 import type { RunStat } from "./index";
 
 export type NivelAlerta = "critico" | "atencao";
@@ -98,7 +99,9 @@ export function computeAlerts(input: AlertInput): Alerta[] {
     );
     if (p.estado === "fora" || p.estado === "chave recusada" || p.estado === "degradado") {
       // A conta sem cota costuma ser o próprio motivo do "degradado": um alerta só, com o motivo junto.
-      const cota = semCota.length > 0 ? ` — usage_limit_reached: ${semCota.map((c) => c.conta).join(", ")}` : "";
+      const cota =
+        semCota.length > 0 && !p.motivo.includes("sem cota")
+          ? ` — sem cota (usage_limit_reached): ${semCota.map((c) => nomeConta(c.conta, p.contas ?? [])).join(", ")}` : "";
       out.push({
         nivel: p.estado === "degradado" ? "atencao" : "critico",
         tipo: "proxy",

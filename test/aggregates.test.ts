@@ -484,7 +484,7 @@ describe("rotas /api/aggregates e /api/alerts", () => {
     const proxy = alerts.filter((a) => a.tipo === "proxy");
     expect(proxy).toHaveLength(1);
     expect(proxy[0]).toMatchObject({ nivel: "atencao", alvo: "px" });
-    expect(proxy[0]?.motivo).toContain("usage_limit_reached: codex#a1");
+    expect(proxy[0]?.motivo).toContain("Codex (sem cota)");
   });
 
   test("/api/alerts: VM inacessível e limite de gasto baixo geram alertas", async () => {

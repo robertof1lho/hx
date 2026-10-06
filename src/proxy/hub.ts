@@ -4,6 +4,7 @@
 // LIMITAÇÕES das fontes: (1) o gin só loga a requisição no fim, então gerações longas em curso
 // não aparecem; (2) eventos `llm_call` do hx não são lidos (fora do escopo desta fase);
 // (3) a fila de uso é destrutiva: só é lida com `usage_queue = true`.
+import { nomeConta, situacaoConta } from "./nome.ts";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -235,7 +236,8 @@ export function createProxyHub(proxies: ProxyConfig[], vms: VmConfig[], deps: Pr
     if (w5.status["5xx"] > 0) degr.push(`${w5.status["5xx"]} resposta(s) 5xx nos últimos 5 min`);
     if (w5.falhasUpstream > 0) degr.push(`${w5.falhasUpstream} falha(s) upstream nos últimos 5 min`);
     const bad = contas.filter((c) => c.indisponivel || c.desativada);
-    if (bad.length > 0) degr.push(`conta(s) indisponível(is): ${bad.map((c) => `${c.conta} (${c.status || "indisponível"})`).join(", ")}`);
+    if (bad.length > 0)
+      degr.push(`conta(s) indisponível(is): ${bad.map((c) => `${nomeConta(c.conta, contas)} (${situacaoConta(c)})`).join(", ")}`);
     const genN = w5.geracao.n;
     if (genN >= MIN_GEN_FOR_4XX && w5.geracao4xxPct > 20) degr.push(`4xx em ${w5.geracao4xxPct.toFixed(0)}% das gerações (5 min)`);
 
