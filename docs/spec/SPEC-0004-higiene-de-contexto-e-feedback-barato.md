@@ -216,7 +216,7 @@ chave errada, rede) mata a thread e despeja traceback cru na TUI, sem linha de e
 | Dois limiares confundem quem configura | `micro_threshold_tokens < threshold_tokens` documentado no `config.toml`; `hx doctor` mostra ambos | validar a ordem no `Config.load` se alguém inverter |
 | `run_gates(ops=)` muda uma função chamada de 4 lugares | `ops=None` preserva o comportamento atual; os testes existentes não mudam | — |
 | Enricher de lint atrasa toda escrita de `.py` | timeout curto; silencioso em falha; desligável por `[hooks].enabled=false` ou removendo o arquivo | cache por hash se incomodar |
-| `commit` pelo `Operations` quebra o backend local | `LocalOperations.run` já é o default e é o mesmo `run_shell` de hoje | validar `ssh`/`container` contra infra real (`HANDOFF:140`, ainda pendente) |
+| `commit` pelo `Operations` quebra o backend local | `LocalOperations.run` já é o default e é o mesmo `run_shell` de hoje | validar `ssh`/`container` contra infra real (ainda pendente para `ssh`: [Limitações conhecidas](../concepts/limitacoes-conhecidas.md)) |
 | Remover `Tool.dangerous` apaga intenção de design | o ADR-0014 registra por que saiu e sob qual gatilho volta | — |
 
 ---
