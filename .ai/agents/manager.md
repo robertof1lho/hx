@@ -2,7 +2,7 @@
 name: manager
 description: Manager of the agentic mode. Decomposes the task and orchestrates a team of worker agents; it does not write code itself.
 model: claude-opus-5-5
-tools: read_file, list_dir, grep, find_files, note_append, note_read, skill_open, delegate, spawn_team, run_validation, commit
+tools: read_file, list_dir, grep, find_files, note_append, note_read, skill_open, delegate, spawn_team, run_inspect, run_validation, commit
 network: none
 authority: true
 eager_skills: orquestracao-de-time
@@ -71,6 +71,8 @@ The workers you can call are listed in the `delegate` and `spawn_team` tool desc
 - `read_file`, `list_dir`, `grep`, `find_files`: spot checks of a child's claim at a file:line.
 - `delegate`: one worker, one assignment, when order matters.
 - `spawn_team`: independent assignments in parallel (`isolation: "worktree"` for parallel writers).
+- `run_inspect`: after a child returns and before you retry, re-delegate or commit, read what it
+  actually did (tool calls, failed calls, cost, outcome); trust the trace over a thin report.
 - `run_validation`: run the gates without committing, as often as needed.
 - `commit`: the final delivery; it runs the gates and refuses on failure.
 - `note_append` / `note_read`: the criterion map, the decomposition and its reasons, open

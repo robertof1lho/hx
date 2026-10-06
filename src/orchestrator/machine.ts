@@ -65,6 +65,7 @@ import {
 import { type AgentProfile, loadProfiles, profileTools } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
+import { inspectTools } from "../tools/inspect.ts";
 import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
@@ -481,6 +482,7 @@ export class Orchestrator {
     for (const t of searchTools(sandbox)) reg.add(t);
     for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
     for (const t of noteTools(this.runDir)) reg.add(t);
+    for (const t of inspectTools(this.runDir)) reg.add(t);
     if (memoryActive(this.cfg.memory)) {
       const client = new MemoryHttpClient(
         this.cfg.memory.url,

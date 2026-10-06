@@ -64,6 +64,23 @@ export const CONTROL_TOOLS = [
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
   {
+    name: "hx_inspect",
+    description:
+      "Read a run's trace (running or finished) summarised for an orchestrator: per-agent LLM calls, tool calls and failures, cost, every delegated or team child with its outcome, the failed tool calls and the most recent events. Never returns prompts or model outputs. Use it when hx_status shows a run stalling, failing or spending more than expected.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...runRefProps,
+        agent: {
+          type: "string",
+          description: "Profile name to focus failures and recent events on.",
+        },
+        last: { type: "number", default: 15, maximum: 50 },
+      },
+      required: ["run_id", "project_dir"],
+    },
+  },
+  {
     name: "hx_runs",
     description:
       "List the project's recent runs, including runs in its git worktrees, newest first, with state, outcome, task and cost.",
@@ -124,6 +141,13 @@ export async function callControlTool(
       };
     case "hx_report":
       return { ...control.report(ref(args)) };
+    case "hx_inspect":
+      return {
+        ...control.inspect(ref(args), {
+          ...(typeof args.agent === "string" && args.agent ? { agent: args.agent } : {}),
+          ...(typeof args.last === "number" ? { last: args.last } : {}),
+        }),
+      };
     case "hx_runs":
       return {
         runs: control.runs({

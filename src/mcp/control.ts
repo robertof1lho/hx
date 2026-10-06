@@ -1,9 +1,3 @@
-// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O servidor MCP é um plano de controle fino:
-// nunca roda trabalho de modelo no próprio processo. `start` lança `hx run --run-id <id>` como
-// processo DESTACADO (setsid, sessão própria, stdio em arquivo) — o run sobrevive ao servidor e à
-// sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
-// então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
-// recursos e permissões pelo config do projeto (Q31/Q48/Q55).
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +8,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
+// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O servidor MCP é um plano de controle fino:
+// nunca roda trabalho de modelo no próprio processo. `start` lança `hx run --run-id <id>` como
+// processo DESTACADO (setsid, sessão própria, stdio em arquivo) — o run sobrevive ao servidor e à
+// sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
+// então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
+// recursos e permissões pelo config do projeto (Q31/Q48/Q55).
+import {
+  type InspectOptions,
+  type RunInspection,
+  inspectRun,
+} from "../observability/run-inspect.ts";
 import { assertRunId } from "../workflows/runner.ts";
 
 /** O que `start` precisa para montar o comando do run. */
@@ -375,6 +380,11 @@ export class RunControl {
       report,
       ...(manager ? { finalMessage: str(manager.output).slice(0, FINAL_MESSAGE_MAX) } : {}),
     };
+  }
+
+  /** Trace do run resumido por agente, filho e falha (Q63, `src/observability/run-inspect.ts`). */
+  inspect(ref: RunRef, opts: InspectOptions = {}): RunInspection {
+    return inspectRun(this.runDir(ref), opts);
   }
 
   /**
