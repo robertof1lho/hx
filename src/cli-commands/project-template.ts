@@ -5,14 +5,13 @@
 // Nunca sobrescreve: num repositório existente, o que já está lá vence.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ENTRY_PAGE } from "../wiki/docs.ts";
 import { initWiki } from "../wiki/scaffold.ts";
 
 export interface ScaffoldResult {
   created: string[];
   skipped: string[];
 }
-
-export const ENTRY_PAGE = "docs/concepts/visao-geral-e-por-onde-comecar.md";
 
 /** Comandos de verificação detectados no projeto, na ordem em que um agente deve rodá-los. */
 export function detectCommands(root: string): string[] {

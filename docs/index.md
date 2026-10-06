@@ -34,6 +34,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0023](adr/ADR-0023-suporte-so-a-ubuntu.md) | Suporte só a Ubuntu | O hx suporta só Linux, verificado no Ubuntu 24.04. | aceito |
 | [ADR-0024](adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md) | Modo de permissão auto: agentes decidem dentro do jail e de um piso determinístico | `[permissions] mode = "strict" \| "auto"` (padrão `strict`, igual a antes) e, por run, `hx run\|resume --permission-mode auto`. | aceito |
 | [ADR-0025](adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md) | MCP do hx como plano de controle assíncrono fora do jail | O servidor MCP é um plano de controle fino que roda fora do jail e nunca executa trabalho de modelo no próprio processo. | aceito |
+| [ADR-0026](adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md) | Piso embutido de perfis e skills e padrão de repositório do hx init | Piso embutido. | aceito |
 
 ## SPECs
 
@@ -60,6 +61,7 @@ Histórico de operações: [log.md](log.md).
 | [RESEARCH-0001](research/RESEARCH-0001-gemini-student-como-backend.md) | Usar a cota Gemini de estudante como backend de modelo | Caminho mais viável para usar a cota de estudante como backend do harness: | concluída |
 | [RESEARCH-0002](research/RESEARCH-0002-linguagem-da-tui.md) | Vale fazer a TUI da SPEC-0003 em C/C++ (ou outra linguagem de baixo nível)? | Manter a SPEC-0003: `prompt_toolkit` + `rich`, Python, in-process. | concluída |
 | [RESEARCH-0003](research/RESEARCH-0003-arquitetura-decode-vs-hx.md) | Arquitetura de referência do curso Decode vs. o `hx` de hoje | O `hx` já é, estruturalmente, o que o Decode descreve: harness headless no centro, interfaces plugadas por fora, tools sem conhecimento da interface, sandbox p… | concluída |
+| [RESEARCH-0004](research/RESEARCH-0004-repositorio-pronto-para-agentes-e-llm-wiki-referencias-e-recomendacoes.md) | Repositório pronto para agentes e LLM-wiki: referências e recomendações | Confiança alta nas recomendações de estrutura (as fontes convergem); média nas de medição (evals por skill ainda não existem no hx). | concluída |
 
 ## Conceitos
 

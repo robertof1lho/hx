@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
-import { type WikiDoc, loadDocs } from "./docs.ts";
+import { ENTRY_PAGE, type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
 import { LOG_PATH, parseLog } from "./log.ts";
 
@@ -295,6 +295,7 @@ export function lintWiki(opts: LintOptions): Finding[] {
   // --- órfãs: nada aponta para a página ---
   for (const d of docs) {
     if (d.kind === "plan" || d.kind === "debt" || d.kind === "other") continue;
+    if (d.path === ENTRY_PAGE) continue; // a raiz: AGENTS.md e `hx wiki orient` apontam para ela
     if (!inbound.has(d.path))
       add("orfa", "warning", d.path, "nenhuma página referencia este documento");
   }

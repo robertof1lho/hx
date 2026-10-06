@@ -20,3 +20,6 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-06] edit | criada docs/concepts/fila-de-trabalho.md
 ## [2026-10-06] edit | criada docs/concepts/cuidados-nao-obvios.md
 ## [2026-10-06] edit | HANDOFF.md substituído pelas páginas de conceito visao-geral-e-por-onde-comecar, historia-do-hx, estado-atual-do-hx, limitacoes-conhecidas, fila-de-trabalho e cuidados-nao-obvios; referências vivas atualizadas
+## [2026-10-06] edit | criada docs/research/RESEARCH-0004-repositorio-pronto-para-agentes-e-llm-wiki-referencias-e-recomendacoes.md
+## [2026-10-06] edit | criada docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md
+## [2026-10-06] decision | ADR-0026 aceito: piso embutido de perfis e skills, AGENTS.md na raiz como fonte única, hx init monta padrão de repositório com wiki; RESEARCH-0004 registra as referências; planos de docs/superpowers removidos

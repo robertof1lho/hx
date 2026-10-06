@@ -46,7 +46,7 @@ test("T1: o template cria instruções, glossário, wiki com entrada e modelo de
   expect(readFileSync(join(root, "docs/index.md"), "utf8")).toContain(
     "visao-geral-e-por-onde-comecar",
   );
-  expect(lintWiki({ root }).filter((f) => f.severity === "error")).toEqual([]);
+  expect(lintWiki({ root })).toEqual([]);
 });
 
 test("T2: nada que o projeto já tem é sobrescrito", () => {

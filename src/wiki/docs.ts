@@ -7,6 +7,9 @@ import { parseFrontmatter } from "../skills/frontmatter.ts";
 
 export const WIKI_DIR = "docs";
 
+/** Porta de entrada da wiki (Q63): raiz da navegação, nunca órfã. */
+export const ENTRY_PAGE = "docs/concepts/visao-geral-e-por-onde-comecar.md";
+
 export type DocKind = "adr" | "spec" | "research" | "concept" | "raw" | "plan" | "debt" | "other";
 
 export interface WikiDoc {

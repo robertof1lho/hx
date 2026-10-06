@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: high
 summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
-sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, config.toml, src/config.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .ai/workers.toml
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, config.toml, src/config.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .ai/workers.toml
 ---
 
 # Estado atual do hx
@@ -86,6 +86,21 @@ envelhece a cada merge.
   worker `wiki-curator` (`.ai/workers.toml`), que só escreve em `docs/**`.
 - **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
   (`src/config.ts`); o fim da run fecha a memória sem apagar histórico (Q49).
+
+## Perfis, skills e projeto novo (ADR-0026)
+
+- **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
+  `researcher`, `reviewer` (também o tester) e `curator`, mais as skills de `.ai/skills/`
+  (`hx`, `implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki` e as demais), em
+  todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/builtin-floor.ts`; testes PP.5–PP.7).
+- **Skill `hx`:** fluxos de desenvolvimento, criar agente, escrever skills e prompts, observar
+  runs (`.ai/skills/hx/`).
+- **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
+  falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
+- **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release
+  baixar (`src/cli-commands/project-template.ts`, `test/cli-commands/init-template.test.ts`).
+- **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
+- **Índice da wiki** com uma linha de resumo por ADR, spec e pesquisa (`src/wiki/index-gen.ts`).
 
 ## Medição
 
