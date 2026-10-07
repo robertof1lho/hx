@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 
 export type SessionStatus = "awaiting-input" | "working" | "completed" | "failed" | "paused";
 

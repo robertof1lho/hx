@@ -8,7 +8,7 @@ import {
   loadConfig,
   memoryActive,
   modelsWithoutFallback,
-} from "../src/config.ts";
+} from "../src/config/index.ts";
 import { loadSkills } from "../src/skills/loader.ts";
 
 test("[context] exploration_nudge_after / exploration_stop_after: default 8/20 (Q57.4) e lidos do TOML", async () => {

@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { loadHooks } from "../../src/hooks/loader.ts";
 import { BEFORE_LLM_CALL } from "../../src/hooks/registry.ts";
 
-const fakeCfg = {} as import("../../src/config.ts").Config;
+const fakeCfg = {} as import("../../src/config/index.ts").Config;
 
 function hooksDir(): string {
   const d = mkdtempSync(join(tmpdir(), "hx-hooks-"));

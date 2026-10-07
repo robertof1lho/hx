@@ -30,7 +30,8 @@ const cfgFor = (
   dir: string,
   gates: { name: string; cmd: string; enabled?: boolean }[],
   extra: { allowNoGates?: boolean } = {},
-) => ({ gates, projectRoot: dir, ...extra }) as unknown as import("../../src/config.ts").Config;
+) =>
+  ({ gates, projectRoot: dir, ...extra }) as unknown as import("../../src/config/index.ts").Config;
 
 test.skipIf(!hasGit)("commit: portão vermelho RECUSA o commit e devolve o feedback", async () => {
   const dir = gitRepo();

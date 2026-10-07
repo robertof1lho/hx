@@ -6,7 +6,7 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import { type FilterFn, type GateFn, type HookOptions, HookRegistry } from "./registry.ts";
 
 /** Q19.3: `failOpen` só é aceito se o módulo declarar `export const failOpen = true`. */

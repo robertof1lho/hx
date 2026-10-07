@@ -91,7 +91,7 @@ function playRun(exporter: MemoryExporter, runId: string, outcome: string): void
     kind: "tool_call",
     runId,
     tool: "write_file",
-    args: '{"path":"src/config.ts","content":"x"}',
+    args: '{"path":"src/config/index.ts","content":"x"}',
     result: "ok",
   });
   exporter.subscriber({
@@ -209,7 +209,7 @@ test("Q49.8 o fechamento deixa um registro pequeno da sessão, local e no ai-mem
     startedAt: new Date(100_000).toISOString(),
     endedAt: new Date(160_000).toISOString(),
     costUsd: 0.42,
-    files: ["src/config.ts", "test/config.test.ts"],
+    files: ["src/config/index.ts", "test/config.test.ts"],
     report: "/proj/.ai/runs/r1/report.json",
     handoff: "h-r1",
   });
@@ -221,7 +221,7 @@ test("Q49.8 o fechamento deixa um registro pequeno da sessão, local e no ai-mem
   expect(page?.pinned).toBe(true);
   expect(page?.tags).toContain("hx-session");
   expect(page?.body).toContain("completed");
-  expect(page?.body).toContain("src/config.ts");
+  expect(page?.body).toContain("src/config/index.ts");
   expect(page?.body).toContain(sessionUuid("r1"));
   expect(page?.body).not.toContain("parser de TOML");
 });

@@ -1,5 +1,5 @@
 // paridade: reference/harness/tui/app.py::run_tui
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import { Orchestrator } from "../orchestrator/machine.ts";
 
 export type MountApp = (orch: Orchestrator, seed: string | undefined) => Promise<number>;

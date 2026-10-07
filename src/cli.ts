@@ -13,7 +13,7 @@ import {
   memoryActive,
   modelsWithoutFallback,
   parsePermissionMode,
-} from "./config.ts";
+} from "./config/index.ts";
 import { loadDesignContract } from "./design/contract.ts";
 import { waitForDeclarativeHooks } from "./hooks/declarative.ts";
 import { type ImageAttachment, loadImages } from "./kernel/images.ts";
@@ -487,7 +487,7 @@ if (cmd === "init") {
   const { bunVersionProblem, listModels, missingChains, modelChains } = await import(
     "./kernel/preflight.ts"
   );
-  const { HX_SOURCE_ROOT } = await import("./builtin-floor.ts");
+  const { HX_SOURCE_ROOT } = await import("./config/builtin-floor.ts");
   const { readFileSync } = await import("node:fs");
   const falhas: string[] = [];
   const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";

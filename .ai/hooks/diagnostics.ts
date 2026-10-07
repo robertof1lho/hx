@@ -2,7 +2,7 @@
 // desliga com `[hooks].enabled = false` ou removendo este arquivo). A lógica vive
 // em src/hooks/diagnostics.ts (tipada e testada); aqui só a fiação ao Operations
 // configurado, para o lint rodar onde o arquivo foi escrito (ADR-0009).
-import type { Config } from "../../src/config.ts";
+import type { Config } from "../../src/config/index.ts";
 import { diagnosticsFilter } from "../../src/hooks/diagnostics.ts";
 import { AFTER_TOOL_CALL, type HookRegistry } from "../../src/hooks/registry.ts";
 import { buildOperations } from "../../src/operations/factory.ts";

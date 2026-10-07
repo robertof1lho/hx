@@ -18,7 +18,7 @@ export type BuiltinAssets = Record<string, string>;
 let embedded: { files: BuiltinAssets; hash: string } | null = null;
 try {
   // @ts-ignore - arquivo gerado em build (scripts/build.mjs); ausente no código-fonte
-  const m = await import("./_builtin-assets.ts");
+  const m = await import("../_builtin-assets.ts");
   if (m.BUILTIN_ASSETS && m.BUILTIN_HASH)
     embedded = { files: m.BUILTIN_ASSETS, hash: m.BUILTIN_HASH };
 } catch {
@@ -26,7 +26,7 @@ try {
 }
 
 /** Raiz do checkout do hx quando roda do código-fonte (no binário compilado não existe). */
-export const HX_SOURCE_ROOT = resolve(import.meta.dir, "..");
+export const HX_SOURCE_ROOT = resolve(import.meta.dir, "../..");
 
 const COMPLETE = ".complete";
 

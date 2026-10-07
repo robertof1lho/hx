@@ -20,7 +20,7 @@
 // Correlação com o shim: o trace raiz nasce com traceId = langfuseTraceId(runId),
 // o mesmo valor que o LLMClient manda em `X-Langfuse-Trace-Id`.
 import { createHash } from "node:crypto";
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { langfuseTraceId } from "../kernel/llm.ts";
 import { logPayloadsEnabled } from "../kernel/redact.ts";

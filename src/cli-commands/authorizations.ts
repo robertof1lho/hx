@@ -1,7 +1,7 @@
 // SPEC-0013 Q55: auditoria só-leitura das autorizações do modo auto.
 //   hx authorizations [--run <id>] [--json]  — da mais nova à mais antiga, todos os runs
 // Com o hx numa VM: `ssh <vm> hx authorizations --json --root <projeto>` (ADR-0024).
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import { listAuthorizations } from "../permissions/auto.ts";
 import { assertRunId } from "../workflows/runner.ts";
 

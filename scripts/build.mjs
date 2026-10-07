@@ -75,7 +75,7 @@ function writeBuildInfo(info) {
 }
 
 // Q63: piso embutido — perfis e skills padrão (`.ai/agents`, `.ai/skills`) dentro do binário,
-// gravados em $HX_HOME/builtin/<hash>/ na primeira execução (src/builtin-floor.ts).
+// gravados em $HX_HOME/builtin/<hash>/ na primeira execução (src/config/builtin-floor.ts).
 function writeBuiltinAssets() {
   const assets = {};
   const walk = (dir, prefix) => {

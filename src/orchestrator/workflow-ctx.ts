@@ -1,0 +1,120 @@
+// O `Ctx` que um workflow declarativo recebe: `agent` (perfil com eager skills, contexto do
+// projeto e `<run_context>` da fase), `worker` (worker isolado com capacidades e contrato de
+// design), `gates` e `sh` pelas operações do run.
+import type { buildOperations } from "../operations/factory.ts";
+import { workerEnvironment } from "../prompts/run-context.ts";
+import { proxyPorts } from "../tools/web.ts";
+import { runGates } from "../validation/gates.ts";
+import { runWorker } from "../workers/runner.ts";
+import type { Ctx, Workflow, RunState as WorkflowRunState } from "../workflows/types.ts";
+import { type DesignRun, type OrchestratorWiring, joinBlocks } from "./types.ts";
+
+export type WorkflowCtxWiring = Pick<
+  OrchestratorWiring,
+  | "cfg"
+  | "log"
+  | "spend"
+  | "hooks"
+  | "runDir"
+  | "webAccess"
+  | "workerDeps"
+  | "context"
+  | "budget"
+  | "registry"
+  | "profiles"
+  | "skills"
+  | "skillsTools"
+  | "images"
+  | "withEagerSkills"
+  | "toolsOf"
+  | "runnerFor"
+  | "budgetFor"
+  | "runContextFor"
+>;
+
+/** Ctx de um workflow: agentes e workers recebem o contexto do projeto e o `<run_context>`. */
+export function workflowCtx(
+  w: WorkflowCtxWiring,
+  workflow: Workflow,
+  state: WorkflowRunState,
+  design: DesignRun,
+  input: Record<string, unknown>,
+  ops: ReturnType<typeof buildOperations>,
+): Ctx {
+  return {
+    cfg: w.cfg,
+    input,
+    log: w.log,
+    spend: w.spend,
+    budget: w.budget(),
+    hooks: w.hooks,
+    registry: w.registry(),
+    runDir: w.runDir,
+    state,
+    agent: async (profileName, instruction, opts = {}) => {
+      const base = w.profiles()[profileName];
+      if (!base)
+        throw new Error(
+          `perfil '${profileName}' não encontrado em ${w.cfg.agentsDir}/${profileName}.md`,
+        );
+      const profile = w.withEagerSkills({ ...base, model: opts.model ?? base.model });
+      const budget = w.budgetFor(opts);
+      const runner = w.runnerFor(profile, 0, { budget });
+      const tools = w.toolsOf(profile);
+      const runContext = w.runContextFor({
+        workflow: workflow.name,
+        phase: state.phase,
+        profile,
+        tools,
+        budget,
+        history: state.history,
+        correctionLoops: state.correctionLoops,
+        ...(opts.handoff ? { handoff: opts.handoff } : {}),
+      });
+      return runner.run(profile, tools, instruction, {
+        extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
+        // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
+        ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
+      });
+    },
+    worker: async (name, task, opts = {}) => {
+      await w.context.assertWorkerReadsDesign(design, name, opts.grant);
+      return runWorker(
+        name,
+        // `model` casa com WorkerRunOptions.model (trilha A1); spread condicional evita
+        // enviar a chave quando ausente.
+        { task, grant: opts.grant, ...(opts.model ? { model: opts.model } : {}) },
+        {
+          root: w.cfg.projectRoot,
+          ops,
+          log: w.log,
+          profiles: w.profiles(),
+          skills: w.skills(),
+          skillsTools: w.skillsTools(),
+          runnerFor: (profile) => w.runnerFor(profile, 0, { worker: true }),
+          web: { ledger: w.webAccess, blockedPorts: proxyPorts(w.cfg.llm.baseUrl) },
+          extraContext: state.data.context as string,
+          gateCommands: w.cfg.gates.filter((g) => g.enabled !== false).map((g) => g.cmd),
+          runContext: (profile, capability) =>
+            w.runContextFor({
+              workflow: workflow.name,
+              phase: state.phase,
+              profile,
+              budget: w.budget(),
+              environment: workerEnvironment(capability),
+              commands: capability.tools.includes("run_command") ? capability.allowCommands : null,
+              history: state.history,
+              correctionLoops: state.correctionLoops,
+              ...(opts.handoff ? { handoff: opts.handoff } : {}),
+            }),
+          ...w.workerDeps,
+        },
+      );
+    },
+    gates: () => runGates(w.cfg.gates, w.cfg.projectRoot, { ops }),
+    sh: async (cmd) => {
+      const result = await ops.run(cmd, w.cfg.operations.timeout);
+      return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+    },
+  };
+}

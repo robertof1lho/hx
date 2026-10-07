@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import { LLMClient, langfuseTraceId } from "../../src/kernel/llm.ts";
 import { LangfuseExporter, type LangfuseObservation } from "../../src/observability/langfuse.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";

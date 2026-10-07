@@ -1,6 +1,6 @@
 // SPEC-0015 G1–G4: comandos de entrega pelo GitHub (`hx pr`, `hx fix-ci`) e as partes do
 // `hx run` (`--issue`, `--pr`, `--close`). Toda operação passa pelo `gh` via `Runner` (D1).
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import { openDraftPr } from "../github/deliver.ts";
 import { fixCi } from "../github/fix-ci.ts";
 import { GithubError, ensureGh } from "../github/gh.ts";

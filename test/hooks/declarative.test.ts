@@ -5,7 +5,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseDeclarativeHooks } from "../../src/config.ts";
+import { parseDeclarativeHooks } from "../../src/config/index.ts";
 import {
   type DeclarativeHook,
   HOOK_EVENTS,
