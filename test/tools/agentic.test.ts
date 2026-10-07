@@ -26,8 +26,11 @@ function gitRepo(): string {
   Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "root"], { cwd: d });
   return d;
 }
-const cfgFor = (dir: string, gates: { name: string; cmd: string }[]) =>
-  ({ gates, projectRoot: dir }) as unknown as import("../../src/config.ts").Config;
+const cfgFor = (
+  dir: string,
+  gates: { name: string; cmd: string; enabled?: boolean }[],
+  extra: { allowNoGates?: boolean } = {},
+) => ({ gates, projectRoot: dir, ...extra }) as unknown as import("../../src/config.ts").Config;
 
 test.skipIf(!hasGit)("commit: portão vermelho RECUSA o commit e devolve o feedback", async () => {
   const dir = gitRepo();
@@ -95,7 +98,11 @@ test("D11: commit e portões passam pelo Operations configurado", async () => {
 test("D11: falha do git pelo Operations vira texto de erro", async () => {
   const ops = fakeOps((c) => (c.includes("git commit") ? { exitCode: 1, stderr: "nada" } : {}));
   const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
-  const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
+  const [, commit] = agenticTools(
+    cfgFor(dir, [], { allowNoGates: true }),
+    new EventLog(dir, { echo: false }),
+    { ops },
+  );
   const out = await commit!.fn({ message: "m" });
   expect(out).toStartWith("ERROR: git commit failed (exit=1):\nnada\n");
   expect(out).toContain("the run will not end as completed");
@@ -121,6 +128,36 @@ test("commit: portão vermelho via Operations devolve BLOCKED: e não chama o gi
   );
   expect(await commit!.fn({ message: "m" })).toMatch(/^BLOCKED: validation failed, commit refused/);
   expect(ops.cmds.some((c) => c.startsWith("git"))).toBe(false);
+});
+
+// ---- SPEC-0014 R1: zero portões não é "tudo verde" ------------------------
+
+test("SPEC-0014 R1: commit sem portões recusa com BLOCKED: e não chama o git", async () => {
+  const ops = fakeOps();
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-nogates-"));
+  const { log, events } = captureEvents(dir);
+  for (const gates of [[], [{ name: "t", cmd: "bun test", enabled: false }]]) {
+    const [validate, commit] = agenticTools(cfgFor(dir, gates), log, { ops });
+    expect(await commit!.fn({ message: "m" })).toMatch(/^BLOCKED: no validation gates/);
+    expect(await validate!.fn({})).toContain("nothing was validated");
+  }
+  expect(ops.cmds).toEqual([]);
+  expect(events.filter((e) => e.kind === "commit_attempt")).toEqual([
+    expect.objectContaining({ passed: false, reason: "gates_empty" }),
+    expect.objectContaining({ passed: false, reason: "gates_empty" }),
+  ]);
+});
+
+test("SPEC-0014 R1: commit sem portões com allow_no_gates = true entrega", async () => {
+  const ops = fakeOps();
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-nogates-ok-"));
+  const [, commit] = agenticTools(
+    cfgFor(dir, [], { allowNoGates: true }),
+    new EventLog(dir, { echo: false }),
+    { ops, identity: FALLBACK_GIT_IDENTITY },
+  );
+  expect(await commit!.fn({ message: "m" })).toMatch(/^ok: committed/);
+  expect(ops.cmds).toContain("git add -A");
 });
 
 // ---- S1b: commit_done grava o sha do commit (Keep Rate casa por sha) --------
@@ -151,7 +188,7 @@ test("S1b.2: o sha vem do Operations configurado (rev-parse HEAD no backend)", a
   const ops = fakeOps((c) => (c === "git rev-parse HEAD" ? { stdout: `${SHA}\n` } : {}));
   const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
   const { log, events } = captureEvents(dir);
-  const [, commit] = agenticTools(cfgFor(dir, []), log, { ops });
+  const [, commit] = agenticTools(cfgFor(dir, [], { allowNoGates: true }), log, { ops });
   await commit!.fn({ message: "m" });
   expect(ops.cmds.at(-1)).toBe("git rev-parse HEAD");
   expect(events.find((e) => e.kind === "commit_done")?.sha).toBe(SHA);
@@ -162,7 +199,7 @@ test("S1b.3: rev-parse falho ou com lixo não derruba o commit; o evento sai sem
     const ops = fakeOps((c) => (c === "git rev-parse HEAD" ? reply : {}));
     const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
     const { log, events } = captureEvents(dir);
-    const [, commit] = agenticTools(cfgFor(dir, []), log, { ops });
+    const [, commit] = agenticTools(cfgFor(dir, [], { allowNoGates: true }), log, { ops });
     expect(await commit!.fn({ message: "m" })).toMatch(/^ok: committed/);
     const done = events.find((e) => e.kind === "commit_done");
     expect(done).toBeDefined();
@@ -193,7 +230,11 @@ test("AG.2 gitIdentityEnv: autor e committer, com aspas POSIX", () => {
 test("AG.2 commit sem identidade injetada usa a do projeto no host", async () => {
   const ops = fakeOps();
   const dir = gitRepo(); // user.name = t, user.email = t@t
-  const [, commit] = agenticTools(cfgFor(dir, []), new EventLog(dir, { echo: false }), { ops });
+  const [, commit] = agenticTools(
+    cfgFor(dir, [], { allowNoGates: true }),
+    new EventLog(dir, { echo: false }),
+    { ops },
+  );
   await commit!.fn({ message: "m" });
   const cmd = ops.cmds.find((c) => c.includes("git commit"));
   expect(cmd).toStartWith("GIT_AUTHOR_NAME='t' GIT_AUTHOR_EMAIL='t@t' GIT_COMMITTER_NAME='t'");
@@ -205,7 +246,10 @@ test("AG.3 falha do git emite commit_failed; portão vermelho não", async () =>
   const ops = fakeOps((c) =>
     c.includes("git commit") ? { exitCode: 128, stderr: "Author identity unknown" } : {},
   );
-  const [, commit] = agenticTools(cfgFor(dir, []), log, { ops, identity: FALLBACK_GIT_IDENTITY });
+  const [, commit] = agenticTools(cfgFor(dir, [], { allowNoGates: true }), log, {
+    ops,
+    identity: FALLBACK_GIT_IDENTITY,
+  });
   await commit!.fn({ message: "m" });
   expect(events.find((e) => e.kind === "commit_failed")?.error).toContain(
     "Author identity unknown",

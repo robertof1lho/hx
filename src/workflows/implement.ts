@@ -183,7 +183,14 @@ export const implementWorkflow: Workflow = {
         await warnStrayFiles(ctx);
         const report = await withWikiGate(ctx, await ctx.gates());
         ctx.state.data.validation = report;
-        ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        // SPEC-0014 R1: nenhum portão rodou — o implement segue (não bloqueia), mas o evento
+        // diz que "passou" é vazio; o aviso `gates_empty` vai para o report pelo orquestrador.
+        const summary = report.summary();
+        ctx.log.emit("validation", {
+          summary,
+          passed: report.passed,
+          ...(summary === "" ? { reason: "gates_empty" } : {}),
+        });
         // O runner trata "DONE" como terminal e não executa a fase: o fechamento da wiki
         // roda na última fase antes dele (aqui, quando a revisão está desligada).
         if (report.passed && ctx.state.data.reviewEnabled === false) wikiCloseout(ctx);

@@ -535,3 +535,76 @@ test("IDLE.1: hx doctor mostra max_wall_seconds e max_idle_seconds (texto e --js
     maxIdleSeconds: 3600,
   });
 });
+
+// ---- SPEC-0014 R3/R4: a CLI falha alto -------------------------------------
+
+async function hx(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const p = Bun.spawn([BUN, "run", CLI, ...args], { stdout: "pipe", stderr: "pipe" });
+  const [code, out, err] = await Promise.all([
+    p.exited,
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+  ]);
+  return { code, out, err };
+}
+
+test("SPEC-0014 R3: config.toml inválido sai ≠ 0 com uma linha, sem stack trace", async () => {
+  const dir = projeto();
+  writeFileSync(join(dir, "config.toml"), "[models\nmain = \n");
+  for (const args of [["run", "tarefa"], ["check"]]) {
+    const r = await hx([...args, "--root", dir]);
+    expect(r.code).not.toBe(0);
+    const lines = r.err.trim().split("\n");
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toStartWith("hx: ");
+    expect(r.err).not.toMatch(/^\s+at /m);
+  }
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
+
+test("SPEC-0014 R3: Orchestrator.create falha com run criado → run_end com failureClass", async () => {
+  const dir = projeto();
+  // memória ligada sem projeto explícito: `memory_skipped` cria o diretório do run
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[memory]\nenabled = true\n`,
+  );
+  mkdirSync(join(dir, ".ai", "workflows"), { recursive: true });
+  writeFileSync(join(dir, ".ai", "workflows", "quebrado.ts"), "export const x = 1;\n");
+  const r = await hx(["run", "tarefa", "--root", dir]);
+  expect(r.code).not.toBe(0);
+  expect(r.err.trim().split("\n")).toEqual([expect.stringContaining("workflow inválido")]);
+  const runs = readdirSync(join(dir, ".ai", "runs")).filter((n) => !n.endsWith(".jsonl"));
+  expect(runs.length).toBe(1);
+  const events = readFileSync(join(dir, ".ai", "runs", runs[0] ?? "", "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  expect(events.at(-1)).toMatchObject({
+    kind: "run_end",
+    outcome: "halted_config",
+    failureClass: "config",
+  });
+}, 30_000);
+
+test("SPEC-0014 R4: --budget-usd inválido sai ≠ 0 antes de qualquer efeito", async () => {
+  const dir = projeto();
+  for (const v of ["abc", "0", "-1"]) {
+    const r = await hx(["run", "tarefa", "--budget-usd", v, "--root", dir]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("--budget-usd");
+  }
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
+
+test("SPEC-0014 R4: comando desconhecido sai ≠ 0 e sugere o mais próximo", async () => {
+  const dir = projeto();
+  const r = await hx(["rnu", "--root", dir]);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("comando desconhecido 'rnu'");
+  expect(r.err).toContain("hx run");
+  const longe = await hx(["xyzzyplugh", "--root", dir]);
+  expect(longe.code).toBe(2);
+  expect(longe.err).not.toContain("Você quis dizer");
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
