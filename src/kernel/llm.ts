@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
 import { type ModelPrice, costFor, priceFor } from "./models.ts";
+import { wireMessages } from "./prompt-cache.ts";
 import { providerFor } from "./quota.ts";
 import { TapeMismatch, type Transport, transportFromEnv } from "./tape.ts";
 export { providerFor };
@@ -31,9 +32,10 @@ export class LLMError extends Error {
   }
 }
 
-/** SPEC-0015 I1: parte de conteúdo multimodal no dialeto OpenAI (`image_url` leva um data URL). */
+/** SPEC-0015 I1: parte de conteúdo multimodal no dialeto OpenAI (`image_url` leva um data URL).
+ *  `cache_control` só aparece no fio, posto por `wireMessages` (SPEC-0013 Q41.3). */
 export type ContentPart =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; cache_control?: { type: "ephemeral" } }
   | { type: "image_url"; image_url: { url: string } };
 
 /** Texto puro, ausente (turno só de tool_calls) ou partes (texto + imagens, SPEC-0015 I1). */
@@ -374,7 +376,12 @@ export class LLMClient {
     trace: TraceContext | undefined,
     signal: AbortSignal | undefined,
   ): Promise<LLMReply> {
-    const body: Record<string, unknown> = { model: m, messages, temperature: this.temperature };
+    // Q41.3: breakpoint de cache por modelo tentado — o fallback para um não-Claude sai sem ele.
+    const body: Record<string, unknown> = {
+      model: m,
+      messages: wireMessages(messages, m),
+      temperature: this.temperature,
+    };
     if (tools?.length) body.tools = tools;
     let streaming = onChunk !== null && !this.#noStream.has(m);
     if (streaming) {
