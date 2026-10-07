@@ -6,7 +6,8 @@ import { runShell } from "../../src/operations/local.ts";
 import { SSHOperations } from "../../src/operations/ssh.ts";
 import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
-const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
+// ADR-0027 / SPEC-0014 W6: process groups and pgrep are POSIX-only (the kill-the-group checks use them).
+const hasShell = process.platform !== "win32" && !!(Bun.which("bash") ?? Bun.which("sh"));
 
 test.skipIf(!hasShell)(
   "Q20.1: sinal abortado mata o grupo local em ≤ 2 s e marca aborted",

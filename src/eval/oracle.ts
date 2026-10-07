@@ -1,4 +1,5 @@
 // SPEC-0013 Q11.3: veredito determinístico — só o exit do `check.sh`, nunca LLM.
+import { bashPath } from "../operations/local.ts";
 
 export interface OracleVerdict {
   exit: number;
@@ -11,7 +12,8 @@ export async function runOracle(
   workdir: string,
   env: Record<string, string> = {},
 ): Promise<OracleVerdict> {
-  const proc = Bun.spawn(["bash", checkPath], {
+  // ADR-0027 / SPEC-0014 W4: no Windows, o bash do Git for Windows (não o lançador do WSL).
+  const proc = Bun.spawn([bashPath(), checkPath], {
     cwd: workdir,
     env: { ...process.env, ...env },
     stdout: "pipe",

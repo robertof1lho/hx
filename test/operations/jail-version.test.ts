@@ -20,7 +20,8 @@ function fakeJail(output: string): string {
   return bin;
 }
 
-test("JV.1: lê a versão do `ai-jail --version`", () => {
+// ADR-0027 / SPEC-0014 W6: the fake binary is a shebang script, which Windows cannot execute.
+test.skipIf(process.platform === "win32")("JV.1: lê a versão do `ai-jail --version`", () => {
   expect(parseAiJailVersion("ai-jail 1.21.0\n")).toBe("1.21.0");
   expect(parseAiJailVersion("ai-jail v2.6.4")).toBe("2.6.4");
   expect(parseAiJailVersion("lixo")).toBeNull();

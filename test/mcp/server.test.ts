@@ -214,7 +214,7 @@ test("Q56.3: hx_start → hx_wait → hx_report por JSON-RPC com o run destacado
   writeFileSync(join(dir, "a.txt"), "a");
   const fake = join(import.meta.dir, "..", "fixtures", "mcp", "fake-run.ts");
   const control = new RunControl({
-    command: (s) => ["setsid", process.execPath, fake, "--run-id", s.runId, s.task],
+    command: (s) => [process.execPath, fake, "--run-id", s.runId, s.task],
     env: { ...process.env, FAKE_RUN_MS: "300" } as Record<string, string>,
   });
   const server = new McpServer(cfg(), registry, undefined, control);

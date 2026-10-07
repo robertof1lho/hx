@@ -10,7 +10,9 @@ import { AgentLoop } from "../../src/kernel/loop.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
-const hasShell = Bun.which("sh") !== null && Bun.which("pgrep") !== null;
+// ADR-0027 / SPEC-0014 W6: process groups and pgrep are POSIX-only (the kill-the-group checks use them).
+const hasShell =
+  process.platform !== "win32" && Bun.which("sh") !== null && Bun.which("pgrep") !== null;
 
 function projeto(o: { mainExtra?: string; budget?: string } = {}): string {
   const d = mkdtempSync(join(tmpdir(), "hx-onda3-"));

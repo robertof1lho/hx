@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { esperar, esperarProcesso, esperarSemProcesso, pids, sleepUnico } from "./proc-util.ts";
 
-const hasPgrep = Bun.which("pgrep") !== null && Bun.which("sleep") !== null;
+// ADR-0027 / SPEC-0014 W6: process groups and pgrep are POSIX-only (the kill-the-group checks use them).
+const hasPgrep =
+  process.platform !== "win32" && Bun.which("pgrep") !== null && Bun.which("sleep") !== null;
 
 test("proc-util: sleepUnico nunca repete o argv entre chamadas", () => {
   const todos = new Set(Array.from({ length: 50 }, () => sleepUnico(31)));
