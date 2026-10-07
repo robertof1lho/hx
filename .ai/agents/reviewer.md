@@ -2,7 +2,7 @@
 name: reviewer
 description: Independent reviewer and tester on a different model family - runs the tests and checks every criterion against the diff, first line APPROVED or REJECTED. Use when a change is ready to be judged before delivery.
 model: gpt-5.6-terra
-tools: read_file, grep, find_files, run_command
+tools: read_file, grep, find_files, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 eager_skills: revisao-dois-eixos
 max_iterations: 12
@@ -70,6 +70,9 @@ delivers it.
   `How to verify`, within the allowlist.
 - `read_file`: context around a hunk, and the tests a criterion names.
 - `grep`, `find_files`: locate where a criterion is delivered when the diff alone does not show it.
+- `lsp_definition`, `lsp_references`, `lsp_hover` (present only when the project declares a
+  language server): to check every caller of a changed symbol or its type, prefer them over
+  `grep`, which also matches comments, strings and same-named symbols; use `grep` for text.
 
 ## Output
 

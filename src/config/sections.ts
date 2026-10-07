@@ -74,11 +74,14 @@ export function mcpServersFromToml(raw: unknown): { servers?: McpServerConfig[] 
 
 const LSP_SERVER_NAME = /^[A-Za-z0-9-]{1,32}$/;
 const DEFAULT_LSP_SERVER_TIMEOUT_S = 30;
+const DEFAULT_LSP_READY_TIMEOUT_S = 30;
 
 /**
  * SPEC-0017 D2/C8: `[[lsp.servers]]` com `name`, `command` (stdio), `args`, `env`, `languages`
  * (extensões `.ts` ou `languageId`, não vazia), `root_uri` e `timeout_s` opcionais. Um servidor
- * por extensão (§7). Entrada inválida falha fechada citando o campo.
+ * por extensão (§7). §9: `initialization_options` (tabela, vai literal no `initialize`) e
+ * `ready_timeout_s` (teto da espera pelo fim do carregamento do projeto). Entrada inválida falha
+ * fechada citando o campo.
  */
 export function lspServersFromToml(raw: unknown): { servers?: LspServerConfig[] } {
   if (raw === undefined) return {};
@@ -129,6 +132,16 @@ export function lspServersFromToml(raw: unknown): { servers?: LspServerConfig[] 
     if (typeof timeout !== "number" || !(timeout > 0)) {
       throw new Error(`${at}: timeout_s precisa ser um número positivo`);
     }
+    const ready = entry.ready_timeout_s ?? DEFAULT_LSP_READY_TIMEOUT_S;
+    if (typeof ready !== "number" || !(ready > 0)) {
+      throw new Error(`${at}: ready_timeout_s precisa ser um número positivo`);
+    }
+    const init = entry.initialization_options;
+    if (init !== undefined && !isPlainObject(init)) {
+      throw new Error(
+        `${at}: initialization_options precisa ser uma tabela (ex.: { tsserver = { useSyntaxServer = "never" } })`,
+      );
+    }
     return {
       name,
       command,
@@ -137,6 +150,8 @@ export function lspServersFromToml(raw: unknown): { servers?: LspServerConfig[] 
       ...(typeof entry.root_uri === "string" ? { rootUri: entry.root_uri } : {}),
       languages,
       timeoutS: timeout,
+      readyTimeoutS: ready,
+      ...(init !== undefined ? { initializationOptions: init } : {}),
     };
   });
   return servers.length ? { servers } : {};

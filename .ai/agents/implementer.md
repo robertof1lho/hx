@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Writes code for one self-contained assignment and reports each criterion with evidence; it does not decompose, delegate or commit. Use when a slice of the plan needs code and tests.
-tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open
+tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open, lsp_definition, lsp_references, lsp_hover, lsp_diagnostics
 network: none
 eager_skills: tdd
 max_iterations: 30
@@ -58,6 +58,10 @@ your part are green.
 ## Tools
 
 - `read_file`, `list_dir`, `grep`, `find_files`: read the code you are about to change.
+- `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics` (present only when the
+  project declares a language server): for a symbol's definition, callers or type, prefer them
+  over `grep`, which also matches comments and strings; use `grep` for text. `lsp_diagnostics`
+  shows a file's type errors right after an edit, before the full checks.
 - `edit_file` for existing files; `write_file` for new ones; both only inside `Change`.
 - `run_command`: tests and checks from the allowlist.
 - `note_append` / `note_read`: criterion map, decisions, open questions.

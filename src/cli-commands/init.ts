@@ -215,16 +215,31 @@ log_payloads = true
 ${gatesSection(stack)}${lspSection(stack)}`;
 }
 
-/** SPEC-0017 D9: language server sugerido por pilha (o hx não instala nem fixa nenhum). */
+/**
+ * SPEC-0017 D9: language server sugerido por pilha (o hx não instala nem fixa nenhum). §9: o
+ * exemplo TS liga só o servidor semântico (`useSyntaxServer = "never"`: sem ele, o servidor
+ * responde errado pelo modo só-sintaxe enquanto carrega o projeto) e pede `typescript@5`
+ * (o `typescript@7` não traz `tsserver.js`).
+ */
 const LSP_EXAMPLES: Record<
   string,
-  { name: string; command: string; args: string[]; languages: string[] }
+  {
+    name: string;
+    command: string;
+    args: string[];
+    languages: string[];
+    install?: string;
+    initializationOptions?: string;
+  }
 > = {
   node: {
     name: "typescript",
     command: "typescript-language-server",
     args: ["--stdio"],
     languages: [".ts", ".tsx", ".js", ".jsx"],
+    install:
+      "npm i -D typescript-language-server typescript@5 (o typescript@7 não traz tsserver.js)",
+    initializationOptions: '{ tsserver = { useSyntaxServer = "never" } }',
   },
   python: { name: "python", command: "pyright-langserver", args: ["--stdio"], languages: [".py"] },
   go: { name: "go", command: "gopls", args: [], languages: [".go"] },
@@ -243,12 +258,12 @@ function lspSection(stack: ProjectStack): string {
   if (!examples.length) return "";
   const blocks = examples.map(
     (ex) =>
-      `# [[lsp.servers]]\n# name = ${tomlString(ex.name)}\n# command = ${tomlString(ex.command)}\n# args = ${tomlList(ex.args)}\n# languages = ${tomlList(ex.languages)}\n`,
+      `${ex.install ? `# Instalação: ${ex.install}\n` : ""}# [[lsp.servers]]\n# name = ${tomlString(ex.name)}\n# command = ${tomlString(ex.command)}\n# args = ${tomlList(ex.args)}\n# languages = ${tomlList(ex.languages)}\n${ex.initializationOptions ? `# initialization_options = ${ex.initializationOptions}\n` : ""}`,
   );
   return `
 # Navegação de código via LSP (SPEC-0017): ferramentas lsp_definition, lsp_references, lsp_hover
-# e lsp_diagnostics, só leitura. Desligado: instale o language server da pilha, descomente e
-# liste as ferramentas lsp_* nos perfis (.ai/agents) e workers (.hx/workers.toml) que as usam.
+# e lsp_diagnostics, só leitura. Desligado: instale o language server da pilha e descomente; os
+# perfis padrão (.ai/agents) já as listam, workers (.hx/workers.toml) precisam listá-las.
 # O processo sobe na 1ª chamada do run, fora do jail, e morre no fim do run.
 ${blocks.join("\n")}`;
 }

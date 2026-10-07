@@ -19,7 +19,7 @@ const uncomment = (text: string): string =>
     .split("\n")
     .filter(
       (l) =>
-        /^# (\[\[lsp\.servers\]\]|name|command|args|languages) /.test(l) ||
+        /^# (\[\[lsp\.servers\]\]|name|command|args|languages|initialization_options) /.test(l) ||
         l === "# [[lsp.servers]]",
     )
     .map((l) => l.slice(2))
@@ -39,6 +39,23 @@ test("D9: TS/Node → exemplo comentado do typescript-language-server, desligado
   expect((await loadConfig(on)).lsp.servers?.map((s) => [s.name, s.command, s.languages])).toEqual([
     ["typescript", "typescript-language-server", [".ts", ".tsx", ".js", ".jsx"]],
   ]);
+});
+
+test("D4: exemplo TS desliga o servidor só-sintaxe e pede typescript@5 (o 7 não traz tsserver.js)", async () => {
+  const dir = root({ "package.json": '{"scripts":{"test":"bun test"}}' });
+  const text = configTemplate(dir, "v0", "local", detectStack(dir));
+  expect(text).toContain('# initialization_options = { tsserver = { useSyntaxServer = "never" } }');
+  expect(text).toContain("npm i -D typescript-language-server typescript@5");
+  const on = root({});
+  writeFileSync(join(on, "config.toml"), uncomment(text));
+  expect((await loadConfig(on)).lsp.servers?.[0]?.initializationOptions).toEqual({
+    tsserver: { useSyntaxServer: "never" },
+  });
+  // as outras pilhas não ganham opções de TS
+  const py = root({ "pyproject.toml": "" });
+  expect(configTemplate(py, "v0", "local", detectStack(py))).not.toContain(
+    "initialization_options",
+  );
 });
 
 test("D9: um exemplo por pilha (Python, Go, Rust); sem pilha, nenhum", () => {
