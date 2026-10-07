@@ -30,3 +30,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-07] spec | criada docs/spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md
 ## [2026-10-07] spec | criada docs/spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md
 ## [2026-10-07] edit | criada docs/concepts/usar-o-hx-no-github-actions.md
+## [2026-10-07] edit | criada docs/concepts/entregar-pelo-github-com-o-hx.md

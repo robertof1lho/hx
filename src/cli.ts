@@ -2,6 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { authorizationsCommand } from "./cli-commands/authorizations.ts";
+import { deliverAfterRun, fixCiCommand, issueSeed, prCommand } from "./cli-commands/github.ts";
 import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
@@ -80,6 +81,7 @@ const VALUE_FLAGS = new Set([
   "--run-id",
   "--image",
   "--to",
+  "--issue",
 ]);
 
 function flag(name: string): string | undefined {
@@ -266,6 +268,23 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "pr") {
+  // hx pr <runId> [--base <b>] [--issue <n> [--close]] — SPEC-0015 G2: PR rascunho de um run concluído.
+  process.exit(await prCommand(rest, await loadConfig(root)));
+} else if (cmd === "fix-ci") {
+  // hx fix-ci --pr <n> | --branch <b> [--max-attempts N] — SPEC-0015 G4: laço de correção da CI.
+  const cfg = await loadConfig(root);
+  // O governo de recursos (trava de um run por máquina) só entra quando há o que corrigir.
+  let resources: ResourceGuard | undefined;
+  const implement = async (task: string): Promise<{ outcome: string; runId?: string }> => {
+    resources ??= governOrExit(cfg, "run");
+    const orch = await Orchestrator.create(cfg, { resources });
+    const summary = await orch.run(task, { workflow: "implement" });
+    console.log(JSON.stringify(summary, null, 2));
+    await flushMemory(orch);
+    return { outcome: summary.outcome, runId: summary.runId };
+  };
+  process.exit(await fixCiCommand(rest, cfg, { implement }));
 } else if (cmd === "version" || cmd === "--version" || cmd === "-v") {
   // hx version — versão do BINÁRIO sempre; a do harness do projeto se houver.
   // Os dois eixos são independentes: um executável portátil pode rodar fora de
@@ -882,7 +901,21 @@ if (cmd === "init") {
     process.exit(1);
   }
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
-  const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
+  const typedTask = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
+  // SPEC-0015 G3: `--issue <n>` monta a tarefa TAREFA a partir da issue (pelo `gh`), antes de
+  // qualquer efeito; `--pr` abre o PR rascunho depois do run; `--close` põe `Closes #n` no PR.
+  let seed: Awaited<ReturnType<typeof issueSeed>>;
+  try {
+    seed = await issueSeed(rest, root);
+  } catch (e) {
+    console.error(`hx: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  const task = seed
+    ? typedTask
+      ? `${seed.task}\n\n## Operator note\n${typedTask}`
+      : seed.task
+    : typedTask;
   if (!task) {
     console.error('uso: hx run "<tarefa>"  (ou: hx --headless "<tarefa>")');
     process.exit(2);
@@ -948,6 +981,15 @@ if (cmd === "init") {
       await orchWithExporter.exporter.waitForPending();
     }
     await flushMemory(orch);
+    // SPEC-0015 G1: PR só depois do run, com o report dele; recusa (portões, branch) sai ≠ 0.
+    if (rest.includes("--pr")) {
+      const delivered = await deliverAfterRun(summary, {
+        cwd: cfg.projectRoot,
+        task,
+        ...(seed ? { seed } : {}),
+      });
+      if (delivered !== 0) return trap.exitCode(outcomeExit(summary.outcome) || delivered);
+    }
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
