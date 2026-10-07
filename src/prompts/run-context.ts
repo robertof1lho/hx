@@ -4,6 +4,7 @@
 // skills referem-se a ele pelo nome e não repetem os fatos. Texto para o modelo: inglês.
 import type { Budget } from "../kernel/budget.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
+import { describeShell } from "../operations/local.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
 import type { NetworkAccess } from "../subagents/profiles.ts";
 import type { GateSpec } from "../validation/gates.ts";
@@ -20,6 +21,8 @@ export interface RunEnvironment {
   network: string;
   writable: string;
   readable: string;
+  /** ADR-0027 / SPEC-0014 W4: o shell que roda `run_command` e os portões (ausente: não dito). */
+  shell?: string;
 }
 
 export interface RunBudget {
@@ -120,6 +123,7 @@ export function buildRunContext(c: RunContext): string {
     `- network: ${c.environment.network}`,
     `- writable: ${c.environment.writable}`,
     `- readable: ${c.environment.readable}`,
+    ...(c.environment.shell ? [`- shell: ${c.environment.shell}`] : []),
     commandsText(c.commands),
     ...(c.permissions ? [autoPermissionsText(c.permissions)] : []),
     gatesBlock(c.gates),
@@ -136,7 +140,10 @@ export function buildRunContext(c: RunContext): string {
 /** Ambiente do agente em processo, a partir de `[operations]`. Caminhos relativos à raiz do
  *  projeto (o que as ferramentas recebem); sem o caminho absoluto local, o prompt não muda
  *  de uma máquina para outra. */
-export function environmentOf(ops: OperationsConfig): RunEnvironment {
+export function environmentOf(
+  ops: OperationsConfig,
+  localShell: () => string = describeShell,
+): RunEnvironment {
   switch (ops.backend) {
     case "local":
       return {
@@ -145,6 +152,7 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
         network: "not restricted by hx",
         writable: "the whole project; tool paths are relative to the project root",
         readable: "the whole project",
+        shell: localShell(),
       };
     case "jail":
       return {
@@ -154,6 +162,7 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
         writable:
           "the project root; tool paths are relative to it. Writes outside it do not reach the host",
         readable: "the project root",
+        shell: "sh -c inside ai-jail — POSIX syntax",
       };
     case "ssh":
       return {
@@ -161,6 +170,7 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
         network: "whatever the remote host allows",
         writable: "the project root on the remote host; tool paths are relative to it",
         readable: "the project root on the remote host",
+        shell: "sh -c on the remote host — POSIX syntax",
       };
     case "container":
       return {
@@ -168,6 +178,7 @@ export function environmentOf(ops: OperationsConfig): RunEnvironment {
         network: "whatever the container allows",
         writable: "the project root inside the container; tool paths are relative to it",
         readable: "the project root inside the container",
+        shell: "sh -c inside the container — POSIX syntax",
       };
   }
 }

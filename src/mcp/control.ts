@@ -10,7 +10,7 @@ import {
 import { basename, isAbsolute, join, resolve } from "node:path";
 // SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O servidor MCP é um plano de controle fino:
 // nunca roda trabalho de modelo no próprio processo. `start` lança `hx run --run-id <id>` como
-// processo DESTACADO (setsid, sessão própria, stdio em arquivo) — o run sobrevive ao servidor e à
+// processo DESTACADO (`detached`: sessão própria no POSIX, sem console no Windows; stdio em arquivo) — o run sobrevive ao servidor e à
 // sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
 // então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
 // recursos e permissões pelo config do projeto (Q31/Q48/Q55).
@@ -98,14 +98,40 @@ function newRunId(): string {
   return `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
 }
 
-/** Comando real: o mesmo `hx run` do shell, com o `.env` do hx lido pelo bun (nunca por nós). */
-export function defaultCommand(s: LaunchSpec): string[] {
-  const envFile = join(HX_ROOT, ".env");
+/** De onde o servidor MCP roda: o binário atual e, se for do fonte, o `.ts` de entrada. */
+export interface LaunchHost {
+  execPath: string;
+  argv1: string | undefined;
+  hxRoot: string;
+  exists: (path: string) => boolean;
+}
+
+function currentHost(): LaunchHost {
+  return {
+    execPath: process.execPath,
+    argv1: process.argv[1],
+    hxRoot: HX_ROOT,
+    exists: existsSync,
+  };
+}
+
+/**
+ * Comando real: o mesmo `hx run` do shell. SPEC-0014 P3 / ADR-0027: relança `process.execPath` —
+ * no binário compilado (Linux ou `hx-windows-x64.exe`) ele já é o hx e `src/cli.ts` não existe;
+ * do fonte (`bun src/cli.ts mcp`, `argv[1]` termina em `.ts`) soma o `.ts` de entrada e o `.env`
+ * do hx, lido pelo bun (nunca por nós). Sem `setsid`: o destacamento é o `detached` do spawn.
+ */
+export function defaultCommand(s: LaunchSpec, host: LaunchHost = currentHost()): string[] {
+  const fromSource = (host.argv1 ?? "").endsWith(".ts");
+  const envFile = join(host.hxRoot, ".env");
   return [
-    "setsid",
-    process.execPath,
-    ...(existsSync(envFile) ? [`--env-file=${envFile}`] : []),
-    join(HX_ROOT, "src", "cli.ts"),
+    host.execPath,
+    ...(fromSource
+      ? [
+          ...(host.exists(envFile) ? [`--env-file=${envFile}`] : []),
+          join(host.hxRoot, "src", "cli.ts"),
+        ]
+      : []),
     "run",
     "--run-id",
     s.runId,
@@ -175,10 +201,15 @@ function alive(pid: number): boolean {
   }
 }
 
-/** O pid ainda é deste run? (pid reciclado pelo sistema não pode receber o sinal). */
-function pidOwnsRun(pid: number, runId: string): boolean {
+/**
+ * O pid ainda é deste run? (pid reciclado pelo sistema não pode receber o sinal). Com `/proc`
+ * (Linux), a linha de comando do pid tem de citar o run. Sem `/proc` (Windows, SPEC-0014 P3), vale
+ * o pid gravado no `process.json` do run — o chamador já confirmou que ele está vivo.
+ */
+export function pidOwnsRun(pid: number, runId: string, procDir = "/proc"): boolean {
+  if (!existsSync(join(procDir, "self"))) return true;
   try {
-    return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(runId);
+    return readFileSync(join(procDir, String(pid), "cmdline"), "utf8").includes(runId);
   } catch {
     return false;
   }
@@ -283,6 +314,10 @@ export class RunControl {
       stdin: "ignore",
       stdout: Bun.file(logPath),
       stderr: Bun.file(logPath),
+      // SPEC-0014 P3: destacado pelo próprio spawn (POSIX: sessão nova; Windows: sem console),
+      // para o run sobreviver ao servidor MCP e à sessão que o chamou.
+      detached: true,
+      windowsHide: true,
     });
     proc.unref();
     const info: ProcessInfo = {

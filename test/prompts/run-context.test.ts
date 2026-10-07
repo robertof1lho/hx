@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { OperationsConfig } from "../../src/operations/factory.ts";
+import { describeShell, selectShell } from "../../src/operations/local.ts";
 import {
   type RunContext,
   SPEC_GATES,
@@ -78,6 +79,31 @@ test("run_context: jail e local descrevem ambientes diferentes", () => {
   expect(jail).toContain("- backend: jail — every command runs inside ai-jail");
   expect(local).toContain("- backend: local — no sandbox");
   expect(local).not.toContain("ai-jail");
+});
+
+test("W4 (ADR-0027): run_context diz qual shell roda os comandos — local no Windows com e sem bash", () => {
+  const winCmd = describeShell(
+    selectShell({ platform: "win32", which: () => null, exists: () => false }),
+    "win32",
+  );
+  const semBash = buildRunContext(ctx({ environment: environmentOf(ops("local"), () => winCmd) }));
+  expect(semBash).toContain("- shell: cmd.exe /d /s /c on Windows — not a POSIX shell");
+  const gitBash = describeShell(
+    selectShell({
+      platform: "win32",
+      which: (b) => (b === "bash" ? "C:\\Git\\bin\\bash.exe" : null),
+    }),
+    "win32",
+  );
+  const comBash = buildRunContext(ctx({ environment: environmentOf(ops("local"), () => gitBash) }));
+  expect(comBash).toContain("- shell: bash -c on Windows — POSIX syntax");
+  expect(buildRunContext(ctx())).toContain("- shell: sh -c inside ai-jail");
+  // sem o campo (worker), a linha não aparece
+  expect(
+    buildRunContext(
+      ctx({ environment: workerEnvironment({ readPaths: [], writePaths: [], network: [] }) }),
+    ),
+  ).not.toContain("- shell:");
 });
 
 test("NET.1: run_context do jail diz que comandos e portões rodam sem rede", () => {

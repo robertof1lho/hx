@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { Sandbox, fsTools } from "../../src/tools/fs.ts";
 import { fakeOps } from "../fake-ops.ts";
 
+// ADR-0027 / SPEC-0014 W5: o Sandbox devolve caminho com "/" (no Windows, `join` usa "\").
+const fwd = (p: string): string => p.replace(/\\/g, "/");
+
 function proj(): string {
   const d = mkdtempSync(join(tmpdir(), "hx-fs-"));
   mkdirSync(join(d, "src"));
@@ -55,23 +58,31 @@ test("edit_file: substituição é literal, não interpreta $& / $1", async () =
 });
 
 // SPEC-0013 Q27: a contenção resolve symlink (realpath do ancestral existente).
-test("Q27.1 write_file via symlink para /tmp dá erro", async () => {
-  const d = proj();
-  const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
-  symlinkSync(fora, join(d, "link"));
-  const write = fsTools(new Sandbox(d)).find((t) => t.name === "write_file")!;
-  expect(() => write.fn({ path: "link/x.txt", content: "x" })).toThrow(/outside the sandbox/);
-  expect(existsSync(join(fora, "x.txt"))).toBe(false);
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "Q27.1 write_file via symlink para /tmp dá erro",
+  async () => {
+    const d = proj();
+    const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
+    symlinkSync(fora, join(d, "link"));
+    const write = fsTools(new Sandbox(d)).find((t) => t.name === "write_file")!;
+    expect(() => write.fn({ path: "link/x.txt", content: "x" })).toThrow(/outside the sandbox/);
+    expect(existsSync(join(fora, "x.txt"))).toBe(false);
+  },
+);
 
-test("Q27.2 read_file via symlink para fora dá erro", async () => {
-  const d = proj();
-  const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
-  writeFileSync(join(fora, "segredo.txt"), "s");
-  symlinkSync(join(fora, "segredo.txt"), join(d, "s.txt"));
-  const read = fsTools(new Sandbox(d)).find((t) => t.name === "read_file")!;
-  expect(() => read.fn({ path: "s.txt" })).toThrow(/outside the sandbox/);
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "Q27.2 read_file via symlink para fora dá erro",
+  async () => {
+    const d = proj();
+    const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
+    writeFileSync(join(fora, "segredo.txt"), "s");
+    symlinkSync(join(fora, "segredo.txt"), join(d, "s.txt"));
+    const read = fsTools(new Sandbox(d)).find((t) => t.name === "read_file")!;
+    expect(() => read.fn({ path: "s.txt" })).toThrow(/outside the sandbox/);
+  },
+);
 
 // S1a: a contenção por realpath vale em qualquer backend que implemente
 // `Operations.realpath` (ssh/container resolvem DENTRO do backend). Operations falso
@@ -139,17 +150,23 @@ test("S1a.10: backend sem realpath (ex.: jail) segue só com a checagem textual"
   expect(() => new Sandbox(fakeOps()).resolve("../x")).toThrow(/outside the sandbox/);
 });
 
-test("S1a.11: local — symlink pendente (destino ainda inexistente) para fora é negado", () => {
-  const d = proj();
-  const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
-  symlinkSync(join(fora, "novo.txt"), join(d, "pendente.txt"));
-  const write = fsTools(new Sandbox(d)).find((t) => t.name === "write_file")!;
-  expect(() => write.fn({ path: "pendente.txt", content: "x" })).toThrow(/outside the sandbox/);
-  expect(existsSync(join(fora, "novo.txt"))).toBe(false);
-  // pendente para dentro da raiz continua permitido
-  symlinkSync(join(d, "interno-novo.txt"), join(d, "pendente-ok.txt"));
-  expect(new Sandbox(d).resolve("pendente-ok.txt", "write")).toBe(join(d, "pendente-ok.txt"));
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "S1a.11: local — symlink pendente (destino ainda inexistente) para fora é negado",
+  () => {
+    const d = proj();
+    const fora = mkdtempSync(join(tmpdir(), "hx-fora-"));
+    symlinkSync(join(fora, "novo.txt"), join(d, "pendente.txt"));
+    const write = fsTools(new Sandbox(d)).find((t) => t.name === "write_file")!;
+    expect(() => write.fn({ path: "pendente.txt", content: "x" })).toThrow(/outside the sandbox/);
+    expect(existsSync(join(fora, "novo.txt"))).toBe(false);
+    // pendente para dentro da raiz continua permitido
+    symlinkSync(join(d, "interno-novo.txt"), join(d, "pendente-ok.txt"));
+    expect(new Sandbox(d).resolve("pendente-ok.txt", "write")).toBe(
+      fwd(join(d, "pendente-ok.txt")),
+    );
+  },
+);
 
 // SPEC-0013 Q26 — só a checagem; a cascata não entra sem relatório A×B (Q26.2).
 test("Q26.1 edição após modificação externa pós-leitura falha com 'releia o arquivo'", async () => {
@@ -208,13 +225,13 @@ test("F31.8 segredos são negados mesmo dentro de read_paths (leitura e escrita)
   expect(() => sb.resolve("docs/.env", "write")).toThrow(/secret/);
   expect(() => sb.resolve("docs/novo.key", "write")).toThrow(/secret/);
   // controle: modelos sem valor e arquivos comuns continuam acessíveis
-  expect(sb.resolve("docs/.env.example")).toBe(join(d, "docs", ".env.example"));
-  expect(sb.resolve("docs/ok.md")).toBe(join(d, "docs", "ok.md"));
+  expect(sb.resolve("docs/.env.example")).toBe(fwd(join(d, "docs", ".env.example")));
+  expect(sb.resolve("docs/ok.md")).toBe(fwd(join(d, "docs", "ok.md")));
 });
 
 test("F31.8 sem denySecrets o comportamento anterior se mantém (agente em processo)", () => {
   const d = scoped();
-  expect(new Sandbox(d).resolve(".env")).toBe(join(d, ".env"));
+  expect(new Sandbox(d).resolve(".env")).toBe(fwd(join(d, ".env")));
 });
 
 test("F31.8 read_file do worker nega o segredo em vez de devolver o conteúdo", () => {
@@ -224,23 +241,35 @@ test("F31.8 read_file do worker nega o segredo em vez de devolver o conteúdo", 
   expect(() => read.fn({ path: "docs/.env" })).toThrow(/secret/);
 });
 
-test("F31.9 symlink dentro do projeto para arquivo FORA do escopo efetivo é negado pelo caminho real", () => {
-  const d = scoped();
-  // docs/atalho.md → src/app.ts: o texto do caminho está em docs/**, o destino real não
-  symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
-  // docs/env-link → ../.env: destino é segredo e está fora de docs/**
-  symlinkSync(join(d, ".env"), join(d, "docs", "env-link"));
-  const sb = new Sandbox(d, { readPaths: ["docs/**"], writePaths: ["docs/**"], denySecrets: true });
-  expect(() => sb.resolve("docs/atalho.md")).toThrow(/not granted for read/);
-  expect(() => sb.resolve("docs/atalho.md", "write")).toThrow(/not granted for write/);
-  expect(() => sb.resolve("docs/env-link")).toThrow();
-  // symlink que fica dentro do escopo continua valendo
-  symlinkSync(join(d, "docs", "ok.md"), join(d, "docs", "ok-link.md"));
-  expect(sb.resolve("docs/ok-link.md")).toBe(join(d, "docs", "ok-link.md"));
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "F31.9 symlink dentro do projeto para arquivo FORA do escopo efetivo é negado pelo caminho real",
+  () => {
+    const d = scoped();
+    // docs/atalho.md → src/app.ts: o texto do caminho está em docs/**, o destino real não
+    symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
+    // docs/env-link → ../.env: destino é segredo e está fora de docs/**
+    symlinkSync(join(d, ".env"), join(d, "docs", "env-link"));
+    const sb = new Sandbox(d, {
+      readPaths: ["docs/**"],
+      writePaths: ["docs/**"],
+      denySecrets: true,
+    });
+    expect(() => sb.resolve("docs/atalho.md")).toThrow(/not granted for read/);
+    expect(() => sb.resolve("docs/atalho.md", "write")).toThrow(/not granted for write/);
+    expect(() => sb.resolve("docs/env-link")).toThrow();
+    // symlink que fica dentro do escopo continua valendo
+    symlinkSync(join(d, "docs", "ok.md"), join(d, "docs", "ok-link.md"));
+    expect(sb.resolve("docs/ok-link.md")).toBe(fwd(join(d, "docs", "ok-link.md")));
+  },
+);
 
-test("F31.9 sem escopo declarado (agente em processo) symlink interno segue permitido", () => {
-  const d = scoped();
-  symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
-  expect(new Sandbox(d).resolve("docs/atalho.md")).toBe(join(d, "docs", "atalho.md"));
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "F31.9 sem escopo declarado (agente em processo) symlink interno segue permitido",
+  () => {
+    const d = scoped();
+    symlinkSync(join(d, "src", "app.ts"), join(d, "docs", "atalho.md"));
+    expect(new Sandbox(d).resolve("docs/atalho.md")).toBe(fwd(join(d, "docs", "atalho.md")));
+  },
+);

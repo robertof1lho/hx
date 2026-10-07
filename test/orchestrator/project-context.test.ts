@@ -262,29 +262,39 @@ test("Q37.1: exatamente no teto não emite instructions_truncated", async () => 
   expect(spy.events).not.toContain("instructions_truncated");
 }, 15_000);
 
-test("R7.4: AGENTS.md symlink para fora da raiz não entra no prompt e emite instructions_skipped", async () => {
-  const d = projeto({ agents: "regra do .ai" });
-  const fora = mkdtempSync(join(tmpdir(), "hx-ctx-fora-"));
-  writeFileSync(join(fora, "segredo.md"), "CONTEUDO-DE-FORA");
-  symlinkSync(join(fora, "segredo.md"), join(d, "AGENTS.md"));
-  const spy = await runWith(d);
-  expect(spy.text).not.toContain("CONTEUDO-DE-FORA");
-  expect(spy.text).toContain("regra do .ai");
-  const ev = spy.events
-    .split("\n")
-    .filter((l) => l.includes('"kind":"instructions_skipped"'))
-    .map((l) => JSON.parse(l) as Record<string, unknown>);
-  expect(ev.length).toBe(1);
-  expect(String(ev[0]?.path)).toBe("AGENTS.md");
-  expect(String(ev[0]?.reason)).toContain("fora da raiz");
-}, 15_000);
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "R7.4: AGENTS.md symlink para fora da raiz não entra no prompt e emite instructions_skipped",
+  async () => {
+    const d = projeto({ agents: "regra do .ai" });
+    const fora = mkdtempSync(join(tmpdir(), "hx-ctx-fora-"));
+    writeFileSync(join(fora, "segredo.md"), "CONTEUDO-DE-FORA");
+    symlinkSync(join(fora, "segredo.md"), join(d, "AGENTS.md"));
+    const spy = await runWith(d);
+    expect(spy.text).not.toContain("CONTEUDO-DE-FORA");
+    expect(spy.text).toContain("regra do .ai");
+    const ev = spy.events
+      .split("\n")
+      .filter((l) => l.includes('"kind":"instructions_skipped"'))
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(ev.length).toBe(1);
+    expect(String(ev[0]?.path)).toBe("AGENTS.md");
+    expect(String(ev[0]?.reason)).toContain("fora da raiz");
+  },
+  15_000,
+);
 
-test("R7.4: AGENTS.md symlink para arquivo dentro da raiz continua aceito", async () => {
-  const d = projeto();
-  mkdirSync(join(d, "docs"));
-  writeFileSync(join(d, "docs", "regras.md"), "regra por symlink interno");
-  symlinkSync(join(d, "docs", "regras.md"), join(d, "AGENTS.md"));
-  const spy = await runWith(d);
-  expect(spy.text).toContain("regra por symlink interno");
-  expect(spy.events).not.toContain("instructions_skipped");
-}, 15_000);
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "R7.4: AGENTS.md symlink para arquivo dentro da raiz continua aceito",
+  async () => {
+    const d = projeto();
+    mkdirSync(join(d, "docs"));
+    writeFileSync(join(d, "docs", "regras.md"), "regra por symlink interno");
+    symlinkSync(join(d, "docs", "regras.md"), join(d, "AGENTS.md"));
+    const spy = await runWith(d);
+    expect(spy.text).toContain("regra por symlink interno");
+    expect(spy.events).not.toContain("instructions_skipped");
+  },
+  15_000,
+);

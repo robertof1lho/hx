@@ -147,52 +147,56 @@ test("Q44.14 leitura, listagem e busca do worker rodam no processo do hx (zero c
   expect(readFileSync(join(root, "docs", "novo.md"), "utf8")).toBe("# novo\n");
 });
 
-test("Q44.18 grep/find_files do worker respeitam escopo, segredos e symlinks (não vazam o que read_file negaria)", async () => {
-  const { root, log } = project(CODE_WRITER);
-  // docs/atalho → src/a.ts continua legível (src/** está no escopo); docs/fora → raiz/.env não
-  symlinkSync(join(root, ".env"), join(root, "docs", "env-link"));
-  symlinkSync(join(root, "src"), join(root, "docs", "src-link"));
-  writeFileSync(join(root, "README.md"), "alvo no readme (fora do escopo)\n");
-  const out: Record<string, string> = {};
-  await runWorker(
-    "cw",
-    { task: "x" },
-    deps(
-      root,
-      log,
-      () => ({
-        run: async (_p: AgentProfile, reg: ToolRegistry) => {
-          out.grep = await reg.call("grep", { pattern: "alvo" });
-          out.grepGlob = await reg.call("grep", { pattern: "alvo", glob: "*.md" });
-          out.find = await reg.call("find_files", { glob: "**/*" });
-          out.regex = await reg.call("grep", { pattern: "(" });
-          out.posix = await reg.call("grep", { pattern: "[[:digit:]]+;" });
-          out.none = await reg.call("grep", { pattern: "inexistente-xyz" });
-          out.list = await reg.call("list_dir", { path: "docs" });
-          return DONE;
-        },
-      }),
-      { sandboxFor: (ops) => ops },
-    ),
-  );
-  for (const text of [out.grep, out.grepGlob, out.find, out.list]) {
-    expect(text).not.toContain("alvo-secreto"); // docs/.env
-    expect(text).not.toContain("alvo-chave"); // docs/k.pem
-    expect(text).not.toContain("alvo-raiz"); // .env da raiz via symlink
-    expect(text).not.toContain("readme"); // README.md fora do escopo
-    expect(text).not.toContain(".env");
-    expect(text).not.toContain("k.pem");
-  }
-  expect(out.grep).toContain("docs/d.md:2:alvo aqui");
-  expect(out.grep).toContain("test/t.ts:1:alvo de teste");
-  expect(out.grepGlob).toContain("docs/d.md");
-  expect(out.grepGlob).not.toContain("src/a.ts");
-  expect(out.find).toContain("src/a.ts");
-  expect(out.find).not.toContain("README.md");
-  expect(out.regex).toMatch(/^ERROR: invalid regex/);
-  expect(out.posix).toContain("src/a.ts:1:");
-  expect(out.none).toBe("(no matches)");
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "Q44.18 grep/find_files do worker respeitam escopo, segredos e symlinks (não vazam o que read_file negaria)",
+  async () => {
+    const { root, log } = project(CODE_WRITER);
+    // docs/atalho → src/a.ts continua legível (src/** está no escopo); docs/fora → raiz/.env não
+    symlinkSync(join(root, ".env"), join(root, "docs", "env-link"));
+    symlinkSync(join(root, "src"), join(root, "docs", "src-link"));
+    writeFileSync(join(root, "README.md"), "alvo no readme (fora do escopo)\n");
+    const out: Record<string, string> = {};
+    await runWorker(
+      "cw",
+      { task: "x" },
+      deps(
+        root,
+        log,
+        () => ({
+          run: async (_p: AgentProfile, reg: ToolRegistry) => {
+            out.grep = await reg.call("grep", { pattern: "alvo" });
+            out.grepGlob = await reg.call("grep", { pattern: "alvo", glob: "*.md" });
+            out.find = await reg.call("find_files", { glob: "**/*" });
+            out.regex = await reg.call("grep", { pattern: "(" });
+            out.posix = await reg.call("grep", { pattern: "[[:digit:]]+;" });
+            out.none = await reg.call("grep", { pattern: "inexistente-xyz" });
+            out.list = await reg.call("list_dir", { path: "docs" });
+            return DONE;
+          },
+        }),
+        { sandboxFor: (ops) => ops },
+      ),
+    );
+    for (const text of [out.grep, out.grepGlob, out.find, out.list]) {
+      expect(text).not.toContain("alvo-secreto"); // docs/.env
+      expect(text).not.toContain("alvo-chave"); // docs/k.pem
+      expect(text).not.toContain("alvo-raiz"); // .env da raiz via symlink
+      expect(text).not.toContain("readme"); // README.md fora do escopo
+      expect(text).not.toContain(".env");
+      expect(text).not.toContain("k.pem");
+    }
+    expect(out.grep).toContain("docs/d.md:2:alvo aqui");
+    expect(out.grep).toContain("test/t.ts:1:alvo de teste");
+    expect(out.grepGlob).toContain("docs/d.md");
+    expect(out.grepGlob).not.toContain("src/a.ts");
+    expect(out.find).toContain("src/a.ts");
+    expect(out.find).not.toContain("README.md");
+    expect(out.regex).toMatch(/^ERROR: invalid regex/);
+    expect(out.posix).toContain("src/a.ts:1:");
+    expect(out.none).toBe("(no matches)");
+  },
+);
 
 test("Q44.15 sem jail (PATH sem ai-jail e sem sandboxFor) o worker falha ANTES do runner, com WorkerSetupError env", async () => {
   const { root, log } = project(CODE_WRITER);

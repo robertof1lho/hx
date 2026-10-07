@@ -90,16 +90,20 @@ test("F31.16 findSecretPaths com keepGit: só a config do .git é mascarada", ()
   expect(found).not.toContain(".git/HEAD");
 });
 
-test("F31.13 findSecretPaths não segue symlink e ignora caminho ausente", () => {
-  const root = tree();
-  const fora = mkdtempSync(join(tmpdir(), "hx-secrets-fora-"));
-  writeFileSync(join(fora, ".env"), "x");
-  symlinkSync(fora, join(root, "src", "link-fora"));
-  const found = findSecretPaths([root, join(root, "nao-existe")]).map((p) =>
-    p.slice(root.length + 1),
-  );
-  expect(found.some((p) => p.includes("link-fora"))).toBe(false);
-});
+// ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+test.skipIf(process.platform === "win32")(
+  "F31.13 findSecretPaths não segue symlink e ignora caminho ausente",
+  () => {
+    const root = tree();
+    const fora = mkdtempSync(join(tmpdir(), "hx-secrets-fora-"));
+    writeFileSync(join(fora, ".env"), "x");
+    symlinkSync(fora, join(root, "src", "link-fora"));
+    const found = findSecretPaths([root, join(root, "nao-existe")]).map((p) =>
+      p.slice(root.length + 1),
+    );
+    expect(found.some((p) => p.includes("link-fora"))).toBe(false);
+  },
+);
 
 test("F31.13 findSecretPaths falha FECHADO quando a varredura estoura o limite (não deixa segredo sem máscara)", () => {
   const root = tree();

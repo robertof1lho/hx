@@ -5,7 +5,7 @@ import { RunControl } from "../../../src/mcp/control.ts";
 
 const FAKE = join(import.meta.dir, "fake-run.ts");
 const ctl = new RunControl({
-  command: (s) => ["setsid", process.execPath, FAKE, "--run-id", s.runId, s.task],
+  command: (s) => [process.execPath, FAKE, "--run-id", s.runId, s.task],
 });
 const r = await ctl.start({ project_dir: process.argv[2] ?? "", task: "sobrevive" });
 console.log(JSON.stringify(r));

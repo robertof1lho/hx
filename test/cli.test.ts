@@ -507,46 +507,56 @@ test("Q28.1: yolo sem --unsafe-yolo é recusado; com a flag, o report tem warnin
 }, 30_000);
 
 // A2.1: doctor com backend jail e sem ai-jail não lança: avisa e segue listando o diagnóstico.
-test("A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e continua", async () => {
-  const dir = projeto("jail");
-  const bin = mkdtempSync(join(tmpdir(), "hx-nojail-"));
-  const git = Bun.which("git");
-  if (git) symlinkSync(git, join(bin, "git"));
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, PATH: bin },
-  });
-  const code = await proc.exited;
-  const out = await new Response(proc.stdout).text();
-  expect(code).not.toBe(0);
-  expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
-  expect(out).toContain("workflows:");
-  expect(out).toContain("proxy:");
-}, 20_000);
+// ADR-0027 / SPEC-0014 W6: symlinks into a PATH-only bin dir need admin on Windows; ai-jail is Linux-only (ADR-0027).
+test.skipIf(process.platform === "win32")(
+  "A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e continua",
+  async () => {
+    const dir = projeto("jail");
+    const bin = mkdtempSync(join(tmpdir(), "hx-nojail-"));
+    const git = Bun.which("git");
+    if (git) symlinkSync(git, join(bin, "git"));
+    const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, PATH: bin },
+    });
+    const code = await proc.exited;
+    const out = await new Response(proc.stdout).text();
+    expect(code).not.toBe(0);
+    expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
+    expect(out).toContain("workflows:");
+    expect(out).toContain("proxy:");
+  },
+  20_000,
+);
 
 // Versão do ai-jail: o doctor mostra e avisa quando não é a validada (1.21.0).
-test("JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada", async () => {
-  const dir = projeto("jail");
-  const bin = mkdtempSync(join(tmpdir(), "hx-jail264-"));
-  writeFileSync(join(bin, "ai-jail"), '#!/bin/sh\necho "ai-jail 2.6.4"\n');
-  chmodSync(join(bin, "ai-jail"), 0o755);
-  for (const tool of ["git", "systemd-run", "busctl"]) {
-    const p = Bun.which(tool);
-    if (p) symlinkSync(p, join(bin, tool));
-  }
-  const env = { ...process.env, PATH: bin };
-  const txt = Bun.spawnSync([BUN, "run", CLI, "doctor", "--root", dir], { env, stdout: "pipe" });
-  const out = txt.stdout.toString();
-  expect(out).toContain("ai-jail:   2.6.4");
-  expect(out).toContain("1.21.0");
-  const js = Bun.spawnSync([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
-    env,
-    stdout: "pipe",
-  });
-  const parsed = JSON.parse(js.stdout.toString());
-  expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
-}, 30_000);
+// ADR-0027 / SPEC-0014 W6: the fake binary is a shebang script, which Windows cannot execute.
+test.skipIf(process.platform === "win32")(
+  "JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada",
+  async () => {
+    const dir = projeto("jail");
+    const bin = mkdtempSync(join(tmpdir(), "hx-jail264-"));
+    writeFileSync(join(bin, "ai-jail"), '#!/bin/sh\necho "ai-jail 2.6.4"\n');
+    chmodSync(join(bin, "ai-jail"), 0o755);
+    for (const tool of ["git", "systemd-run", "busctl"]) {
+      const p = Bun.which(tool);
+      if (p) symlinkSync(p, join(bin, tool));
+    }
+    const env = { ...process.env, PATH: bin };
+    const txt = Bun.spawnSync([BUN, "run", CLI, "doctor", "--root", dir], { env, stdout: "pipe" });
+    const out = txt.stdout.toString();
+    expect(out).toContain("ai-jail:   2.6.4");
+    expect(out).toContain("1.21.0");
+    const js = Bun.spawnSync([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+      env,
+      stdout: "pipe",
+    });
+    const parsed = JSON.parse(js.stdout.toString());
+    expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
+  },
+  30_000,
+);
 
 // NET: a rede é permissão do perfil; o doctor mostra quem tem internet (texto e JSON).
 test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
