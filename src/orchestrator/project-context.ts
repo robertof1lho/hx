@@ -1,6 +1,7 @@
 // Contexto do projeto que abre a mensagem de cada agente: AGENTS.md hierárquico (com teto e
-// avisos de truncamento), `.ai/CONTEXT.md`, briefing da wiki, contrato de design e catálogo de
-// skills. O `<run_context>` (posição, portões, orçamento) é montado à parte, no orquestrador.
+// avisos de truncamento), `.ai/CONTEXT.md`, catálogo de skills, briefing da wiki e contrato de
+// design. O `<run_context>` (posição, portões, orçamento) é montado à parte, no orquestrador,
+// e entra entre a parte estável e a volátil (SPEC-0013 Q41, `withRunContext`).
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, sep } from "node:path";
 import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config/index.ts";
@@ -21,7 +22,7 @@ import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabili
 import { loadWorkerPolicies } from "../workers/config.ts";
 import type { RunState as WorkflowRunState } from "../workflows/types.ts";
 import { type RunRecords, headCommit } from "./run-records.ts";
-import type { DesignRun } from "./types.ts";
+import type { ContextBlocks, DesignRun } from "./types.ts";
 
 export class ProjectContext {
   /** Avisos de instruções (truncadas/puladas) já emitidos: o bloco é remontado a cada fase. */
@@ -171,20 +172,28 @@ export class ProjectContext {
     return run !== null;
   }
 
-  /** Bloco de contexto do projeto (a mensagem inicial do agente, antes do `<run_context>`). */
+  /**
+   * Contexto do projeto (a mensagem inicial do agente), partido pela volatilidade (SPEC-0013
+   * Q41): instruções → CONTEXT.md → skills ficam em `stable`, antes do `<run_context>`;
+   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele.
+   */
   block(
     skills: Record<string, Skill>,
     design: DesignRun = this.designRun(false),
     task?: string,
     spec?: string,
-  ): string {
-    const parts: string[] = [];
+  ): ContextBlocks {
+    const stable: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
     // primeiro, para que o vocabulário chegue já sob as regras do projeto.
     const inst = this.instructionsDoc();
-    if (inst) parts.push(inst);
+    if (inst) stable.push(inst);
     const ctx = this.optionalDoc(this.cfg.projectContext, "project_context");
-    if (ctx) parts.push(ctx);
+    if (ctx) stable.push(ctx);
+    // Portões, allowlist e orçamento ficam no `<run_context>` (um fato, um lugar).
+    stable.push(`<available_skills>\n${catalog(skills)}\n</available_skills>`);
+
+    const volatile: string[] = [];
     // ADR-0020: catálogo da wiki (barato) + páginas nomeadas por ID na tarefa.
     const briefing = this.wikiActive()
       ? buildBriefing(this.cfg.projectRoot, {
@@ -195,18 +204,19 @@ export class ProjectContext {
         })
       : null;
     if (briefing) {
-      parts.push(briefing.block);
+      volatile.push(briefing.catalog);
+      if (briefing.preload) volatile.push(briefing.preload);
       this.log.emit("wiki_briefing", {
         preloaded: briefing.preloaded,
-        bytes: Buffer.byteLength(briefing.block),
+        bytes: Buffer.byteLength(briefing.catalog) + Buffer.byteLength(briefing.preload ?? ""),
       });
     }
     if (design.contract) {
-      parts.push(design.applied ? designContext(design.contract) : designCatalog(design.contract));
+      volatile.push(
+        design.applied ? designContext(design.contract) : designCatalog(design.contract),
+      );
     }
-    // Portões, allowlist e orçamento ficam no `<run_context>` (um fato, um lugar).
-    parts.push(`<available_skills>\n${catalog(skills)}\n</available_skills>`);
-    return parts.join("\n\n");
+    return { stable: stable.join("\n\n"), volatile: volatile.join("\n\n") };
   }
 }
 

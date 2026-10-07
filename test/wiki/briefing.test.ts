@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { buildBriefing } from "../../src/wiki/briefing.ts";
+import { type Briefing, buildBriefing } from "../../src/wiki/briefing.ts";
 import { ADR_1, type Fixture, SPEC_1, healthy, makeFixture, syncIndex } from "./fixture.ts";
+
+/** Tudo o que o briefing injeta (catálogo + pré-carga), para os testes de conteúdo. */
+const all = (b: Briefing | null): string => [b?.catalog, b?.preload].filter(Boolean).join("\n\n");
 
 describe("wiki/briefing", () => {
   let fx: Fixture;
@@ -17,10 +20,10 @@ describe("wiki/briefing", () => {
   it("catálogo compacto: id, status, título e caminho; sem corpo", () => {
     healthy(fx);
     const b = buildBriefing(fx.root, { task: "ajustar o loop" });
-    expect(b?.block).toContain("<wiki>");
-    expect(b?.block).toContain("- ADR-0001 [aceito] Um loop só → docs/adr/ADR-0001-um-loop.md");
-    expect(b?.block).toContain("- SPEC-0001 [implementada] Fiação → docs/spec/SPEC-0001-fiacao.md");
-    expect(b?.block).not.toContain("Texto. Implementado em SPEC-0001.");
+    expect(all(b)).toContain("<wiki>");
+    expect(all(b)).toContain("- ADR-0001 [aceito] Um loop só → docs/adr/ADR-0001-um-loop.md");
+    expect(all(b)).toContain("- SPEC-0001 [implementada] Fiação → docs/spec/SPEC-0001-fiacao.md");
+    expect(all(b)).not.toContain("Texto. Implementado em SPEC-0001.");
     expect(b?.preloaded).toEqual([]);
   });
 
@@ -31,8 +34,8 @@ describe("wiki/briefing", () => {
       "docs/adr/ADR-0001-um-loop.md",
       "docs/spec/SPEC-0001-fiacao.md",
     ]);
-    expect(b?.block).toContain('<page path="docs/adr/ADR-0001-um-loop.md" status="aceito">');
-    expect(b?.block).toContain("Texto. Implementado em SPEC-0001.");
+    expect(all(b)).toContain('<page path="docs/adr/ADR-0001-um-loop.md" status="aceito">');
+    expect(all(b)).toContain("Texto. Implementado em SPEC-0001.");
   });
 
   it("spec explícita entra mesmo sem aparecer no texto da tarefa", () => {
@@ -49,8 +52,8 @@ describe("wiki/briefing", () => {
     );
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "SPEC-0001", maxPreloadBytes: 600 });
-    expect(b?.block).toContain("[truncated");
-    expect(Buffer.byteLength(b?.block ?? "")).toBeLessThan(4000);
+    expect(all(b)).toContain("[truncated");
+    expect(Buffer.byteLength(all(b))).toBeLessThan(4000);
   });
 
   it("páginas substituídas ficam fora do catálogo, com contagem", () => {
@@ -61,8 +64,8 @@ describe("wiki/briefing", () => {
     );
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x" });
-    expect(b?.block).not.toContain("- ADR-0002");
-    expect(b?.block).toContain("1 superseded/obsolete page(s) left out");
+    expect(all(b)).not.toContain("- ADR-0002");
+    expect(all(b)).toContain("1 superseded/obsolete page(s) left out");
   });
 
   it("propostas em aberto aparecem em destaque", () => {
@@ -70,7 +73,7 @@ describe("wiki/briefing", () => {
     fx.write("docs/spec/SPEC-0002-aberta.md", SPEC_1.replace("0001", "0002"));
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x" });
-    expect(b?.block).toContain("Open proposals: SPEC-0002");
+    expect(all(b)).toContain("Open proposals: SPEC-0002");
   });
 
   it("palavras do título que coincidem com a tarefa viram 'possivelmente relevantes' (só caminho)", () => {
@@ -81,8 +84,8 @@ describe("wiki/briefing", () => {
     );
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "ajustar o contrato de design da interface" });
-    expect(b?.block).toContain("Possibly relevant: docs/adr/ADR-0003-contrato-de-design.md");
-    expect(b?.block).not.toContain("Corpo secreto");
+    expect(all(b)).toContain("Possibly relevant: docs/adr/ADR-0003-contrato-de-design.md");
+    expect(all(b)).not.toContain("Corpo secreto");
   });
 
   it("catálogo longo é cortado e aponta para o índice", () => {
@@ -92,6 +95,31 @@ describe("wiki/briefing", () => {
     }
     syncIndex(fx);
     const b = buildBriefing(fx.root, { task: "x", maxCatalog: 3 });
-    expect(b?.block).toMatch(/\+\d+ more page\(s\) in docs\/index\.md/);
+    expect(all(b)).toMatch(/\+\d+ more page\(s\) in docs\/index\.md/);
+  });
+
+  // SPEC-0013 Q41: o catálogo é estável por run (não depende da tarefa); o que varia com a
+  // tarefa (dicas e páginas pré-carregadas) sai em bloco próprio, depois dos portões.
+  it("Q41.1 catálogo independe da tarefa; dicas e páginas vão para a pré-carga", () => {
+    healthy(fx);
+    fx.write(
+      "docs/adr/ADR-0003-contrato-de-design.md",
+      "# ADR-0003: Contrato de design declarativo\n\n- **Status:** aceito\n- **Data:** 2026-10-01\n\nCorpo secreto.\n",
+    );
+    syncIndex(fx);
+    const plain = buildBriefing(fx.root, { task: "x" });
+    const rich = buildBriefing(fx.root, {
+      task: "implemente a SPEC-0001 e ajuste o contrato de design da interface",
+    });
+    expect(rich?.catalog).toBe(plain?.catalog ?? "");
+    expect(plain?.preload).toBeUndefined();
+    expect(rich?.catalog).toStartWith("<wiki>");
+    expect(rich?.catalog).toEndWith("</wiki>");
+    expect(rich?.catalog).not.toContain("<page");
+    expect(rich?.catalog).not.toContain("Possibly relevant");
+    expect(rich?.preload).toStartWith("<wiki_preload>");
+    expect(rich?.preload).toEndWith("</wiki_preload>");
+    expect(rich?.preload).toContain("Possibly relevant: docs/adr/ADR-0003-contrato-de-design.md");
+    expect(rich?.preload).toContain('<page path="docs/spec/SPEC-0001-fiacao.md"');
   });
 });

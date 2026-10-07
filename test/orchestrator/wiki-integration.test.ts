@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { type LLMReply, type Message, contentText } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { ADR_1, type Fixture, SPEC_1, healthy, makeFixture, syncIndex } from "../wiki/fixture.ts";
 
@@ -23,10 +23,11 @@ const write = (id: string, path: string, content: string) => ({
 });
 
 class FakeLLM {
-  calls: { model: string; text: string }[] = [];
+  calls: { model: string; text: string; first: string }[] = [];
   constructor(private script: LLMReply[]) {}
   async complete(m: Message[], _t: unknown, model: string | null) {
-    this.calls.push({ model: model ?? "fake/coder", text: JSON.stringify(m) });
+    const first = m[1] ? contentText(m[1].content) : "";
+    this.calls.push({ model: model ?? "fake/coder", text: JSON.stringify(m), first });
     return this.script.shift() as LLMReply;
   }
   coder(): string[] {
@@ -92,6 +93,53 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     expect(first).toContain("ADR-0001");
     expect(first).toContain("<page path=");
     expect(first).toContain("docs/spec/SPEC-0001-fiacao.md");
+  });
+
+  // SPEC-0013 Q41: ordem estável → volátil. A wiki muda entre duas runs (página nova, catálogo
+  // diferente) e o prefixo de messages[1] até o fim dos portões continua byte a byte igual,
+  // então o cache do provedor segue acertando a parte estável.
+  test("Q41.1 wiki alterada entre runs: prefixo até </validation_gates> idêntico", async () => {
+    config();
+    fx.write(
+      ".ai/skills/exemplo/SKILL.md",
+      "---\nname: exemplo\ndescription: skill de teste\n---\ncorpo\n",
+    );
+    commitAll();
+    const task = "implemente a SPEC-0001";
+    const firstOf = async (): Promise<string> => {
+      const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+      const s = await (await orch(fake)).run(task);
+      expect(s.outcome).toBe("completed");
+      return fake.calls.find((c) => c.model === "fake/coder")?.first ?? "";
+    };
+    const before = await firstOf();
+    fx.write(
+      "docs/adr/ADR-0002-nova.md",
+      ADR_1.replace("0001", "0002").replace("Um loop só", "Página nova"),
+    );
+    syncIndex(fx);
+    commitAll();
+    const after = await firstOf();
+
+    const END = "</validation_gates>";
+    const cut = (t: string) => t.slice(0, t.indexOf(END) + END.length);
+    expect(before.indexOf(END)).toBeGreaterThan(0);
+    expect(cut(after)).toBe(cut(before));
+    expect(after).not.toBe(before); // a wiki mudou de fato, só depois do prefixo
+    expect(after).toContain("ADR-0002");
+    // instruções → skills → portões → catálogo → pré-carga → tarefa
+    // a tag em linha própria: o texto do `<run_context>` cita `<task>` e `<validation_gates>`.
+    const at = (tag: string) => after.search(new RegExp(`^${tag}$`, "m"));
+    const order = [
+      "<available_skills>",
+      "<validation_gates>",
+      "</run_context>",
+      "<wiki>",
+      "<wiki_preload>",
+      "<task>",
+    ].map(at);
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
   test("[wiki] enabled=false: nada de briefing e nada de portão", async () => {
