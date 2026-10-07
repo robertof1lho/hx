@@ -23,7 +23,8 @@ CORRECT phase, so record findings there as you go.
    empty.
 2. **Build the feedback loop.** Find one command from the `commands` allowlist in
    `<run_context>` that goes red on this exact symptom. Prefer, in order: a test at the seam
-   closest to the bug (`bun test <file> -t "<name>"`); a script run against current behaviour
+   closest to the bug (the project's test command from the gates in `<run_context>`, narrowed
+   to one file or test); a script run against current behaviour
    compared with a known output; a replay of the captured input. Make it assert on the exact
    symptom and pin time and seeds. For an intermittent failure, a bisection between two known
    states, a comparison of two versions or a performance regression, open

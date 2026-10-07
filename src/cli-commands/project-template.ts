@@ -3,7 +3,7 @@
 // (`.ai/CONTEXT.md`), lugar para perfis e skills do projeto, LLM-wiki própria (`hx wiki init`)
 // com página de entrada e modelo de tarefa, e `experiments/` para protótipos descartáveis.
 // Nunca sobrescreve: num repositório existente, o que já está lá vence.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ENTRY_PAGE } from "../wiki/docs.ts";
 import { initWiki } from "../wiki/scaffold.ts";
@@ -43,6 +43,234 @@ export function detectCommands(root: string): string[] {
   if (existsSync(join(root, "pyproject.toml"))) out.push("pytest");
   if (existsSync(join(root, "Makefile"))) out.push("make test");
   return out;
+}
+
+/** Um portão gerado pelo `hx init`: o nome vira `[[validation.gates]] name`. */
+export interface StackGate {
+  name: string;
+  cmd: string;
+}
+
+/**
+ * O que `hx init` gera a partir da pilha detectada (SPEC-0014 D4/G1, ADR-0028): portões, comandos
+ * que os workers com shell podem rodar e caminhos de leitura e escrita do code-writer.
+ */
+export interface ProjectStack {
+  /** Pilhas detectadas, na ordem da detecção (`node`, `python`, `go`, `rust`, `make`). */
+  stacks: string[];
+  gates: StackGate[];
+  /** `allow_commands` dos workers com shell: os comandos dos portões. */
+  workerCommands: string[];
+  readPaths: string[];
+  writePaths: string[];
+}
+
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function topDirs(root: string): string[] {
+  try {
+    return readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function hasFileWith(dir: string, suffix: string): boolean {
+  try {
+    return readdirSync(dir).some((f) => f.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
+
+/** Diretórios candidatos que existem, como `dir/**`; nenhum existe → o padrão da pilha. */
+function existingOr(root: string, candidates: string[], fallback: string[]): string[] {
+  const found = candidates.filter((d) => isDir(join(root, d))).map((d) => `${d}/**`);
+  return found.length ? found : fallback;
+}
+
+interface StackPart {
+  name: string;
+  gates: StackGate[];
+  /** Manifesto e lockfile: o worker os lê para rodar os portões. */
+  manifests: string[];
+  readOnly: string[];
+  write: string[];
+}
+
+const present = (root: string, files: string[]): string[] =>
+  files.filter((f) => existsSync(join(root, f)));
+
+function nodePart(root: string): StackPart | null {
+  const pkgPath = join(root, "package.json");
+  if (!existsSync(pkgPath)) return null;
+  let scripts: Record<string, unknown> = {};
+  try {
+    scripts = (JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {}) as Record<string, unknown>;
+  } catch {
+    scripts = {};
+  }
+  const locks: Array<[string, string]> = [
+    ["pnpm-lock.yaml", "pnpm"],
+    ["yarn.lock", "yarn"],
+    ["package-lock.json", "npm"],
+    ["bun.lock", "bun"],
+    ["bun.lockb", "bun"],
+  ];
+  const lock = locks.find(([file]) => existsSync(join(root, file)));
+  const pm = lock?.[1] ?? "bun";
+  const has = (name: string): boolean => typeof scripts[name] === "string";
+  const gates: StackGate[] = [];
+  // `check` costuma agregar os outros: com ele, um portão só.
+  if (has("check")) gates.push({ name: "check", cmd: `${pm} run check` });
+  else {
+    if (has("typecheck")) gates.push({ name: "tipos", cmd: `${pm} run typecheck` });
+    if (has("lint")) gates.push({ name: "lint", cmd: `${pm} run lint` });
+    if (has("test")) gates.push({ name: "testes", cmd: `${pm} run test` });
+    else if (pm === "bun") gates.push({ name: "testes", cmd: "bun test" });
+  }
+  const write = existingOr(
+    root,
+    ["src", "lib", "app", "test", "tests", "__tests__"],
+    ["src/**", "test/**"],
+  );
+  return {
+    name: "node",
+    gates,
+    manifests: ["package.json", ...present(root, [...(lock ? [lock[0]] : []), "tsconfig.json"])],
+    readOnly: ["node_modules/**"],
+    write,
+  };
+}
+
+function pythonPart(root: string): StackPart | null {
+  if (!existsSync(join(root, "pyproject.toml"))) return null;
+  let text = "";
+  try {
+    text = readFileSync(join(root, "pyproject.toml"), "utf8");
+  } catch {
+    text = "";
+  }
+  // Gerenciador pelo lockfile: o portão roda no ambiente do projeto.
+  const run = existsSync(join(root, "uv.lock"))
+    ? "uv run "
+    : existsSync(join(root, "poetry.lock"))
+      ? "poetry run "
+      : "";
+  const gates: StackGate[] = [];
+  if (/^\[tool\.ruff\b/m.test(text)) gates.push({ name: "lint", cmd: `${run}ruff check .` });
+  if (/^\[tool\.mypy\b/m.test(text)) gates.push({ name: "tipos", cmd: `${run}mypy .` });
+  gates.push({ name: "testes", cmd: `${run}pytest` });
+  // Pacotes de layout plano (diretório com `__init__.py` na raiz) também são código do projeto.
+  const packages = topDirs(root).filter((d) => existsSync(join(root, d, "__init__.py")));
+  return {
+    name: "python",
+    gates,
+    manifests: present(root, ["pyproject.toml", "uv.lock", "poetry.lock"]),
+    readOnly: [],
+    // pytest procura em tests/ por convenção: sem diretório de teste, o worker ganha um.
+    write: [
+      ...existingOr(root, ["src", ...packages], ["src/**"]),
+      ...existingOr(root, ["tests", "test"], ["tests/**"]),
+    ],
+  };
+}
+
+function goPart(root: string): StackPart | null {
+  if (!existsSync(join(root, "go.mod"))) return null;
+  // Go põe pacotes em qualquer diretório e, muitas vezes, `.go` na raiz: aí a escrita é a raiz
+  // inteira (segredos e `.git` continuam mascarados pelo jail).
+  const goDirs = topDirs(root).filter((d) => hasFileWith(join(root, d), ".go"));
+  const write = hasFileWith(root, ".go")
+    ? ["."]
+    : existingOr(root, [...new Set(["cmd", "internal", "pkg", ...goDirs])], ["."]);
+  return {
+    name: "go",
+    gates: [
+      { name: "vet", cmd: "go vet ./..." },
+      { name: "testes", cmd: "go test ./..." },
+    ],
+    manifests: present(root, ["go.mod", "go.sum"]),
+    readOnly: [],
+    write,
+  };
+}
+
+function rustPart(root: string): StackPart | null {
+  if (!existsSync(join(root, "Cargo.toml"))) return null;
+  return {
+    name: "rust",
+    gates: [
+      { name: "lint", cmd: "cargo clippy" },
+      { name: "testes", cmd: "cargo test" },
+    ],
+    manifests: present(root, ["Cargo.toml", "Cargo.lock"]),
+    readOnly: [],
+    // o cargo escreve o build em target/
+    write: [
+      ...existingOr(root, ["src", "tests", "benches", "examples"], ["src/**", "tests/**"]),
+      "target/**",
+    ],
+  };
+}
+
+function makePart(root: string): StackPart | null {
+  if (!existsSync(join(root, "Makefile"))) return null;
+  return {
+    name: "make",
+    gates: [{ name: "testes", cmd: "make test" }],
+    manifests: ["Makefile"],
+    readOnly: [],
+    write: existingOr(root, ["src", "test", "tests"], ["src/**", "test/**"]),
+  };
+}
+
+/**
+ * Detecta a pilha do projeto (SPEC-0014 D4/G1): `package.json` (gerenciador pelo lockfile),
+ * `pyproject.toml`, `go.mod`, `Cargo.toml`; `Makefile` só quando nenhuma outra aparece. Um
+ * monorepo com mais de uma pilha soma portões e caminhos. Nada detectado: sem portões e os
+ * caminhos `src/**`/`test/**` de antes.
+ */
+export function detectStack(root: string): ProjectStack {
+  const parts = [nodePart(root), pythonPart(root), goPart(root), rustPart(root)].filter(
+    (p): p is StackPart => p !== null,
+  );
+  if (!parts.length) {
+    const make = makePart(root);
+    if (make) parts.push(make);
+  }
+  const gates: StackGate[] = [];
+  for (const part of parts) {
+    for (const gate of part.gates) {
+      if (gates.some((g) => g.cmd === gate.cmd)) continue;
+      // nomes únicos num monorepo: `testes`, depois `testes-go`
+      const taken = gates.some((g) => g.name === gate.name);
+      gates.push({ name: taken ? `${gate.name}-${part.name}` : gate.name, cmd: gate.cmd });
+    }
+  }
+  const unique = (xs: string[]): string[] => [...new Set(xs)];
+  const write = parts.length ? unique(parts.flatMap((p) => p.write)) : ["src/**", "test/**"];
+  // A raiz inteira na escrita já cobre tudo; o resto seria redundante.
+  const writePaths = write.includes(".") ? ["."] : write;
+  const readPaths = writePaths.includes(".")
+    ? ["."]
+    : unique([...writePaths, ...parts.flatMap((p) => [...p.manifests, ...p.readOnly])]);
+  return {
+    stacks: parts.map((p) => p.name),
+    gates,
+    workerCommands: gates.map((g) => g.cmd),
+    readPaths,
+    writePaths,
+  };
 }
 
 function agentsTemplate(name: string, commands: string[]): string {

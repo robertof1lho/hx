@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { loadWorkerPolicies } from "../workers/config.ts";
-import { scaffoldProject } from "./project-template.ts";
+import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
 export interface InitOptions {
@@ -15,6 +15,7 @@ export interface InitOptions {
   dry?: boolean; // --dry-run
   force?: boolean; // --force (sobrescreve .hx/ existente)
   hasAiJail?: boolean; // injeção nos testes; padrão: `ai-jail` no PATH
+  platform?: NodeJS.Platform; // injeção nos testes; padrão: process.platform (ADR-0027)
 }
 
 /**
@@ -83,17 +84,32 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   // harness é atualizado: a política que o projeto já editou é preservada.
   const configPath = join(projectRoot, ".hx", "config.toml");
   const workersPath = join(projectRoot, ".hx", "workers.toml");
-  // Q31: o backend de operações é uma decisão explícita no arquivo gerado.
-  const backend = (opts.hasAiJail ?? Bun.which("ai-jail") !== null) ? "jail" : "local";
+  // Q31: o backend de operações é uma decisão explícita no arquivo gerado. ADR-0027 item 3: no
+  // Windows não há ai-jail, então vale "local" mesmo que algo chamado ai-jail esteja no PATH.
+  const platform = opts.platform ?? process.platform;
+  const jailAvailable = platform !== "win32" && (opts.hasAiJail ?? Bun.which("ai-jail") !== null);
+  const backend = jailAvailable ? "jail" : "local";
+  // SPEC-0014 D4/G1: portões, comandos e caminhos dos workers vêm da pilha detectada.
+  const stack = detectStack(projectRoot);
   if (!existsSync(configPath)) {
-    writeFileSync(configPath, configTemplate(projectRoot, version ?? "(piso embutido)", backend));
+    writeFileSync(
+      configPath,
+      configTemplate(projectRoot, version ?? "(piso embutido)", backend, stack, platform),
+    );
     if (backend === "local") {
       console.log(
-        '   ⚠ ai-jail não encontrado no PATH: o config declara backend = "local" (execução sem sandbox). Instale o ai-jail e troque para backend = "jail" em .hx/config.toml.',
+        platform === "win32"
+          ? '   ⚠ Windows: sem ai-jail, o config declara backend = "local" e [workers] unsandboxed_shell = true (execução sem sandbox). Use backend = "container" para isolar.'
+          : '   ⚠ ai-jail não encontrado no PATH: o config declara backend = "local" e [workers] unsandboxed_shell = true (execução sem sandbox). Instale o ai-jail, troque para backend = "jail" e apague o unsandboxed_shell em .hx/config.toml.',
       );
     }
+    console.log(
+      stack.gates.length
+        ? `   ✓ pilha detectada (${stack.stacks.join(", ")}): ${stack.gates.length} portão(ões) em .hx/config.toml`
+        : "   ⚠ nenhuma pilha detectada: declare os portões em [[validation.gates]] no .hx/config.toml",
+    );
   }
-  if (!existsSync(workersPath)) writeFileSync(workersPath, WORKERS_TEMPLATE);
+  if (!existsSync(workersPath)) writeFileSync(workersPath, workersTemplate(stack));
 
   // Valida contra os perfis vanilla (ADR-0016): uma política que amplia
   // capacidade falha aqui, no init, e não no primeiro `hx run`.
@@ -121,7 +137,7 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log("   .ai/                 perfis, skills e glossário do projeto");
   console.log("\n   Próximos passos:");
   console.log("   1. Complete os TODO de AGENTS.md e da página de entrada da wiki");
-  console.log("   2. Declare os portões em [validation] no .hx/config.toml");
+  console.log("   2. Revise os portões em [[validation.gates]] no .hx/config.toml");
   console.log("   3. hx doctor                                  # verifica setup");
   console.log('   4. git add -A && git commit -m "hx init"     # versiona a política e a wiki');
 }
@@ -134,15 +150,33 @@ export function configTemplate(
   projectRoot: string,
   version: string,
   backend: "jail" | "local",
+  stack: ProjectStack = detectStack(projectRoot),
+  platform: NodeJS.Platform = process.platform,
 ): string {
+  const windows = platform === "win32";
   const operations =
     backend === "jail"
       ? `# Decisão explícita (ADR-0009): todas as ferramentas do agente rodam dentro do ai-jail.
 # "local" = sem sandbox.
 backend = "jail"`
-      : `# ai-jail não foi encontrado no PATH quando este arquivo foi gerado, então o backend
+      : windows
+        ? `# Windows (ADR-0027): não há ai-jail, então o backend é "local" (execução SEM sandbox).
+# Para isolar, use backend = "container" (Docker Desktop).
+backend = "local"`
+        : `# ai-jail não foi encontrado no PATH quando este arquivo foi gerado, então o backend
 # é "local" (execução SEM sandbox). Instale o ai-jail e troque para backend = "jail".
 backend = "local"`;
+  // SPEC-0014 D7/W3: sem jail, workers com run_command só rodam com o opt-in explícito.
+  const workers =
+    backend === "jail"
+      ? ""
+      : `
+
+[workers]
+# Sem ai-jail${windows ? " (Windows)" : ""}, um worker com run_command rodaria o shell SEM sandbox:
+# este opt-in o permite, e o report e o hx doctor marcam unsandboxed_workers. Apague a linha
+# para voltar a falhar fechado.
+unsandboxed_shell = true`;
   return `# hx — configuração do projeto
 # Gerado por: hx init ${version}
 # Precedência: ~/.hx/config.toml < .hx/config.toml < config.toml (raiz)
@@ -159,7 +193,7 @@ api_key_env = "HX_PROXY_KEY"
 # reviewer = "claude-sonnet-5"
 
 [operations]
-${operations}
+${operations}${workers}
 
 [budget]
 max_usd = 1.0
@@ -174,34 +208,62 @@ max_usd = 1.0
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.
 enabled = false
 
-# [validation]
-# gates = []
+${gatesSection(stack)}`;
+}
+
+/** Strings TOML básicas: JSON é um subconjunto válido para o que um comando de portão contém. */
+const tomlString = (value: string): string => JSON.stringify(value);
+const tomlList = (values: string[]): string => `[${values.map(tomlString).join(", ")}]`;
+
+function gatesSection(stack: ProjectStack): string {
+  if (!stack.gates.length) {
+    return `# Nenhuma pilha detectada (package.json, pyproject.toml, go.mod, Cargo.toml): declare
+# os portões que definem "pronto". Sem portão, nada é verificado antes da entrega.
+# [[validation.gates]]
+# name = "testes"
+# cmd  = "<comando de teste do projeto>"
 `;
+  }
+  const blocks = stack.gates.map(
+    (g) => `[[validation.gates]]\nname = ${tomlString(g.name)}\ncmd  = ${tomlString(g.cmd)}\n`,
+  );
+  return `# Portões detectados pela pilha (${stack.stacks.join(", ")}), SPEC-0014 G1: rodam antes de
+# qualquer revisão e definem "pronto". Os workers com shell podem rodá-los (ADR-0028).
+${blocks.join("\n")}`;
 }
 
 /**
- * Template de .hx/workers.toml — cada worker só restringe o seu perfil vanilla
- * (ADR-0016: capacidade = vanilla ∩ projeto ∩ grant). `initProject` valida.
+ * Template de .hx/workers.toml — cada worker só restringe o seu perfil vanilla (ADR-0016) e
+ * declara os comandos e a rede que pode usar (ADR-0028). Caminhos e comandos vêm da pilha
+ * detectada (SPEC-0014 G1). `initProject` valida.
  */
-const WORKERS_TEMPLATE = `# hx — política de workers do projeto (ADR-0016)
+export function workersTemplate(stack: ProjectStack): string {
+  const commands = stack.workerCommands;
+  const allow = (cmds: string[]): string =>
+    cmds.length ? `allow_commands = ${tomlList(cmds)}\n` : "";
+  const curatorRead = stack.readPaths.includes(".")
+    ? ["."]
+    : [...new Set(["docs/**", ...stack.writePaths, ".ai/**", "README.md"])];
+  return `# hx — política de workers do projeto (ADR-0016, ADR-0028)
 # Perfis vanilla: reader, researcher, code-writer, test-runner, reviewer.
-# Um worker só pode restringir o perfil base, nunca ampliar.
+# Ferramentas, caminhos e skills só restringem o perfil base. Comandos e rede vêm do projeto:
+# o worker com run_command roda os comandos dos portões mais o seu allow_commands, e só fala
+# com os hosts que declarar em network = ["host.exemplo"] (nunca amplia o jail sem rede).
 
 [workers.code-writer]
 base = "code-writer"
 enabled = true
-read_paths = ["src/**", "test/**"]
-write_paths = ["src/**", "test/**"]
+read_paths = ${tomlList(stack.readPaths)}
+write_paths = ${tomlList(stack.writePaths)}
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "run_command"]
-allow_commands = ["bun test"]
-skills = ["tdd", "implementacao"]
+${allow(commands)}skills = ["tdd", "implementacao"]
 
 [workers.test-runner]
 base = "test-runner"
 enabled = true
 read_paths = ["."]
 tools = ["read_file", "list_dir", "grep", "find_files", "run_command"]
-
+${allow(commands)}
 [workers.reviewer]
 base = "reviewer"
 enabled = true
@@ -216,12 +278,13 @@ skills = ["revisao-dois-eixos"]
 base = "code-writer"
 agent = "curator"
 enabled = true
-read_paths = ["docs/**", "src/**", "test/**", ".ai/**", "README.md"]
+read_paths = ${tomlList(curatorRead)}
 write_paths = ["docs/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open"]
 skills = ["wiki"]
 max_iterations = 25
 `;
+}
 
 /**
  * Atualiza .gitignore do projeto. Ignora só o que é baixado ou gerado — o

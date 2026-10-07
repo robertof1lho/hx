@@ -8,8 +8,8 @@ pick the next loop.
 ## Intermittent failure
 
 The target is a higher failure rate, not a clean reproduction: a bug that fails 1% of runs is
-not debuggable, one that fails 50% is. Run the trigger repeatedly (`bun test <file> --rerun-each
-50` when allowlisted), add load or concurrency, narrow time windows, remove retries and
+not debuggable, one that fails 50% is. Run the trigger repeatedly (the project's test command from
+the gates in `<run_context>`, in its repeat mode or 50 times in a row), add load or concurrency, narrow time windows, remove retries and
 timeouts that hide the failure. Record the rate before and after each change; a hypothesis is
 confirmed when its change takes the rate to zero across the same number of runs.
 

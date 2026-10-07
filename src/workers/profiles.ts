@@ -38,6 +38,37 @@ export interface VanillaWorkerProfile {
   capabilities: WorkerCapabilities;
 }
 
+/**
+ * ADR-0028 / SPEC-0014 D4: "o projeto decide". O vanilla deixa de fixar comandos e rede; o teto
+ * vem da política do projeto (`allow_commands`, `network` em `workers.toml`) somada aos comandos
+ * dos portões (`resolveWorkerCapabilities`). Serializa como `["*"]`, e `includes` aceita
+ * qualquer valor porque o loader (`assertSubset` em `workers/config.ts`) e a interseção em
+ * `capabilities.ts` testam pertença ao vanilla com `includes`. Ferramentas, caminhos, skills,
+ * mounts e ambiente continuam como interseção com o vanilla (ADR-0016); o jail sem rede e o
+ * piso do modo `auto` (ADR-0024) seguem por cima.
+ */
+class ProjectDecides extends Array<string> {
+  static override get [Symbol.species](): ArrayConstructor {
+    return Array;
+  }
+  override includes(_value: string): boolean {
+    return true;
+  }
+}
+
+export const PROJECT_DECIDES = "*";
+
+function projectDecides(): string[] {
+  const list = new ProjectDecides();
+  list.push(PROJECT_DECIDES);
+  return list;
+}
+
+/** O campo do vanilla delega o teto ao projeto (ADR-0028)? */
+export function isProjectDecided(values: readonly string[]): boolean {
+  return values instanceof ProjectDecides;
+}
+
 const READ_TOOLS = ["read_file", "list_dir", "grep", "find_files"];
 const CODE_TOOLS = [...READ_TOOLS, "write_file", "edit_file", "run_command", "skill_open"];
 // Rede (hosts e networkAccess), mounts e ambiente nunca são delegáveis: só a política do projeto os define.
@@ -80,7 +111,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
       allowCommands: [],
       allowReadPaths: true,
       allowWritePaths: false,
-      network: ["loopback:8317"],
+      network: projectDecides(),
       networkAccess: "open",
       mounts: [],
       envAllowlist: [],
@@ -94,10 +125,10 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
     capabilities: {
       tools: CODE_TOOLS,
       skills: ["tdd", "implementacao", "wiki"],
-      allowCommands: ["bun test", "bun run tsc --noEmit", "bun run lint"],
+      allowCommands: projectDecides(),
       allowReadPaths: true,
       allowWritePaths: true,
-      network: ["loopback:8317"],
+      network: projectDecides(),
       networkAccess: "none",
       mounts: [],
       envAllowlist: [],
@@ -128,10 +159,10 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
     capabilities: {
       tools: [...READ_TOOLS, "run_command"],
       skills: [],
-      allowCommands: ["bun test", "bun run tsc --noEmit", "bun run lint"],
+      allowCommands: projectDecides(),
       allowReadPaths: true,
       allowWritePaths: false,
-      network: [],
+      network: projectDecides(),
       networkAccess: "none",
       mounts: [],
       envAllowlist: [],
@@ -145,10 +176,10 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
     capabilities: {
       tools: [...READ_TOOLS, "run_command", "skill_open"],
       skills: ["revisao-dois-eixos"],
-      allowCommands: ["git diff", "bun test"],
+      allowCommands: projectDecides(),
       allowReadPaths: true,
       allowWritePaths: false,
-      network: ["loopback:8317"],
+      network: projectDecides(),
       networkAccess: "none",
       mounts: [],
       envAllowlist: [],

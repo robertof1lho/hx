@@ -12,8 +12,9 @@ test and checks that it asserts the criterion. The tests you write here are that
 
 **Tools.** `grep` and `find_files` locate existing tests and the seam; `read_file` reads
 them; `write_file` and `edit_file` write tests and code inside the task's `Altere` scope;
-`run_command` runs the test command from the `commands` allowlist, targeted
-(`bun test <file> -t "<name>"`); `note_append` keeps the seam map across compaction and into
+`run_command` runs the project's test command from the gates in `<run_context>` (also in the
+`commands` allowlist), narrowed to one file or test name when its runner supports that;
+`note_append` keeps the seam map across compaction and into
 a later CORRECT phase. Names in tests and code use the domain vocabulary of the project
 context already in your prompt.
 
