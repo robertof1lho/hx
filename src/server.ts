@@ -1,7 +1,9 @@
 // Servidor HTTP do observatório (só leitura). `bun src/server.ts` abre a porta configurada.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config } from "./config.ts";
+import { DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
+import { discoveredProjects, hxRunsIndexPath } from "./sources/hx-index.ts";
 import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
 import { createSessionHub } from "./sessions/hub.ts";
@@ -115,7 +117,29 @@ export function createServer(
   deps: ServerDeps = {},
 ): Handler {
   const aggCache = createAggCache();
-  const roots = new Map(config.projects.map((p) => [p.name, p.root]));
+  // Projetos do observatorio.toml mais os que o registro central do hx revela (runs headless em
+  // qualquer pasta). Recalculado por requisição, com cache pela mtime do índice.
+  const env = deps.env ?? process.env;
+  const indexPath = hxRunsIndexPath(env, homedir());
+  let indexCache: { mtimeMs: number; list: ProjectConfig[] } | null = null;
+  const allProjects = (): ProjectConfig[] => {
+    let mtimeMs = -1;
+    try {
+      mtimeMs = statSync(indexPath).mtimeMs;
+    } catch {
+      return config.projects;
+    }
+    if (indexCache?.mtimeMs !== mtimeMs) {
+      let text = "";
+      try {
+        text = readFileSync(indexPath, "utf8");
+      } catch {
+        text = "";
+      }
+      indexCache = { mtimeMs, list: discoveredProjects(text, config.projects, existsSync) };
+    }
+    return [...config.projects, ...indexCache.list];
+  };
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
   const git = deps.sessions?.git ?? realGit;
@@ -150,7 +174,7 @@ export function createServer(
       const raw = new URL(req.url).searchParams.get("dias");
       const n = raw !== null && /^[0-9]+$/.test(raw) ? Number(raw) : DEFAULT_DIAS;
       const dias = n >= 1 && n <= 90 ? n : DEFAULT_DIAS;
-      return json(computeAggregates(config.projects, { dias, now: now(), git, cache: aggCache }));
+      return json(computeAggregates(allProjects(), { dias, now: now(), git, cache: aggCache }));
     }
     if (parts[0] === "api" && parts[1] === "alerts" && parts.length === 2) {
       return deferredJson(async () => {
@@ -171,8 +195,8 @@ export function createServer(
             return { ...p, contas: toContas(isRecord(d) ? d.contas : undefined) };
           }),
         );
-        const runs = listRunStats(config.projects, { git, cache: aggCache });
-        const hoje = computeAggregates(config.projects, { dias: 1, now: t, git, cache: aggCache }).porDia.at(-1);
+        const runs = listRunStats(allProjects(), { git, cache: aggCache });
+        const hoje = computeAggregates(allProjects(), { dias: 1, now: t, git, cache: aggCache }).porDia.at(-1);
         return computeAlerts({
           runs,
           vms,
@@ -231,9 +255,9 @@ export function createServer(
     if (seqSeg !== undefined && runsSeg !== "runs") return fail(404, "rota não encontrada");
 
     if (name === undefined) {
-      return json(config.projects.map((p) => ({ name: p.name, runs: listRuns(p.root, git).length })));
+      return json(allProjects().map((p) => ({ name: p.name, runs: listRuns(p.root, git).length })));
     }
-    const root = roots.get(name);
+    const root = allProjects().find((p) => p.name === name)?.root;
     if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
     if (runsSeg === undefined) return fail(404, "rota não encontrada");
     if (runsSeg !== "runs") return fail(404, "rota não encontrada");
