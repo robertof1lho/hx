@@ -3,10 +3,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoveredProjects, hxRunsIndexPath } from "../src/sources/hx-index.ts";
+import { deriveTask } from "../src/sources/runs.ts";
 import { createServer } from "../src/server.ts";
 
 const start = (runId: string, projectRoot: string, startedAt: string): string =>
   JSON.stringify({ v: 1, event: "start", runId, projectRoot, runDir: join(projectRoot, ".ai", "runs", runId), startedAt });
+
+test("tarefa no formato TAREFA mostra a linha do objetivo, não o título", () => {
+  expect(deriveTask("## Objetivo\nResponder X.\n\n## Contexto\n...")).toBe("Responder X.");
+  expect(deriveTask("# Corrigir o parser\ndetalhes")).toBe("Corrigir o parser");
+});
 
 test("o índice do hx fica em $HX_HOME ou em ~/.hx", () => {
   expect(hxRunsIndexPath({ HX_HOME: "/h" }, "/home/u")).toBe("/h/runs/index.jsonl");
