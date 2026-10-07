@@ -41,7 +41,7 @@ muda — a compactação é aditiva.
 |---|---|
 | `src/kernel/compaction.ts` | **novo** — `CompactionConfig`, `needsCompaction()`, `turnBoundaries()`, `compact()` — porta `compaction.py` |
 | `src/kernel/loop.ts` | `AgentLoop` `opts` ganha `compaction?: CompactionConfig`; `run()` rastreia `lastInputTokens` entre iterações e chama `needsCompaction`/`compact()` logo após `spend.check`, antes do dreno de steering |
-| `src/config.ts` | `Config` ganha `compaction: CompactionConfig`, lido de `[context]` no `config.toml` |
+| `src/config/index.ts` | `Config` ganha `compaction: CompactionConfig`, lido de `[context]` no `config.toml` |
 | `config.toml` | novo bloco `[context]` com os defaults documentados |
 | `src/orchestrator/machine.ts` | `runnerFor()` e `openSession()`'s `loopFactory` passam `compaction: this.cfg.compaction` ao construir `AgentLoop` |
 | `docs/adr/ADR-0007-compactacao-de-contexto.md` | status → "portado para TS na SPEC-0009" |
@@ -176,7 +176,7 @@ teto:** `DEFAULT_COMPACTION.thresholdTokens = 200_000`; `FakeLLM`s de teste usam
 nos ~172 testes atuais, `compact()` nunca é chamado, `lastInputTokens` é escrito
 mas nunca lido de forma observável fora desse guard.
 
-### `src/config.ts` (aditivo)
+### `src/config/index.ts` (aditivo)
 
 ```ts
 export interface Config {

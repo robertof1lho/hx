@@ -43,7 +43,7 @@ teste existente.
 | `src/kernel/budget.ts` | `Budget` ganha `warnUsd`, `warnTokens` (default 0 = desligado); `DEFAULTS`, `childBudget` escalam; `Spend.warnings(b): string[]` |
 | `src/kernel/loop.ts` | após `addLlm`, emite `budget_warning` uma vez por limite cruzado (dedupe por `Set`) e **segue** |
 | `src/observability/langfuse.ts` | **novo** — `LangfuseExporter`, assinante `(rec) => void`; `fromConfig(cfg)` faz `import("langfuse")` dinâmico |
-| `src/config.ts` | `RawConfig`/`Config` ganham `observability`; defaults; `[budget] warn_usd`/`warn_tokens` no `budgetFromToml` |
+| `src/config/index.ts` | `RawConfig`/`Config` ganham `observability`; defaults; `[budget] warn_usd`/`warn_tokens` no `budgetFromToml` |
 | `src/orchestrator/machine.ts` | no construtor, se `cfg.observability.enabled`, anexa `LangfuseExporter.fromConfig(cfg)` aos `subscribers` do `EventLog` |
 | `src/cli.ts` | `hx doctor` imprime `observabilidade:` e `cota:` |
 | `package.json` | `langfuse` em **`optionalDependencies`** — `dependencies` continua vazio |
@@ -173,7 +173,7 @@ Se o `import` falhar (pacote não instalado), lança um erro claro
 (`"[observability] langfuse não instalado — rode: bun add langfuse"`) — mas só nesse
 caminho, nunca no núcleo.
 
-### `src/config.ts` (aditivo)
+### `src/config/index.ts` (aditivo)
 
 ```ts
 export interface Config {

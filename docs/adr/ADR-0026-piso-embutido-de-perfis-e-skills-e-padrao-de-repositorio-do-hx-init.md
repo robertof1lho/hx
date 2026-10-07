@@ -20,7 +20,7 @@ própria (RESEARCH-0004).
 
 1. **Piso embutido.** Os perfis (`manager`, `main`, `implementer`, `reader`, `researcher`,
    `reviewer`, `curator`) e as skills de `.ai/` são a camada mais baixa de todo projeto
-   (`src/builtin-floor.ts`). No código-fonte, o piso é o `.ai/` do checkout; no binário,
+   (`src/config/builtin-floor.ts`). No código-fonte, o piso é o `.ai/` do checkout; no binário,
    `scripts/build.mjs` embute os arquivos e eles são gravados uma vez em
    `$HX_HOME/builtin/<hash>/`. Ordem: piso embutido < `.hx/lib` (release fixada) <
    `~/.hx` < `.ai/` do projeto < `.agents/`. A release fixada vence por nome; o piso só preenche

@@ -55,7 +55,7 @@ diferente). Nenhuma asserção de teste das Fases 1/2 muda.
 | `src/kernel/budget.ts` | `Spend` ganha `usdEquivalent: number` e `subscriptionFor(p): number` (aditivo) |
 | `src/kernel/loop.ts` | `AgentLoop` ganha `hooks?: HookRegistry` no `opts`; re-insere as 5 chamadas de hook que a Fase 1 removeu |
 | `src/orchestrator/machine.ts` | carrega hooks; `Sandbox` vem de `buildOperations`; `runnerFor` despacha por `runtime` e aceita `budget?` override; `rebuildRegistry` inclui `agenticTools`+`teamTools`; novo `runAgentic(task)` |
-| `src/config.ts` | seções `[operations]`, `[hooks]`, `[budget_agentic]` no `RawConfig`/`Config`; `hooksDir` |
+| `src/config/index.ts` | seções `[operations]`, `[hooks]`, `[budget_agentic]` no `RawConfig`/`Config`; `hooksDir` |
 | `src/cli.ts` | flag `--agentic` no `run` |
 
 ### Critérios de aceitação (verificáveis)
@@ -286,7 +286,7 @@ Dentro de `run()`:
 Com `HookRegistry` vazio, todo `runFilter` devolve o payload intacto, `hasGates()` é
 `false`, `notify` é no-op → **C8**.
 
-### `src/config.ts` (aditivo)
+### `src/config/index.ts` (aditivo)
 
 ```ts
 export interface Config {

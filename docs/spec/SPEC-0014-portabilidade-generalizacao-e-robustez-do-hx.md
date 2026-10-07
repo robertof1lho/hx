@@ -123,7 +123,7 @@ Ondas na ordem de execução; cada onda é mesclável sozinha.
 |---|---|---|
 | G1 | `hx init` num projeto Python (`pyproject.toml`), Go (`go.mod`) e Rust (`Cargo.toml`) gera portões, `allow_commands` e caminhos da pilha | `test/cli-commands/init-template.test.ts` com um fixture por pilha |
 | G2 | Worker code-writer num projeto Python roda `pytest` quando é comando de portão do projeto; continua sem rodar comando fora dos portões e da allowlist | teste em `test/workers/` |
-| G3 | Nenhum `bun` fixo em `src/config.ts` `DEFAULT_ALLOW`, `src/workers/profiles.ts` nem nas skills padrão | `grep -rn "bun test" src/workers/profiles.ts .ai/skills` vazio; teste PP de skills |
+| G3 | Nenhum `bun` fixo em `src/config/index.ts` `DEFAULT_ALLOW`, `src/workers/profiles.ts` nem nas skills padrão | `grep -rn "bun test" src/workers/profiles.ts .ai/skills` vazio; teste PP de skills |
 | G4 | Preflight falha antes da primeira chamada quando nenhum modelo da cadeia de um perfil existe no `/models`, com a dica de remapear; `[models] profiles.reader = "x"` remapeia o perfil | teste em `test/kernel/preflight.test.ts` com proxy falso |
 | G5 | `auth_header = "x-api-key"` envia `x-api-key`; chave vazia não envia cabeçalho de autenticação | teste em `test/kernel/llm*.test.ts` com servidor falso |
 | G6 | Um projeto consegue liberar `example.com` a um worker (allowlist Q38 alcançável) | teste em `test/workers/capabilities*.test.ts` |
