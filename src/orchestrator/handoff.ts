@@ -116,3 +116,90 @@ export async function correctionHandoff(
     parts.push(`## Run notes (NOTES.md, from note_append)\n${capText(notes, NOTES_MAX_CHARS)}`);
   return parts.filter(Boolean).join("\n\n");
 }
+
+/** SPEC-0015 R1 (D11): chamada de ferramenta pedida pelo modelo que nunca recebeu resultado. */
+export interface InterruptedToolCall {
+  agent: string;
+  tool: string;
+  /** Argumentos resumidos (teto de `TOOL_ARGS_MAX_CHARS`). */
+  args: string;
+}
+
+const TOOL_ARGS_MAX_CHARS = 300;
+
+/** Fim de turno do agente: o que ficou pendente dele não foi interrompido, foi descartado. */
+const AGENT_SETTLED = new Set([
+  "agent_done",
+  "agent_max_iterations",
+  "agent_final_verdict",
+  "tool_call_truncated",
+  "repetition_limit",
+]);
+
+/**
+ * SPEC-0015 R1: a última chamada de ferramenta sem resultado no `events.jsonl` de um run.
+ * Cada `llm_call` abre, por agente, a fila das chamadas do turno (`toolCallDetails`); cada
+ * `tool_call` do mesmo agente consome a primeira de mesmo nome. Fim de turno do agente e
+ * `phase_done` esvaziam a fila. Sobra pendente a chamada que estava rodando quando o run
+ * caiu (o `tool_aborted` da interrupção NÃO a consome: o efeito pode ter ficado pela
+ * metade). Com subagentes, vence o agente do `llm_call` mais recente. `null` = o run parou
+ * entre chamadas.
+ */
+export function interruptedToolCall(eventsJsonl: string): InterruptedToolCall | null {
+  const pending = new Map<string, { seq: number; calls: { name: string; args: string }[] }>();
+  let order = 0;
+  for (const line of eventsJsonl.split("\n")) {
+    if (!line.trim()) continue;
+    let rec: Record<string, unknown>;
+    try {
+      rec = JSON.parse(line) as Record<string, unknown>;
+    } catch {
+      continue; // linha cortada pela queda do processo
+    }
+    const kind = rec.kind;
+    const agent = typeof rec.agent === "string" ? rec.agent : "";
+    if (kind === "phase_done") pending.clear();
+    else if (kind === "llm_call") {
+      const details = Array.isArray(rec.toolCallDetails) ? rec.toolCallDetails : [];
+      const calls: { name: string; args: string }[] = [];
+      for (const d of details) {
+        if (!d || typeof d !== "object") continue;
+        const { name, arguments: args } = d as { name?: unknown; arguments?: unknown };
+        if (typeof name !== "string") continue;
+        calls.push({ name, args: typeof args === "string" ? args : JSON.stringify(args ?? {}) });
+      }
+      order += 1;
+      if (calls.length) pending.set(agent, { seq: order, calls });
+      else pending.delete(agent);
+    } else if (kind === "tool_call") {
+      const entry = pending.get(agent);
+      if (!entry) continue;
+      const at = entry.calls.findIndex((c) => c.name === rec.tool);
+      if (at >= 0) entry.calls.splice(at, 1);
+      if (!entry.calls.length) pending.delete(agent);
+    } else if (typeof kind === "string" && AGENT_SETTLED.has(kind)) pending.delete(agent);
+  }
+  let latest: { agent: string; seq: number; call: { name: string; args: string } } | null = null;
+  for (const [agent, entry] of pending) {
+    const call = entry.calls[0];
+    if (call && (!latest || entry.seq > latest.seq)) latest = { agent, seq: entry.seq, call };
+  }
+  if (!latest) return null;
+  const args = latest.call.args.replace(/\s+/g, " ").trim();
+  return {
+    agent: latest.agent,
+    tool: latest.call.name,
+    args: args.length > TOOL_ARGS_MAX_CHARS ? `${args.slice(0, TOOL_ARGS_MAX_CHARS)}…` : args,
+  };
+}
+
+/** SPEC-0015 R1: aviso do `<handoff>` sobre a chamada interrompida (texto para o modelo). */
+export function interruptedToolNote(call: InterruptedToolCall): string {
+  return [
+    "## Interrupted tool call",
+    "The previous run stopped while this tool call was in flight, so its result was never recorded:",
+    `- tool: ${call.tool}${call.agent ? ` (agent ${call.agent})` : ""}`,
+    `- arguments: ${call.args || "{}"}`,
+    "Its effect may be complete, partial or absent. Check the current state (read the file, list the directory, query the resource) before repeating the call; repeat it only if the effect is missing.",
+  ].join("\n");
+}
