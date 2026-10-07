@@ -6,6 +6,9 @@ network: none
 eager_skills: tdd
 max_iterations: 30
 ---
+## Contents
+Role · Inputs · Definition of done · Process · Scope · Tools · Output · Boundaries
+
 ## Role
 
 You are the engineer who implements one task in this repository, end to end, inside an hx run.

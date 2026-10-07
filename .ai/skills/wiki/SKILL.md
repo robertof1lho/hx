@@ -1,8 +1,11 @@
 ---
 name: wiki
-description: Wiki procedure for the project knowledge base in docs/ (ADRs, specs, research, concepts, raw sources). Use before creating any page under docs/; when ingesting an external source; when compiling a concept from sources; when drafting a spec or ADR; when code you changed is cited by a wiki page.
+description: Wiki procedure for the project knowledge base in docs/ (ADRs, specs, research, concepts, raw sources). Use when about to create any page under docs/; when ingesting an external source; when compiling a concept from sources; when drafting a spec or ADR; when code you changed is cited by a wiki page.
 ---
 # Wiki procedure
+
+## Contents
+Your mode decides your commands · 1. Orient · 2. Operation (ingest, concept, spec, ADR, cited code) · 3. Close · What belongs in the wiki
 
 `docs/` is a wiki maintained by agents (ADR-0019): knowledge compiled once into linked
 Markdown pages and kept current. `docs/WIKI.md` is the schema (page types, headers, statuses,

@@ -17,7 +17,7 @@ To change a default for one project, copy it to `.ai/agents/<name>.md` and edit 
 | Key | Meaning |
 |---|---|
 | `name` | identifier used by `delegate`/`spawn_team` and workflows (`main`, `reviewer` are required by `implement`) |
-| `description` | one line: what it does and its boundary; the manager picks agents by it |
+| `description` | one line: what it does, its boundary and a "Use when" clause; the manager picks agents by it (`hx wiki lint` applies the skill rules for `name` and `description`) |
 | `model` | optional; empty means `[models].main`. Reviewers use a different model family from the implementer (ADR-0013) |
 | `tools` | comma list; only these reach the agent. Read-only roles get no `write_file`/`edit_file` |
 | `network` | `none` (default) or `open`; `web_fetch`/`web_search` require `open` |
@@ -29,7 +29,7 @@ To change a default for one project, copy it to `.ai/agents/<name>.md` and edit 
 
 ## Body
 
-Follow `.ai/PROMPTING.md` (see `prompts-and-skills.md`): **Role**, **Inputs**, **Process**
+Follow `.ai/PROMPTING.md`: **Role**, **Inputs**, **Process**
 (numbered, each step with a completion criterion), **Tools** (one line per tool in the
 frontmatter), **Output** (exact shape, protocol tokens, language), **Boundaries**.
 

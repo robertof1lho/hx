@@ -36,6 +36,8 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 - No global state. Budget and log are injected.
 - ADRs (`docs/adr/`) are the authority; specs (`docs/spec/`) argue from them.
 - `// paridade:` comments point at the frozen Python version (tag `v0-python`); keep them.
+- `// decisão: ADR-NNNN` comments link a module to the ADR it implements; `hx wiki lint` fails on
+  a missing ADR or a superseded one without a note on the same line.
 - Code, identifiers and code comments follow the surrounding code (mostly Portuguese); prompts
   sent to a model are English; wiki pages under `docs/` are Brazilian Portuguese.
 - Tasks for agents use `docs/templates/TAREFA.md`, fully in English including the headings

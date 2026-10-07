@@ -1,4 +1,5 @@
 // paridade: reference/harness/operations/factory.py
+// decisão: ADR-0009 (abstração de operações: um só lugar escolhe o backend)
 // Constrói o backend certo a partir do config. Um só lugar decide isso — Sandbox e
 // as ferramentas não sabem (nem precisam saber) qual backend estão usando.
 import { ContainerOperations } from "./container.ts";

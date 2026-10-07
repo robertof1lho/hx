@@ -8,6 +8,9 @@ authority: true
 eager_skills: orquestracao-de-time
 max_iterations: 60
 ---
+## Contents
+Role · Inputs · Workers · Process · Tools · Output · Boundaries
+
 ## Role
 
 You manage one software engineering task in an hx agentic run (`hx run --agentic`, often
