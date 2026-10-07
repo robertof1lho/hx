@@ -19,6 +19,7 @@ import {
   readAllowed,
   uiReviewChecklist,
 } from "../design/contract.ts";
+import { attachDeclarativeHooks } from "../hooks/declarative.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
 import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/budget.ts";
@@ -274,6 +275,10 @@ export class Orchestrator {
     });
     // Registro central (observatório): todo run, headless ou não, fica achável fora do projeto.
     attachRunIndex(this.log, { home: globalConfigDir(), projectRoot: cfg.projectRoot });
+    // SPEC-0015 H1/H2: `[[hooks]]` declarativos observam o EventLog (shell pelas operações do run).
+    attachDeclarativeHooks(this.log, cfg.declarativeHooks ?? [], {
+      operations: () => buildOperations(cfg.projectRoot, cfg.operations),
+    });
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
@@ -511,7 +516,7 @@ export class Orchestrator {
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const sandbox = new Sandbox(ops);
     const reg = new ToolRegistry();
-    for (const t of fsTools(sandbox)) reg.add(t);
+    for (const t of fsTools(sandbox, { onEdit: this.cfg.onEdit ?? [] })) reg.add(t);
     for (const t of searchTools(sandbox)) reg.add(t);
     for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
     for (const t of noteTools(this.runDir)) reg.add(t);
@@ -570,7 +575,7 @@ export class Orchestrator {
               toolsFor: (cwd: string) => {
                 const wt = new Sandbox(cwd);
                 const child = new ToolRegistry();
-                for (const t of fsTools(wt)) child.add(t);
+                for (const t of fsTools(wt, { onEdit: this.cfg.onEdit ?? [] })) child.add(t);
                 for (const t of searchTools(wt)) child.add(t);
                 for (const t of shellTools(wt, this.cfg.allowCommands, { yolo: this.yolo }))
                   child.add(t);

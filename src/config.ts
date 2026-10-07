@@ -5,6 +5,12 @@ import { pathToFileURL } from "node:url";
 // paridade: reference/harness/config.py (subconjunto da Fase 1)
 // Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
 import { builtinFloor } from "./builtin-floor.ts";
+import {
+  DEFAULT_HOOK_TIMEOUT_S,
+  type DeclarativeHook,
+  HOOK_EVENTS,
+  type HookEvent,
+} from "./hooks/declarative.ts";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
 import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
@@ -129,6 +135,17 @@ export interface Config {
   allowNoGates?: boolean;
   allowCommands: string[];
   /**
+   * SPEC-0015 E1 (D8): `[validation] on_edit` — comandos rápidos rodados depois de cada
+   * `write_file`/`edit_file` bem-sucedido; a saída truncada vai no resultado. Padrão vazio.
+   */
+  onEdit?: string[];
+  /**
+   * SPEC-0015 H1/H2 (D9): `[[hooks]]` — hooks declarativos (shell ou HTTP) nos eventos do run.
+   * O `[hooks] enabled` (tabela) continua sendo o dos hooks interceptivos; o TOML não deixa o
+   * mesmo arquivo ter `[hooks]` e `[[hooks]]`.
+   */
+  declarativeHooks?: DeclarativeHook[];
+  /**
    * SPEC-0013 Q55: `strict` (padrão) = allowlist e hooks negam; `auto` = sem aprovação
    * humana — piso rígido + jail; destrutivo só com autoridade ou autorização do gerente.
    */
@@ -227,6 +244,7 @@ interface RawConfig {
   validation?: {
     gates?: GateSpec[];
     allow_no_gates?: boolean;
+    on_edit?: unknown;
     review_enabled?: boolean;
     ui_review_max_iterations?: number;
   };
@@ -258,7 +276,8 @@ interface RawConfig {
     container_name?: string;
     timeout?: number;
   };
-  hooks?: { enabled?: boolean };
+  /** `[hooks] enabled` (interceptivos, ADR-0008) ou `[[hooks]]` (declarativos, SPEC-0015 D9). */
+  hooks?: { enabled?: boolean } | unknown[];
   workflows?: { enabled?: boolean };
   skills?: { strict_eager?: boolean };
   mcp?: {
@@ -286,6 +305,47 @@ export function parsePermissionMode(v: unknown): PermissionMode {
     return v as PermissionMode;
   }
   throw new Error(`[permissions].mode inválido: ${JSON.stringify(v)} (use "strict" ou "auto")`);
+}
+
+/** SPEC-0015 E1: `[validation] on_edit` é lista de strings (falha fechada no resto). */
+export function parseOnEdit(v: unknown): string[] {
+  if (v === undefined) return [];
+  if (Array.isArray(v) && v.every((c) => typeof c === "string")) return v as string[];
+  throw new Error(
+    `[validation].on_edit inválido: ${JSON.stringify(v)} (use uma lista de comandos)`,
+  );
+}
+
+/**
+ * SPEC-0015 H1/H2: `[[hooks]]` — cada entrada com `event` conhecido e exatamente um de `command`
+ * ou `url`; `timeout_s` positivo (padrão 10). A tabela `[hooks]` (interceptivos) não tem hook
+ * declarativo.
+ */
+export function parseDeclarativeHooks(v: unknown): DeclarativeHook[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((entry, i) => {
+    const where = `[[hooks]] #${i + 1}`;
+    if (!isPlainObject(entry)) throw new Error(`${where}: esperado uma tabela`);
+    const { event, command, url, timeout_s } = entry;
+    if (typeof event !== "string" || !(HOOK_EVENTS as readonly string[]).includes(event)) {
+      throw new Error(
+        `${where}: event inválido ${JSON.stringify(event)} (use ${HOOK_EVENTS.join(", ")})`,
+      );
+    }
+    const hasCommand = typeof command === "string" && command.trim() !== "";
+    const hasUrl = typeof url === "string" && /^https?:\/\//.test(url);
+    if (hasCommand === hasUrl) {
+      throw new Error(`${where}: declare exatamente um de command (shell) ou url (http/https)`);
+    }
+    if (timeout_s !== undefined && !(typeof timeout_s === "number" && timeout_s > 0)) {
+      throw new Error(`${where}: timeout_s inválido ${JSON.stringify(timeout_s)}`);
+    }
+    return {
+      event: event as HookEvent,
+      ...(hasCommand ? { command: command as string } : { url: url as string }),
+      timeoutS: typeof timeout_s === "number" ? timeout_s : DEFAULT_HOOK_TIMEOUT_S,
+    };
+  });
 }
 
 function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
@@ -598,6 +658,8 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     gates: raw.validation?.gates ?? [],
     allowNoGates: raw.validation?.allow_no_gates === true,
     allowCommands: raw.tools?.allow_commands ?? defaultAllow(raw.validation?.gates ?? []),
+    onEdit: parseOnEdit(raw.validation?.on_edit),
+    declarativeHooks: parseDeclarativeHooks(raw.hooks),
     permissions: permissionsFromToml(raw.permissions),
     reviewEnabled: raw.validation?.review_enabled ?? true,
     uiReviewMaxIterations: raw.validation?.ui_review_max_iterations ?? 30,
@@ -653,7 +715,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       containerName: raw.operations?.container_name ?? "",
       timeout: raw.operations?.timeout ?? 30,
     },
-    hooksEnabled: raw.hooks?.enabled ?? true,
+    hooksEnabled: (Array.isArray(raw.hooks) ? undefined : raw.hooks?.enabled) ?? true,
     hooksDir: join(abs, ".ai/hooks"),
     workflowsEnabled: raw.workflows?.enabled ?? true,
     workflowsDir: join(abs, ".ai/workflows"),
