@@ -1,5 +1,5 @@
 // Parsers das seções da config que validam e falham fechado: orçamento, compactação,
-// servidores MCP, modo de permissão, `on_edit`, hooks declarativos e cabeçalho de auth do LLM.
+// servidores MCP e LSP, modo de permissão, `on_edit`, hooks declarativos e cabeçalho de auth do LLM.
 import {
   DEFAULT_HOOK_TIMEOUT_S,
   type DeclarativeHook,
@@ -8,6 +8,7 @@ import {
 } from "../hooks/declarative.ts";
 import { type Budget, defaultBudget } from "../kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../kernel/compaction.ts";
+import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import { PERMISSION_MODES, type PermissionMode } from "../permissions/mode.ts";
 import { isPlainObject, snakeToCamel, stringMap } from "./toml.ts";
@@ -65,6 +66,76 @@ export function mcpServersFromToml(raw: unknown): { servers?: McpServerConfig[] 
       ...(command ? { command } : { url }),
       args: ((entry.args as unknown[] | undefined) ?? []).map(String),
       env: stringMap(entry.env, `${where} '${name}'.env`),
+      timeoutS: timeout,
+    };
+  });
+  return servers.length ? { servers } : {};
+}
+
+const LSP_SERVER_NAME = /^[A-Za-z0-9-]{1,32}$/;
+const DEFAULT_LSP_SERVER_TIMEOUT_S = 30;
+
+/**
+ * SPEC-0017 D2/C8: `[[lsp.servers]]` com `name`, `command` (stdio), `args`, `env`, `languages`
+ * (extensões `.ts` ou `languageId`, não vazia), `root_uri` e `timeout_s` opcionais. Um servidor
+ * por extensão (§7). Entrada inválida falha fechada citando o campo.
+ */
+export function lspServersFromToml(raw: unknown): { servers?: LspServerConfig[] } {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw)) throw new Error("[[lsp.servers]]: esperado uma lista de tabelas");
+  const seen = new Set<string>();
+  const owner = new Map<string, string>();
+  const servers = raw.map((entry, i): LspServerConfig => {
+    const where = `[[lsp.servers]] #${i + 1}`;
+    if (!isPlainObject(entry)) throw new Error(`${where}: esperado uma tabela`);
+    const name = entry.name;
+    if (typeof name !== "string" || !LSP_SERVER_NAME.test(name)) {
+      throw new Error(`${where}: name obrigatório (letras, dígitos e '-', até 32)`);
+    }
+    if (seen.has(name)) throw new Error(`${where}: name '${name}' repetido`);
+    seen.add(name);
+    const at = `${where} '${name}'`;
+    const command = typeof entry.command === "string" ? entry.command.trim() : "";
+    if (!command) throw new Error(`${at}: command obrigatório (o executável do language server)`);
+    if (entry.args !== undefined && !Array.isArray(entry.args)) {
+      throw new Error(`${at}: args precisa ser uma lista`);
+    }
+    const langs = entry.languages;
+    if (
+      !Array.isArray(langs) ||
+      langs.length === 0 ||
+      !langs.every((l) => typeof l === "string" && l.trim() !== "")
+    ) {
+      throw new Error(
+        `${at}: languages precisa ser uma lista não vazia de extensões ou languageId (ex.: [".ts", ".tsx"])`,
+      );
+    }
+    const languages = [
+      ...new Set(
+        (langs as string[]).map((l) =>
+          l.trim().startsWith(".") ? l.trim().toLowerCase() : l.trim(),
+        ),
+      ),
+    ];
+    for (const lang of languages) {
+      const other = owner.get(lang);
+      if (other) throw new Error(`${at}: languages '${lang}' já coberta pelo servidor '${other}'`);
+      owner.set(lang, name);
+    }
+    if (entry.root_uri !== undefined && (typeof entry.root_uri !== "string" || !entry.root_uri)) {
+      throw new Error(`${at}: root_uri precisa ser um caminho ou URI file:// não vazio`);
+    }
+    const timeout = entry.timeout_s ?? DEFAULT_LSP_SERVER_TIMEOUT_S;
+    if (typeof timeout !== "number" || !(timeout > 0)) {
+      throw new Error(`${at}: timeout_s precisa ser um número positivo`);
+    }
+    return {
+      name,
+      command,
+      args: ((entry.args as unknown[] | undefined) ?? []).map(String),
+      env: stringMap(entry.env, `${at}.env`),
+      ...(typeof entry.root_uri === "string" ? { rootUri: entry.root_uri } : {}),
+      languages,
       timeoutS: timeout,
     };
   });

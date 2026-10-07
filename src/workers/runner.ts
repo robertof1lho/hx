@@ -3,6 +3,7 @@ import type { EventLog, EventSubscriber } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import { redactForEvent } from "../kernel/redact.ts";
 import type { Runner } from "../kernel/runners.ts";
+import type { LspHub } from "../lsp/client.ts";
 import {
   JAIL_UNAVAILABLE,
   type JailCapabilities,
@@ -16,6 +17,7 @@ import { sweepOrphanWorktrees } from "../operations/worktree.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
+import { lspTools } from "../tools/lsp.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { shellTools } from "../tools/shell.ts";
 import { type WebOptions, webTools } from "../tools/web.ts";
@@ -73,6 +75,8 @@ export interface WorkerRunnerDeps {
   profiles: Record<string, AgentProfile>;
   skills: Record<string, Skill>;
   skillsTools: Tool[];
+  /** SPEC-0017: servidores LSP do run; `lsp_*` do worker lê só dentro do escopo dele. */
+  lsp?: LspHub;
   runnerFor(profile: AgentProfile): Runner;
   extraContext: string;
   /** Comandos dos portões do projeto: teto de comandos dos workers com shell (ADR-0028). */
@@ -428,6 +432,13 @@ export async function runWorker(
       }),
     );
   }
+  // SPEC-0017: `lsp_*` no processo do hx, contra o servidor do run; o arquivo pedido passa pelo
+  // escopo de leitura e pela política de segredos do worker antes de ir ao servidor.
+  if (deps.lsp) {
+    available.push(
+      ...lspTools(deps.lsp, { root: deps.root, resolve: (rel) => sandbox.resolve(rel) }),
+    );
+  }
   // SPEC-0014 R6: sem jail, o shell só existe pelo opt-in do projeto e roda no backend do run.
   const shellOps = jail ?? (policy.unsandboxed ? deps.ops : undefined);
   if (wantsShell && shellOps) {
@@ -452,7 +463,11 @@ export async function runWorker(
     });
   }
   const tools = new ToolRegistry(available);
-  const names = [...capability.tools, "request_orchestrator"];
+  // `lsp_*` concedida sem `[[lsp.servers]]` no projeto não existe: sai em vez de derrubar o worker.
+  const names = [
+    ...capability.tools.filter((t) => !t.startsWith("lsp_") || tools.get(t)),
+    "request_orchestrator",
+  ];
   const registry = tools.subset(names);
   deps.log.emit("worker_spawned", {
     workerId,

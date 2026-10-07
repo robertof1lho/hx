@@ -16,12 +16,17 @@ export function mcpToolName(server: string, tool: string): string {
 
 /** Texto do servidor dentro da marca; um fechamento forjado no texto não escapa dela. */
 export function wrapUntrusted(server: string, text: string): string {
+  return wrapUntrustedSource(`mcp:${server}`, text);
+}
+
+/** A mesma marca com a origem explícita (`mcp:<servidor>`, `lsp:<servidor>` — SPEC-0017 D6). */
+export function wrapUntrustedSource(source: string, text: string): string {
   const clipped =
     text.length > MAX_OUTPUT
       ? `${text.slice(0, MAX_OUTPUT)}\n[truncated: ${text.length - MAX_OUTPUT} more characters]`
       : text;
   const safe = clipped.replace(/<(\/?)untrusted_tool_output/gi, "<$1untrusted_tool_output_");
-  return `<untrusted_tool_output source="mcp:${server}">\n${safe}\n</untrusted_tool_output>`;
+  return `<untrusted_tool_output source="${source}">\n${safe}\n</untrusted_tool_output>`;
 }
 
 /** Uma `Tool` por ferramenta listada; nome inválido ou repetido após saneamento fica de fora. */

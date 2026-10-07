@@ -27,6 +27,7 @@ import {
   runLockPath,
 } from "./kernel/resources.ts";
 import { SNAPSHOT_DIR, listCheckpoints, revertSnapshot } from "./kernel/snapshot.ts";
+import { missingLspCommands } from "./lsp/client.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
@@ -603,6 +604,16 @@ if (cmd === "init") {
     }
   }
 
+  // SPEC-0017 D8: language server declarado e ausente do PATH é aviso (saída inalterada).
+  const lspSummary = {
+    servers: (cfg.lsp.servers ?? []).map((sv) => ({
+      name: sv.name,
+      command: sv.command,
+      languages: sv.languages,
+    })),
+    avisos: missingLspCommands(cfg.lsp.servers ?? []),
+  };
+
   // SPEC-0013 Q48: teto efetivo que um run teria e se o cgroup está disponível aqui.
   const cgroupError = cgroupProbe();
   const pressure = readPressure();
@@ -631,6 +642,7 @@ if (cmd === "init") {
       gates: cfg.gates.map((g) => g.name),
       workflows: orch.workflows.names(),
       mcp: cfg.mcp,
+      lsp: lspSummary,
       operations: cfg.operations,
       observabilidade: {
         provider: cfg.observability.provider,
@@ -746,6 +758,11 @@ if (cmd === "init") {
     console.log(
       `mcp clientes: ${(cfg.mcp.servers ?? []).map((sv) => `${sv.name} (${sv.url ? `http ${sv.url}` : `stdio ${sv.command}`}) ${orchOrNull?.mcpHub?.servers.some((h) => h.config.name === sv.name) ? `ok, ${orch.registry.names().filter((n) => n.startsWith(`mcp__${sv.name}__`)).length} ferramentas` : "FALHOU (mcp_server_failed)"}`).join("; ") || "(nenhum)"} — fora do jail; só para perfis que listam mcp__<servidor>__…`,
     );
+    // SPEC-0017: language servers das ferramentas lsp_* (sob demanda, fora do jail).
+    console.log(
+      `lsp:       ${lspSummary.servers.map((sv) => `${sv.name} (${sv.command}; ${sv.languages.join(" ")})`).join("; ") || "(nenhum)"}${lspSummary.servers.length ? " — sobem na 1ª chamada, fora do jail; só para perfis que listam lsp_*" : ""}`,
+    );
+    for (const aviso of lspSummary.avisos) console.log(`  aviso: ${aviso}`);
     // SPEC-0013 Q56 (A57): o servidor só controla runs; quem executa ferramentas é o run, pelo
     // backend do projeto (jail por padrão). Registrar: `claude mcp add -s user hx -- bun
     // --env-file=<hx>/.env <hx>/src/cli.ts mcp` (sem ai-jail na frente).

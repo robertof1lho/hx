@@ -211,7 +211,45 @@ enabled = false
 # inclusive; é o que o observatório mostra no detalhe do run. Padrão ligado; false desliga.
 log_payloads = true
 
-${gatesSection(stack)}`;
+${gatesSection(stack)}${lspSection(stack)}`;
+}
+
+/** SPEC-0017 D9: language server sugerido por pilha (o hx não instala nem fixa nenhum). */
+const LSP_EXAMPLES: Record<
+  string,
+  { name: string; command: string; args: string[]; languages: string[] }
+> = {
+  node: {
+    name: "typescript",
+    command: "typescript-language-server",
+    args: ["--stdio"],
+    languages: [".ts", ".tsx", ".js", ".jsx"],
+  },
+  python: { name: "python", command: "pyright-langserver", args: ["--stdio"], languages: [".py"] },
+  go: { name: "go", command: "gopls", args: [], languages: [".go"] },
+  rust: { name: "rust", command: "rust-analyzer", args: [], languages: [".rs"] },
+};
+
+/**
+ * SPEC-0017 D9: `[[lsp.servers]]` comentado por pilha detectada. Descomentar liga as ferramentas
+ * `lsp_*` (perfis e workers que as listam); o binário é do operador.
+ */
+function lspSection(stack: ProjectStack): string {
+  const examples = stack.stacks.flatMap((name) => {
+    const ex = LSP_EXAMPLES[name];
+    return ex ? [ex] : [];
+  });
+  if (!examples.length) return "";
+  const blocks = examples.map(
+    (ex) =>
+      `# [[lsp.servers]]\n# name = ${tomlString(ex.name)}\n# command = ${tomlString(ex.command)}\n# args = ${tomlList(ex.args)}\n# languages = ${tomlList(ex.languages)}\n`,
+  );
+  return `
+# Navegação de código via LSP (SPEC-0017): ferramentas lsp_definition, lsp_references, lsp_hover
+# e lsp_diagnostics, só leitura. Desligado: instale o language server da pilha, descomente e
+# liste as ferramentas lsp_* nos perfis (.ai/agents) e workers (.hx/workers.toml) que as usam.
+# O processo sobe na 1ª chamada do run, fora do jail, e morre no fim do run.
+${blocks.join("\n")}`;
 }
 
 /** Strings TOML básicas: JSON é um subconjunto válido para o que um comando de portão contém. */
