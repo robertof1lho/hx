@@ -158,31 +158,124 @@ function changedSince(root: string, gitDir: string, rev: string): Set<string> {
   return new Set(out.split("\0").filter(Boolean));
 }
 
+// SPEC-0015 C1 (D10): checkpoint por fase concluída. Cada um é um commit no sombra, filho do
+// checkpoint anterior (ou do snapshot), apontado por `refs/hx/cp/<n>-<fase>`.
+
+/** Prefixo dos refs de checkpoint no repositório sombra. */
+export const CHECKPOINT_PREFIX = "refs/hx/cp/";
+
+export interface Checkpoint {
+  n: number;
+  phase: string;
+  ref: string;
+  commit: string;
+  /** Segundos desde a época (data do commit do checkpoint). */
+  time: number;
+  /** Caminhos que mudaram desde o checkpoint anterior (ou desde o snapshot, no 1º). */
+  changed: number;
+}
+
+/** Nome de fase seguro para ref git (fases são identificadores, mas o workflow é extensível). */
+function refSafe(phase: string): string {
+  return phase.replace(/[^A-Za-z0-9_-]/g, "_") || "fase";
+}
+
+function checkpointRefs(root: string, gitDir: string): Omit<Checkpoint, "changed">[] {
+  const out = shadowGit(root, gitDir, [
+    "for-each-ref",
+    "--format=%(refname) %(objectname) %(committerdate:unix)",
+    CHECKPOINT_PREFIX,
+  ]);
+  const refs: Omit<Checkpoint, "changed">[] = [];
+  for (const line of out.split("\n")) {
+    const [ref, commit, time] = line.trim().split(" ");
+    if (!ref || !commit) continue;
+    const m = /^(\d+)-(.*)$/.exec(ref.slice(CHECKPOINT_PREFIX.length));
+    if (!m) continue;
+    refs.push({ n: Number(m[1]), phase: m[2] ?? "", ref, commit, time: Number(time) || 0 });
+  }
+  return refs.sort((a, b) => a.n - b.n);
+}
+
+function diffPaths(root: string, gitDir: string, from: string, to: string): string[] {
+  const out = shadowGit(root, gitDir, ["diff", "--name-only", "--no-renames", "-z", from, to]);
+  return out.split("\0").filter(Boolean);
+}
+
+/**
+ * Grava o estado atual da árvore como o checkpoint seguinte, ao fim da fase `phase`.
+ * O índice sombra volta ao snapshot depois, como no selo.
+ */
+export function checkpointSnapshot(root: string, gitDir: string, phase: string): Checkpoint {
+  const prior = checkpointRefs(root, gitDir);
+  const last = prior[prior.length - 1];
+  const parent = last ? last.commit : shadowGit(root, gitDir, ["rev-parse", "HEAD"]).trim();
+  const n = (last?.n ?? 0) + 1;
+  const name = refSafe(phase);
+  stageTree(root, gitDir);
+  try {
+    const tree = shadowGit(root, gitDir, ["write-tree"]).trim();
+    const commit = shadowGit(root, gitDir, [
+      "commit-tree",
+      tree,
+      "-p",
+      parent,
+      "-m",
+      `hx checkpoint ${n} ${name}`,
+    ]).trim();
+    const ref = `${CHECKPOINT_PREFIX}${n}-${name}`;
+    shadowGit(root, gitDir, ["update-ref", ref, commit]);
+    const time = Number(shadowGit(root, gitDir, ["log", "-1", "--format=%ct", commit]).trim());
+    const changed = diffPaths(root, gitDir, parent, commit).length;
+    return { n, phase: name, ref, commit, time: time || 0, changed };
+  } finally {
+    shadowGit(root, gitDir, ["read-tree", "HEAD"]);
+  }
+}
+
+/** Checkpoints do run em ordem, com a contagem de caminhos que cada fase mudou. */
+export function listCheckpoints(root: string, gitDir: string): Checkpoint[] {
+  let prev = "HEAD";
+  return checkpointRefs(root, gitDir).map((c) => {
+    const changed = diffPaths(root, gitDir, prev, c.commit).length;
+    prev = c.commit;
+    return { ...c, changed };
+  });
+}
+
 /**
  * Desfaz em `root` só o que o run mudou (snapshot → selo final). Um caminho só é
  * restaurado se o estado atual ainda é o que o run deixou; o que foi alterado
  * depois do run (edição do usuário, arquivo recriado) é preservado e listado em
  * `conflicts`. Arquivos que o run não tocou nunca são lidos nem escritos.
  * Sem selo final (run em andamento ou interrompido) o revert é recusado.
- * Com `dryRun`, só calcula o plano.
+ * Com `dryRun`, só calcula o plano. Com `to` (SPEC-0015 C1), volta ao checkpoint `to`
+ * em vez do snapshot: só os caminhos que o run mudou DEPOIS dele (checkpoint → selo),
+ * com a mesma recusa para o que foi alterado fora do run.
  */
 export function revertSnapshot(
   root: string,
   gitDir: string,
-  opts: { dryRun?: boolean } = {},
+  opts: { dryRun?: boolean; to?: number } = {},
 ): RevertPlan {
   if (!hasRef(root, gitDir, FINAL_REF)) {
     throw new Error(
       "snapshot sem selo de fim de run (run em andamento ou interrompido): revert recusado",
     );
   }
-  // o que o run mudou, com o tipo (A = criado pelo run)
+  let base = "HEAD";
+  if (opts.to !== undefined) {
+    const cp = checkpointRefs(root, gitDir).find((c) => c.n === opts.to);
+    if (!cp) throw new Error(`checkpoint ${opts.to} não existe neste run`);
+    base = cp.commit;
+  }
+  // o que o run mudou depois da base, com o tipo (A = criado pelo run depois dela)
   const out = shadowGit(root, gitDir, [
     "diff",
     "--name-status",
     "--no-renames",
     "-z",
-    "HEAD",
+    base,
     FINAL_REF,
   ]);
   const fields = out.split("\0").filter(Boolean);
@@ -194,7 +287,7 @@ export function revertSnapshot(
   stageTree(root, gitDir);
   let plan: RevertPlan;
   try {
-    const fromStart = changedSince(root, gitDir, "HEAD");
+    const fromStart = changedSince(root, gitDir, base);
     const fromFinal = changedSince(root, gitDir, FINAL_REF);
     const remove: string[] = [];
     const restore: string[] = [];
@@ -208,7 +301,7 @@ export function revertSnapshot(
     }
     if (!opts.dryRun) {
       for (const path of remove) rmSync(join(root, path), { force: true });
-      if (restore.length) shadowGit(root, gitDir, ["checkout", "HEAD", "--", ...restore]);
+      if (restore.length) shadowGit(root, gitDir, ["checkout", base, "--", ...restore]);
     }
     plan = { reverted: [...remove, ...restore], conflicts };
   } finally {

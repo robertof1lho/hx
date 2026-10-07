@@ -23,7 +23,7 @@ import {
   readPressure,
   runLockPath,
 } from "./kernel/resources.ts";
-import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
+import { SNAPSHOT_DIR, listCheckpoints, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
@@ -76,6 +76,7 @@ const VALUE_FLAGS = new Set([
   "--revert",
   "--permission-mode",
   "--run-id",
+  "--to",
 ]);
 
 function flag(name: string): string | undefined {
@@ -769,18 +770,63 @@ if (cmd === "init") {
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
+} else if (cmd === "checkpoints") {
+  // hx checkpoints <runId> [--json] — SPEC-0015 C1: checkpoints por fase do snapshot sombra.
+  const id = positional();
+  if (!id) {
+    console.error("uso: hx checkpoints <runId> [--json]");
+    process.exit(2);
+  }
+  try {
+    assertRunId(id);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  const cfg = await loadConfig(root);
+  const gitDir = join(cfg.runsDir, id, SNAPSHOT_DIR);
+  if (!existsSync(gitDir)) {
+    console.error(`run ${id} sem snapshot (${gitDir})`);
+    process.exit(1);
+  }
+  try {
+    const cps = listCheckpoints(cfg.projectRoot, gitDir);
+    if (rest.includes("--json")) {
+      console.log(
+        JSON.stringify(cps.map(({ n, phase, time, changed }) => ({ n, phase, time, changed }))),
+      );
+    } else if (!cps.length) {
+      console.log("nenhum checkpoint neste run");
+    } else {
+      for (const c of cps) {
+        const when = new Date(c.time * 1000).toISOString();
+        console.log(`${c.n}\t${c.phase}\t${when}\t${c.changed} caminho(s)`);
+      }
+    }
+    process.exit(0);
+  } catch (e) {
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
 } else if (cmd === "run" && rest.includes("--revert")) {
-  // hx run --revert <runId> [--dry-run] — SPEC-0013 Q25: desfaz só o que o run mutou
-  // (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
+  // hx run --revert <runId> [--to <n>] [--dry-run] — SPEC-0013 Q25: desfaz só o que o run
+  // mutou (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
+  // SPEC-0015 C1: `--to <n>` volta ao checkpoint n (só o que mudou depois dele).
   const id = flag("--revert");
   if (!id) {
-    console.error("uso: hx run --revert <runId> [--dry-run]");
+    console.error("uso: hx run --revert <runId> [--to <n>] [--dry-run]");
     process.exit(2);
   }
   try {
     assertRunId(id); // auditoria R7: o id vira caminho sob .ai/runs/
   } catch (e) {
     console.error((e as Error).message);
+    process.exit(2);
+  }
+  const toRaw = flag("--to");
+  const to = toRaw === undefined ? undefined : Number(toRaw);
+  if (to !== undefined && !(Number.isInteger(to) && to > 0)) {
+    console.error("uso: --to <n> com n inteiro ≥ 1 (veja hx checkpoints <runId>)");
     process.exit(2);
   }
   const dryRun = rest.includes("--dry-run");
@@ -791,7 +837,10 @@ if (cmd === "init") {
     process.exit(1);
   }
   try {
-    const plan = revertSnapshot(cfg.projectRoot, gitDir, { dryRun });
+    const plan = revertSnapshot(cfg.projectRoot, gitDir, {
+      dryRun,
+      ...(to !== undefined ? { to } : {}),
+    });
     const head = dryRun ? "seriam restaurados (--dry-run)" : "restaurados";
     console.log(
       plan.reverted.length ? `${head}:\n${plan.reverted.join("\n")}` : "nada a restaurar",

@@ -35,7 +35,12 @@ import { type PreflightResult, modelChains, preflight } from "../kernel/prefligh
 import { setLogPayloads } from "../kernel/redact.ts";
 import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
-import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
+import {
+  SNAPSHOT_DIR,
+  checkpointSnapshot,
+  sealSnapshot,
+  takeSnapshot,
+} from "../kernel/snapshot.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter, SESSION_RECORDS_FILE } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
@@ -112,7 +117,13 @@ import {
   llmFailureClass,
 } from "../workflows/types.ts";
 import { type AgenticIncomplete, AgenticLedger } from "./agentic-outcome.ts";
-import { formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
+import {
+  formatDiff,
+  interruptedToolCall,
+  interruptedToolNote,
+  repoDiff,
+  untrackedFiles,
+} from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -222,6 +233,8 @@ export class Orchestrator {
   private resumedFrom?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
+  /** SPEC-0015 C1: cancela o assinante do `phase_done` que grava o checkpoint de cada fase. */
+  private stopCheckpoints?: () => void;
   /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
   private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
@@ -1077,7 +1090,7 @@ export class Orchestrator {
       runId: this.runId,
     };
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const handoff = await resumeHandoff(
+    const baseHandoff = await resumeHandoff(
       async (cmd) => {
         const r = await ops.run(cmd, this.cfg.operations.timeout);
         return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
@@ -1085,6 +1098,14 @@ export class Orchestrator {
       originRunId,
       state.phase,
     );
+    // SPEC-0015 R1 (D11): a chamada de ferramenta que ficou sem resultado no run de origem.
+    const originEvents = join(this.cfg.runsDir, originRunId, "events.jsonl");
+    const pending = existsSync(originEvents)
+      ? interruptedToolCall(readFileSync(originEvents, "utf8"))
+      : null;
+    if (pending)
+      this.log.emit("resume_interrupted_tool", { agent: pending.agent, tool: pending.tool });
+    const handoff = pending ? `${baseHandoff}\n\n${interruptedToolNote(pending)}` : baseHandoff;
     this.log.emit("workflow_resume", {
       runId: this.runId,
       resumedFrom: originRunId,
@@ -1793,6 +1814,20 @@ export class Orchestrator {
       const snap = takeSnapshot(this.cfg.projectRoot, join(this.runDir, SNAPSHOT_DIR));
       this.snapshotGitDir = snap.gitDir;
       this.log.emit("snapshot", { commit: snap.commit });
+      // SPEC-0015 C1: cada fase concluída grava `refs/hx/cp/<n>-<fase>` no sombra.
+      const gitDir = snap.gitDir;
+      this.stopCheckpoints = this.log.subscribe((rec) => {
+        if (rec.kind !== "phase_done" || typeof rec.phase !== "string") return;
+        try {
+          const cp = checkpointSnapshot(this.cfg.projectRoot, gitDir, rec.phase);
+          this.log.emit("checkpoint", { n: cp.n, phase: cp.phase, changed: cp.changed });
+        } catch (e) {
+          this.log.emit("checkpoint_failed", {
+            phase: rec.phase,
+            message: e instanceof Error ? e.message : String(e),
+          });
+        }
+      });
     } catch (e) {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
@@ -1800,6 +1835,8 @@ export class Orchestrator {
 
   /** SPEC-0013 Q25: sela o estado do fim do run; o revert só desfaz snapshot → selo. */
   private sealSnapshot(): void {
+    this.stopCheckpoints?.();
+    this.stopCheckpoints = undefined;
     if (!this.snapshotGitDir) return;
     try {
       const commit = sealSnapshot(this.cfg.projectRoot, this.snapshotGitDir);
