@@ -1,0 +1,30 @@
+# Config do hx nas salas da suíte de skills (sobreposta à árvore inicial empacotada). O modelo do
+# braço NÃO fica aqui: `src/eval/skill.ts` grava `.hx/config.toml` com `[models].main` (sem
+# fallback), commitado na sala antes da tarefa. O config.toml da raiz vence o `.hx/` chave a
+# chave, por isso não há `[models]` nem `[fallback_models]` neste arquivo.
+# Revisão desligada: o veredito é só o check.sh, e o revisor (outra família de modelo) mediria
+# o revisor, não a skill. Escalonamento desligado: o braço barato não sobe para o forte.
+
+[llm]
+base_url = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"
+timeout_s = 600
+
+[budget]
+max_llm_calls = 40
+max_wall_seconds = 520
+max_correction_loops = 2
+max_model_escalations = 0
+
+[tools]
+allow_commands = ["bun test", "git status", "git diff", "git log", "git show", "git add", "git commit", "git merge", "git ls-files", "ls", "cat", "grep", "head", "tail", "wc"]
+
+[validation]
+review_enabled = false
+
+[[validation.gates]]
+name = "testes"
+cmd = "bun test"
+
+[observability]
+enabled = false
