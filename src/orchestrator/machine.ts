@@ -973,6 +973,7 @@ export class Orchestrator {
             runnerFor: (profile) => this.runnerFor(profile, 0, { worker: true }),
             web: { ledger: this.webAccess, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
+            gateCommands: this.cfg.gates.filter((g) => g.enabled !== false).map((g) => g.cmd),
             runContext: (profile, capability) =>
               this.runContextFor({
                 workflow: workflow.name,

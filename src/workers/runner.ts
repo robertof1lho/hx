@@ -75,6 +75,8 @@ export interface WorkerRunnerDeps {
   skillsTools: Tool[];
   runnerFor(profile: AgentProfile): Runner;
   extraContext: string;
+  /** Comandos dos portões do projeto: teto de comandos dos workers com shell (ADR-0028). */
+  gateCommands?: string[];
   /** `<run_context>` do worker (.ai/PROMPTING.md), montado com a capacidade efetiva. */
   runContext?(profile: AgentProfile, capability: EffectiveWorkerCapabilities): string;
   /** NET: opções de `web_fetch`/`web_search` (porta do proxy; resolver/fetch nos testes). */
@@ -333,7 +335,9 @@ export async function runWorker(
   const policies = await loadWorkerPolicies(deps.root);
   const policy = policies[name];
   if (!policy) throw new Error(`worker '${name}' não encontrado na política do projeto`);
-  const capability = resolveWorkerCapabilities(policy, options.grant);
+  const capability = resolveWorkerCapabilities(policy, options.grant, {
+    gateCommands: deps.gateCommands ?? [],
+  });
   const workerId = crypto.randomUUID();
   const profileBase =
     deps.profiles[policy.agent ?? name] ?? deps.profiles[policy.base] ?? deps.profiles.main;
