@@ -300,3 +300,11 @@ describe("config [hx] root", () => {
     expect(cfg.hx).toEqual({ root: join(homedir(), "Documents", "hrnx", "hx") });
   });
 });
+
+test("resolveHx prefere evals/baselines/ e cai em docs/evals/ quando ela não existe", () => {
+  const raiz = mkdtempSync(join(tmpdir(), "obs-hxroot-"));
+  const cfg: Config = { port: 0, projects: [], hx: { root: raiz } };
+  expect(resolveHx(cfg).evalsDir).toBe(join(raiz, "docs", "evals"));
+  mkdirSync(join(raiz, "evals", "baselines"), { recursive: true });
+  expect(resolveHx(cfg).evalsDir).toBe(join(raiz, "evals", "baselines"));
+});

@@ -36,7 +36,7 @@ export interface Config {
   proxies?: ProxyConfig[];
   // `[sessions]`; só presente quando a tabela existe no arquivo.
   sessions?: SessionsConfig;
-  // `[hx] root`: raiz do repositório hx (baselines em `<root>/docs/evals/`); só presente quando válido.
+  // `[hx] root`: raiz do repositório hx (baselines em `<root>/evals/baselines/`, ou `<root>/docs/evals/` nas versões antigas); só presente quando válido.
   hx?: HxConfig;
   // `[alertas]`; só presente quando a tabela existe no arquivo.
   alertas?: AlertasConfig;
@@ -172,10 +172,15 @@ function parseHx(raw: unknown, baseDir: string, warnings: string[]): HxConfig | 
   return { root: resolve(baseDir, expandHome(r)) };
 }
 
-/** Raiz efetiva do hx; o padrão `~/Documents/hrnx/hx` sai de `os.homedir()` em tempo de execução. */
+/**
+ * Raiz efetiva do hx; o padrão `~/Documents/hrnx/hx` sai de `os.homedir()` em tempo de execução.
+ * Os baselines moraram em `docs/evals/` e passaram para `evals/baselines/` (limpeza de 2026-10-06:
+ * dado de eval fora da wiki); vale a pasta nova quando existe, a antiga como reserva.
+ */
 export function resolveHx(config: Config): { root: string; evalsDir: string } {
   const root = config.hx?.root ?? join(homedir(), "Documents", "hrnx", "hx");
-  return { root, evalsDir: join(root, "docs", "evals") };
+  const novo = join(root, "evals", "baselines");
+  return { root, evalsDir: existsSync(novo) ? novo : join(root, "docs", "evals") };
 }
 
 function str(v: unknown): string | undefined {
