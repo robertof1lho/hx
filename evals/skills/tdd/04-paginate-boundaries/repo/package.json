@@ -1,0 +1,8 @@
+{
+  "name": "search-results",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test"
+  }
+}

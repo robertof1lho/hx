@@ -39,6 +39,58 @@ agent_tests_red_on_base() { # o teste do agente reprova a árvore inicial (o "ve
   fi
 }
 
+# Um teste que reprova a árvore inicial uma vez não basta: cada critério precisa de um teste que o
+# prenda. `<caso>/mutants/<nome>/src/` traz arquivos de src/ da referência com UM defeito plantado
+# (o nome diz qual critério ele viola). A suíte do agente roda numa cópia da árvore inicial com os
+# testes do agente e o src/ trocado: primeiro o da referência (os testes têm de passar nela, senão
+# matar mutante não prova nada), depois cada mutante (os testes têm de reprovar).
+
+_agent_test_tree() { # arquivos em test/ criados ou alterados desde a base (testes e ajudantes)
+  { git diff --name-only "$BASE_SHA" -- test; git ls-files --others --exclude-standard -- test; } | sort -u
+}
+
+_agent_suite_on() { # _agent_suite_on <pasta com src/> <arquivos de teste>: exit da suíte do agente
+  local over="$1" tests="$2" tmp f code
+  tmp="$(mktemp -d)"
+  git archive "$BASE_SHA" | tar -x -C "$tmp"
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    mkdir -p "$tmp/$(dirname "$f")"
+    cp "$f" "$tmp/$f"
+  done < <(_agent_test_tree)
+  mkdir -p "$tmp/src"
+  cp -R "$over/src/." "$tmp/src/"
+  # shellcheck disable=SC2046
+  (cd "$tmp" && bun test $(printf './%s ' $tests) >"$tmp/.hx-out" 2>&1)
+  code=$?
+  _SUITE_OUT="$(_strip <"$tmp/.hx-out" | grep -E '^\(fail\)|error:' | head -n 5)"
+  rm -rf "$tmp"
+  return "$code"
+}
+
+agent_tests_kill_mutants() { # os testes do agente passam na referência e reprovam cada mutante
+  local tests m survivors="" total=0
+  tests="$(_agent_test_files)"
+  if [ -z "$tests" ]; then
+    _fail "tdd: os testes do agente matam os mutantes (nenhum teste mudou)"
+    return
+  fi
+  if ! _agent_suite_on "$CASE_DIR/reference" "$tests"; then
+    _fail "tdd: os testes do agente passam na implementação de referência (pré-condição dos mutantes)"
+    printf '%s\n' "$_SUITE_OUT" | _indent
+    return
+  fi
+  for m in "$CASE_DIR"/mutants/*/; do
+    total=$((total + 1))
+    if _agent_suite_on "$m" "$tests"; then survivors="$survivors $(basename "$m")"; fi
+  done
+  if [ -z "$survivors" ]; then
+    _pass "tdd: os testes do agente matam os $total mutantes"
+  else
+    _fail "tdd: os testes do agente matam os $total mutantes (sobreviveram:$survivors)"
+  fi
+}
+
 # --- conflitos-de-merge ------------------------------------------------------------------------
 # O setup (merge-setup.sh) deixa a sala no meio de `git merge feature`; o lado nosso fica em
 # refs/hx-eval/ours.

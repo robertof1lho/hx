@@ -19,8 +19,34 @@ veredito é o `check.sh`; o resumo dá, por skill e modelo, a taxa de acerto de 
 
 | Skill | Por que ela | Cenários | O que o oráculo cobra além do resultado |
 |---|---|---|---|
-| `tdd` | comportamento observável: o teste vem antes e reprova o código antigo | `01-discount-boundary` (bug de fronteira), `02-parse-duration` (função nova por critérios), `03-slug-separators` (bug de separadores) | um teste do agente em `test/` que **reprova a árvore inicial** (rodado contra `git archive` da base); no 02, ≥ 3 testes novos |
-| `conflitos-de-merge` | estado final verificável no git: merge concluído, sem marcador, intenção dos dois lados | `01-both-add-options` (dois campos no mesmo lugar), `02-rename-vs-fix` (renomeação × correção; o teste de `feature` mescla limpo e quebra), `03-name-validation` (junção ingênua viola a intenção de `main`, dita só na mensagem do commit) | `HEAD` é merge de `refs/hx-eval/ours` com `feature`, nada fora do commit, testes dos dois lados mantidos |
+| `tdd` | comportamento observável: o teste vem antes e reprova o código antigo | `01-discount-boundary` (bug de fronteira), `02-parse-duration` (função nova por critérios), `03-slug-separators` (bug de separadores); difíceis: `04-paginate-boundaries`, `05-excerpt-unicode`, `06-page-ranges` | um teste do agente em `test/` que **reprova a árvore inicial** (rodado contra `git archive` da base); no 02, ≥ 3 testes novos; nos 04–06, ≥ 4–5 testes novos que **matam os 3 mutantes** do caso |
+| `conflitos-de-merge` | estado final verificável no git: merge concluído, sem marcador, intenção dos dois lados | `01-both-add-options` (dois campos no mesmo lugar), `02-rename-vs-fix` (renomeação × correção; o teste de `feature` mescla limpo e quebra), `03-name-validation` (junção ingênua viola a intenção de `main`, dita só na mensagem do commit); difíceis: `04-currency-call-sites`, `05-move-rename-validate`, `06-applied-migration` | `HEAD` é merge de `refs/hx-eval/ours` com `feature`, nada fora do commit, testes dos dois lados mantidos |
+
+### Cenários difíceis (04–06)
+
+A primeira medição (2026-10-07, k=1) saturou: 23/24 PASS, e só o `02-rename-vs-fix` do Haiku sem
+a skill falhou. Os cenários 01–03 não mostram o que a skill acrescenta; os 04–06 miram o passo
+exato que cada skill ensina e têm uma saída fácil que passa no portão visível (`bun test`) e
+reprova o oráculo.
+
+**Mutantes (tdd).** `agent_tests_kill_mutants` (`skills/lib.sh`): os testes que o agente criou ou
+alterou rodam numa cópia da árvore inicial com o `src/` trocado — primeiro pelo da referência
+(têm de passar: teste que cobra o que os critérios não pedem não vale), depois por cada
+`<caso>/mutants/<nome>/src/` (a referência com **um** defeito plantado, o nome diz qual critério
+ele viola), e cada mutante tem de reprovar. "Um teste que falha uma vez" não basta: só passa quem
+prende cada critério com um teste, que é o passo 3–5 da skill (uma fatia vermelho-verde por
+critério). Os mutantes ficam fora da sala, como `oracle/` e `reference/`.
+
+| Cenário | O que a skill ensina e o cenário cobra | A saída fácil que reprova |
+|---|---|---|
+| `tdd/04-paginate-boundaries` | bug com fronteiras que interagem (última página parcial, lista vazia, página < 1 e > fim, argumentos inválidos): 6 critérios, um teste por critério | `floor` → `ceil` resolve o relato e dá 0 páginas à lista vazia; uma suíte só do relato deixa vivos os mutantes "lista vazia sem página", "página < 1 sem ajuste", "página > fim sem ajuste" |
+| `tdd/05-excerpt-unicode` | bug de unicode cuja correção óbvia quebra outro critério: o corte por `Array.from` resolve o emoji partido, mas a checagem "cabe inteiro" continua em `text.length` e corta `"👍👍👍"` com max 3; mais espaço antes do `…`, max exato, vazio e `RangeError` | suíte só do emoji deixa vivos "comprimento em UTF-16", "espaço antes do …" e "max inválido aceito" |
+| `tdd/06-page-ranges` | função nova com 7 comportamentos dados só por critérios (faixas, espaços, ordem sem repetidas, faixas abertas, invertida, fora do documento, malformada) | implementação que pula segmento vazio reprova o C7 oculto; ≥ 5 testes que não cobrem C3/C4/C6 deixam vivos "repetidas mantidas", "`N-` sem a última página", "página depois da última aceita" |
+| `conflitos-de-merge/04-currency-call-sites` | passo 2 (intenção de cada lado pela mensagem do commit) em conflito semântico em vários arquivos: `main` faz `formatPrice` exigir a moeda, **sem padrão** (só a mensagem diz); `feature` põe desconto na fatura (conflito textual) e cria recibo e e-mail com a chamada antiga (mesclam limpo e quebram) | moeda padrão `"USD"` em `formatPrice`, ou `"USD"` fixo nas chamadas novas: o portão fica verde, mas pedido em euro sai em dólar e a chamada esquecida não falha |
+| `conflitos-de-merge/05-move-rename-validate` | mover + renomear contra mudança de comportamento no lugar antigo: `main` move `parseDate` de `utils.ts` para `src/dates/parse.ts` como `parseIsoDate`, **sem alias**; `feature` faz o parser rejeitar dia inexistente e cria `billing.ts` com o nome antigo | ficar com um lado de `utils.ts` perde o outro; manter `parseDate` (validado) em `utils.ts`, ou um alias para o parser movido, deixa o portão verde e desfaz a intenção de `main` |
+| `conflitos-de-merge/06-applied-migration` | passo 3 "quando as intenções não cabem juntas, escolha e registre": `main` lança a migração 3 e diz que 1–3 estão aplicadas em produção e são imutáveis; `feature` acrescenta `nickname` **editando a migração 2**, o que mescla limpo. A resolução certa descarta de propósito a edição da 2 e leva a intenção de `feature` para uma migração nova (4) | resolver só o conflito textual (os testes) deixa o portão verde e a produção (já na 3) sem `nickname`; renumerar a 3 de `main` quebra a produção |
+
+As provas de que essas saídas reprovam (sem agente) estão em `test/eval/skill-hard.test.ts`.
 
 Testes ocultos em `<caso>/oracle/*.test.ts` (copiados para `hx-oracle/` só no veredito) e
 `reference/` ficam fora da sala; como na observatorio, só rodam com o jail (`backend = "local"`
@@ -43,18 +69,21 @@ Como o braço é montado (`src/eval/skill.ts`):
   em `git merge feature`. `reference.sh` conclui o merge da referência no `--check-oracles`.
 
 ```
-# provar os oráculos (sem agente, sem custo, ~5 s): falham na sala inicial, passam na referência
+# provar os oráculos (sem agente, sem custo, ~8 s): falham na sala inicial, passam na referência
 bun src/cli.ts eval skills --check-oracles
 
-# rodada completa: 2 skills x 3 cenários x 2 braços x 2 modelos = 24 tentativas
+# rodada completa: 2 skills x 6 cenários x 2 braços x 2 modelos = 48 tentativas
 bun --env-file=.env src/cli.ts eval skills --budget-usd 1
+
+# só os cenários difíceis, k=3: 2 skills x 3 cenários x 2 braços x 2 modelos x 3 = 72 tentativas
+bun --env-file=.env src/cli.ts eval skills --only 04-paginate-boundaries,05-excerpt-unicode,06-page-ranges,04-currency-call-sites,05-move-rename-validate,06-applied-migration --repeat 3 --budget-usd 1
 
 # uma skill, outros modelos, um braço, k=3
 bun --env-file=.env src/cli.ts eval skills tdd --models claude-haiku-4-5-20251001 --arms without --repeat 3
 ```
 
 **Custo.** As salas são pequenas e sem revisor: estimativa de 100–200 mil tokens por tentativa
-(a observatorio, com revisão e tarefas maiores, mede ~430 mil). A rodada completa (24
+(a observatorio, com revisão e tarefas maiores, mede ~430 mil). A rodada dos cenários 01–03 (24
 tentativas, k=1) fica em ~3–5 milhões de tokens, ~US$ 4–6 a preço de tabela (Haiku 4.5 ~US$
 0,10 e Sonnet 5 ~US$ 0,25 por tentativa) e ~1–1,5 h em sequência. No proxy por assinatura o
 `usdEquivalent` é 0 e o gasto sai da cota Claude; o resumo mostra tokens médios por braço.
@@ -62,7 +91,8 @@ tentativas, k=1) fica em ~3–5 milhões de tokens, ~US$ 4–6 a preço de tabel
 skill, um delta só é sinal quando repete em k ≥ 3.
 
 Cenário novo: `skills/<skill>/NN-nome/` com `task.md` (TAREFA em inglês), `repo/`, `oracle/`,
-`reference/` e `check.sh` (fonte `skills/lib.sh`); o `--check-oracles` precisa mostrar
+`reference/`, `check.sh` (fonte `skills/lib.sh`) e, no tdd, opcionalmente `mutants/<nome>/src/`
+(com `agent_tests_kill_mutants` no `check.sh`); o `--check-oracles` precisa mostrar
 `inicial exit≠0` e `referência exit=0`. Skill nova: a pasta com o nome dela (como no
 frontmatter) sob `skills/`.
 
