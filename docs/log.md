@@ -31,3 +31,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-07] spec | criada docs/spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md
 ## [2026-10-07] edit | criada docs/concepts/usar-o-hx-no-github-actions.md
 ## [2026-10-07] edit | criada docs/concepts/entregar-pelo-github-com-o-hx.md
+## [2026-10-07] edit | Limpeza do repo (q67-r): baselines em evals/baselines/, gatilhos-q62 em evals/tools/, roadmap vira o conceito lacunas-e-gatilhos, config deste repo em .hx/config.toml e .hx/workers.toml; README sem duplicar o INSTALL

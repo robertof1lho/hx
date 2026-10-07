@@ -4,7 +4,7 @@
 - **Data:** 2026-09-05
 - **Depende de:** SPEC-0005..0009 (reescrita TS completa, `main` `8d6f9b5`), ADR-0006 (modo agêntico), ADR-0008 (hooks), ADR-0009 (operations), ADR-0011 (observabilidade).
 - **Origem:** a deliberação de 2026-09-04 sobre orquestração Claude Code + hx (deliberação + benchmarks; removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`) e as sessões de 2026-09-04/05.
-- **Abre:** a fila "Fases 6+" do `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+- **Abre:** a fila "Fases 6+" do [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md).
 - **Papel:** esta spec é um **charter de 4 fases** (6a/6b/6c/6d), como a ADR-0015 foi
   para a reescrita. Cada fase vira seu próprio plano de implementação e sua própria
   execução SDD. Não é para ser implementada num único passo.

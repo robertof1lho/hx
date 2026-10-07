@@ -48,7 +48,7 @@ bun src/cli.ts eval observatorio --check-oracles
 bun --env-file=.env src/cli.ts eval observatorio --only 01-runs-reais --budget-usd 2
 ```
 
-Baseline: `docs/evals/baseline-observatorio-50b2f1b.json` (k=1: 3/3, US$ 0,44 por tarefa
+Baseline: `evals/baselines/baseline-observatorio-50b2f1b.json` (k=1: 3/3, US$ 0,44 por tarefa
 resolvida, 0 aprovações falsas; SPEC-0013 §8.2).
 
 ## Casos da suíte `smoke` (histórico)
@@ -93,13 +93,13 @@ reportam `wall_s` e tokens por caso. Os passes limpos (sem `failureClass`) saem 
 bun src/cli.ts eval smoke --check-oracles
 
 # baseline completo: 8 casos x k=3 = 24 tentativas, sequencial (HX_PROXY_KEY no ambiente)
-bun src/cli.ts eval smoke --repeat 3 --baseline docs/evals/baseline-<sha>.json
+bun src/cli.ts eval smoke --repeat 3 --baseline evals/baselines/baseline-<sha>.json
 
 # só os casos de código novos (~45 min)
 bun src/cli.ts eval smoke --repeat 3 --only 06-plano-diario,07-fila-desempate,08-fila-resumo
 
 # comparar duas rodadas (A = baseline, B = nova)
-bun src/cli.ts eval --compare docs/evals/baseline-<sha>.json evals/results/<ts>.jsonl
+bun src/cli.ts eval --compare evals/baselines/baseline-<sha>.json evals/results/<ts>.jsonl
 ```
 
 O baseline `baseline-f05ae73.json` foi gerado com os oráculos antigos (só greps); não é

@@ -77,6 +77,7 @@ Histórico de operações: [log.md](log.md).
 | [Estado atual do hx](concepts/estado-atual-do-hx.md) | O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta. | vigente |
 | [Fila de trabalho](concepts/fila-de-trabalho.md) | O que falta fazer no hx, por ordem de prontidão — próximos passos, itens só com gatilho e o que está fora de escopo —, apontando para a spec ou o item que decide cada um. | vigente |
 | [História do hx](concepts/historia-do-hx.md) | Cronologia condensada do hx — da pesquisa inicial à Fase 9 (SPEC-0013, até Q62) — com o ADR ou spec que registra cada virada. | vigente |
+| [Lacunas e gatilhos](concepts/lacunas-e-gatilhos.md) | Lacunas de arquitetura do hx que já fecharam, as que seguem abertas com o gatilho que as reabre, e as fases (6 a 9) que fecharam cada uma; o antigo ROADMAP de lacunas. | vigente |
 | [Limitações conhecidas](concepts/limitacoes-conhecidas.md) | O que o hx sabidamente não faz, só testou em simulação ou aceita como risco residual — sandbox, rede, retomada, hooks, workers, eval e distribuição. | vigente |
 | [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) sem o workflow falhar por falta de secret. | rascunho |
 | [Usar o hx no GitHub Actions](concepts/usar-o-hx-no-github-actions.md) | Como rodar o hx na CI pela action composta da raiz (run, review, fix-ci), com um workflow de exemplo completo, e como o `hx review` avulso julga um PR ou um intervalo de commits. | vigente |
@@ -87,4 +88,3 @@ Histórico de operações: [log.md](log.md).
 | Página | Resumo | Status |
 |---|---|---|
 | [docs/research — deliberações e pesquisas](research/README.md) |  | — |
-| [Lacunas conhecidas — roadmap de curto e longo prazo](spec/ROADMAP-lacunas-conhecidas.md) |  | — |

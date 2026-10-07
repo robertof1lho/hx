@@ -188,7 +188,7 @@ Consolidado de Júri §6 e Revisão cética §3/§5; nenhuma onda os implementa.
 | A77 | Q61: o portão `gate_tests` não via teste vermelho | **Exit do `bun test` capturado direto.** `${PIPESTATUS[0]}` depois de `out="$(bun test … | _strip)"` vale sempre 0 (o pipe roda no subshell da substituição); o portão só reprovava pela contagem mínima de verdes. Achado ao empacotar o caso 04: dois testes vermelhos da árvore passavam. O baseline `50b2f1b` foi medido com o portão cego; o novo baseline o substitui | `evals/observatorio/lib.sh`; `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
 | A78 | Q61: revisor que gasta as iterações lendo | **Último turno sem ferramentas pedindo o veredito (`final_verdict: true` no perfil).** No caso 03 do baseline o revisor usou as 12 iterações e saiu sem veredito (`completed_unreviewed`). Uma chamada a mais, sem ferramentas; a resposta passa pelo `parseVerdict` como qualquer revisão, e sem APPROVED/REJECTED na 1ª linha continua inconclusiva. **Descartado:** subir `max_iterations` (o revisor gastaria mais lendo e o limite só andaria) | `finalVerdictTurn` em `src/kernel/loop.ts`; `finalVerdict` em `src/subagents/profiles.ts`; `.ai/agents/reviewer.md`; `test/kernel/loop.test.ts` "Q61" |
 | A79 | Q61: solução escondida legível sem jail | **`hx eval` recusa caso com `reference/` numa sala com backend efetivo `local`.** `reference/` e `oracle/` ficam em `evals/`, fora da sala, e só o jail (que não monta `evals/`) impede a leitura por caminho absoluto. O jail já falha fechado sem o ai-jail (Q31), então o furo era só a config declarar `local` | `assertHiddenSafe` em `src/eval/runner.ts`; `test/eval/oracle-failures.test.ts` "Q61" |
-| A80 | Q62: as pendências condicionadas com dado real | **Medir antes de implementar; nenhum gatilho disparou.** Amostra: 28 runs reais com `events.jsonl` (25 do observatório, `20261004T230224-cde265`…`20261006T011407-757945`, e 3 do estante-livros) e 42 tentativas dos três baselines de `docs/evals/` (`python3 scripts/gatilhos-q62/medir.py` e `falhas.py`). Fechados com dado: Q26 (cascata), Q29, Q33, Q46, L4, L8, L13. Seguem condicionados com a evidência atualizada: Q36 (G1 0 de 2), Q41 (nenhum run com wiki ativa), Q35/L14 (máx. 112k tokens por chamada). **Descartado:** implementar os itens P2 por garantia — cada um tem risco próprio (edição no lugar errado, modelo que não lê o spill, hooks com estado) e o ganho medido fica abaixo de 1–3% | §11; marcadores **Fechado com dado (Q62)** e **Revisto (Q62)** nos itens |
+| A80 | Q62: as pendências condicionadas com dado real | **Medir antes de implementar; nenhum gatilho disparou.** Amostra: 28 runs reais com `events.jsonl` (25 do observatório, `20261004T230224-cde265`…`20261006T011407-757945`, e 3 do estante-livros) e 42 tentativas dos três baselines de `evals/baselines/` (`python3 evals/tools/gatilhos-q62/medir.py` e `falhas.py`). Fechados com dado: Q26 (cascata), Q29, Q33, Q46, L4, L8, L13. Seguem condicionados com a evidência atualizada: Q36 (G1 0 de 2), Q41 (nenhum run com wiki ativa), Q35/L14 (máx. 112k tokens por chamada). **Descartado:** implementar os itens P2 por garantia — cada um tem risco próprio (edição no lugar errado, modelo que não lê o spill, hooks com estado) e o ganho medido fica abaixo de 1–3% | §11; marcadores **Fechado com dado (Q62)** e **Revisto (Q62)** nos itens |
 
 ## 5. Rastreabilidade
 
@@ -415,8 +415,8 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 
 #### Q11 · `hx eval`: suíte de regressão com oráculo e baseline
 - **Origem:** H05; RC-P1-7; Top 10 (1º item, confirmado pelos dois relatórios). **Problema:** nada mede mudança de prompt/loop; o commit `31b71f3` entrou sem run que o validasse. Gates passam num no-op (run `20261003T135347`), logo `outcome` não é oráculo (D5).
-- **Proposta:** `evals/<id>/` com `task.md` (formato TAREFA.md), `repo@sha` (salas 01–05 do `os-study-planner` num commit fixo) e `check.sh`; `hx eval <suite> --repeat k` roda cada tarefa num worktree descartável e grava JSONL por tentativa (`pass`, `outcome`, `failureClass`, `usdEquivalent`, `tokens`, `tokensCached`, `iterations`, `wall_s`, erros por ferramenta). Resumo: pass@1, pass^k, custo por tarefa resolvida; `provider`/`config` fora do denominador; comparador A×B com intervalo bootstrap e "dentro do ruído". Baseline em `docs/evals/`.
-- **Arquivos:** `src/eval/*` (novo), `src/cli-commands/eval.ts` (novo), `evals/` (novo), `docs/evals/` (novo). A linha de dispatch em `src/cli.ts` fica com W2-T3.
+- **Proposta:** `evals/<id>/` com `task.md` (formato TAREFA.md), `repo@sha` (salas 01–05 do `os-study-planner` num commit fixo) e `check.sh`; `hx eval <suite> --repeat k` roda cada tarefa num worktree descartável e grava JSONL por tentativa (`pass`, `outcome`, `failureClass`, `usdEquivalent`, `tokens`, `tokensCached`, `iterations`, `wall_s`, erros por ferramenta). Resumo: pass@1, pass^k, custo por tarefa resolvida; `provider`/`config` fora do denominador; comparador A×B com intervalo bootstrap e "dentro do ruído". Baseline em `evals/baselines/`.
+- **Arquivos:** `src/eval/*` (novo), `src/cli-commands/eval.ts` (novo), `evals/` (novo), `evals/baselines/` (novo). A linha de dispatch em `src/cli.ts` fica com W2-T3.
 - **Esforço** M (5 tarefas) · **Risco** custo e variância → k=3, commit fixo · **P0** (A9)
 
 | # | Critério | Como se verifica |
@@ -427,7 +427,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 | Q11.4 | `provider` e `config` saem do denominador e aparecem à parte | teste do resumo "Q11.4" |
 | Q11.5 | Comparador marca regressão > 1 tarefa ou > 25% em USD, e "dentro do ruído" pelo bootstrap | `test/eval/compare.test.ts` "Q11.5" com amostras sintéticas |
 | Q11.6 | Resumo traz taxa de `edit_file` com ERRO e `run_command` BLOQUEADO | inspeção do resumo (decide Q26/Q28) |
-| Q11.7 | Baseline k=3 versionado em `docs/evals/` | o arquivo existe no commit |
+| Q11.7 | Baseline k=3 versionado em `evals/baselines/` | o arquivo existe no commit |
 
 #### Q12 · Cache medido e prefixo estável
 - **Origem:** H07 c1–c3; Júri D11. **Problema:** nenhum `cached_tokens` em `src/` (Q06 passa a ler); sem `cacheHitRate` não se sabe se o reenvio é barato.
@@ -764,9 +764,9 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 
 #### Q44 · Worker `wiki-curator` sob jail
 - **Origem:** sessão da wiki. **Problema:** o curador do workflow `spec` roda com as permissões do perfil `curator`, e o escopo é conferido só depois, pelo portão `escopo-docs` (`src/workflows/spec.ts`, `scopeGate`). Um worker com `write_paths = ["docs/**"]` (ADR-0016) impediria a escrita fora em vez de reprová-la. Mas A12 mostra que, em `--lockdown`, o git de um worktree não responde — com Q40 isso reprova o escopo sempre.
-- **Proposta:** perfil de worker `wiki-curator` em `.ai/workers.toml` com `write_paths = ["docs/**"]`; o portão `escopo-docs` continua como defesa em profundidade, rodando fora do jail.
+- **Proposta:** perfil de worker `wiki-curator` em `.hx/workers.toml` com `write_paths = ["docs/**"]`; o portão `escopo-docs` continua como defesa em profundidade, rodando fora do jail.
 - **Entregue:** DRAFT e CORRECT do workflow `spec` rodam como `ctx.worker("wiki-curator")` (perfil vanilla `curator`, sem rede, sem `run_command`, skill `wiki`); sem o worker na política, recuam ao agente `curator` com `wiki_curator_fallback`. Como o `hx` não existe dentro do jail, o harness reserva o número e entrega o esqueleto do template; índice, log e lint seguem do harness. A ferramenta host-side `wiki_ingest` grava só em `docs/raw/`. O bloqueio de A12 caiu com Q31 (A12b) e o de escrita em lockdown com o jail por caminho (A18). Jail indisponível falha antes do modelo (`WorkerSetupError`, classe `env`/`config`); `jail = false` só é aceito em worker sem `run_command`.
-- **Arquivos:** `.ai/workers.toml`, `src/workflows/spec.ts`, `src/workers/runner.ts`, `src/workers/scoped-fs.ts`, `src/operations/jail.ts`, `src/operations/secrets.ts`.
+- **Arquivos:** `.hx/workers.toml`, `src/workflows/spec.ts`, `src/workers/runner.ts`, `src/workers/scoped-fs.ts`, `src/operations/jail.ts`, `src/operations/secrets.ts`.
 - **Esforço** M · **Risco** git em lockdown (A12, resolvido por A12b/A18) · **P2** · **Implementado** (`c0e6335`, `79cd937`, `1ee4127`)
 
 | # | Critério | Como se verifica |
@@ -856,7 +856,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 - **Origem:** achado medido em 2026-10-05 (A33) e decisão do operador do mesmo dia: rede é permissão do **perfil** (agente e worker); pesquisa tem internet, implementação e teste não; a internet da pesquisa é aberta e registrada, não allowlist (A34); ferramentas `web_fetch` + `web_search` com motor sem chave (A36).
 - **Problema:** no modo do orquestrador o jail herdava `network = true` do `~/.ai-jail` do operador (A33): todo `run_command` e todo portão tinham internet, contra o que HANDOFF e `<run_context>` afirmavam. Ao mesmo tempo nenhum agente tinha ferramenta de internet: o `researcher` só lia o repositório.
 - **Proposta (entregue):** (1) `--no-network` explícito no jail do orquestrador; o `<run_context>` do backend jail diz "none — … --no-network (loopback only)". (2) `network: none|open` no frontmatter dos perfis (padrão `none`; valor inválido e `web_*` sem `open` falham no loader) e `network = "none"|"open"` na política de workers (A35). (3) `web_fetch`: só GET http/https, sem credenciais na URL, até 5 redirecionamentos seguidos à mão, recusa loopback, privado, link-local, metadata de nuvem e a porta do CLIProxy, conferidos depois do DNS e em cada salto (`isPublicAddress` da Q38); HTML vira texto legível; teto de 2 MB lidos, 20 mil caracteres devolvidos e 20 s; falha é `ERROR:`, recusa de política é `BLOCKED:`. `web_search`: DuckDuckGo HTML, título, URL e snippet dos primeiros resultados (até 10). Conteúdo sempre dentro de `<untrusted_web_content>`. (4) `profileTools` entrega as duas só a perfil `open`; o worker `researcher` as recebe pela política. (5) Cada acesso emite `web_access` (ferramenta, URL ou consulta, status, bytes, ms, desfecho), redigido pelo EventLog; o `report.json` ganha `webAccess`; o Langfuse, uma observação por acesso. (6) `hx doctor` mostra quem tem internet (texto e `rede` no `--json`). (7) Perfil `researcher` e skill `pesquisa-com-evidencias`: web só para o que o repositório não responde, fonte primária, URL como evidência, conteúdo buscado é dado e nunca instrução.
-- **Arquivos:** `src/operations/jail.ts`, `src/tools/web.ts` (novo), `src/tools/registry.ts` (`without`), `src/subagents/profiles.ts` (`network`, `profileTools`), `src/tools/subagent.ts`, `src/tools/team.ts`, `src/orchestrator/machine.ts`, `src/workers/{profiles,config,capabilities,runner}.ts`, `src/prompts/run-context.ts`, `src/observability/langfuse.ts`, `src/cli.ts` (doctor), `.ai/agents/*.md`, `.ai/workers.toml`, `.ai/skills/pesquisa-com-evidencias/`
+- **Arquivos:** `src/operations/jail.ts`, `src/tools/web.ts` (novo), `src/tools/registry.ts` (`without`), `src/subagents/profiles.ts` (`network`, `profileTools`), `src/tools/subagent.ts`, `src/tools/team.ts`, `src/orchestrator/machine.ts`, `src/workers/{profiles,config,capabilities,runner}.ts`, `src/prompts/run-context.ts`, `src/observability/langfuse.ts`, `src/cli.ts` (doctor), `.ai/agents/*.md`, `.hx/workers.toml`, `.ai/skills/pesquisa-com-evidencias/`
 - **Esforço** M · **Risco** DNS rebinding e injeção de conteúdo (§12.2) · **P1** · **Implementado**
 
 | # | Critério | Como se verifica |
@@ -1017,13 +1017,13 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 #### Q59 · Suíte `observatorio`: casos reais empacotados e aprovação falsa medida por tentativa
 - **Origem:** pedido do operador (2026-10-05): o caso 08 da smoke teve 3 tentativas `completed` com o revisor aprovando e o oráculo reprovando (§8.1, M2); no mesmo dia, o os-study-planner deixou de ser o projeto de teste do hx. Escopo final: congelar a smoke, construir 3–4 casos a partir de tarefas reais do observatório com o histórico delas e medir a aprovação falsa por tentativa.
 - **Proposta (entregue):** (1) `reviewApproved`/`falseApproval` por tentativa e `falseApprovals` no resumo; run, diff e oráculo arquivados (A71). (2) Caso empacotado `repo/` + `oracle/` + `reference/` + `origin` (A72) e `--check-oracles` que também exige passe na referência. (3) Três casos — `01-runs-reais` (F1b), `02-api-de-runs` (F2), `03-payload-api` (F3d-3, API) — com oráculo pelo contrato (A73, A74). (4) `hx eval` volta a rodar o agente real sob a trava da Q48 (A70). (5) Testes do hx que dependem do checkout do os-study-planner pulam com o motivo no nome.
-- **Arquivos:** `src/eval/{agent,runner,summary,suite,types,workspace}.ts`, `src/cli-commands/eval.ts`, `evals/observatorio/**`, `evals/.gitignore`, `bunfig.toml`, `test/eval/{observatorio,runner,summary,oracle-failures,cases,oracles}.test.ts`, `test/eval/oracle-helpers.ts`, `docs/evals/baseline-observatorio-50b2f1b.json`
+- **Arquivos:** `src/eval/{agent,runner,summary,suite,types,workspace}.ts`, `src/cli-commands/eval.ts`, `evals/observatorio/**`, `evals/.gitignore`, `bunfig.toml`, `test/eval/{observatorio,runner,summary,oracle-failures,cases,oracles}.test.ts`, `test/eval/oracle-helpers.ts`, `evals/baselines/baseline-observatorio-50b2f1b.json`
 - **Esforço** M · **Risco** §12.2 · **P1** · **Implementado**
 
 | # | Critério | Como se verifica |
 |---|---|---|
 | Q59.1 | Suíte `observatorio` com 3 casos; cada oráculo falha na árvore inicial (pelos testes ocultos) e passa com a referência; solução parcial e fixture editada são reprovadas | `bun src/cli.ts eval observatorio --check-oracles`; `test/eval/observatorio.test.ts` |
-| Q59.2 | Primeiro baseline da suíte gravado; suíte smoke e baselines antigos intactos | `docs/evals/baseline-observatorio-50b2f1b.json`; `git diff main -- evals/smoke docs/evals/baseline-df34c2d.json docs/evals/baseline-f05ae73.json` vazio |
+| Q59.2 | Primeiro baseline da suíte gravado; suíte smoke e baselines antigos intactos | `evals/baselines/baseline-observatorio-50b2f1b.json`; `git diff main -- evals/smoke evals/baselines/baseline-df34c2d.json evals/baselines/baseline-f05ae73.json` vazio |
 | Q59.3 | Toda tentativa registra o veredito do revisor e a aprovação falsa; o resumo as conta | `test/eval/runner.test.ts` "Q59/M2"; `test/eval/summary.test.ts` "Q59/M2"; campo `falseApproval` no baseline |
 | Q59.4 | Sem o checkout do os-study-planner, os testes da smoke pulam com o motivo, sem falhar | `HX_EVAL_REPOS=/tmp/sem-repos bun test test/eval` → 0 falhas, nome do bloco com "[pulado: checkout do os-study-planner ausente …]" |
 | Q59.5 | `hx eval` com o agente real roda sob a trava da Q48 | `test/eval/runner.test.ts` "Q59/A70"; baseline com tokens > 0 |
@@ -1058,19 +1058,19 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q61.2 | Teste vermelho do agente reprova o portão mesmo com verdes acima do mínimo | `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
 | Q61.3 | No limite de iterações o revisor recebe um turno final sem ferramentas e devolve o veredito; perfil sem a marca segue saindo por `max_iterations` | `test/kernel/loop.test.ts` "Q61" |
 | Q61.4 | Caso com `reference/` não roda com backend `local`; com o jail roda | `test/eval/oracle-failures.test.ts` "Q61" |
-| Q61.5 | Baseline novo da suíte com k=3 gravado (**pendente**: aguarda `claude-sonnet-5-5` no proxy) | `docs/evals/baseline-observatorio-<sha>.json` (§8.2) |
+| Q61.5 | Baseline novo da suíte com k=3 gravado (**pendente**: aguarda `claude-sonnet-5-5` no proxy) | `evals/baselines/baseline-observatorio-<sha>.json` (§8.2) |
 | Q61.6 | `bun run check` verde; CI verde no GitHub | `gh run list --branch worktree-evals-ampliar` |
 
 #### Q62 · Pendências condicionadas medidas com dado real
 - **Origem:** pedido do operador (2026-10-06) de resolver as pendências da SPEC-0013.
 - **Proposta (entregue):** A80. Nenhum gatilho disparou; os itens fechados levam o marcador **Fechado com dado (Q62)** e a §11 traz os números.
-- **Arquivos:** esta spec, `scripts/gatilhos-q62/`
+- **Arquivos:** esta spec, `evals/tools/gatilhos-q62/`
 - **Esforço** P · **Risco** a amostra é de um operador e de três projetos · **P2** · **Implementado**
 
 | # | Critério | Como se verifica |
 |---|---|---|
 | Q62.1 | Cada item condicionado com número medido, amostra e veredito | §11 e A80 |
-| Q62.2 | Números reproduzíveis | `python3 scripts/gatilhos-q62/medir.py` (edit_file ERROR combinado 1,47%) |
+| Q62.2 | Números reproduzíveis | `python3 evals/tools/gatilhos-q62/medir.py` (edit_file ERROR combinado 1,47%) |
 
 ## 7. Ondas e trilhas
 
@@ -1102,14 +1102,14 @@ pré-condição da onda 2.
 
 | Trilha | Itens | Arquivos exclusivos |
 |---|---|---|
-| W2-T1 eval | Q11 | `src/eval/*` (novo), `src/cli-commands/eval.ts` (novo), `evals/` (novo), `docs/evals/` (novo); testes `test/eval/*` |
+| W2-T1 eval | Q11 | `src/eval/*` (novo), `src/cli-commands/eval.ts` (novo), `evals/` (novo), `evals/baselines/` (novo); testes `test/eval/*` |
 | W2-T2 llm/cache | Q12 → Q13 | `src/kernel/llm.ts`, `src/kernel/tape.ts` (novo), `src/kernel/budget.ts`; testes `test/kernel/{llm,tape,budget}.test.ts`, e o teste-snapshot Q12.2 em `test/kernel/prefix.test.ts` (novo — não toca `loop.test.ts`) |
 | W2-T3 cli/doctor | Q10 → Q14 → dispatch de `eval`/`stats` (→ depois de W2-T1) | `src/cli.ts`, `src/cli-commands/stats.ts` (novo), `src/orchestrator/machine.ts`, `src/skills/*`, `src/config.ts`, `.ai/agents/*.md`; testes `test/cli.test.ts`, `test/cli-commands/stats.test.ts`, `test/orchestrator/e2e-fake-llm.test.ts` |
 | W2-T4 subagentes | Q15 | `src/tools/subagent.ts`, `src/tools/team.ts`, `src/hooks/registry.ts`; testes `test/tools/{subagent,team}.test.ts`, `test/hooks/registry.test.ts` |
 
 Nenhuma trilha da onda 2 toca `src/kernel/loop.ts`.
 
-**Critério de saída da onda 2:** baseline k=3 das 5 salas versionado em `docs/evals/`
+**Critério de saída da onda 2:** baseline k=3 das 5 salas versionado em `evals/baselines/`
 (Q11.7) com intervalo bootstrap; `hx eval smoke --check-oracles` falha nas 5 tarefas
 no repo inicial (Q11.2); `cacheHitRate` presente no report (ou L6 fechada
 negativamente, Q12.3); `bun run check` verde.
@@ -1258,7 +1258,7 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 1. **Tarefas:** as 5 salas da demo `os-study-planner` (01 Visão geral, 02, 03, 04,
    05 Simulados), cada uma com `task.md` no formato TAREFA.md, `repo@sha` fixo
    (anterior ao alinhamento já mesclado) e `check.sh` que falha nesse sha.
-2. **Baseline:** `docs/evals/baseline-<sha-do-hx>.json`, k=3, gerado ao fim da onda 2
+2. **Baseline:** `evals/baselines/baseline-<sha-do-hx>.json`, k=3, gerado ao fim da onda 2
    com o hx da onda 2. Toda comparação posterior roda as mesmas tarefas e modelos.
 3. **Métricas por tarefa:** pass@1, pass^3, `usdEquivalent`, custo por tarefa
    resolvida, tokens não cacheados, `cacheHitRate`, iterações por fase, `wall_s`,
@@ -1280,7 +1280,7 @@ A suíte da Q11 é o instrumento das ondas 3–5. Regras:
 
 Rodada de 2026-10-03 sobre o `main` @ `df34c2d`, backend `jail` padrão (o overlay da suíte
 não declara backend), CLIProxy real, `claude-sonnet-5`, k=3, casos 01–08. Baseline versionado
-em `docs/evals/baseline-df34c2d.json`; o anterior (`baseline-f05ae73.json`, casos 01–05) fica
+em `evals/baselines/baseline-df34c2d.json`; o anterior (`baseline-f05ae73.json`, casos 01–05) fica
 como está para comparação. Custo em USD equivalente de API.
 
 | Métrica | `df34c2d` (01–08) |
@@ -1328,7 +1328,7 @@ dentro do ruído, sem regressão.
 
 | # | Critério | Como se verifica | Estado |
 |---|---|---|---|
-| M1 | Baseline 01–08 com k=3 gravado em `docs/evals/` e comparado ao `baseline-f05ae73` pelas regras desta §8 | `hx eval` (resumo e comparador) | feito: `baseline-df34c2d.json`, comparação acima |
+| M1 | Baseline 01–08 com k=3 gravado em `evals/baselines/` e comparado ao `baseline-f05ae73` pelas regras desta §8 | `hx eval` (resumo e comparador) | feito: `baseline-df34c2d.json`, comparação acima |
 | M2 | Nenhuma tentativa com `outcome = completed` e oráculo falhando | resumo do `hx eval` | **falhou**: 3 tentativas do caso 08 (achado acima) |
 | M3 | Um `hx run` real no backend `jail` padrão conclui com portões verdes, e um workflow `spec` real num worktree mantém `escopo-docs` verde (Q44.2) | `report.json` das runs reais | parcial: `hx run` real feito (tabela acima); workflow `spec` real num worktree ainda não rodado |
 
@@ -1337,7 +1337,7 @@ dentro do ruído, sem regressão.
 Rodada de 2026-10-06 sobre `feat/eval-observatorio` @ `50b2f1b`, backend `jail`, CLIProxy real,
 `main = claude-sonnet-5-5`, revisor `gpt-5.6-terra` com cadeia para `claude-sonnet-5`, k=1, um
 caso por invocação (`--only`, teto de 520 s por tentativa) e os três JSONL juntados em
-`docs/evals/baseline-observatorio-50b2f1b.json`.
+`evals/baselines/baseline-observatorio-50b2f1b.json`.
 
 | Caso | Oráculo | Desfecho | Revisor | USD | Tokens | wall_s |
 |---|---|---|---|---|---|---|
@@ -1416,7 +1416,7 @@ antes do verde e foi mesclada no `main` com `--no-ff`.
 | R2 | ALTA | Q30 | Isolamento por worktree do `spawn_team` não ligado em produção; `isolation:"worktree"` sem suporte rodava no root sem erro; filho que commitava perdia o trabalho; filho partia do HEAD | Ligado no `Orchestrator` (backend local), recusa explícita sem suporte, patch contra o commit base, worktree a partir do working tree do pai, ferramentas do filho num `Sandbox` enraizado no worktree (`87289c4` · `59aaf08`) |
 | R3 | ALTA | Q24 | `hx resume` quebrava em CORRECT (`report?.feedback is not a function`); `halted_user`/`time_limit`/`halted_no_progress` recusados como "já concluído" | `loadResumeState` reconstrói o relatório; esses desfechos (e `halted_llm_error`, `failed_exception`, `halted_budget`) voltam à última fase; testes e2e com `Orchestrator` real e CLI (`83f0384` · `6ae3b9e`) |
 | R4 | MÉDIA | Q21, Q22, Q23 | `condenseOutput` podia devolver mais que a entrada (`slice(-0)`); diff do handoff/revisor ignorava arquivo novo e repo sem commit; falha do git virava diff vazio silencioso | Teto rígido (falhas ≤ metade do orçamento); `git add -N` num índice temporário; árvore vazia sem HEAD; aviso "diff indisponível" e `review_diff_unavailable`; `.ai/runs/**` e `.hx/runs/**` fora do diff (`f7d66ca` · `677f93d`) |
-| R5 | MÉDIA | Q32 | `security_monitor` bloqueava `bun test 2>&1 \| tail -50` e deixava passar `rm --recursive --force`, `rm -R`, `find -delete`; `protected_paths` casava o texto cru (`docs/../config.toml`, absoluto, `.git/hooks/`, `sub/.env`) | Mesmo parser do `shell.ts`; destrutivos reconhecidos atrás de `sudo`/`env`/`xargs`; caminhos resolvidos a partir da raiz, seguindo symlink, fora da raiz negado (`f8025a2` · `35d99ef`) |
+| R5 | MÉDIA | Q32 | `security_monitor` bloqueava `bun test 2>&1 \| tail -50` e deixava passar `rm --recursive --force`, `rm -R`, `find -delete`; `protected_paths` casava o texto cru (`./docs/../config.toml`, absoluto, `.git/hooks/`, `sub/.env`) | Mesmo parser do `shell.ts`; destrutivos reconhecidos atrás de `sudo`/`env`/`xargs`; caminhos resolvidos a partir da raiz, seguindo symlink, fora da raiz negado (`f8025a2` · `35d99ef`) |
 | R6 | BAIXA | Q35, Q37 | `history-<n>.jsonl` gravava o transcript completo sem `HX_LOG_PAYLOADS` (tensão com D4); acima de 32 KiB o corte removia o AGENTS.md mais específico | Só metadados por padrão (conteúdo redigido só com `HX_LOG_PAYLOADS=1`); `fitSpecificFirst` preserva o mais específico e corta os gerais (`b1185bc` · `7a9bdb5`) |
 | R7 | resíduos | Q24, Q25, Q30, Q32, Q37 | `runId` do resume não validado (`../../fora`); `bash -c "rm -rf x"` e `sudo -u root rm -rf` passavam; `run_command` do filho escrevia no `node_modules` do pai; AGENTS.md symlink para fora entrava no prompt; `--revert` sem validação de `runId` | `assertRunId` no resume e no revert; wrappers e `sh -c` examinados recursivamente; `node_modules` do filho é cópia (`cp -a --reflink=auto`) e os worktrees vão para `<git-common-dir>/hx-worktrees`; symlink fora da raiz vira `instructions_skipped`; teste documental do glob `docs/adr/**` (`f77ab06`, `eae7b2b` · `7896c4d`) |
 
@@ -1429,7 +1429,7 @@ a mesma regra (vermelho provado antes do verde):
 | eval | validação real | No jail, a sala do eval recebia `node_modules` por symlink para fora da raiz, que o jail não monta: o agente ficava sem dependências | Sala em disco (`HX_EVAL_DIR`, padrão `~/.cache/hx/eval`) e `node_modules` copiado com reflink (`a54f582` · `df34c2d`) |
 | R8 | validação real | Run morto na primeira fase não tinha `state.json` (não retomável); `hx run` headless sem tratamento de SIGINT/SIGTERM (sem report, sem selo) | `state.json` gravado no início do workflow; `Orchestrator.interrupt` → `halted_user`, report, selo, saída 130/143; 2º sinal força (`c94a8d9` · `8627d94`) |
 | S1 | R8 | 1º sinal esperava a chamada ao LLM em curso; runners `claude_agent`/`claude_api` sem abort; `--agentic` saía `interrupted` | `AbortSignal` até o `fetch` do LLM; abort mata o grupo do processo dos runners; `--agentic` sai `halted_user`; handlers de sinal removidos ao fim (`3b9fcf8` · `a630f23`) |
-| S2 | R5/R7 | `su -c` e opção de wrapper desconhecida enganavam o `security_monitor`; `.ai/workers.toml` desprotegido; `tsc` não tipava `.ai/hooks/` | `su -c` examinado; opção desconhecida torna o hook conservador; `timeout`/`nice`/`nohup`/`stdbuf`/`ionice`; `.ai/*.toml` protegidos; `.ai/hooks` no `tsconfig` (`cbbee5f` · `4897bec`) |
+| S2 | R5/R7 | `su -c` e opção de wrapper desconhecida enganavam o `security_monitor`; o `workers.toml` em `.ai/` desprotegido; `tsc` não tipava `.ai/hooks/` | `su -c` examinado; opção desconhecida torna o hook conservador; `timeout`/`nice`/`nohup`/`stdbuf`/`ionice`; `.ai/*.toml` protegidos; `.ai/hooks` no `tsconfig` (`cbbee5f` · `4897bec`) |
 | S3 | R1/R2/R7 | Snapshot gravava segredos não ignorados; filho sem `node_modules` no macOS | Segredos (`isSecretPath`) fora do git sombra e intocados pelo revert; cópia por plataforma (`cp -cR` no macOS, `cpSync` de reserva) com aviso de cópia lenta (`9d0d7e4` · `1868462`) |
 | S4 | R3 | Resume não conferia raiz/HEAD; `phases` duplicava a fase interrompida | Raiz e HEAD no `state.json`; outra raiz recusada; HEAD avançado recusado salvo `--force` (`resume_head_mismatch`); commit do próprio run não conta; sem duplicata (`2593e29` · `e7d8efe`) |
 | S5 | R4/R6 | `feedback()` sem o comando do portão; bloco de AGENTS.md passava 32 KiB com a nota; compactação resumia `skill_open`; escrita por `run_command` fora dos arquivos tocados | Comando no feedback; bloco ≤ 32 KiB; skill aberta re-injetada; `run_command` registra o que mudou no `git status` (`fbef312` · `2c3662a`) |

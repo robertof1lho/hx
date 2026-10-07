@@ -40,7 +40,7 @@ A task in the `docs/templates/TAREFA.md` format, with Portuguese headings (`Obje
 `Permanece`) is the write perimeter.
 
 ## Worker
-A sandboxed subset of a profile declared in `.ai/workers.toml`: read/write paths, tools, allowed
+A sandboxed subset of a profile declared in `.hx/workers.toml` (older projects: `.ai/workers.toml`): read/write paths, tools, allowed
 commands and skills, run under `ai-jail` without network (ADR-0016, SPEC-0011).
 
 ## Wiki
@@ -54,8 +54,8 @@ corrections go into the compiled page that cites it.
 
 ## Curador (curator)
 The `curator` profile (`.ai/agents/curator.md`), the agent that maintains `docs/`. In the `spec`
-workflow it runs as the `wiki-curator` worker (`.ai/workers.toml`, and `.hx/workers.toml` in
-projects created by `hx init`): `write_paths = ["docs/**"]`, no `run_command`, no network, skill
+workflow it runs as the `wiki-curator` worker (`.hx/workers.toml`, as in every project created by
+`hx init`): `write_paths = ["docs/**"]`, no `run_command`, no network, skill
 `wiki`. The enforcement is the workflow's `escopo-docs` gate, which fails the run if anything
 outside `docs/` changed since the start. Other profiles propose; the curator writes to `docs/`.
 The human gate is still the PR review.

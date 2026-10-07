@@ -18,7 +18,7 @@ copiar perfis inteiros nem alterar o código do `hx`.
 
 O `hx` terá perfis **vanilla** versionados pelo produto. Cada perfil define o teto de
 capacidade e os campos que um grant pode especializar. Cada projeto declara, em
-`.ai/workers.toml`, quais perfis habilita e suas restrições locais.
+`.hx/workers.toml` (em projetos anteriores ao `hx init`, o `workers.toml` em `.ai/`), quais perfis habilita e suas restrições locais.
 
 O Orchestrator cria um worker com uma tarefa e um grant efêmero. A capacidade efetiva
 é a interseção de perfil vanilla, política do projeto e grant da tarefa:

@@ -21,9 +21,10 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 |---|---|
 | `src/` | the harness: `kernel/` (loop, LLM, budget, events), `orchestrator/` (state machine, agentic mode), `tools/`, `operations/` (jail, local, ssh, container), `workflows/`, `wiki/`, `mcp/`, `tui/`, `workers/`, `permissions/`, `eval/` |
 | `test/` | mirrors `src/`; `bun test` |
-| `.ai/` | agents, skills, hooks, `workers.toml`, `CONTEXT.md` (glossary), `PROMPTING.md`, `runs/` (traces, not versioned) |
-| `docs/` | the LLM wiki: `adr/`, `spec/`, `concepts/`, `research/`, `raw/`, `templates/` |
-| `evals/` | eval suites with hidden oracles |
+| `.hx/` | this repo's hx config, as in every project created by `hx init`: `config.toml` (models, gates, backend, budget), `workers.toml` (worker policy) |
+| `.ai/` | agents, skills, hooks, `CONTEXT.md` (glossary), `PROMPTING.md`, `runs/` (traces, not versioned) |
+| `docs/` | the LLM wiki: `adr/`, `spec/`, `concepts/`, `research/`, `debts/`, `raw/`, `templates/` |
+| `evals/` | eval suites with hidden oracles; `baselines/` (versioned `hx eval` baselines), `tools/` (measurement scripts) |
 | `scripts/` | build and release |
 
 ## Conventions
