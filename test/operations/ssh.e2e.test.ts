@@ -1,4 +1,5 @@
-// Integração REAL do backend ssh (ADR-0009) — só roda com HX_SSH_E2E=1; pulado no CI.
+// Integração REAL do backend ssh (ADR-0009) — só roda com HX_SSH_E2E=1; na CI, pelo
+// .github/workflows/e2e.yml (sshd local, SPEC-0014 R9).
 //   HX_SSH_E2E=1 HX_SSH_E2E_HOST=root@127.0.0.1 \
 //   HX_SSH_E2E_OPTS="-p 2223 -i /tmp/chave -o IdentitiesOnly=yes -F /dev/null \
 //     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR" \

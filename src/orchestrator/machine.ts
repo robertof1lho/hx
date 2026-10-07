@@ -78,7 +78,7 @@ import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
-import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
+import { type WorkerRunnerDeps, prepareRunStart, runWorker } from "../workers/runner.ts";
 import { agentOutcome, correctionInstruction, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
@@ -275,6 +275,8 @@ export class Orchestrator {
         ? ["ai_jail_unvalidated"]
         : []),
     ];
+    // SPEC-0014 R6/R7: partida do run — opt-in de workers sem jail nos avisos, limpeza de órfãos.
+    prepareRunStart(cfg.projectRoot, this.log, this.warnings);
     this.hooks = opts.hooks ?? new HookRegistry();
     this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
     if (this.permissionMode === "auto") {

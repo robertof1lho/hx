@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { NETWORK_TOOLS, type NetworkAccess, parseNetworkAccess } from "../subagents/profiles.ts";
@@ -51,9 +51,13 @@ export interface WorkerPolicy {
   /**
    * `false`: o worker roda sem ai-jail (só as ferramentas de arquivo no processo do hx, com a
    * política em código, sem imposição de kernel). Só vale sem `run_command`. Ausente = jail
-   * obrigatório (F31): sem o binário o worker falha com "jail indisponível".
+   * obrigatório (F31): sem o binário o worker falha com "jail indisponível". Com o opt-in
+   * do projeto (`[workers] unsandboxed_shell = true`, SPEC-0014 D7), o ausente vira `false`,
+   * inclusive para worker com `run_command`; `jail = true` explícito mantém o jail.
    */
   jail?: boolean;
+  /** SPEC-0014 D7: roda sem ai-jail pelo opt-in do projeto (auditado: `unsandboxed_workers`). */
+  unsandboxed?: true;
 }
 
 function assertSubset(name: string, values: string[], allowed: string[]): void {
@@ -72,7 +76,7 @@ function assertPaths(name: string, paths: string[], allowed: boolean): void {
   }
 }
 
-function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
+function policyFromRaw(name: string, raw: RawWorkerPolicy, unsandboxedShell = false): WorkerPolicy {
   const base = raw.base ?? name;
   const vanilla = VANILLA_WORKER_PROFILES[base];
   if (!vanilla) throw new Error(`perfil vanilla desconhecido: ${base}`);
@@ -127,9 +131,13 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
   if (raw.jail !== undefined && typeof raw.jail !== "boolean") {
     throw new Error(`jail deve ser booleano: ${String(raw.jail)}`);
   }
-  if (raw.jail === false && tools.includes("run_command")) {
-    throw new Error("jail = false não é permitido a worker com run_command (o shell exige o jail)");
+  if (raw.jail === false && tools.includes("run_command") && !unsandboxedShell) {
+    throw new Error(
+      "jail = false não é permitido a worker com run_command (o shell exige o jail); para rodar sem ai-jail, declare [workers] unsandboxed_shell = true na config do projeto",
+    );
   }
+  // SPEC-0014 D7: o opt-in do projeto troca o padrão; `jail = true` explícito ainda vence.
+  const jail = raw.jail ?? (unsandboxedShell ? false : undefined);
   if (raw.agent !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(raw.agent)) {
     throw new Error(`agent inválido (nome de perfil esperado): ${raw.agent}`);
   }
@@ -150,8 +158,41 @@ function policyFromRaw(name: string, raw: RawWorkerPolicy): WorkerPolicy {
     maxIterations,
     maxRetries,
     budget: raw.budget ?? {},
-    ...(raw.jail !== undefined ? { jail: raw.jail } : {}),
+    ...(jail !== undefined ? { jail } : {}),
+    ...(unsandboxedShell && jail === false ? { unsandboxed: true as const } : {}),
   };
+}
+
+/** Marca do report/evento para workers sem ai-jail pelo opt-in do projeto (SPEC-0014 D7). */
+export const UNSANDBOXED_WORKERS = "unsandboxed_workers";
+
+function readProjectToml(path: string): Record<string, unknown> {
+  if (!existsSync(path)) return {};
+  const raw = Bun.TOML.parse(readFileSync(path, "utf8")) as unknown;
+  return raw !== null && typeof raw === "object" && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : {};
+}
+
+/**
+ * SPEC-0014 D7/R6: o projeto liberou workers sem ai-jail? Lê `[workers] unsandboxed_shell`
+ * na config DO PROJETO — `.hx/config.toml` e o `config.toml` da raiz, que vence, como em
+ * `loadConfig` —, nunca na global do usuário: o opt-out de segurança é do repositório,
+ * versionado e visível. Valor não booleano lança (falha fechada). O `hx doctor` usa esta
+ * função para marcar `unsandboxed_workers`.
+ */
+export function unsandboxedShellEnabled(root: string): boolean {
+  let value: unknown;
+  for (const rel of [".hx/config.toml", "config.toml"]) {
+    const workers = readProjectToml(join(root, rel)).workers;
+    if (workers !== null && typeof workers === "object" && "unsandboxed_shell" in workers) {
+      value = (workers as Record<string, unknown>).unsandboxed_shell;
+    }
+  }
+  if (value !== undefined && typeof value !== "boolean") {
+    throw new Error(`[workers] unsandboxed_shell deve ser booleano: ${String(value)}`);
+  }
+  return value === true;
 }
 
 /**
@@ -173,8 +214,12 @@ export async function loadWorkerPolicies(root: string): Promise<Record<string, W
   const raw = (await import(pathToFileURL(path).href, { with: { type: "toml" } }))
     .default as RawWorkersConfig;
   const workers = raw.workers ?? {};
+  const unsandboxedShell = unsandboxedShellEnabled(root);
   return Object.fromEntries(
-    Object.entries(workers).map(([name, policy]) => [name, policyFromRaw(name, policy)]),
+    Object.entries(workers).map(([name, policy]) => [
+      name,
+      policyFromRaw(name, policy, unsandboxedShell),
+    ]),
   );
 }
 

@@ -12,6 +12,7 @@ import {
   parseNetworkAllowlist,
 } from "../operations/jail.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
+import { sweepOrphanWorktrees } from "../operations/worktree.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -23,7 +24,7 @@ import {
   type WorkerGrant,
   resolveWorkerCapabilities,
 } from "./capabilities.ts";
-import { loadWorkerPolicies } from "./config.ts";
+import { UNSANDBOXED_WORKERS, loadWorkerPolicies, unsandboxedShellEnabled } from "./config.ts";
 import { WorkerFileOps, scopedSearchTools } from "./scoped-fs.ts";
 import { wikiIngestTool } from "./wiki-tools.ts";
 
@@ -121,6 +122,34 @@ export function workerOperations(
   if (ops instanceof JailOperations) return ops.forWorker(jailCaps, net);
   if (ops instanceof LocalOperations) return new JailOperations(ops.root).forWorker(jailCaps, net);
   throw new Error("backend de operations sem sandbox ai-jail aplicável para workers");
+}
+
+/**
+ * SPEC-0014 D7/D10: preparo da partida do run, chamado UMA vez pelo orquestrador.
+ * - R6: com `[workers] unsandboxed_shell = true`, acrescenta `unsandboxed_workers` aos avisos
+ *   do run (que o report grava, como `unsandboxed_run`) e emite o evento. Valor inválido não
+ *   marca nada aqui: `loadWorkerPolicies` recusa o run (falha fechada).
+ * - R7: dispara a limpeza dos worktrees de filho órfãos (`sweepOrphanWorktrees`) sem segurar
+ *   a partida; só os de runs mortos saem, e a remoção vira `worktree_swept`.
+ */
+export function prepareRunStart(root: string, log: EventLog, warnings: string[]): void {
+  try {
+    if (unsandboxedShellEnabled(root)) {
+      if (!warnings.includes(UNSANDBOXED_WORKERS)) warnings.push(UNSANDBOXED_WORKERS);
+      log.emit(UNSANDBOXED_WORKERS, { source: "[workers] unsandboxed_shell", scope: "run" });
+    }
+  } catch {
+    // ver acima: a validação da política de workers decide
+  }
+  void sweepOrphanWorktrees(root).then((r) => {
+    try {
+      if (r.removed.length) {
+        log.emit("worktree_swept", { removed: r.removed.length, pruned: r.pruned });
+      }
+    } catch {
+      // run já encerrado (diretório removido): a limpeza já aconteceu, só o evento se perde
+    }
+  });
 }
 
 // Redação vive em src/kernel/redact.ts (Q09.5); reexportada por compatibilidade.
@@ -327,7 +356,8 @@ export async function runWorker(
   // F31: pré-condição de jail, ANTES de qualquer modelo e com mensagem acionável — não como
   // ferramenta que falha no meio do loop e deixa o fluxo parar com "sem_spec"/sem progresso.
   // `sandboxFor` injetado (teste/integração) substitui o jail; `jail = false` na política é a
-  // única recusa declarada, e só para worker sem shell.
+  // única recusa declarada: só para worker sem shell, ou com o opt-in do projeto
+  // (`[workers] unsandboxed_shell = true`, SPEC-0014 D7), que deixa o shell no backend do run.
   const jailRequired = policy.jail !== false;
   const wantsShell = capability.tools.includes("run_command");
   const sandboxCaps: WorkerSandboxCapabilities = {
@@ -359,7 +389,11 @@ export async function runWorker(
     }
     // Política e backend válidos; só falta o binário (por último: erro de config vem antes).
     if (deps.sandboxFor === undefined && !jailAvailable()) {
-      throw new WorkerSetupError("env", `worker '${name}': ${JAIL_UNAVAILABLE}`);
+      // SPEC-0014 D7: worker com shell só roda sem jail pelo opt-in explícito do projeto.
+      const optIn = wantsShell
+        ? "; para rodar worker com shell sem ai-jail nesta máquina, declare [workers] unsandboxed_shell = true na config do projeto (auditado como unsandboxed_workers)"
+        : "";
+      throw new WorkerSetupError("env", `worker '${name}': ${JAIL_UNAVAILABLE}${optIn}`);
     }
   }
 
@@ -390,13 +424,28 @@ export async function runWorker(
       }),
     );
   }
-  if (wantsShell && jail) {
+  // SPEC-0014 R6: sem jail, o shell só existe pelo opt-in do projeto e roda no backend do run.
+  const shellOps = jail ?? (policy.unsandboxed ? deps.ops : undefined);
+  if (wantsShell && shellOps) {
     available.push(
       ...shellTools(
-        new Sandbox(jail, { readPaths: capability.readPaths, writePaths: capability.writePaths }),
+        new Sandbox(shellOps, {
+          readPaths: capability.readPaths,
+          writePaths: capability.writePaths,
+        }),
         capability.allowCommands,
       ),
     );
+  }
+  if (policy.unsandboxed) {
+    deps.log.emit(UNSANDBOXED_WORKERS, {
+      workerId,
+      name,
+      profile: capability.profile,
+      phase: "worker",
+      source: "[workers] unsandboxed_shell",
+      shell: wantsShell,
+    });
   }
   const tools = new ToolRegistry(available);
   const names = [...capability.tools, "request_orchestrator"];
@@ -417,6 +466,7 @@ export async function runWorker(
       envAllowlist: capability.envAllowlist,
       // como o worker é contido: jail por caminho (shell e escritas) ou só a política em código
       jail: jailRequired,
+      ...(policy.unsandboxed ? { unsandboxed: true } : {}),
       fileTools: "in_process",
     },
     grantSummary: Object.keys(options.grant ?? {}),
