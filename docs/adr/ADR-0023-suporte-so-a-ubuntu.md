@@ -1,6 +1,6 @@
 # ADR-0023: Suporte só a Ubuntu
 
-- **Status:** aceito
+- **Status:** aceito; emendado por ADR-0027 (Windows x64 também é plataforma suportada)
 - **Data:** 2026-10-05
 - **Relacionados:** ADR-0018, ADR-0014
 

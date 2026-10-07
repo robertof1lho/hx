@@ -1,6 +1,6 @@
 # ADR-0016: Workers com capacidades declarativas
 
-- **Status:** aceito
+- **Status:** aceito; emendado por ADR-0028 (teto de comandos e rede vem do projeto)
 - **Data:** 2026-09-12
 - **Relacionados:** ADR-0007, ADR-0009, ADR-0011, ADR-0013, SPEC-0010
 

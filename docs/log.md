@@ -24,3 +24,5 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-06] edit | criada docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md
 ## [2026-10-06] decision | ADR-0026 aceito: piso embutido de perfis e skills, AGENTS.md na raiz como fonte única, hx init monta padrão de repositório com wiki; RESEARCH-0004 registra as referências; planos de docs/superpowers removidos
 ## [2026-10-07] spec | criada docs/spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md
+## [2026-10-07] edit | criada docs/adr/ADR-0027-executavel-para-windows-alem-de-linux.md
+## [2026-10-07] edit | criada docs/adr/ADR-0028-teto-de-comandos-e-rede-dos-workers-vem-do-projeto.md

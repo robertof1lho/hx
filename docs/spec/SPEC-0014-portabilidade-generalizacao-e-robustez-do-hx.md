@@ -2,7 +2,7 @@
 
 - **Status:** proposta
 - **Data:** 2026-10-06
-- **Depende de:** ADR-0009, ADR-0010, ADR-0016, ADR-0018, ADR-0023, ADR-0026
+- **Depende de:** ADR-0009, ADR-0010, ADR-0016, ADR-0018, ADR-0023, ADR-0026, ADR-0027, ADR-0028
 - **Fontes:** RESEARCH-0004; varredura somente-leitura do código em 2026-10-06 (arquivo:linha abaixo)
 
 ## 1. Problema
@@ -64,11 +64,12 @@ falha de três jeitos.
 
 ## 2. Decisões
 
-- **D1 — Linux continua sendo a plataforma (ADR-0023).** Portabilidade aqui é "qualquer Linux
-  x64/arm64 sem pré-requisito além do ai-jail", não macOS. macOS fica fora até decisão de
-  produto (§5).
+- **D1 — Linux x64/arm64 e Windows x64 (ADR-0027, emenda o ADR-0023).** Portabilidade é
+  "qualquer Linux x64/arm64 ou Windows x64 sem pré-requisito além do sandbox da plataforma".
+  No Windows não há ai-jail: backend `local` ou `container`, shell do Git for Windows ou `cmd`.
+  macOS fica fora até decisão de produto (§5).
 - **D2 — Binário autossuficiente.** A release passa a publicar executáveis de
-  `bun build --compile --target=bun-linux-{x64,arm64}`, com a versão do Bun fixada na CI; o bundle
+  `bun build --compile --target=bun-linux-{x64,arm64}` e `bun-windows-x64` (`hx-windows-x64.exe`), com a versão do Bun fixada na CI; o bundle
   com shebang deixa de ser o artefato. O piso embutido (ADR-0026) continua dentro do binário.
 - **D3 — Sem portão não há entrega silenciosa.** Zero portões emite `gates_empty` (evento e
   aviso no report), faz o `hx doctor` sair com erro e faz o `commit` recusar, salvo
@@ -79,7 +80,8 @@ falha de três jeitos.
   `allow_commands` e caminhos dos workers. Os perfis vanilla deixam de fixar comandos: o teto de
   comandos de um worker passa a ser os comandos dos portões do projeto mais a allowlist dele (a
   regra de interseção do ADR-0016 continua; muda só o vanilla, que vira "o projeto decide"). O
-  mesmo vale para `network` dos vanilla (`["*"]` = o projeto decide). As skills falam em "o
+  mesmo vale para `network` dos vanilla (`["*"]` = o projeto decide). Regra registrada no
+  ADR-0028. As skills falam em "o
   comando de teste dos portões" em vez de `bun test`.
 - **D5 — Modelos conferidos antes de gastar.** Preflight e `hx doctor` comparam `[models]`, o
   `model:` de cada perfil e as cadeias de fallback com o `/models` do provedor; modelo ausente sem
@@ -146,10 +148,21 @@ Ondas na ordem de execução; cada onda é mesclável sozinha.
 | R8 | Dois processos disputando uma trava velha: só um vence, e nenhum apaga a trava nova do outro | teste em `test/kernel/resources*.test.ts` |
 | R9 | Os e2e de `ssh` e `container` rodam na CI (serviço Docker no job) | `.github/workflows/` com o job; `gh run view` verde |
 
+**Onda 5 — Windows (ADR-0027)**
+
+| # | Critério | Como se verifica |
+|---|---|---|
+| W1 | A release e a CI produzem `hx-windows-x64.exe` compilado, sem exigir Bun | job `windows-latest` da CI baixa o artefato e roda `hx-windows-x64.exe version` |
+| W2 | Num `windows-latest` limpo, `hx doctor`, `hx init`, `hx wiki orient`, `hx wiki index`, `hx wiki lint` e `hx check` saem 0 num projeto recém-iniciado | job `windows-smoke` da CI verde |
+| W3 | `hx init` no Windows grava `backend = "local"` e o opt-in dos workers sem jail, com comentário | teste em `test/cli-commands/init*.test.ts` com plataforma simulada; job `windows-smoke` confere o arquivo |
+| W4 | `run_command` e portões no Windows usam o `bash` do Git for Windows quando presente e `cmd.exe` sem ele; `<run_context>` e `hx doctor` dizem qual | teste unitário com `Bun.which` simulado; job `windows-smoke` roda um portão `echo ok` |
+| W5 | Ferramentas de arquivo aceitam `\` e `/`, recusam escapar da raiz também com caminho em outra letra de unidade ou caixa diferente, e devolvem caminhos com `/` | teste em `test/tools/fs*.test.ts` com caminhos Windows (`path.win32`) |
+| W6 | A suíte de testes roda no `windows-latest` (testes POSIX-only marcados e justificados) | job da CI `bun test` no Windows verde |
+
 ## 4. Fora de escopo
 
-- **macOS e Windows:** ADR-0023 vale; o gatilho é um operador real precisando, com decisão de
-  produto e um substituto do ai-jail.
+- **macOS:** ADR-0023 vale para ele; o gatilho é um operador real precisando.
+- **Sandbox nativo do Windows:** fora (ADR-0027); isolamento no Windows é via `container`.
 - **API nativa da Anthropic (Messages):** o CLIProxy e OpenRouter já expõem Claude no dialeto
   OpenAI; o gatilho é um usuário sem acesso a nenhum dos dois.
 - **Deduplicação de efeitos no `hx resume`** (L): exige marcador por chamada de ferramenta; o
@@ -159,6 +172,14 @@ Ondas na ordem de execução; cada onda é mesclável sozinha.
 - **Publicar no npm:** segue dependendo do `NPM_TOKEN` (concept de release).
 
 ## 5. Riscos e perguntas abertas
+
+**Execução em paralelo (decisão do operador, 2026-10-06).** As ondas rodam ao mesmo tempo, uma
+frente por worktree a partir do mesmo commit, com dono por arquivo para evitar conflito; o
+controlador mescla na ordem A → B1 → B2 → D → C1 → C2 e roda `bun run check` depois de cada
+merge. Frentes: **A** onda 1 sem o doctor (portões vazios, CLI, flags); **B1** G1–G3, G6
+(pilha, workers, skills); **B2** G4, G5 e R2 (modelos, provedor, doctor); **C1** P1–P6, R5 e W1
+(build, CI, release, wrapper npm, INSTALL); **C2** W3–W6 e P3 (código Windows, MCP); **D** R6–R9.
+
 
 - **Repo privado** (dono do produto): tornar o repositório ou só as releases públicas resolve o
   `hx init` sem token em qualquer máquina; manter privado exige token em toda máquina (P4 só melhora
