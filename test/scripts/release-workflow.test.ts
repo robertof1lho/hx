@@ -89,11 +89,51 @@ describe("distribuição Linux + Windows", () => {
     const release = Bun.YAML.parse(read(".github/workflows/release.yml")) as {
       jobs: Record<string, unknown>;
     };
-    expect(Object.keys(release.jobs).sort()).toEqual(["build", "create-release", "publish-npm"]);
+    expect(Object.keys(release.jobs).sort()).toEqual([
+      "build",
+      "create-release",
+      "mirror-releases",
+      "publish-npm",
+    ]);
     const text = read(".github/workflows/release.yml");
     expect(text).not.toMatch(/homebrew|brew |darwin/i);
     expect(text).toContain("hx-linux-x64");
     expect(text).toContain("hx-windows-x64.exe");
     expect(existsSync(join(ROOT, "formula"))).toBe(false);
+  });
+});
+
+// Código-fonte privado, binários no repo público hx-releases; npm por Trusted Publishing (OIDC).
+describe("release.yml: espelho em hx-releases e npm por OIDC", () => {
+  type Job = {
+    needs?: string | string[];
+    permissions?: Record<string, string>;
+    steps: { name?: string; run?: string; env?: Record<string, string> }[];
+  };
+  const text = read(".github/workflows/release.yml");
+  const jobs = (Bun.YAML.parse(text) as { jobs: Record<string, Job> }).jobs;
+  const mirror = jobs["mirror-releases"] as Job;
+  const npm = jobs["publish-npm"] as Job;
+
+  it("o espelho usa HX_RELEASES_TOKEN e pula com ::notice:: quando ele falta", () => {
+    const mirrorText = JSON.stringify(mirror);
+    expect(mirrorText).toContain("secrets.HX_RELEASES_TOKEN");
+    expect(mirrorText).toContain("robertof1lho/hx-releases");
+    expect(mirrorText).toContain("::notice title=mirror-releases pulado::");
+  });
+
+  it("publish-npm roda depois do espelho, por OIDC, sem NPM_TOKEN", () => {
+    expect(npm.needs).toContain("mirror-releases");
+    expect(npm.permissions?.["id-token"]).toBe("write");
+    expect(text).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
+    const runs = npm.steps.map((s) => s.run ?? "").join("\n");
+    expect(runs).toMatch(/npm install -g npm@\^11\.5\.1/);
+    expect(runs).toContain("--allow-same-version");
+    expect(runs).toContain("npm publish --access public");
+  });
+
+  it("as notas da release apontam downloads para hx-releases, nunca para o repo privado", () => {
+    expect(text).not.toMatch(/github\.com\/robertof1lho\/hx\//);
+    expect(text).toContain("github.com/robertof1lho/hx-releases/releases/download/");
   });
 });

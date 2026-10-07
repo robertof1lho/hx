@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -107,5 +108,40 @@ describe("npm-wrapper/bin/hx.js", () => {
     expect(p.exitCode).toBe(1);
     expect(p.stderr.toString()).toContain("não encontrado");
     expect(p.stderr.toString()).toContain(plat as string);
+  });
+});
+
+// Achados do primeiro `npm publish` real (npm 11.19): `./bin/hx.js` faz o npm descartar o bin
+// ("script name bin/hx.js was invalid and removed"); autor e licença estavam errados; e os
+// binários vêm do repo público hx-releases (o código-fonte é privado).
+describe("npm-wrapper/package.json e downloads", () => {
+  const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf-8");
+  const pkg = JSON.parse(read("npm-wrapper/package.json")) as {
+    bin: Record<string, string>;
+    author: string;
+    license: string;
+    homepage: string;
+    repository: { url: string };
+  };
+
+  it("o bin `hx` aponta para bin/hx.js sem o prefixo ./", () => {
+    expect(pkg.bin.hx).toBe("bin/hx.js");
+    for (const path of Object.values(pkg.bin)) expect(path).not.toStartWith("./");
+  });
+
+  it("autor e licença corretos; repository é o repo que publica (provenance do OIDC)", () => {
+    expect(pkg.author).toBe("Roberto Diniz Branco Filho");
+    expect(pkg.author).not.toContain("Anthropic");
+    expect(pkg.license).toBe("UNLICENSED");
+    expect(pkg.repository.url).toBe("git+https://github.com/robertof1lho/hx.git");
+    expect(pkg.homepage).toBe("https://github.com/robertof1lho/hx-releases");
+  });
+
+  it("postinstall e mensagens baixam do repo público hx-releases", () => {
+    for (const rel of ["npm-wrapper/bin/install.js", "npm-wrapper/bin/hx.js"]) {
+      const text = read(rel);
+      expect(text).toContain("robertof1lho/hx-releases");
+      expect(text).not.toMatch(/robertof1lho\/hx(?!-releases)\b/);
+    }
   });
 });

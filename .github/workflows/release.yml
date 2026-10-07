@@ -74,15 +74,16 @@ jobs:
           ## Instalação
 
           Executáveis compilados para Linux (x64/ARM64) e Windows (x64), sem precisar de Bun
-          (ADR-0027); não há binários para macOS.
+          (ADR-0027); não há binários para macOS. Os binários também estão no repositório
+          público https://github.com/robertof1lho/hx-releases (download sem token).
 
           ### NPM
-          \`\`\`bash
+          ```bash
           npm install -g @robertof1lho/hx
-          \`\`\`
+          ```
 
           ### Download direto
-          Veja [INSTALL.md](https://github.com/robertof1lho/hx/blob/main/INSTALL.md) para instruções completas.
+          https://github.com/robertof1lho/hx-releases/releases/tag/v${{ steps.version.outputs.version }}
 
           ## Binários disponíveis
 
@@ -93,17 +94,10 @@ jobs:
 
           ## Verificar integridade
 
-          \`\`\`bash
-          # Download checksum
-          curl -O https://github.com/robertof1lho/hx/releases/download/v${{ steps.version.outputs.version }}/CHECKSUMS-${{ steps.version.outputs.version }}.txt
-
-          # Verify
+          ```bash
+          curl -fLO https://github.com/robertof1lho/hx-releases/releases/download/v${{ steps.version.outputs.version }}/CHECKSUMS-${{ steps.version.outputs.version }}.txt
           sha256sum -c --ignore-missing CHECKSUMS-${{ steps.version.outputs.version }}.txt
-          \`\`\`
-
-          ## Mudanças nesta versão
-
-          (Adicionadas automaticamente de commits)
+          ```
           EOF
           cat release-notes.md
 
@@ -120,26 +114,93 @@ jobs:
             dist/release/CHECKSUMS-*.txt
             dist/release/manifest-*.json
 
-  publish-npm:
+  # O código-fonte (este repo) é privado; os assets são espelhados no repo PÚBLICO
+  # robertof1lho/hx-releases, de onde `hx init`/`hx upgrade` e o postinstall do wrapper npm
+  # baixam sem token. O GITHUB_TOKEN do Actions não escreve em outro repo: o push usa o secret
+  # HX_RELEASES_TOKEN (PAT fine-grained, Contents: write só em hx-releases).
+  mirror-releases:
     needs: create-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      MIRROR_REPO: robertof1lho/hx-releases
+      VERSION: ${{ needs.create-release.outputs.version }}
+      PRERELEASE: ${{ needs.create-release.outputs.prerelease }}
+    steps:
+      # Sem o secret o job PULA com aviso (a release privada já saiu); falhar aqui só deixaria
+      # o workflow vermelho sem nada a corrigir no código.
+      - name: Verificar HX_RELEASES_TOKEN
+        id: gate
+        env:
+          HX_RELEASES_TOKEN: ${{ secrets.HX_RELEASES_TOKEN }}
+        run: |
+          if [ -z "$HX_RELEASES_TOKEN" ]; then
+            echo "::notice title=mirror-releases pulado::Secret HX_RELEASES_TOKEN ausente; os assets não foram espelhados em $MIRROR_REPO. Veja docs/concepts/publicar-uma-release-estavel.md."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Baixar os assets da release privada
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir assets
+          ls -la assets
+
+      - name: Publicar a release em hx-releases
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HX_RELEASES_TOKEN }}
+        run: |
+          cat > mirror-notes.md << EOF
+          Binários do hx v$VERSION (Linux x64/ARM64, Windows x64), sem precisar de Bun.
+
+          - npm: \`npm install -g @robertof1lho/hx\`
+          - Download direto: baixe o binário da sua plataforma abaixo e confira com
+            \`sha256sum -c --ignore-missing CHECKSUMS-$VERSION.txt\`.
+          - Harness de projeto: \`hx init\` / \`hx upgrade v$VERSION\` baixam daqui, sem token.
+          EOF
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          # Idempotente: uma release já criada (à mão ou numa execução anterior) recebe os
+          # assets de novo com --clobber em vez de derrubar o job.
+          if gh release view "v$VERSION" --repo "$MIRROR_REPO" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" assets/* --repo "$MIRROR_REPO" --clobber
+          else
+            gh release create "v$VERSION" assets/* --repo "$MIRROR_REPO" \
+              --title "hx $VERSION" --notes-file mirror-notes.md "${flags[@]}"
+          fi
+
+  publish-npm:
+    # O postinstall do wrapper baixa de hx-releases: o npm só publica depois do espelho.
+    needs: [create-release, mirror-releases]
     # Publicação no npm é irreversível (unpublish bloqueado após 72h), então
     # prerelease não publica: a tag de teste exercita build e release sem
     # queimar uma versão no registry.
     if: needs.create-release.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
+    # Trusted Publishing (OIDC): o npm troca o token de identidade do Actions por uma credencial
+    # de publicação de vida curta; nenhum token do npm fica em secret (os clássicos foram revogados em 12/2025).
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.create-release.outputs.version }}
     steps:
-      # Sem o secret NPM_TOKEN o job PULA com aviso (a release do GitHub já saiu);
-      # falhar aqui só deixaria o workflow vermelho sem nada a corrigir no código.
-      - name: Verificar NPM_TOKEN
+      # Sem o binário em hx-releases o pacote publicado não instalaria (o postinstall daria 404):
+      # pula com aviso, como o espelho sem secret.
+      - name: Verificar a release em hx-releases
         id: gate
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "::notice title=publish-npm pulado::Secret NPM_TOKEN ausente; nada foi publicado no npm. Veja docs/concepts/publicar-uma-release-estavel.md."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
+          url="https://github.com/robertof1lho/hx-releases/releases/download/v$VERSION/hx-linux-x64"
+          if curl -fsIL -o /dev/null "$url"; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=publish-npm pulado::$url não existe; nada foi publicado no npm. Configure HX_RELEASES_TOKEN e rode de novo. Veja docs/concepts/publicar-uma-release-estavel.md."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/checkout@v4
@@ -153,27 +214,21 @@ jobs:
           node-version: 22
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Get version
+      # Trusted Publishing exige npm >= 11.5.1; o Node 22 traz o npm 10.
+      - name: Atualizar o npm
         if: steps.gate.outputs.skip != 'true'
-        id: version
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            VERSION=${GITHUB_REF#refs/tags/v}
-          else
-            VERSION="${{ github.event.inputs.version }}"
-          fi
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          npm install -g npm@^11.5.1
+          npm --version
 
       - name: Update package.json version
         if: steps.gate.outputs.skip != 'true'
         run: |
           cd npm-wrapper
-          npm version ${{ steps.version.outputs.version }} --no-git-tag-version --no-save --allow-same-version
+          npm version "$VERSION" --no-git-tag-version --no-save --allow-same-version
 
       - name: Publish to NPM
         if: steps.gate.outputs.skip != 'true'
         run: |
           cd npm-wrapper
           npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

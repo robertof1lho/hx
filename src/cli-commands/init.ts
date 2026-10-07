@@ -24,8 +24,8 @@ export interface InitOptions {
  * Fluxo:
  * 1. Valida ou cria diretório
  * 2. Detecta versão (latest ou específica)
- * 3. Baixa .hx/ de GitHub Releases. Sem versão explícita, uma falha (repo privado sem token,
- *    nenhuma release estável, offline) não aborta: o piso embutido (Q63) já traz os perfis e
+ * 3. Baixa .hx/ de GitHub Releases. Sem versão explícita, uma falha (nenhuma release estável,
+ *    offline, limite da API) não aborta: o piso embutido (Q63) já traz os perfis e
  *    skills padrão, e `hx upgrade <versão>` fixa uma release depois. Versão pedida que falha
  *    continua sendo erro.
  * 4. Cria .hx.lock (só com release baixada), .hx/config.toml, .hx/workers.toml
@@ -70,7 +70,7 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     } catch (e) {
       if (explicit) throw e;
       console.log(
-        `   ⚠ release não baixada (${e instanceof Error ? e.message : String(e)}). Seguindo com os perfis e skills padrão embutidos no hx; fixe uma release depois com \`hx upgrade <versão>\` (repo privado: exporte GITHUB_TOKEN).`,
+        `   ⚠ release não baixada (${e instanceof Error ? e.message : String(e)}). Seguindo com os perfis e skills padrão embutidos no hx; fixe uma release depois com \`hx upgrade <versão>\`.`,
       );
     }
   }

@@ -71,10 +71,10 @@ export function startFakeReleases(): FakeReleases {
           headers,
         });
       }
-      if (pathname === "/repos/robertof1lho/hx/releases/latest") {
+      if (pathname === "/repos/robertof1lho/hx-releases/releases/latest") {
         return Response.json({ tag_name: state.latest });
       }
-      const m = pathname.match(/^\/repos\/robertof1lho\/hx\/releases\/tags\/(.+)$/);
+      const m = pathname.match(/^\/repos\/robertof1lho\/hx-releases\/releases\/tags\/(.+)$/);
       if (m?.[1]) {
         const tag = decodeURIComponent(m[1]);
         const ver = tag.replace(/^v/, "");
@@ -82,7 +82,7 @@ export function startFakeReleases(): FakeReleases {
         // `browser_download_url` não aceita token e dá 404 em repo privado.
         const asset = (name: string) => ({
           name,
-          url: `${state.url}/repos/robertof1lho/hx/releases/assets/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`,
+          url: `${state.url}/repos/robertof1lho/hx-releases/releases/assets/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`,
           browser_download_url: `${state.url}/download/${tag}/${name}`,
         });
         return Response.json({
@@ -94,7 +94,9 @@ export function startFakeReleases(): FakeReleases {
           ],
         });
       }
-      const api = pathname.match(/^\/repos\/robertof1lho\/hx\/releases\/assets\/([^/]+)\/(.+)$/);
+      const api = pathname.match(
+        /^\/repos\/robertof1lho\/hx-releases\/releases\/assets\/([^/]+)\/(.+)$/,
+      );
       if (api?.[1] && api[2] && req.headers.get("accept") !== "application/octet-stream") {
         return Response.json({ name: decodeURIComponent(api[2]) }); // metadados, não o binário
       }
