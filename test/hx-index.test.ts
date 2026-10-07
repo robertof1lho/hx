@@ -12,6 +12,7 @@ const start = (runId: string, projectRoot: string, startedAt: string): string =>
 test("tarefa no formato TAREFA mostra a linha do objetivo, não o título", () => {
   expect(deriveTask("## Objetivo\nResponder X.\n\n## Contexto\n...")).toBe("Responder X.");
   expect(deriveTask("# Corrigir o parser\ndetalhes")).toBe("Corrigir o parser");
+  expect(deriveTask("## Goal\nAnswer X.\n\n## Context\n...")).toBe("Answer X.");
 });
 
 test("o índice do hx fica em $HX_HOME ou em ~/.hx", () => {

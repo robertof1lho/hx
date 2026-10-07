@@ -50,7 +50,12 @@ interface ReportJson {
 const TASK_MAX_LEN = 80;
 
 // Títulos de seção do formato de tarefa do hx (docs/templates/TAREFA.md): não descrevem a tarefa.
-const SECOES_TAREFA = new Set(["objetivo", "contexto", "escopo", "criterios", "pronto quando", "relatorio"]);
+// Os títulos em inglês valem desde 2026-10-06 (prompts do hx 100% em inglês); os em português seguem
+// aceitos para runs antigos.
+const SECOES_TAREFA = new Set([
+  "objetivo", "contexto", "escopo", "criterios", "pronto quando", "relatorio",
+  "goal", "context", "scope", "criteria", "done when", "report",
+]);
 const dobra = (s: string): string =>
   s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
