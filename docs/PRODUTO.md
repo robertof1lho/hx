@@ -9,7 +9,7 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 
 | Fonte | Onde | Formato |
 |---|---|---|
-| Runs do hx | `<raiz>/.ai/runs/<runId>/` de cada projeto configurado | `events.jsonl` (um evento JSON por linha: `ts`, `runId`, `seq`, `kind`, …), `report.json`, `state.json` |
+| Runs do hx | `<raiz>/.ai/runs/<runId>/` de cada projeto configurado **e** de todo projeto que aparece no registro central do hx (`$HX_HOME/runs/index.jsonl`, padrão `~/.hx/runs/index.jsonl`): runs headless em qualquer pasta entram sem configurar nada | `events.jsonl` (um evento JSON por linha: `ts`, `runId`, `seq`, `kind`, …), `report.json` (com `finalMessage` nos runs agênticos), `state.json`; o índice tem uma linha `start` (runId, projectRoot, runDir, mode, task) e uma `end` (outcome) por run |
 | Resultados de eval | `<raiz-do-hx>/evals/results/*.jsonl` | uma tentativa por linha: `suite`, `case`, `attempt`, `pass`, `outcome`, `failureClass`, `usdEquivalent`, `tokens`, `wall_s`, `oracleFailures?` |
 | Baselines de eval | `<raiz-do-hx>/docs/evals/baseline-*.json` | `{ hx, suite, repeat, ts, summary, attempts[] }` |
 | CLIProxy | `http://127.0.0.1:8317/v1/models` | 200 com `Authorization: Bearer $HX_PROXY_KEY` = autenticado; 401 = chave errada; erro de conexão = parado |

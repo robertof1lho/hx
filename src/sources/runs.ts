@@ -49,12 +49,19 @@ interface ReportJson {
 
 const TASK_MAX_LEN = 80;
 
+// Títulos de seção do formato de tarefa do hx (docs/templates/TAREFA.md): não descrevem a tarefa.
+const SECOES_TAREFA = new Set(["objetivo", "contexto", "escopo", "criterios", "pronto quando", "relatorio"]);
+const dobra = (s: string): string =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+// Primeira linha não vazia sem `#`; um título genérico de seção TAREFA (`## Objetivo`) é pulado.
 export function deriveTask(raw: string): string {
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (trimmed.length === 0) continue;
     const semHash = trimmed.replace(/^#+\s*/, "");
     if (semHash.length === 0) continue;
+    if (semHash !== trimmed && SECOES_TAREFA.has(dobra(semHash))) continue;
     return semHash.slice(0, TASK_MAX_LEN);
   }
   return "";
