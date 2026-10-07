@@ -75,7 +75,15 @@ test("PP.4: HX_VANILLA_DIR sobrepõe o piso do checkout", async () => {
 
 test("PP.5: os perfis padrão existem em todo projeto (orquestrador, implementação, leitura, pesquisa, revisão/teste)", async () => {
   const perfis = loadProfiles((await loadConfig(projeto())).agentsDirs);
-  for (const nome of ["manager", "implementer", "reader", "researcher", "reviewer", "main"])
+  for (const nome of [
+    "manager",
+    "implementer",
+    "reader",
+    "researcher",
+    "reviewer",
+    "main",
+    "planner",
+  ])
     expect(Object.keys(perfis)).toContain(nome);
 });
 

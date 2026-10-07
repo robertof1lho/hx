@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
 import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
 import { isStrayFile } from "../prompts/review.ts";
@@ -21,7 +21,8 @@ const schema = {
   type: "object",
   required: ["task"],
   // `spec`: SPEC-NNNN a fechar ao implementar (ADR-0020). Opcional.
-  properties: { task: { type: "string" }, spec: { type: "string" } },
+  // `plan`: SPEC-0013 Q36 — fase PLAN antes do IMPLEMENT (`hx run --plan`). Opcional.
+  properties: { task: { type: "string" }, spec: { type: "string" }, plan: { type: "boolean" } },
   additionalProperties: false,
 };
 
@@ -198,6 +199,101 @@ export function documentInstruction(original: string, page: { path: string; cont
   ].join("\n");
 }
 
+// ---------- SPEC-0013 Q36: fase PLAN por capacidade (opt-in) ----------
+
+/** Arquivo do plano dentro do diretório do run: o único que o PLAN pode escrever. */
+export const PLAN_FILE = "plan.md";
+/** Teto do plano injetado no contexto do implementador. */
+const PLAN_MAX_CHARS = 16_000;
+
+/** Instrução do PLAN (texto para o modelo, PROMPTING.md). */
+export function planInstruction(original: string, path: string): string {
+  return [
+    taskBlock(original),
+    "",
+    "You are in the PLAN phase: before any code changes, write the plan that the implementing agent will follow for the task above.",
+    "",
+    "Steps:",
+    "1. Read the files the task names in Context and Scope; use grep and find_files for what is missing. Done when every criterion maps to a file:line that will change or that already satisfies it.",
+    `2. Write the plan with write_file to \`${path}\`, the only file you may write in this phase. Done when the file has the three sections below.`,
+    "3. Finish with your final message (see <run_context>).",
+    "",
+    "Plan file format (Markdown, in English, because an agent reads it):",
+    "## Criteria map",
+    "One line per criterion: `<#> → file:line → change | already met`.",
+    "## Steps",
+    "Numbered, in execution order; each step names the files it touches, the failing test it starts with, and how it is verified.",
+    "## Risks and open questions",
+    "Each assumption with the file:line that supports it; the single line `None.` when there is none.",
+  ].join("\n");
+}
+
+function clipPlan(text: string): string {
+  return text.length <= PLAN_MAX_CHARS
+    ? text
+    : `${text.slice(0, PLAN_MAX_CHARS)}\n… [truncated: ${text.length - PLAN_MAX_CHARS} more chars in the plan file]`;
+}
+
+/** O plano do PLAN para o contexto do implementador (IMPLEMENT e CORRECT); `undefined` sem plano. */
+function planBlock(state: RunState): string | undefined {
+  const plan = state.data.plan as { path: string; text: string } | undefined;
+  if (!plan) return undefined;
+  return [
+    "The PLAN phase of this run wrote the plan below for <task>. Follow it; where the code you read contradicts it, the code wins: adapt, and name the deviation in your report.",
+    `<plan path="${plan.path}">`,
+    clipPlan(plan.text),
+    "</plan>",
+  ].join("\n");
+}
+
+/** Contexto do implementador: o do projeto e, com `--plan`, o plano (sem plano, o de sempre). */
+function implementContext(ctx: Ctx): string {
+  const base = ctx.state.data.context as string;
+  const plan = planBlock(ctx.state);
+  return plan ? [base, plan].filter(Boolean).join("\n\n") : base;
+}
+
+function readPlan(path: string): string | undefined {
+  try {
+    const text = existsSync(path) ? readFileSync(path, "utf8").trim() : "";
+    return text === "" ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Fase PLAN: o perfil `planner`, no tier `[models] planner` (vazio/ausente = `model:` do
+ * perfil), com escrita confinada a `<runDir>/plan.md`. Plano no arquivo, ou a resposta final
+ * quando o arquivo ficou vazio; planner que para no limite com o arquivo escrito segue.
+ */
+const planPhase: Phase = {
+  async run(ctx) {
+    const abs = join(ctx.runDir, PLAN_FILE);
+    const rel = relative(ctx.cfg.projectRoot, abs).split(sep).join("/");
+    const result = await ctx.agent("planner", planInstruction(task(ctx), rel), {
+      extraContext: ctx.state.data.context as string,
+      model: ctx.cfg.models.planner || null,
+      writePaths: [rel],
+    });
+    const fromFile = readPlan(abs);
+    if (!result.ok && !(SALVAGEABLE.has(result.reason) && fromFile)) return agentOutcome(result);
+    const text = fromFile ?? result.output.trim();
+    if (text === "") return { ok: false, reason: "halted_no_progress" };
+    if (!fromFile) writeFileSync(abs, `${text}\n`, "utf8");
+    ctx.state.data.plan = { path: rel, text };
+    ctx.log.emit("plan_written", {
+      path: rel,
+      chars: text.length,
+      source: fromFile ? "file" : "output",
+    });
+    return { ok: true, reason: "planned", artifacts: { plan: rel } };
+  },
+  next(result) {
+    return result.ok ? "IMPLEMENT" : "FAIL";
+  },
+};
+
 export const implementWorkflow: Workflow = {
   name: "implement",
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
@@ -205,7 +301,10 @@ export const implementWorkflow: Workflow = {
   profiles: ["main"],
   closesSpec: true,
   initial: "IMPLEMENT",
+  // SPEC-0013 Q36: só `plan: true` passa pelo PLAN; sem ele, as fases são as de sempre.
+  entry: (input) => (input.plan === true ? "PLAN" : "IMPLEMENT"),
   phases: {
+    PLAN: planPhase,
     IMPLEMENT: {
       async run(ctx) {
         const instruction =
@@ -213,7 +312,7 @@ export const implementWorkflow: Workflow = {
         // Q57.1: diff de antes, para não confundir sujeira prévia do working tree com progresso.
         const before = await diffText(ctx);
         const result = await ctx.agent("main", instruction, {
-          extraContext: ctx.state.data.context as string,
+          extraContext: implementContext(ctx),
         });
         if (!result.ok && SALVAGEABLE.has(result.reason) && before !== null) {
           const after = await diffText(ctx);
@@ -287,7 +386,7 @@ export const implementWorkflow: Workflow = {
         });
         ctx.state.data.reviewNotes = undefined;
         const result = await ctx.agent("main", correctionInstruction(task(ctx)), {
-          extraContext: ctx.state.data.context as string,
+          extraContext: implementContext(ctx),
           model: (ctx.state.data.model as string | null | undefined) ?? null,
           handoff,
         });

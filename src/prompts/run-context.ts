@@ -286,6 +286,14 @@ export function describePosition(p: PositionInput): RunPosition {
         next: afterImplement(p),
         expects: REPORT,
       };
+    // SPEC-0013 Q36: PLAN opt-in (`hx run --plan`), antes do IMPLEMENT.
+    case "implement:PLAN":
+      return {
+        now: "write the implementation plan for <task> to the plan file the instruction names; the code stays untouched in this phase",
+        next: "IMPLEMENT runs next: the implementing agent receives your plan verbatim in its context and carries it out; then the gates and the review run.",
+        expects:
+          "the plan in the plan file; your final message (no tool calls) ends your turn: in Brazilian Portuguese, a two-line summary of the plan and any open question",
+      };
     case "implement:CORRECT":
       return {
         now: `fix exactly what <handoff> reports (failing gate output or reviewer notes), starting from the repository state shown in its diff; keep the work already done (correction loop ${p.correctionLoops ?? 1} of ${p.maxCorrectionLoops})`,
