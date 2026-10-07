@@ -1,6 +1,6 @@
 // hx memory sessions [--json] · hx memory prune [--yes] — SPEC-0013 Q49.8/Q49.9.
 import { join } from "node:path";
-import { type Config, memoryActive } from "../config.ts";
+import { type Config, memoryActive } from "../config/index.ts";
 import { type MemoryClient, MemoryHttpClient } from "../memory/client.ts";
 import { SESSION_RECORDS_FILE, readSessionRecords } from "../memory/exporter.ts";
 

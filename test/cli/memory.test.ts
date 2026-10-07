@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { memoryCommand } from "../../src/cli-commands/memory.ts";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import type { MemoryClient } from "../../src/memory/client.ts";
 import { SESSION_RECORDS_FILE, type SessionRecord } from "../../src/memory/exporter.ts";
 
@@ -111,7 +111,7 @@ test("Q49.8 hx memory sessions lista o registro das sessões encerradas (texto e
     startedAt: "2026-10-05T12:00:00.000Z",
     endedAt: "2026-10-05T12:10:00.000Z",
     costUsd: 0.5,
-    files: ["src/config.ts"],
+    files: ["src/config/index.ts"],
     report: "/x/report.json",
     handoff: "h1",
   };

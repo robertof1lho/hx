@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { loadResumeState } from "../../src/workflows/runner.ts";

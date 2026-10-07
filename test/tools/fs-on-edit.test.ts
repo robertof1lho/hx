@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseOnEdit } from "../../src/config.ts";
+import { parseOnEdit } from "../../src/config/index.ts";
 import type { Operations, RunResult } from "../../src/operations/local.ts";
 import { Sandbox, fsTools } from "../../src/tools/fs.ts";
 

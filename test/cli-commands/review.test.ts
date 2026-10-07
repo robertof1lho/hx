@@ -13,7 +13,7 @@ import {
   spawnExec,
   statOf,
 } from "../../src/cli-commands/review.ts";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import type { RepoDiff } from "../../src/orchestrator/handoff.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";

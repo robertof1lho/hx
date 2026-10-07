@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { materializeBuiltin } from "../../src/builtin-floor.ts";
-import { loadConfig } from "../../src/config.ts";
+import { materializeBuiltin } from "../../src/config/builtin-floor.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import { loadProfiles } from "../../src/subagents/profiles.ts";
 
 const HX_SRC = resolve(import.meta.dir, "..", "..");

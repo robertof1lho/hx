@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: Armadilhas que o código não deixa óbvias — hooks com privilégio total, opt-out do sandbox, orçamentos, custo de assinatura, id do Langfuse, .hx/ versionado, eval e proxy — e o porquê de cada uma.
-sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config.ts, src/permissions/paths.ts
+sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config/index.ts, src/permissions/paths.ts
 ---
 
 # Cuidados não óbvios
@@ -28,7 +28,7 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   como o `.hx/config.toml` deste repositório (ADR-0009, Q31).
 - **`ContainerOperations` não é isolamento forte:** kernel compartilhado (ADR-0009).
 - **AGENTS.md hierárquico** (Q37): entram o .ai/AGENTS.md (legado; neste repo o canônico é o `AGENTS.md` da raiz desde 2026-10-06) e os `AGENTS.md` da raiz até o
-  cwd, com teto de 32 KiB (`INSTRUCTIONS_MAX_BYTES` em `src/config.ts`); acima dele perde-se
+  cwd, com teto de 32 KiB (`INSTRUCTIONS_MAX_BYTES` em `src/config/index.ts`); acima dele perde-se
   o mais **geral**, nunca o mais específico, e um symlink que sai da raiz é ignorado
   (`instructions_skipped`).
 

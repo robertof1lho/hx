@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { render as inkRender } from "ink";
 import { render } from "ink-testing-library";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import type { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { Channel, type SendResult, Steering } from "../../src/orchestrator/session.ts";
 import { ControlCenter } from "../../src/tui/control-center.tsx";

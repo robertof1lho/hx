@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Config } from "../../src/config.ts";
+import type { Config } from "../../src/config/index.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { JailOperations, gitMountPlan } from "../../src/operations/jail.ts";
 import { agenticTools, resolveGitIdentity } from "../../src/tools/agentic.ts";

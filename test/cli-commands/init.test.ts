@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
 import { useFakeReleases } from "./fake-releases.ts";
 

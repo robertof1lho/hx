@@ -91,8 +91,9 @@ INSTALL.md               instalar, atualizar, compilar do código-fonte
   runs/<id>/             events.jsonl · state.json · NOTES.md · report.json (não versionado)
 src/
   cli.ts                 ponto de entrada · cli-commands/: um arquivo por comando
+  config/                index.ts (loadConfig) · toml, seções, modelos · builtin-floor (piso embutido)
   kernel/                loop, LLM, orçamento, eventos, compactação, recursos
-  orchestrator/          máquina de estados e modo agêntico
+  orchestrator/          machine.ts (Orchestrator) · contexto, ferramentas, revisão, sessão, report
   tools/                 arquivo, busca, shell, notas, web, delegate, spawn_team
   operations/            backends: jail, local, ssh, container
   validation/            portões determinísticos

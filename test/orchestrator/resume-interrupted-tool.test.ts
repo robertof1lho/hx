@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import { SNAPSHOT_DIR, listCheckpoints } from "../../src/kernel/snapshot.ts";
 import { interruptedToolCall, interruptedToolNote } from "../../src/orchestrator/handoff.ts";

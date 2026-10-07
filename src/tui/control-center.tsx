@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Box, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import type { Orchestrator } from "../orchestrator/machine.ts";
 import {
   type AgentSession,

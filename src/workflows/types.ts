@@ -1,4 +1,4 @@
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import type { HookRegistry } from "../hooks/registry.ts";
 import type { Budget, Spend } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";

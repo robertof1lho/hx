@@ -1,25 +1,39 @@
-import { existsSync } from "node:fs";
+// paridade: reference/harness/config.py (subconjunto da Fase 1)
+// Configuração única, lida uma vez no startup. Bun importa .toml nativamente. Este arquivo
+// monta o `Config` (`loadConfig`); a leitura/mescla do TOML fica em `toml.ts`, os parsers que
+// validam seções em `sections.ts`, modelos e fallback em `models.ts` e o piso embutido de
+// perfis/skills em `builtin-floor.ts`.
 import { homedir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-// paridade: reference/harness/config.py (subconjunto da Fase 1)
-// Configuração única, lida uma vez no startup. Bun importa .toml nativamente.
+import type { DeclarativeHook } from "../hooks/declarative.ts";
+import type { Budget } from "../kernel/budget.ts";
+import type { CompactionConfig } from "../kernel/compaction.ts";
+import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
+import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
+import type { McpServerConfig } from "../mcp/client.ts";
+import type { OperationsConfig } from "../operations/factory.ts";
+import type { PermissionMode } from "../permissions/mode.ts";
+import type { GateSpec } from "../validation/gates.ts";
+import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing.ts";
 import { builtinFloor } from "./builtin-floor.ts";
+import { modelLists, modelsTable, withDefaultChains } from "./models.ts";
 import {
-  DEFAULT_HOOK_TIMEOUT_S,
-  type DeclarativeHook,
-  HOOK_EVENTS,
-  type HookEvent,
-} from "./hooks/declarative.ts";
-import { type Budget, defaultBudget } from "./kernel/budget.ts";
-import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
-import { DEFAULT_MAX_IMAGE_BYTES } from "./kernel/images.ts";
-import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
-import type { McpServerConfig } from "./mcp/client.ts";
-import type { OperationsConfig } from "./operations/factory.ts";
-import { PERMISSION_MODES, type PermissionMode } from "./permissions/mode.ts";
-import type { GateSpec } from "./validation/gates.ts";
-import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "./wiki/briefing.ts";
+  authHeaderName,
+  budgetFromToml,
+  compactionFromToml,
+  mcpServersFromToml,
+  parseDeclarativeHooks,
+  parseOnEdit,
+  parsePermissionMode,
+} from "./sections.ts";
+import { mergeRaw, readToml, stringMap } from "./toml.ts";
+
+export {
+  DEFAULT_FALLBACK_MODELS,
+  modelsWithoutFallback,
+  remapProfileModels,
+} from "./models.ts";
+export { parseDeclarativeHooks, parseOnEdit, parsePermissionMode } from "./sections.ts";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
 const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
@@ -79,21 +93,6 @@ const DEFAULT_MCP = {
   maxSessionTokens: 0,
   maxWorkflowCalls: 40,
 } as const;
-
-const BUDGET_KEYS: (keyof Budget)[] = [
-  "maxUsd",
-  "maxTokens",
-  "maxLlmCalls",
-  "maxWallSeconds",
-  "maxIdleSeconds",
-  "maxToolCalls",
-  "maxCorrectionLoops",
-  "maxModelEscalations",
-  "maxSubagentDepth",
-  "maxSubscriptionCalls",
-  "warnUsd",
-  "warnTokens",
-];
 
 export interface ModelCatalogEntry {
   tier?: "fast" | "balanced" | "strong";
@@ -309,100 +308,6 @@ interface RawConfig {
   };
 }
 
-/** SPEC-0015 M1: nome do servidor entra no nome da ferramenta (`mcp__<nome>__x`). */
-const MCP_SERVER_NAME = /^[A-Za-z0-9-]{1,32}$/;
-const DEFAULT_MCP_SERVER_TIMEOUT_S = 30;
-
-/**
- * SPEC-0015 M1: `[[mcp.servers]]` com `name` e exatamente um de `command` (stdio, com `args` e
- * `env`) ou `url` (HTTP); `timeout_s` opcional. Entrada inválida falha fechada (erro de config).
- */
-function mcpServersFromToml(raw: unknown): { servers?: McpServerConfig[] } {
-  if (raw === undefined) return {};
-  if (!Array.isArray(raw)) throw new Error("[[mcp.servers]]: esperado uma lista de tabelas");
-  const seen = new Set<string>();
-  const servers = raw.map((entry, i): McpServerConfig => {
-    const where = `[[mcp.servers]] #${i + 1}`;
-    if (!isPlainObject(entry)) throw new Error(`${where}: esperado uma tabela`);
-    const name = entry.name;
-    if (typeof name !== "string" || !MCP_SERVER_NAME.test(name)) {
-      throw new Error(`${where}: name obrigatório (letras, dígitos e '-', até 32)`);
-    }
-    if (seen.has(name)) throw new Error(`${where}: name '${name}' repetido`);
-    seen.add(name);
-    const command = typeof entry.command === "string" ? entry.command.trim() : "";
-    const url = typeof entry.url === "string" ? entry.url.trim() : "";
-    if (Boolean(command) === Boolean(url)) {
-      throw new Error(`${where} '${name}': declare exatamente um de command (stdio) ou url (HTTP)`);
-    }
-    if (entry.args !== undefined && !Array.isArray(entry.args)) {
-      throw new Error(`${where} '${name}': args precisa ser uma lista`);
-    }
-    const timeout = entry.timeout_s ?? DEFAULT_MCP_SERVER_TIMEOUT_S;
-    if (typeof timeout !== "number" || !(timeout > 0)) {
-      throw new Error(`${where} '${name}': timeout_s precisa ser um número positivo`);
-    }
-    return {
-      name,
-      ...(command ? { command } : { url }),
-      args: ((entry.args as unknown[] | undefined) ?? []).map(String),
-      env: stringMap(entry.env, `${where} '${name}'.env`),
-      timeoutS: timeout,
-    };
-  });
-  return servers.length ? { servers } : {};
-}
-
-/** Valida o modo (falha fechada: valor desconhecido não vira `auto` nem `strict` calado). */
-export function parsePermissionMode(v: unknown): PermissionMode {
-  if (v === undefined) return "strict";
-  if (typeof v === "string" && (PERMISSION_MODES as readonly string[]).includes(v)) {
-    return v as PermissionMode;
-  }
-  throw new Error(`[permissions].mode inválido: ${JSON.stringify(v)} (use "strict" ou "auto")`);
-}
-
-/** SPEC-0015 E1: `[validation] on_edit` é lista de strings (falha fechada no resto). */
-export function parseOnEdit(v: unknown): string[] {
-  if (v === undefined) return [];
-  if (Array.isArray(v) && v.every((c) => typeof c === "string")) return v as string[];
-  throw new Error(
-    `[validation].on_edit inválido: ${JSON.stringify(v)} (use uma lista de comandos)`,
-  );
-}
-
-/**
- * SPEC-0015 H1/H2: `[[hooks]]` — cada entrada com `event` conhecido e exatamente um de `command`
- * ou `url`; `timeout_s` positivo (padrão 10). A tabela `[hooks]` (interceptivos) não tem hook
- * declarativo.
- */
-export function parseDeclarativeHooks(v: unknown): DeclarativeHook[] {
-  if (!Array.isArray(v)) return [];
-  return v.map((entry, i) => {
-    const where = `[[hooks]] #${i + 1}`;
-    if (!isPlainObject(entry)) throw new Error(`${where}: esperado uma tabela`);
-    const { event, command, url, timeout_s } = entry;
-    if (typeof event !== "string" || !(HOOK_EVENTS as readonly string[]).includes(event)) {
-      throw new Error(
-        `${where}: event inválido ${JSON.stringify(event)} (use ${HOOK_EVENTS.join(", ")})`,
-      );
-    }
-    const hasCommand = typeof command === "string" && command.trim() !== "";
-    const hasUrl = typeof url === "string" && /^https?:\/\//.test(url);
-    if (hasCommand === hasUrl) {
-      throw new Error(`${where}: declare exatamente um de command (shell) ou url (http/https)`);
-    }
-    if (timeout_s !== undefined && !(typeof timeout_s === "number" && timeout_s > 0)) {
-      throw new Error(`${where}: timeout_s inválido ${JSON.stringify(timeout_s)}`);
-    }
-    return {
-      event: event as HookEvent,
-      ...(hasCommand ? { command: command as string } : { url: url as string }),
-      timeoutS: typeof timeout_s === "number" ? timeout_s : DEFAULT_HOOK_TIMEOUT_S,
-    };
-  });
-}
-
 function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
   return { mode: parsePermissionMode(raw?.mode) };
 }
@@ -419,79 +324,6 @@ function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions
  */
 export function globalConfigDir(): string {
   return process.env.HX_HOME || join(homedir(), ".hx");
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/**
- * Merge recursivo de duas tabelas TOML. `override` vence.
- *
- * Regras (deliberadamente previsíveis):
- * - Tabelas aninhadas são mescladas chave a chave, então o projeto pode
- *   sobrescrever `[llm].base_url` sem perder `[llm].api_key_env` do global.
- * - Arrays são SUBSTITUÍDOS por inteiro, nunca concatenados. Um projeto que
- *   define `allow_commands` declara a lista completa; concatenar deixaria o
- *   usuário sem meio de REMOVER um comando herdado do global.
- * - `undefined` no override não apaga o valor do base.
- */
-function mergeRaw(
-  base: Record<string, unknown>,
-  override: Record<string, unknown>,
-): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...base };
-  for (const [k, v] of Object.entries(override)) {
-    if (v === undefined) continue;
-    const prev = out[k];
-    out[k] = isPlainObject(prev) && isPlainObject(v) ? mergeRaw(prev, v) : v;
-  }
-  return out;
-}
-
-async function readToml(path: string): Promise<Record<string, unknown>> {
-  if (!existsSync(path)) return {};
-  const mod = await import(pathToFileURL(path).href, { with: { type: "toml" } });
-  const raw = mod.default as unknown;
-  return isPlainObject(raw) ? raw : {};
-}
-
-function snakeToCamel(o: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(o).map(([k, v]) => [k.replace(/_(\w)/g, (_, c: string) => c.toUpperCase()), v]),
-  );
-}
-
-function budgetFromToml(
-  table: Record<string, unknown>,
-  defaults: Record<string, unknown> = {},
-): Budget {
-  const camel = snakeToCamel({ ...defaults, ...table });
-  const overrides: Record<string, unknown> = {};
-  for (const key of BUDGET_KEYS) {
-    if (key in camel) overrides[key] = camel[key];
-  }
-  return defaultBudget(overrides as Partial<Budget>);
-}
-
-const COMPACTION_KEYS: (keyof CompactionConfig)[] = [
-  "enabled",
-  "thresholdTokens",
-  "keepLastTurns",
-  "summarizerModel",
-  "microThresholdTokens",
-  "microPlaceholder",
-  "explorationNudgeAfter",
-  "explorationStopAfter",
-];
-
-function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
-  const camel = snakeToCamel(table);
-  const out: CompactionConfig = { ...DEFAULT_COMPACTION };
-  for (const key of COMPACTION_KEYS) {
-    if (key in camel) (out as unknown as Record<string, unknown>)[key] = camel[key];
-  }
-  return out;
 }
 
 /** SPEC-0013 Q37: teto, em bytes, das instruções concatenadas. Acima dele o
@@ -513,125 +345,6 @@ export function instructionFileCandidates(root: string, cwd: string): string[] {
   return files;
 }
 
-/**
- * `[fallback_models]`: cada valor tem de ser uma lista de modelos. Nome de modelo com ponto
- * sem aspas (`gpt-5.6-terra = [...]`) vira tabela aninhada no TOML e o fallback sumia em
- * silêncio (e o `hx doctor` quebrava) — recusa com a dica.
- */
-function modelLists(raw: unknown): Record<string, string[]> {
-  if (raw === undefined) return {};
-  const out: Record<string, string[]> = {};
-  for (const [model, alts] of Object.entries(raw as Record<string, unknown>)) {
-    if (!Array.isArray(alts) || alts.some((a) => typeof a !== "string")) {
-      throw new Error(
-        `[fallback_models] '${model}': esperado uma lista de modelos; nome de modelo com ponto precisa de aspas (ex.: "gpt-5.6-terra" = ["claude-sonnet-5"])`,
-      );
-    }
-    out[model] = alts as string[];
-  }
-  return out;
-}
-
-/**
- * SPEC-0013 Q54.7: cadeias padrão dos modelos que os perfis vanilla (`.ai/agents`, piso do
- * ADR-0018) nomeiam. O perfil chega a todo projeto pelo piso, a cadeia só existia no
- * `config.toml` do repo do hx — num projeto com `[fallback_models]` próprio, o reviewer em
- * `gpt-5.6-terra` ficava sem reserva (429 de cota matou a delegação). Ficam sob as do usuário e
- * do projeto, que vencem modelo a modelo; `modelo = []` desliga uma cadeia.
- */
-export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
-  "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
-  "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": ["claude-sonnet-5"],
-  "claude-haiku-4-5-20251001": ["gemini-3.1-flash-lite"],
-  "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"],
-};
-
-function withDefaultChains(own: Record<string, string[]>): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const [model, alts] of Object.entries(DEFAULT_FALLBACK_MODELS)) out[model] = [...alts];
-  return { ...out, ...own };
-}
-
-/**
- * SPEC-0014 G4: `[models]` guarda papéis (`main`, `strong`, `reviewer` → modelo) e a subtabela
- * `[models.profiles]` (perfil → modelo). Separa as duas; valor de papel que não é texto é
- * recusado (nome com ponto sem aspas vira tabela no TOML, como em `[fallback_models]`).
- */
-function modelsTable(raw: Record<string, unknown> | undefined): {
-  models: Record<string, string>;
-  profiles: Record<string, string>;
-} {
-  if (raw === undefined) return { models: { main: "gpt-5.5" }, profiles: {} };
-  const models: Record<string, string> = {};
-  let profiles: Record<string, string> = {};
-  for (const [role, value] of Object.entries(raw)) {
-    if (role === "profiles") {
-      profiles = stringMap(value, "[models.profiles]");
-      continue;
-    }
-    if (typeof value !== "string") {
-      throw new Error(
-        `[models] '${role}': esperado o nome de um modelo; para remapear perfis use [models.profiles] (ex.: reader = "gpt-4o-mini")`,
-      );
-    }
-    models[role] = value;
-  }
-  return { models, profiles };
-}
-
-/** Tabela TOML de texto → texto (`[models.profiles]`, `[llm].extra_headers`). */
-function stringMap(raw: unknown, where: string): Record<string, string> {
-  if (raw === undefined) return {};
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    throw new Error(`${where}: esperado uma tabela de chave = "texto"`);
-  }
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v !== "string") throw new Error(`${where} '${k}': esperado texto`);
-    out[k] = v;
-  }
-  return out;
-}
-
-/**
- * SPEC-0014 G5: `[llm].auth_header` — `"bearer"` (padrão) ou o nome de um cabeçalho HTTP que
- * leva a chave crua (`"x-api-key"`, `"api-key"`).
- */
-function authHeaderName(raw: unknown): string {
-  if (raw === undefined) return "bearer";
-  if (typeof raw !== "string" || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(raw)) {
-    throw new Error(
-      `[llm].auth_header ${JSON.stringify(raw)}: esperado "bearer" ou o nome de um cabeçalho (ex.: "x-api-key")`,
-    );
-  }
-  return raw.toLowerCase();
-}
-
-/**
- * SPEC-0014 G4: aplica `[models.profiles]` aos perfis carregados — o `model:` do arquivo cede ao
- * remapeamento, sem copiar o perfil para o projeto. Devolve cópias; perfil ausente é ignorado.
- */
-export function remapProfileModels<P extends { model: string | null }>(
-  profiles: Record<string, P>,
-  remap: Readonly<Record<string, string>>,
-): Record<string, P> {
-  const out: Record<string, P> = { ...profiles };
-  for (const [name, model] of Object.entries(remap)) {
-    const p = out[name];
-    if (p && model) out[name] = { ...p, model };
-  }
-  return out;
-}
-
-/** Modelos em uso (papéis, perfis) sem nenhuma alternativa na cadeia — o `hx doctor` avisa. */
-export function modelsWithoutFallback(
-  models: readonly string[],
-  chains: Readonly<Record<string, readonly string[]>>,
-): string[] {
-  return [...new Set(models.filter((m) => m && !chains[m]?.length))].sort();
-}
-
 export type MemoryProfile = "default" | "lean";
 
 /** `[memory].profile`: valor desconhecido é recusado (um erro de digitação não liga o padrão). */
@@ -651,7 +364,7 @@ export function memoryActive(memory: Config["memory"]): boolean {
 
 /**
  * Camadas mais baixas de perfis e skills, da mais fraca à mais forte: o piso embutido (Q63,
- * `src/builtin-floor.ts`: sempre presente, no código-fonte é o `.ai/` do checkout) e o pacote
+ * `src/config/builtin-floor.ts`: sempre presente, no código-fonte é o `.ai/` do checkout) e o pacote
  * da release que `hx init` fixa em `.hx/lib` (ADR-0018). A release vence por nome; o piso só
  * preenche o que falta — um `.hx/lib` antigo sem `reader` continua com `reader`.
  */

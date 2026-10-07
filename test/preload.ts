@@ -26,7 +26,7 @@ const realTmp = process.env.HX_TEST_REAL_TMPDIR ?? tmpdir();
 const base = mkdtempSync(join(realTmp, "hx-bun-test-"));
 process.env.HX_TEST_TMP_BASE = base;
 process.env.TMPDIR = base;
-// Piso de perfis/skills do checkout (src/config.ts `vanillaFloor`): desligado nos testes —
+// Piso de perfis/skills do checkout (src/config/builtin-floor.ts `builtinFloor`): desligado nos testes —
 // cada teste monta os perfis que usa; sem isto os do hx entrariam em todo projeto temporário.
 process.env.HX_VANILLA_DIR ??= "";
 // Registro central de runs e demais estado em $HX_HOME: nunca no ~/.hx real de quem roda a suíte.

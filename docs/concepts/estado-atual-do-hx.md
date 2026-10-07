@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: high
 summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
-sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
 ---
 
 # Estado atual do hx
@@ -23,7 +23,7 @@ envelhece a cada merge.
 ## Sandbox, rede e tempo
 
 - **`jail` é o backend padrão, com falha fechada** (Q31, adendo ao ADR-0009). Sem
-  `[operations].backend` vale `jail` (`src/config.ts`); sem `ai-jail` no PATH o hx recusa
+  `[operations].backend` vale `jail` (`src/config/index.ts`); sem `ai-jail` no PATH o hx recusa
   montar as operações. `local` é opt-out explícito e o report avisa `unsandboxed_run`. O
   `.hx/config.toml` deste repositório declara `local` (testes com rede nos portões).
 - **Rede é permissão do perfil** (Q50). Todo comando no jail roda com `--no-network`
@@ -31,7 +31,7 @@ envelhece a cada merge.
   (`web_fetch`/`web_search`, `src/tools/web.ts`) para perfil com `network: open` — hoje só
   `.ai/agents/researcher.md`. Cada acesso vira `web_access` no `events.jsonl`.
 - **3 h de parede, 1 h ociosa** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
-  3600` (padrão em `src/config.ts`); uma hora sem evento para em `halted_idle`, retomável
+  3600` (padrão em `src/config/index.ts`); uma hora sem evento para em `halted_idle`, retomável
   com `hx resume`. Filho de `delegate`/`spawn_team` herda o teto do pai (A38).
 - **Recursos da máquina** (Q48): teto de memória/CPU e um run pesado por vez, com trava
   por `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
@@ -92,14 +92,14 @@ envelhece a cada merge.
 - **Curador da wiki como worker** (Q44): DRAFT e CORRECT do workflow `spec` rodam no
   worker `wiki-curator` (`.hx/workers.toml`), que só escreve em `docs/**`.
 - **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
-  (`src/config.ts`); o fim da run fecha a memória sem apagar histórico (Q49).
+  (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49).
 
 ## Perfis, skills e projeto novo (ADR-0026)
 
 - **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
   `researcher`, `reviewer` (também o tester) e `curator`, mais as skills de `.ai/skills/`
   (`hx`, `implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki` e as demais), em
-  todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/builtin-floor.ts`; testes PP.5–PP.7).
+  todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/config/builtin-floor.ts`; testes PP.5–PP.7).
 - **Skill `hx`:** fluxos de desenvolvimento, criar agente, escrever skills e prompts, observar
   runs (`.ai/skills/hx/`).
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,

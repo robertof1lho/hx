@@ -1,4 +1,4 @@
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { Orchestrator } from "../orchestrator/machine.ts";
 import type { WorkflowSummary } from "../workflows/types.ts";

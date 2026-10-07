@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { MemoryProfile } from "../config.ts";
+import type { MemoryProfile } from "../config/index.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { redactForEvent } from "../kernel/redact.ts";
 import { type MemoryClient, sessionUuid } from "./client.ts";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Config } from "../../src/config.ts";
+import type { Config } from "../../src/config/index.ts";
 import type { EventSubscriber } from "../../src/kernel/events.ts";
 import { McpServer } from "../../src/mcp/server.ts";
 import type { WorkflowSummary } from "../../src/workflows/types.ts";

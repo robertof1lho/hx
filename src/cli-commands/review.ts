@@ -4,7 +4,7 @@
 // O executor de comandos (git/gh) é injetável: os testes usam um `gh` falso.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../config.ts";
+import { loadConfig } from "../config/index.ts";
 import type { RepoDiff } from "../orchestrator/handoff.ts";
 import { Orchestrator } from "../orchestrator/machine.ts";
 

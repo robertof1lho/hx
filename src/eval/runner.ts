@@ -1,7 +1,7 @@
 // SPEC-0013 Q11: roda cada caso k vezes, cada tentativa numa cópia descartável.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../config.ts";
+import { loadConfig } from "../config/index.ts";
 import { oracleFailures, runOracle } from "./oracle.ts";
 import type { AgentRunner, Attempt, EvalCase, Suite, Workspaces } from "./types.ts";
 import { applyReferenceDir } from "./workspace.ts";

@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { FINAL_REF, SNAPSHOT_DIR } from "../../src/kernel/snapshot.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";

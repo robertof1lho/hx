@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../../src/config.ts";
+import { loadConfig } from "../../src/config/index.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { McpHub, type McpServerConfig, childEnv } from "../../src/mcp/client.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";

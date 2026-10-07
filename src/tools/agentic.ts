@@ -3,7 +3,7 @@
 // sendo código no modo agent-as-orchestrator: validação determinística sempre roda
 // antes de qualquer commit. O modelo decide QUANDO chamar `commit`; o que acontece
 // DENTRO da ferramenta não é decisão dele.
-import type { Config } from "../config.ts";
+import type { Config } from "../config/index.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
