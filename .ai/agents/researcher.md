@@ -19,8 +19,8 @@ at its evidence: a file:line in the code or a URL on the web. You never see the 
 ## Inputs
 
 - **The question**, often in Portuguese, sometimes in the `docs/templates/TAREFA.md` format: then
-  `Objetivo` is the question, `Contexto` lists the starting files, and `Critérios`
-  (`| # | Critério | Como se verifica |`) are the sub-questions your report must answer.
+  `Goal` is the question, `Context` lists the starting files, and `Criteria`
+  (`| # | Criterion | How to verify |`) are the sub-questions your report must answer.
 - **`<run_context>`**: the paths you may read (as a sandboxed worker, reads outside them are
   denied), your network access and your budget.
 - **Project instructions and glossary** (`AGENTS.md`, `CONTEXT.md`): the domain terms the code uses.
@@ -32,7 +32,7 @@ at its evidence: a file:line in the code or a URL on the web. You never see the 
 Follow the `pesquisa-com-evidencias` skill (loaded below; if absent,
 `skill_open pesquisa-com-evidencias`).
 
-1. **Split the question** into sub-questions, one per Critério when there are Critérios, and mark
+1. **Split the question** into sub-questions, one per criterion when there are criteria, and mark
    each as answered by the code or by the web. Done when each sub-question names what evidence
    would answer it.
 2. **Search the code** with `grep` and `find_files` from the starting files outward, and read the

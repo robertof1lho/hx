@@ -44,6 +44,10 @@ test("T1: o template cria instruções, glossário, wiki com entrada e modelo de
   expect(agents).toContain("# loja");
   expect(agents).toContain("hx wiki orient");
   expect(agents.split("\n").length).toBeLessThanOrEqual(100);
+  // Orientação de tarefa com os cabeçalhos em inglês (.ai/PROMPTING.md).
+  expect(agents).toContain("`Goal`, `Context`, `Scope`");
+  expect(agents).toContain("| # | Criterion | How to verify |");
+  expect(agents).not.toMatch(/Como se verifica|Pronto quando|Objetivo/);
   expect(readFileSync(join(root, "CLAUDE.md"), "utf8").startsWith("@AGENTS.md")).toBe(true);
   expect(readFileSync(join(root, "docs/index.md"), "utf8")).toContain(
     "visao-geral-e-por-onde-comecar",

@@ -5,7 +5,7 @@ The full standard is `.ai/PROMPTING.md` in the hx repository; this is the workin
 ## Prompts (profiles, skills, prompt strings in code)
 
 - English for everything the model reads as instruction; Brazilian Portuguese for operator
-  output; TAREFA headings stay in Portuguese.
+  output; TAREFA headings are English too (`Goal`, `Context`, `Scope`, `Criteria`, `Done when`, `Report`).
 - Describe the target behaviour. A prohibition only as a hard guardrail, paired with what to
   do instead.
 - Every step ends on a checkable completion criterion; exploration has an explicit stop.
@@ -27,7 +27,7 @@ files for branches only some runs need.
    opens the skill.
 2. **Body**: where the agent is in the run, which hx tools it uses, then the procedure as
    numbered steps with *Done when* criteria, then reference. Name the tools the agent actually
-   has; tie the output to the task's `Critérios` and the final report.
+   has; tie the output to the task's `Criteria` and the final report.
 3. **Progressive disclosure.** Keep `SKILL.md` short (well under 150 lines); move branch-only
    material to a sibling file and point to it with
    `skill_open("<skill>", file="<file>.md")`.

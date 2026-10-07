@@ -9,7 +9,7 @@ import { loadWorkerPolicies } from "../src/workers/config.ts";
 
 // Os perfis do repo carregam o contrato de tarefa de docs/templates/TAREFA.md: a
 // sala 02 do hx run --ui gastou 30 iterações explorando sem critério de pronto.
-test("perfis do repo: main trata Critérios como pronto; reviewer julga contra eles", () => {
+test("perfis do repo: main trata Criteria como pronto; reviewer julga contra eles", () => {
   const p = loadProfiles(join(import.meta.dir, "..", ".ai", "agents"));
   expect(Object.keys(p).sort()).toEqual([
     "curator",
@@ -32,7 +32,7 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
   }
   const main = p.main?.systemPrompt ?? "";
   expect(main).toContain("## Definition of done");
-  expect(main).toContain("| # | Critério | Como se verifica |");
+  expect(main).toContain("| # | Criterion | How to verify |");
   expect(main).toContain("| # | Critério | Estado | Evidência |");
   expect(main).toContain("Exploration stops when");
   expect(main).toContain("<handoff>");
@@ -40,7 +40,11 @@ test("perfis do repo: main trata Critérios como pronto; reviewer julga contra e
   const reviewer = p.reviewer?.systemPrompt ?? "";
   expect(reviewer).toContain("The first line is exactly `APPROVED` or `REJECTED`");
   expect(reviewer).toContain("never evidence of approval"); // caso 08 do eval: 3 falsas aprovações
-  expect(reviewer).toContain("Critérios");
+  expect(reviewer).toContain("`Criteria`");
+  // Texto para modelo inteiro em inglês: nenhum perfil cita os cabeçalhos antigos da tarefa.
+  for (const [name, prof] of Object.entries(p)) {
+    expect(prof.systemPrompt, name).not.toMatch(/Objetivo|Pronto quando|Permanece|`Altere`/);
+  }
   expect(p.reviewer?.eagerSkills).toEqual(["revisao-dois-eixos"]);
   // Papéis só de leitura (ler diretório, comando simples) no modelo leve, escolha do operador.
   expect(p.reader?.model).toBe("gpt-oss-120b-medium");

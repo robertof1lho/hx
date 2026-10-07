@@ -44,7 +44,7 @@ ADR.
 5. **Supersede when replacing.** New page: `- **Supersede:** ADR-XXXX`. Old page: status
    `substituído por ADR-NNNN`; the old page stays.
    *Done when:* both pages carry the link, or step 2 found nothing to replace.
-6. **Close.** Cite the ADR ID in the evidence of the `Critério` it serves and in the spec
+6. **Close.** Cite the ADR ID in the evidence of the criterion it serves and in the spec
    that depends on it. Outside a run, run `hx wiki lint`; inside a run, the `wiki-regressao`
    gate runs it after you.
    *Done when:* the ID appears in your report and lint shows no error for this page.

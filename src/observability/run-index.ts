@@ -31,8 +31,15 @@ export function runIndexPath(home: string): string {
   return join(home, "runs", "index.jsonl");
 }
 
-// Títulos de seção do formato TAREFA (docs/templates/TAREFA.md): não descrevem a tarefa.
+// Títulos de seção do formato TAREFA (docs/templates/TAREFA.md): não descrevem a tarefa. Os
+// cabeçalhos em inglês são o formato atual; os em português ficam para tarefas antigas.
 const TAREFA_SECTIONS = new Set([
+  "goal",
+  "context",
+  "scope",
+  "criteria",
+  "done when",
+  "report",
   "objetivo",
   "contexto",
   "escopo",

@@ -25,7 +25,7 @@ invariant in §Modelo cites a criterion ID.
    .ai/CONTEXT.md` (no file is the normal case for a new project). When
    `docs/domain/mapa-de-contextos.md` exists, read it and the `.ai/contexts/*.md` files it
    points to.
-2. Map each domain word in the task (`Objetivo`, `Critérios`) or in the spec to its entry.
+2. Map each domain word in the task (`Goal`, `Criteria`) or in the spec to its entry.
 
 **Done when:** every domain term maps to an entry, or is on a list of missing or conflicting
 terms.
@@ -131,7 +131,7 @@ one event or state change, and `hx wiki lint` reports no `dominio-coerente` erro
 
 ## 7. Where the edit goes
 
-- `.ai/CONTEXT.md` or `.ai/contexts/` in `Altere`: edit with `edit_file` / `write_file`.
+- `.ai/CONTEXT.md` or `.ai/contexts/` in `Change`: edit with `edit_file` / `write_file`.
 - `docs/domain/mapa-de-contextos.md` and specs are wiki pages: follow the `wiki` skill (the
   `wiki-curator` worker writes them; it cannot write `.ai/`).
 - Otherwise: put the proposed entries and map rows, verbatim, in the final report under

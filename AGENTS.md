@@ -38,8 +38,10 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 - `// paridade:` comments point at the frozen Python version (tag `v0-python`); keep them.
 - Code, identifiers and code comments follow the surrounding code (mostly Portuguese); prompts
   sent to a model are English; wiki pages under `docs/` are Brazilian Portuguese.
-- Tasks for agents use `docs/templates/TAREFA.md`; acceptance criteria always carry the
-  `Como se verifica` column.
+- Tasks for agents use `docs/templates/TAREFA.md`, fully in English including the headings
+  (`Goal`, `Context`, `Scope`, `Criteria` with `| # | Criterion | How to verify |`, `Done when`,
+  `Report`). Spec pages keep the pt-BR table `| # | Critério | Como se verifica |`; a task that
+  implements a spec copies its rows under the English header.
 
 ## Layer boundaries
 `kernel/` does not import from `orchestrator/`. `tools/` does not import from `orchestrator/`.

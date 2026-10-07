@@ -111,7 +111,7 @@ covering every criterion), and the status matches the code that exists.
    warnings you did not create are listed in the report, left untouched.
 2. A deliberate exception goes on the page itself: `<!-- wiki-lint-ignore: <rule> -->` with
    the reason beside it.
-3. Report (pt-BR): criterion → state → evidence for each `Critérios` row, the pages created
+3. Report (pt-BR): criterion → state → evidence for each `Criteria` row, the pages created
    or changed, and the lint result when you ran it.
 
 **Done when:** the lint has no error from your pages and the report covers every criterion.

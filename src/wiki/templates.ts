@@ -117,47 +117,50 @@ Se duas fontes divergem, registre as duas posições com data e fonte, e marque
   TAREFA: `# Modelo de tarefa de implementação
 
 Fonte única do formato de tarefa dada a um agente: prompt de subagente, \`hx run
-"<tarefa>"\` e \`hx run --ui\`. Espelha os critérios de aceite das specs (\`| # | Critério |
-Como se verifica |\`): o agente recebe o mesmo contrato verificável que a spec define.
+"<tarefa>"\` e \`hx run --ui\`. A tarefa é texto para modelo, por isso vai inteira em inglês,
+cabeçalhos incluídos (\`.ai/PROMPTING.md\`). Espelha os critérios de aceite das specs: o agente
+recebe o mesmo contrato verificável que a spec define, com as linhas da tabela da spec
+(\`| # | Critério | Como se verifica |\`) copiadas sob o cabeçalho em inglês
+\`| # | Criterion | How to verify |\`.
 
-Os perfis em \`.ai/agents/\` tratam a seção **Critérios** como a definição de pronto e a
-seção **Escopo** como o perímetro de escrita. Por isso as duas são obrigatórias.
+Os perfis em \`.ai/agents/\` tratam a seção **Criteria** como a definição de pronto e a
+seção **Scope** como o perímetro de escrita. Por isso as duas são obrigatórias.
 
 ## Formato
 
 \`\`\`markdown
-## Objetivo
-Uma frase: o resultado observável que a tarefa entrega.
+## Goal
+One sentence: the observable result the task delivers.
 
-## Contexto
-- Arquivos de partida (caminho exato): onde o código relevante está.
-- Spec/ADR de origem, se houver (só o caminho — o agente lê).
-- O que já se sabe: desvios observados, com arquivo:linha.
+## Context
+- Starting files (exact path): where the relevant code lives.
+- Source spec/ADR, if any (path only — the agent reads it).
+- What is already known: observed deviations, with file:line.
 
-## Escopo
-- Altere: <arquivos ou diretórios>.
-- Leia à vontade: <o que serve de referência>.
-- Permanece como está: <o que outra frente ou outra decisão possui>.
+## Scope
+- Change: <files or directories>.
+- Read: <what serves as reference>.
+- Keep: <what another work stream or decision owns>.
 
-## Critérios
-| # | Critério | Como se verifica |
+## Criteria
+| # | Criterion | How to verify |
 |---|---|---|
-| C1 | <comportamento ou propriedade> | <teste nomeado, comando ou inspeção arquivo:linha> |
+| C1 | <behavior or property> | <named test, command, or file:line inspection> |
 
-Herde os IDs da spec quando a tarefa implementa uma (F28, D11…); crie IDs locais só
-para critérios que a spec não tem.
+Inherit the spec's IDs when the task implements one (F28, D11…); create local IDs only
+for criteria the spec does not have.
 
-Tarefa que implementa uma spec: passe \`hx run --spec SPEC-NNNN\` e inclua um critério
-\`| W1 | A SPEC-NNNN sai de 'proposta' com evidência | portão wiki-regressao verde |\`; o harness
-exige o fechamento da spec e as páginas que citam o código alterado vão ao revisor.
+A task that implements a spec: pass \`hx run --spec SPEC-NNNN\` and include the criterion
+\`| W1 | SPEC-NNNN leaves 'proposta' with evidence | wiki-regressao gate green |\`; the harness
+requires the spec to close, and the pages that cite the changed code go to the reviewer.
 
-## Pronto quando
-- Cada critério tem estado: **feito** (arquivo:linha + como verificou) ou **já
-  cumpria** (arquivo:linha que mostra).
-- Portões verdes: <comandos, ex. \`bun run check\`>.
+## Done when
+- Every criterion has a state: **done** (file:line + how it was verified) or **already
+  met** (file:line that shows it).
+- Gates green: <commands, e.g. \`bun run check\`>.
 
-## Relatório
-Tabela critério → estado → evidência; arquivos alterados; suposições.
+## Report
+Table criterion → state → evidence; files changed; assumptions.
 \`\`\`
 
 ## Regras de escrita
@@ -165,8 +168,8 @@ Tabela critério → estado → evidência; arquivos alterados; suposições.
 - **Critério verificável:** cada linha diz como provar — teste nomeado, comando com
   saída esperada ou arquivo:linha. "Melhorar a acessibilidade" não é critério;
   "barra de progresso expõe \`role=progressbar\` com \`aria-valuenow\`" é.
-- **Escopo em positivo:** diga o que alterar e o que permanece; o agente escreve
-  dentro do perímetro de **Altere**.
+- **Escopo em positivo:** diga o que alterar (**Change**) e o que permanece (**Keep**); o
+  agente escreve dentro do perímetro de **Change**.
 - **Contexto aponta, não copia:** caminho da spec, do contrato de design ou do
   código. O hx já injeta \`AGENTS.md\`, \`CONTEXT.md\` e, em \`--ui\`, o \`.ai/design.md\`;
   repetir esse conteúdo na tarefa cria duas fontes para a mesma regra.

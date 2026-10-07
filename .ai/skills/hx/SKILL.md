@@ -18,7 +18,7 @@ prompt describes the run you are in; this skill describes the harness around it.
 | `implementer` | one self-contained assignment from a parent | yes |
 | `reader` | cheap listings, reads, one allowed command | no |
 | `researcher` | one question, repository and web, cited answer | no |
-| `reviewer` | independent review and tester: runs the tests, checks each Critério | no |
+| `reviewer` | independent review and tester: runs the tests, checks each criterion | no |
 
 A project overrides any of them by name in `.ai/agents/` (versioned) or `.agents/` (local),
 and adds new ones the same way. Default skills: `hx`, `implementacao`, `planejamento`, `tdd`,
@@ -38,8 +38,8 @@ and adds new ones the same way. Default skills: `hx`, `implementacao`, `planejam
 
 1. **The wiki is the authority.** Read the ADRs and specs the `<wiki>` catalog lists for the
    area before deciding; record new decisions there (`skill_open wiki`), never only in a report.
-2. **Every task has one shape**: the TAREFA headings (`Objetivo`, `Contexto`, `Escopo`,
-   `Critérios` with `Como se verifica`, `Pronto quando`, `Relatório`).
+2. **Every task has one shape**: the TAREFA headings (`Goal`, `Context`, `Scope`,
+   `Criteria` with `How to verify`, `Done when`, `Report`).
 3. **Evidence over claims.** A criterion is met when a command ran green or a `file:line`
    shows it; a child's report is checked against the trace (`run_inspect`) before you rely on it.
 4. **Model-facing text is English; operator-facing output is Brazilian Portuguese.**

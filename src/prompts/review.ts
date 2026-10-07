@@ -23,7 +23,7 @@ export function parseVerdict(output: string): boolean | null {
 
 const STEPS = [
   "Review steps:",
-  "1. Read <task> and list what it asks for (its `Critérios` table, when it has one). Done when every requested item is on your list.",
+  "1. Read <task> and list what it asks for (its `Criteria` table, when it has one). Done when every requested item is on your list.",
   "2. Read the diff above; it already includes new files. Open a file with read_file only where the diff lacks the context you need. Done when each item has a verdict: met (file:line), not met, or broken.",
   "3. Look for what the gates in <run_context> would not catch: behaviour removed, changes beyond the task, unhandled error paths, a criterion marked done without evidence. The gates already passed; do not rerun them. Done when each finding has a file:line.",
   "",
