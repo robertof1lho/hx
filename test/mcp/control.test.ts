@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { callControlTool } from "../../src/mcp/control-tools.ts";
 import { type LaunchSpec, RunControl, defaultCommand, pidOwnsRun } from "../../src/mcp/control.ts";
 
 const FAKE = join(import.meta.dir, "..", "fixtures", "mcp", "fake-run.ts");
@@ -229,3 +230,47 @@ test.skipIf(!existsSync("/proc/self/stat"))(
   },
   15_000,
 );
+
+// SPEC-0015 I2: `images` do hx_start (relativas a project_dir) chegam ao run destacado como `--image`.
+test("I2: hx_start com images lança o run com --image <caminho absoluto> por imagem", async () => {
+  const dir = projeto();
+  mkdirSync(join(dir, "shots"));
+  writeFileSync(join(dir, "shots", "a.png"), "x");
+  writeFileSync(join(dir, "b.png"), "y");
+  let argv: string[] = [];
+  const ctl = new RunControl({
+    command: (s: LaunchSpec) => {
+      argv = defaultCommand(s, {
+        execPath: "/bin/hx",
+        argv1: "/bin/hx",
+        hxRoot: "/x",
+        exists: () => false,
+      });
+      return [process.execPath, FAKE, "--run-id", s.runId, s.task];
+    },
+    env: { ...process.env } as Record<string, string>,
+  });
+  const r = await callControlTool(ctl, "hx_start", {
+    project_dir: dir,
+    task: "com imagem",
+    images: ["shots/a.png", "b.png"],
+  });
+  expect(r.ok).toBe(true);
+  const at = argv.indexOf("--image");
+  expect(argv.slice(at, at + 4)).toEqual([
+    "--image",
+    join(dir, "shots", "a.png"),
+    "--image",
+    join(dir, "b.png"),
+  ]);
+  expect(argv.at(-1)).toBe("com imagem");
+
+  // imagem ausente: recusa sem lançar; tipo errado no argumento: erro de argumento
+  expect(await ctl.start({ project_dir: dir, task: "x", images: ["sumiu.png"] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("imagem não encontrada"),
+  });
+  await expect(
+    callControlTool(ctl, "hx_start", { project_dir: dir, task: "x", images: "a.png" }),
+  ).rejects.toThrow("images");
+}, 15_000);

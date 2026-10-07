@@ -14,6 +14,7 @@ import {
   parsePermissionMode,
 } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import { type ImageAttachment, loadImages } from "./kernel/images.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
   EXIT_RESOURCES,
@@ -76,11 +77,25 @@ const VALUE_FLAGS = new Set([
   "--revert",
   "--permission-mode",
   "--run-id",
+  "--image",
 ]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
   return i >= 0 ? rest[i + 1] : undefined;
+}
+
+/** Todos os valores de uma flag repetível (`--image a.png --image b.png`). */
+function flagAll(name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const v = rest[i + 1];
+    if (rest[i] === name && v !== undefined) {
+      out.push(v);
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /** Teto da espera pelo fechamento da sessão do ai-memory: memória lenta não segura a saída. */
@@ -818,6 +833,14 @@ if (cmd === "init") {
   const cfg = await loadConfig(root);
   if (budgetUsd !== undefined) (cfg.budget as { maxUsd: number }).maxUsd = budgetUsd;
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
+  // SPEC-0015 I1: imagens validadas (formato, existência, teto) antes de qualquer chamada ao modelo.
+  let images: ImageAttachment[] = [];
+  try {
+    images = loadImages(flagAll("--image"), { maxBytes: cfg.llm.maxImageBytes });
+  } catch (e) {
+    console.error(`hx: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(2);
+  }
   const resources = governOrExit(cfg, "run");
   // SPEC-0013 Q56: o `hx_start` do MCP escolhe o runId antes de lançar este processo.
   const runIdFlag = flag("--run-id");
@@ -846,11 +869,12 @@ if (cmd === "init") {
     let summary: Awaited<ReturnType<typeof orch.run>> | Awaited<ReturnType<typeof orch.runAgentic>>;
     try {
       summary = rest.includes("--agentic")
-        ? await orch.runAgentic(task)
+        ? await orch.runAgentic(task, { images })
         : await orch.run(task, {
             ui: rest.includes("--ui"),
             spec: specFlag,
             workflow: workflowFlag,
+            images,
           });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);

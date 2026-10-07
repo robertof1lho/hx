@@ -20,9 +20,10 @@ import {
   needsMicrocompaction,
 } from "./compaction.ts";
 import type { EventLog } from "./events.ts";
-import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
 // paridade: reference/harness/kernel/loop.py (pós-SPEC-0003, com hooks, sem compaction)
 // O loop do agente. É UM só: agente principal e sub-agentes usam este código.
+import { type ImageAttachment, payloadMessages, userContent } from "./images.ts";
+import { LLMError, type LLMReply, type Message, type TraceContext } from "./llm.ts";
 import { logPayloadsEnabled } from "./redact.ts";
 import { DEFAULT_REPETITION, RepetitionDetector, repetitionWarning } from "./repetition.ts";
 
@@ -244,11 +245,18 @@ export class AgentLoop {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string; continueFrom?: Message[] } = {},
+    opts: { extraContext?: string; continueFrom?: Message[]; images?: ImageAttachment[] } = {},
   ): Promise<AgentResult> {
     let messages: Message[] = opts.continueFrom ?? [
       { role: "system", content: profile.systemPrompt },
-      { role: "user", content: (opts.extraContext ? `${opts.extraContext}\n\n` : "") + task },
+      {
+        role: "user",
+        // SPEC-0015 I1: imagens anexadas viram partes `image_url` da 1ª mensagem.
+        content: userContent(
+          (opts.extraContext ? `${opts.extraContext}\n\n` : "") + task,
+          opts.images,
+        ),
+      },
     ];
     this.messages = messages;
     this.mutated = false;
@@ -853,7 +861,8 @@ function payloadFields(messages: Message[], output?: string | null): Record<stri
   };
   if (output !== undefined) fields.outputChars = output?.length ?? 0;
   if (logPayloadsEnabled()) {
-    fields.input = messages;
+    // SPEC-0015 I1: imagem vai como {mime, bytes, sha256}, nunca os dados.
+    fields.input = payloadMessages(messages);
     if (output !== undefined) fields.output = output;
   }
   return fields;

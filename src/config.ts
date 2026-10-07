@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { builtinFloor } from "./builtin-floor.ts";
 import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
+import { DEFAULT_MAX_IMAGE_BYTES } from "./kernel/images.ts";
 import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
 import { PERMISSION_MODES, type PermissionMode } from "./permissions/mode.ts";
@@ -118,6 +119,8 @@ export interface Config {
     authHeader: string;
     /** SPEC-0014 G5: cabeçalhos fixos enviados ao provedor em toda chamada. */
     extraHeaders: Record<string, string>;
+    /** SPEC-0015 I1: teto por imagem anexada (`--image`); padrão 5 MB. */
+    maxImageBytes: number;
   };
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
@@ -220,6 +223,7 @@ interface RawConfig {
     timeout_s?: number;
     auth_header?: unknown;
     extra_headers?: unknown;
+    max_image_bytes?: number;
   };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
@@ -592,6 +596,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       timeoutS: raw.llm?.timeout_s ?? 300,
       authHeader: authHeaderName(raw.llm?.auth_header),
       extraHeaders: stringMap(raw.llm?.extra_headers, "[llm].extra_headers"),
+      maxImageBytes: raw.llm?.max_image_bytes ?? DEFAULT_MAX_IMAGE_BYTES,
     },
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},

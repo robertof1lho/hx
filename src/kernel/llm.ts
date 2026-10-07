@@ -31,10 +31,29 @@ export class LLMError extends Error {
   }
 }
 
+/** SPEC-0015 I1: parte de conteúdo multimodal no dialeto OpenAI (`image_url` leva um data URL). */
+export type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
+/** Texto puro, ausente (turno só de tool_calls) ou partes (texto + imagens, SPEC-0015 I1). */
+export type MessageContent = string | null | ContentPart[];
+
 export interface Message {
   role: string;
-  content: string | null;
+  content: MessageContent;
   [k: string]: unknown;
+}
+
+/**
+ * Texto de um conteúdo de mensagem (SPEC-0015 I1): string como está; partes viram o texto
+ * delas concatenado, com `[image]` no lugar de cada imagem. Para estimativas, compactação e
+ * exibição — nunca para o corpo enviado ao modelo.
+ */
+export function contentText(content: MessageContent | undefined): string {
+  if (content == null) return "";
+  if (typeof content === "string") return content;
+  return content.map((p) => (p.type === "text" ? p.text : "[image]")).join("\n");
 }
 
 export interface ToolSchema {

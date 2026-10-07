@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { RUN_CHANGED_LABEL } from "../tools/shell.ts";
 import type { Spend } from "./budget.ts";
 import type { EventLog } from "./events.ts";
-import type { LLMReply, Message } from "./llm.ts";
+import { payloadMessages } from "./images.ts";
+import { type LLMReply, type Message, contentText } from "./llm.ts";
 import { logPayloadsEnabled, redactDeep } from "./redact.ts";
 
 const MAX_RENDER_CHARS_PER_MSG = 500;
@@ -105,13 +106,14 @@ function render(messages: Message[]): string {
       const names = toolCalls.map((c) => c.function?.name ?? "?").join(", ");
       lines.push(`[assistant called tools: ${names}]`);
       if (m.content) {
-        lines.push(`assistant: ${String(m.content).slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
+        lines.push(`assistant: ${contentText(m.content).slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
       }
     } else if (role === "tool") {
-      const content = String(m.content ?? "").slice(0, MAX_RENDER_CHARS_PER_MSG);
+      const content = contentText(m.content).slice(0, MAX_RENDER_CHARS_PER_MSG);
       lines.push(`[result of ${String((m as { name?: string }).name ?? "?")}]: ${content}`);
     } else {
-      lines.push(`${role}: ${String(m.content ?? "").slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
+      // SPEC-0015 I1: conteúdo em partes vira texto com `[image]` (nunca "[object Object]").
+      lines.push(`${role}: ${contentText(m.content).slice(0, MAX_RENDER_CHARS_PER_MSG)}`);
     }
   }
   return lines.join("\n");
@@ -308,7 +310,7 @@ function saveHistory(messages: Message[], runDir: string, payloads: boolean): st
     }
     const name = `history-${max + 1}.jsonl`;
     const lines = payloads
-      ? redactDeep(messages).map((m) => JSON.stringify(m))
+      ? redactDeep(payloadMessages(messages)).map((m) => JSON.stringify(m))
       : [
           JSON.stringify({
             payloads: false,
