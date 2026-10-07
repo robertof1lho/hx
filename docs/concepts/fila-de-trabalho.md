@@ -19,6 +19,7 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 
 | Item | Estado | Onde se decide |
 |---|---|---|
+| SPEC-0015 — GitHub (PR, issue, CI, Action), revisão de PR, imagem, feedback por edição, hooks declarativos, checkpoints por fase, retomada que avisa, cliente MCP | em implementação (6 frentes) | [SPEC-0015](../spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md) |
 | SPEC-0014 — portabilidade, generalização e robustez, em 4 ondas (falhar alto; pilha do projeto e modelos conferidos; binário compilado e distribuição; robustez de execução) | proposta | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) |
 | Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente: 7 de 18 tentativas feitas (7 PASS); espera o `claude-sonnet-5-5` voltar ao CLIProxy | SPEC-0013 Q61, §8.2 |
 | Workflow `spec` real num worktree mantendo `escopo-docs` verde (Q44.2, M3) | não exercitado | SPEC-0013 §8.1 (M3 parcial) |

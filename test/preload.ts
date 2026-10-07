@@ -8,7 +8,7 @@
 // removido ao final (afterAll e também exit/SIGINT/SIGTERM/SIGHUP).
 // Caminhos literais "/tmp/..." continuam apontando para o /tmp real.
 // Lixo antigo de execuções anteriores: `bun run clean:tmp`.
-import { afterAll } from "bun:test";
+import { afterAll, beforeEach } from "bun:test";
 import {
   chmodSync,
   lstatSync,
@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setLogPayloads } from "../src/kernel/redact.ts";
 
 const realTmp = process.env.HX_TEST_REAL_TMPDIR ?? tmpdir();
 const base = mkdtempSync(join(realTmp, "hx-bun-test-"));
@@ -101,6 +102,13 @@ function rerunEach(): boolean {
   }
 }
 const rerun = rerunEach();
+
+// O payload de LLM é estado de módulo (`src/kernel/redact.ts`) e todo Orchestrator o liga por
+// padrão (config): sem este reset, um teste herdaria o que o anterior ligou e o resultado
+// dependeria da ordem (a CI e o `--randomize` pegaram isso). Cada teste parte do padrão do módulo.
+beforeEach(() => {
+  setLogPayloads(false);
+});
 
 afterAll(() => {
   removeBase();

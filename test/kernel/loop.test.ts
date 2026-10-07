@@ -973,9 +973,11 @@ function payloadRun(script: LLMReply[]) {
   return { loop, events, dir };
 }
 
-test("Q09.1: por padrão llm_call/llm_error não têm input nem output", async () => {
+test("Q09.1: com payload desligado llm_call/llm_error não têm input nem output", async () => {
   const prev = process.env.HX_LOG_PAYLOADS;
   Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  // O Orchestrator liga o payload por padrão (config); aqui o loop roda sem ele, de propósito.
+  setLogPayloads(false);
   try {
     const { loop, events } = payloadRun([reply({ content: "pronto" })]);
     await loop.run(profile(), new ToolRegistry(), "faça");
