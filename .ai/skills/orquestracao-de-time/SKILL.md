@@ -24,12 +24,12 @@ writing, the reviewer for independent review. Children cannot see your history.
 
 ## 1. Understand the task
 
-1. Read the task headings: `Objetivo`, `Escopo` (`Altere`, `Leia`, `Permanece`), `Critérios`,
-   `Pronto quando`.
+1. Read the task headings: `Goal`, `Scope` (`Change`, `Read`, `Keep`), `Criteria`,
+   `Done when`.
 2. If you lack the code knowledge to split the work, `delegate` one exploration task to the
    research worker asking for the files and symbols each criterion touches, with file:line.
 
-**Done when:** every row of `Critérios` maps to the files it will change.
+**Done when:** every row of `Criteria` maps to the files it will change.
 
 ## 2. Decompose
 
@@ -45,39 +45,38 @@ parallel or sequential.
 
 ## 3. Write each child task
 
-Write every child task in the `docs/templates/TAREFA.md` format, with its Portuguese headings
+Write every child task in the `docs/templates/TAREFA.md` format, with its English headings
 verbatim, self-contained:
 
 ```markdown
-## Objetivo
+## Goal
 <one observable result>
 
-## Contexto
+## Context
 - <exact starting paths; spec/ADR path; what you already know, with file:line>
 - <for a sequential step: what the previous child changed, from its report>
 
-## Escopo
-- Altere: <only this subtask's files>
-- Leia: <reference paths>
-- Permanece: <files other subtasks own>
+## Scope
+- Change: <only this subtask's files>
+- Read: <reference paths>
+- Keep: <files other subtasks own>
 
-## Critérios
-| # | Critério | Como se verifica |
+## Criteria
+| # | Criterion | How to verify |
 |---|---|---|
 | C1 | <inherited from your task, same ID> | <named test, command or file:line> |
 
-## Pronto quando
+## Done when
 - Every criterion has a state (feito / já cumpria) with evidence.
 
-## Relatório
+## Report
 Criterion → state → evidence table; changed files; assumptions.
 ```
 
 State the *what* and how it is verified; leave the *how* to the worker unless you have read the
 exact code. Keep criterion IDs identical to your task's so the reports merge row by row.
 
-**Done when:** each child task names its `Altere` files, carries its criteria with `Como se
-verifica`, and reads correctly without your history.
+**Done when:** each child task names its `Change` files, carries its criteria with `How to verify`, and reads correctly without your history.
 
 ## 4. Dispatch
 

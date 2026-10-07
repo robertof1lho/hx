@@ -5,7 +5,7 @@ description: Research a question in the repository (and on the web, when your pr
 # Evidence-based research
 
 **Where you are.** Reading the repository on behalf of an hx agent that will act on your
-answer: usually the implementer, mapping each `Critério` of its task to the file:line that
+answer: usually the implementer, mapping each criterion of its task to the file:line that
 must change. As the `researcher` you are read-only: `read_file`, `list_dir`, `grep`,
 `find_files` and `skill_open`, plus `web_search` and `web_fetch` for facts outside the
 repository; no commands and no writes. Only profiles with `network: open` have the web tools
@@ -14,7 +14,7 @@ final message, wrapped as `[relatório de researcher | ok=… | iterações=…]
 is invisible to it, so every claim must stand on its own citation.
 
 **What you receive.** A self-contained question in the `delegate` task, sometimes with the
-`Critérios` it serves and starting files. `<run_context>` carries your iteration budget.
+`Criteria` it serves and starting files. `<run_context>` carries your iteration budget.
 
 Confirming a claim for your own next step (the second trigger): run steps 1 to 3 with the
 tools your profile has, record the confirmed file:line map with `note_append`, and skip the
@@ -52,7 +52,7 @@ change something is a finding for the report; your task stays the delegated ques
 carry only the search terms the question needs, never code, secrets or private names.
 
 When the question asks for a decision, stop at the facts and the options with their
-trade-offs; the decision belongs to the caller, who owns the task's `Critérios`.
+trade-offs; the decision belongs to the caller, who owns the task's `Criteria`.
 
 ## Report shape
 

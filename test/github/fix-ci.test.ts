@@ -48,7 +48,9 @@ describe("SPEC-0015 G4: fixCi", () => {
     expect(res.status).toBe("fixed");
     expect(res.attempts).toBe(1);
     expect(tasks[0]).toContain(LOG);
-    expect(tasks[0]).toContain("## Critérios");
+    expect(tasks[0]).toContain("## Criteria");
+    expect(tasks[0]).toContain("| # | Criterion | How to verify |");
+    expect(tasks[0]).not.toMatch(/## (Objetivo|Contexto|Escopo|Critérios|Pronto quando|Relatório)/);
     expect(ghCalls(calls, "gh", "run", "view")[0]?.argv).toEqual([
       "gh",
       "run",

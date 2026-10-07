@@ -6,13 +6,13 @@ description: Diagnose a failure through a reproducible feedback loop before fixi
 
 You are an implementing agent inside an hx run; `<run_context>` says which workflow and phase.
 After your phase the gates run automatically and an independent reviewer checks your diff
-against the task's `Critérios`. A fix that silences the symptom without removing the cause
+against the task's `Criteria`. A fix that silences the symptom without removing the cause
 fails one of them and comes back to you as a CORRECT phase, with the failing output in
 `<handoff>`. This skill turns the failure into a named root cause, a regression test and a
 fix that both accept.
 
 **What you start from:** the symptom (failing gate output in `<handoff>`, an error from your
-own `run_command`, or the task's `Contexto`) and the scratchpad (`note_read`), which carries
+own `run_command`, or the task's `Context`) and the scratchpad (`note_read`), which carries
 what earlier phases of this run already tried. The scratchpad also travels into the next
 CORRECT phase, so record findings there as you go.
 
@@ -59,7 +59,7 @@ CORRECT phase, so record findings there as you go.
 
 The diagnosis feeds your final report, not a separate document:
 
-- In the row of each `Critério` the bug affected: the regression test as evidence
+- In the row of each criterion the bug affected: the regression test as evidence
   (file:line and the command that ran green).
 - Under assumptions: the root cause in one sentence with file:line, the loop command, and
   any `unconfirmed` conclusion or missing seam from steps 2 and 6.

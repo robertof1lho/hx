@@ -7,20 +7,22 @@ injected blocks, the compaction summary request). Read it before writing or edit
 
 ## Language
 
-- **Prompts are English.** Every word the model reads as an instruction is English.
-- **Human-facing output is Brazilian Portuguese.** The agent's final report, review notes shown
-  to the operator, and wiki pages under `docs/` (ADR-0019) are written in pt-BR. Code, identifiers
-  and code comments follow the surrounding code. Each profile states this once, in its output
-  section.
+- **Model-facing text is fully English, headings included.** Every word the model reads (an
+  instruction, a task, a section heading, a table header, a tool result) is English. No
+  Portuguese heading survives in a prompt, a profile, a skill or a task.
+- **Human-facing text is Brazilian Portuguese.** The agent's final report, review notes shown
+  to the operator, and wiki pages under `docs/` (ADR-0019) are written in pt-BR, including a
+  spec's criteria table (`| # | Critério | Como se verifica |`). Code, identifiers and code
+  comments follow the surrounding code. Each profile states this once, in its output section.
 - **Agent-to-agent text is English.** What one agent writes for another (a `delegate` or
   `spawn_team` task, a researcher's or reader's answer to its parent) is model-facing: English,
-  with the TAREFA headings kept in Portuguese so every task has one shape.
-- **Tasks arrive in Portuguese.** Operators write tasks in the `docs/templates/TAREFA.md` format
-  with Portuguese headings: `Objetivo` (goal), `Contexto` (context), `Escopo` (scope: `Altere` =
-  may change, `Leia` = may read, `Permanece` = must stay as is), `Critérios`
-  (`| # | Critério | Como se verifica |` = acceptance criteria and how each is verified),
-  `Pronto quando` (definition of done), `Relatório` (report). Prompts that consume tasks name
-  these headings so the model maps them without guessing.
+  in the same task shape below.
+- **Tasks use English headings.** Every task follows `docs/templates/TAREFA.md`: `Goal`,
+  `Context`, `Scope` (bullets `Change:` = may change, `Read:` = may read, `Keep:` = must stay as
+  is), `Criteria` (table `| # | Criterion | How to verify |` = acceptance criteria and how each is
+  verified), `Done when` (definition of done), `Report` (report shape). A task that implements a
+  spec copies the spec's criteria rows under the English header. Prompts that consume tasks
+  name these headings so the model maps them without guessing.
 - Skill names are stable identifiers and stay as they are (`diagnostico-de-bugs`,
   `revisao-dois-eixos`, …); only their content follows this standard.
 
@@ -76,7 +78,7 @@ the loader expects. The body has these sections, in this order:
 - `description`: English, front-loads the leading word, one trigger per distinct branch.
 - Body: the procedure as numbered steps with completion criteria, then reference. Name the hx
   tools the agent actually has (`read_file`, `grep`, `run_command`, `note_append`, `skill_open`,
-  `delegate`…) and how the skill's output feeds the task's `Critérios` and the final report.
+  `delegate`…) and how the skill's output feeds the task's `Criteria` and the final report.
 - Reference that only some branches need goes in a sibling file behind a pointer.
 
 ## Writing rules

@@ -6,7 +6,7 @@ description: Deep-module design check for a change inside an hx task: keep a sma
 
 A deep module hides a lot of behaviour behind a small interface. A shallow one exposes almost
 as much in its interface as it holds inside, so callers pay to learn it and gain little. You
-apply this inside the task you received: the `Escopo` heading (`Altere`) bounds what you may
+apply this inside the task you received: the `Scope` heading (`Change`) bounds what you may
 reshape, and the reviewer reads your diff for interface growth.
 
 ## 1. Locate the behaviour
@@ -46,7 +46,7 @@ it for real callers, not for the test.
 
 1. When the design choice is not obvious from the diff (you chose a module, rejected a new
    parameter, merged two functions), `note_append` it in one line.
-2. A deepening that needs files outside `Altere` is reported as a proposal, with the files and
+2. A deepening that needs files outside `Change` is reported as a proposal, with the files and
    the reason; your change stays inside scope.
 3. Add these lines to the final report's assumptions so the reviewer sees the reasoning.
 

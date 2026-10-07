@@ -30,14 +30,14 @@ A deterministic validation command (tests, `tsc`, lint, `wiki-regressao`, `escop
 
 ## Revisor (reviewer)
 The independent `reviewer` profile, on a model family different from the coder's. It judges the
-diff against the task's `Critérios` and the project standards; its first line is `APPROVED` or
+diff against the task's `Criteria` and the project standards; its first line is `APPROVED` or
 `REJECTED`.
 
-## Tarefa (task) and Critérios (acceptance criteria)
-A task in the `docs/templates/TAREFA.md` format, with Portuguese headings (`Objetivo`, `Contexto`,
-`Escopo`, `Critérios`, `Pronto quando`, `Relatório`). The `Critérios` table
-(`| # | Critério | Como se verifica |`) is the definition of done; `Escopo` (`Altere`, `Leia`,
-`Permanece`) is the write perimeter.
+## Task (tarefa) and Criteria (acceptance criteria)
+A task in the `docs/templates/TAREFA.md` format, with English headings (`Goal`, `Context`,
+`Scope`, `Criteria`, `Done when`, `Report`). The `Criteria` table
+(`| # | Criterion | How to verify |`) is the definition of done; `Scope` (`Change`, `Read`,
+`Keep`) is the write perimeter.
 
 ## Worker
 A sandboxed subset of a profile declared in `.hx/workers.toml` (older projects: `.ai/workers.toml`): read/write paths, tools, allowed

@@ -115,3 +115,19 @@ test("um run agêntico headless entra no registro e o report guarda a mensagem f
     else process.env.HX_HOME = prev;
   }
 });
+
+test("o resumo da tarefa pula os cabeçalhos em inglês do formato TAREFA", () => {
+  const home = tmp("hx-ri-home-");
+  const project = tmp("hx-ri-proj-");
+  const log = new EventLog(join(project, ".ai", "runs", "r2"), { echo: false });
+  attachRunIndex(log, { home, projectRoot: project });
+  log.emit("agentic_run_start", {
+    runId: "r2",
+    task: "## Goal\n\nAdd the export button\n\n## Context\n- src/ui.ts",
+  });
+  const [start] = readFileSync(runIndexPath(home), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  expect(start).toMatchObject({ runId: "r2", task: "Add the export button" });
+});

@@ -17,9 +17,10 @@ after every IMPLEMENT/CORRECT, in agentic inside `commit`, which refuses while a
 
 1. **Spec first for anything non-trivial.** A spec under `docs/spec/` with criteria in
    `| # | Critério | Como se verifica |`; ADRs for hard-to-reverse choices.
-2. **Task in TAREFA format**, criteria inherited from the spec.
+2. **Task in TAREFA format** (English headings), the spec's criteria rows copied under
+   `| # | Criterion | How to verify |`.
 3. **Run** in a dedicated git worktree on a feature branch (ADR-0014); `main` only receives merges.
-4. **Validate**: gates green, reviewer `APPROVED`, each `Critério` with evidence.
+4. **Validate**: gates green, reviewer `APPROVED`, each criterion with evidence.
 5. **Close**: wiki updated (`hx wiki index`, `hx wiki lint`), merge `--no-ff`.
 
 ## Delegating inside a run (manager, main)
@@ -40,7 +41,7 @@ child returns, check its claims with `run_inspect` and a spot `read_file` before
 
 | Signal | Do |
 |---|---|
-| gate fails | read the failing output; correct within the same `Critério`; `diagnostico-de-bugs` if the cause is unclear |
+| gate fails | read the failing output; correct within the same criterion; `diagnostico-de-bugs` if the cause is unclear |
 | reviewer `REJECTED` | its notes are the to-do list; answer every note |
 | child report thin, or `ok=false` | `run_inspect agent=<profile>`; re-delegate a narrower assignment |
 | `CONFLICT:` from a team patch | `skill_open conflitos-de-merge` |

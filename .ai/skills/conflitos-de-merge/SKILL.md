@@ -19,10 +19,10 @@ resolution needs new code.
    which assignment produced the patch.
    *Done when:* you know every conflicting file and the two changes that collide in each.
 2. **Recover each side's intent.** Read the assignment (or commit message) behind each side
-   and the `Critério` it serves.
+   and the criterion it serves.
    *Done when:* for every hunk you can state in one line what each side wanted.
 3. **Resolve each hunk.** Keep both intents when they are compatible. When they are not,
-   keep the one the current task's `Critérios` require and record the trade-off with
+   keep the one the current task's `Criteria` require and record the trade-off with
    `note_append`. Add no behaviour that neither side had. For a child patch that did not
    apply, re-delegate the slice on top of the current tree instead of hand-merging large
    diffs.

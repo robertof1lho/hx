@@ -309,8 +309,10 @@ TODO: one line per top-level source directory once it exists.
 
 ## Conventions
 - Follow the naming, structure and comment style of the surrounding code.
-- Tasks for agents use \`docs/templates/TAREFA.md\`; every acceptance criterion carries a
-  \`Como se verifica\` column (a test, a command or a file:line to inspect).
+- Tasks for agents use \`docs/templates/TAREFA.md\`, fully in English including the headings:
+  \`Goal\`, \`Context\`, \`Scope\` (\`Change\` / \`Read\` / \`Keep\`), \`Criteria\`, \`Done when\`,
+  \`Report\`. Every acceptance criterion is a row of \`| # | Criterion | How to verify |\` (a test,
+  a command or a file:line to inspect); a task that implements a spec copies the spec's rows.
 - ADRs are the authority; specs argue from them. A hard-to-reverse choice gets an ADR first.
 
 ## Wiki
@@ -380,7 +382,7 @@ TODO: o problema que o projeto resolve, para quem, e o estado atual em três lin
 ## Roteiro de uma sessão
 1. \`hx wiki orient\` e \`docs/index.md\`.
 2. Direção nova vira spec: \`hx run --workflow spec "<pedido>"\`.
-3. Spec vira tarefa no formato \`docs/templates/TAREFA.md\` e roda com
+3. Spec vira tarefa no formato \`docs/templates/TAREFA.md\` (em inglês, cabeçalhos incluídos) e roda com
    \`hx run --spec SPEC-NNNN "<tarefa>"\` (sequencial) ou \`hx run --agentic "<tarefa>"\`
    (partes independentes).
 4. Fechamento: portões verdes, revisor aprovou, wiki atualizada (\`hx wiki index\`, \`hx wiki lint\`).

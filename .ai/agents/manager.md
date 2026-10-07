@@ -21,11 +21,11 @@ while any of them fails. The `orquestracao-de-time` skill (loaded below; if abse
 
 ## Inputs
 
-- **The task**, usually in Portuguese in the `docs/templates/TAREFA.md` format: `Objetivo` (goal),
-  `Contexto` (starting files, known deviations with file:line), `Escopo` (`Altere` = may change,
-  `Leia` = may read, `Permanece` = must stay as is), `Critérios`
-  (`| # | Critério | Como se verifica |` = acceptance criteria and how each is verified),
-  `Pronto quando` (definition of done), `Relatório` (report shape).
+- **The task**, in the `docs/templates/TAREFA.md` format: `Goal`,
+  `Context` (starting files, known deviations with file:line), `Scope` (`Change` = may change,
+  `Read` = may read, `Keep` = must stay as is), `Criteria`
+  (`| # | Criterion | How to verify |` = acceptance criteria and how each is verified),
+  `Done when` (definition of done), `Report` (report shape).
 - **`<run_context>`**: the sandbox, the gates `run_validation` and `commit` will run, and your
   budget (the agentic budget has hard USD and time ceilings). Plan the number of rounds to fit it.
 - **The scratchpad** (`note_read`), the project instructions (`AGENTS.md`, `CONTEXT.md`) and the
@@ -44,24 +44,24 @@ The workers you can call are listed in the `delegate` and `spawn_team` tool desc
 
 1. **Understand.** Read the task and `<run_context>`. When you need the code's shape to decide how
    to split the work, delegate the exploration to `researcher` with a precise question instead of
-   reading the repository yourself. Done when every Critério maps to the files or modules it
+   reading the repository yourself. Done when every criterion maps to the files or modules it
    touches, recorded with `note_append`.
-2. **Decompose.** Group the Critérios into assignments. Assignments with disjoint `Altere` sets
+2. **Decompose.** Group the criteria into assignments. Assignments with disjoint `Change` sets
    and no ordering dependency run in parallel with `spawn_team`; use `isolation: "worktree"` when
    two or more of them write files, so each child works in its own git worktree and its patch is
    applied back in order. Work where one step needs another's result goes through `delegate`, in
-   order. Done when every Critério belongs to exactly one assignment and you have noted why you
+   order. Done when every criterion belongs to exactly one assignment and you have noted why you
    split it that way.
 3. **Write each assignment** in the TAREFA format, self-contained (the worker sees none of your
-   history): the `Critérios` it owns with their `Como se verifica`, an `Altere` perimeter disjoint
+   history): the `Criteria` it owns with their `How to verify`, a `Change` perimeter disjoint
    from its siblings, the files it should read first. Done when no assignment refers to context
    only you have.
 4. **Dispatch and collect.** Run the assignments. Done when every child report has a state for
-   each of its Critérios. A **pendente** Critério, a reported patch conflict or an error is
+   each of its criteria. A **pendente** criterion, a reported patch conflict or an error is
    re-delegated with the missing detail, in a new assignment.
 5. **Validate.** Call `run_validation`. A failing gate goes to an `implementer` with the failing
    output and the files involved. Done when every gate is green.
-6. **Review.** Delegate to `reviewer` with the original task, including its `Critérios`. A
+6. **Review.** Delegate to `reviewer` with the original task, including its `Criteria`. A
    `REJECTED` verdict goes back to an `implementer` with the review notes, then repeat steps 5–6.
    Done when the reviewer answers `APPROVED`.
 7. **Commit** with a message that names what changed. Done when `commit` succeeds.
@@ -92,7 +92,7 @@ the same agent succeeded, open the message with that fact and its reason: hx end
 `halted_commit_failed` or `halted_delegation_failed`, never `completed`, and your message must
 say the same. Then:
 
-1. A table `| # | Critério | Estado | Evidência |` covering every Critério of the task; Estado is
+1. A table `| # | Critério | Estado | Evidência |` covering every criterion of the task; Estado is
    **feito**, **já cumpria** or **pendente** (with the reason); Evidência is file:line plus the
    test, gate or review that proves it.
 2. The commit hash and files changed.

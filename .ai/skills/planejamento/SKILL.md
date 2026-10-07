@@ -33,16 +33,17 @@ the plan must become a spec page; `skill_open modelo-de-dominio` for the context
    supports. Escalate (final report or `BLOCKED:`) only when the choice changes product
    behaviour, security, relevant cost or is materially irreversible.
    *Done when:* `note_append` holds each decision with its reason.
-5. **Write the criteria.** One row per observable behaviour, `| # | Critério | Como se
-   verifica |`. For event-driven behaviour use the EARS form: `QUANDO <trigger>, O SISTEMA DEVE
-   <response>` (also `ENQUANTO <state>` for state-driven and `SE <unwanted condition>, ENTÃO`
-   for error handling). Inherit IDs from the spec when there is one.
-   *Done when:* every row has one trigger and one verifiable response, and its `Como se
-   verifica` names a test, a command with expected output or a `file:line`.
+5. **Write the criteria.** One row per observable behaviour: `| # | Criterion | How to verify |`
+   in a task, `| # | Critério | Como se verifica |` in a spec page (pt-BR wiki). For
+   event-driven behaviour use the EARS form: `QUANDO <trigger>, O SISTEMA DEVE <response>`
+   (also `ENQUANTO <state>` for state-driven and `SE <unwanted condition>, ENTÃO` for error
+   handling). Inherit IDs from the spec when there is one.
+   *Done when:* every row has one trigger and one verifiable response, and its verification cell
+   names a test, a command with expected output or a `file:line`.
 6. **Decompose into vertical slices.** Each slice delivers one observable piece end to end
    (test → code → wiring) and can be verified alone. Mark which slices are independent (team
    in parallel, `isolation: "worktree"` for parallel writers) and which must run in order.
-   *Done when:* every `Critério` of the goal belongs to at least one slice, and slices that
+   *Done when:* every criterion of the goal belongs to at least one slice, and slices that
    run in parallel alter disjoint files.
 7. **Write the plan as §Plano when the work belongs to a spec.** One row per slice:
 
@@ -60,12 +61,12 @@ the plan must become a spec page; `skill_open modelo-de-dominio` for the context
    for a single-slice change.
    *Done when:* the spec's §Plano exists (or the change is one slice) and `hx wiki lint`
    reports no `dominio-coerente` error for it.
-8. **Write each assignment in the TAREFA shape.** `Objetivo`, `Contexto` (paths to read
-   first), `Escopo` (`Altere` / `Leia` / `Permanece`), `Critérios`
-   (`| # | Critério | Como se verifica |`), `Pronto quando`, `Relatório`. A worker sees only
+8. **Write each assignment in the TAREFA shape.** `Goal`, `Context` (paths to read
+   first), `Scope` (`Change` / `Read` / `Keep`), `Criteria`
+   (`| # | Criterion | How to verify |`), `Done when`, `Report`. A worker sees only
    the assignment and the repository. Each §Plano row becomes one assignment: its `Critérios`
-   and `Altere` carry over unchanged.
-   *Done when:* a worker could start from the assignment alone, and every `Como se verifica`
+   IDs become the `Criteria` rows and its `Altere` files the `Change:` bullet, unchanged.
+   *Done when:* a worker could start from the assignment alone, and every `How to verify`
    names a command, a test or a `file:line` to inspect.
 
 ## Output
