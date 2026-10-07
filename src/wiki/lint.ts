@@ -292,6 +292,12 @@ export function lintWiki(opts: LintOptions): Finding[] {
     }
   }
 
+  // --- SPEC-0016 L5: vínculo spec ↔ feature (bloco isolado) ---
+  for (const f of featureLinkFindings(docs, root)) {
+    if (f.inbound) markInbound(byPath.get(f.inbound.to), f.inbound.from);
+    if (f.finding) add("feature-vinculo", "warning", f.finding.path, f.finding.message);
+  }
+
   // --- órfãs: nada aponta para a página ---
   for (const d of docs) {
     if (d.kind === "plan" || d.kind === "debt" || d.kind === "other") continue;
@@ -336,4 +342,52 @@ export function lintWiki(opts: LintOptions): Finding[] {
   }
 
   return findings.filter((f) => !ignored.get(f.path)?.has(f.rule));
+}
+
+interface FeatureLink {
+  inbound?: { from: WikiDoc; to: string };
+  finding?: { path: string; message: string };
+}
+
+const FEATURE_IN_STATUS = /feature:\s*`?(docs\/features\/[^\s;`)]+)/;
+
+/** SPEC-0016 L5: a feature cita a spec do próprio nome; a spec aponta, no status, para a
+ *  feature (`feature: docs/features/…`) — o que conta como referência para a regra `orfa`. */
+export function featureLinkFindings(docs: WikiDoc[], root: string): FeatureLink[] {
+  const out: FeatureLink[] = [];
+  const specs = new Map(docs.filter((d) => d.kind === "spec" && d.id).map((d) => [d.id, d]));
+  for (const d of docs.filter((x) => x.kind === "feature")) {
+    const id = /^(SPEC-\d{4})-/.exec(d.path.split("/").pop() ?? "")?.[1];
+    const spec = id ? specs.get(id) : undefined;
+    if (!id || !spec) {
+      const why = id ? `a spec ${id} não existe` : "nome fora do padrão SPEC-NNNN-<slug>.md";
+      out.push({ finding: { path: d.path, message: `feature sem spec: ${why}` } });
+      continue;
+    }
+    if (!d.body.includes(id)) {
+      out.push({ finding: { path: d.path, message: `a feature não cita a spec ${id}` } });
+    }
+    if (FEATURE_IN_STATUS.exec(spec.status ?? "")?.[1] === d.path) {
+      out.push({ inbound: { from: spec, to: d.path } });
+    } else {
+      out.push({
+        finding: {
+          path: d.path,
+          message: `o status de ${id} não aponta para esta página (\`feature: ${d.path}\`)`,
+        },
+      });
+    }
+  }
+  for (const spec of specs.values()) {
+    const target = FEATURE_IN_STATUS.exec(spec.status ?? "")?.[1];
+    if (target && !existsSync(join(root, target))) {
+      out.push({
+        finding: {
+          path: spec.path,
+          message: `o status aponta para a feature ${target}, que não existe`,
+        },
+      });
+    }
+  }
+  return out;
 }

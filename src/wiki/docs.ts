@@ -10,7 +10,19 @@ export const WIKI_DIR = "docs";
 /** Porta de entrada da wiki (Q63): raiz da navegação, nunca órfã. */
 export const ENTRY_PAGE = "docs/concepts/visao-geral-e-por-onde-comecar.md";
 
-export type DocKind = "adr" | "spec" | "research" | "concept" | "raw" | "plan" | "debt" | "other";
+export type DocKind =
+  | "adr"
+  | "spec"
+  | "research"
+  | "concept"
+  | "feature"
+  | "raw"
+  | "plan"
+  | "debt"
+  | "other";
+
+/** SPEC-0016 L3: páginas de feature, uma por spec implementada (`SPEC-NNNN-<slug>.md`). */
+export const FEATURES_DIR = "docs/features";
 
 export interface WikiDoc {
   /** Caminho relativo à raiz do projeto, com "/" como separador. */
@@ -52,6 +64,7 @@ export function statusKey(status: string | null): string | null {
 
 // ADR/SPEC/pesquisa são só os arquivos com ID no nome; README e ROADMAP nessas pastas são "other".
 function kindOf(path: string, hasId: boolean): DocKind {
+  if (path.startsWith(`${FEATURES_DIR}/`)) return "feature";
   if (hasId && path.startsWith("docs/adr/")) return "adr";
   if (hasId && path.startsWith("docs/spec/")) return "spec";
   if (hasId && path.startsWith("docs/research/")) return "research";
@@ -100,12 +113,14 @@ export function parseDoc(root: string, path: string): WikiDoc {
   const file = path.split("/").pop() ?? path;
   const idMatch = ID_FROM_FILE.exec(file);
   const kind = kindOf(path, idMatch !== null);
+  // A página de feature leva o ID da spec no nome, mas não é dona dele (sem id-duplicado).
+  const ownsId = idMatch !== null && kind !== "feature";
   const status = meta.status ?? fields.status ?? null;
   const dateText = meta.updated ?? meta.created ?? fields.data ?? meta.ingested ?? null;
   return {
     path,
     kind,
-    id: idMatch ? `${idMatch[1]}-${idMatch[2]}` : null,
+    id: ownsId && idMatch ? `${idMatch[1]}-${idMatch[2]}` : null,
     title: /^# (.+)$/m.exec(body)?.[1]?.trim() ?? meta.title ?? null,
     status,
     statusKey: statusKey(status),

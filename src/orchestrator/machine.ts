@@ -142,6 +142,9 @@ export interface RunSummary {
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
+  /** SPEC-0016 L1: spec alvo (`--spec`) e HEAD no início do run — rastreio da feature. */
+  spec?: string;
+  baseCommit?: string;
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -220,6 +223,9 @@ export class Orchestrator {
   private readonly webAccess = new WebAccessLedger();
   private readonly resources?: ResourceGuard;
   private resumedFrom?: string;
+  /** SPEC-0016 L1: `--spec` do run e HEAD no início (gravados no report). */
+  private runSpec?: string;
+  private baseCommit?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
   /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
@@ -709,6 +715,8 @@ export class Orchestrator {
     if (spec !== undefined && !/^SPEC-\d{4}$/.test(spec)) {
       throw new Error(`--spec inválido '${spec}' (use SPEC-NNNN)`);
     }
+    this.runSpec = spec;
+    this.baseCommit = headCommit(this.cfg.projectRoot);
     const run = this.wikiActive()
       ? startWikiRun(this.cfg.projectRoot, closes ? spec : undefined)
       : null;
@@ -911,6 +919,7 @@ export class Orchestrator {
       untrack();
       this.writeWorkersReport(state);
       this.writeWebAccessReport();
+      this.writeTraceReport();
     }
   }
 
@@ -1700,6 +1709,16 @@ export class Orchestrator {
     });
   }
 
+  /** SPEC-0016 L1: o report de um workflow genérico também leva `spec` e `baseCommit`. */
+  private writeTraceReport(): void {
+    const path = join(this.runDir, "report.json");
+    if ((!this.runSpec && !this.baseCommit) || !existsSync(path)) return;
+    const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    if (this.runSpec) report.spec = this.runSpec;
+    if (this.baseCommit) report.baseCommit = this.baseCommit;
+    writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
+  }
+
   /** NET (Q50): o report de um workflow genérico também resume os acessos à internet. */
   private writeWebAccessReport(): void {
     const path = join(this.runDir, "report.json");
@@ -1780,6 +1799,8 @@ export class Orchestrator {
     if (this.resources) summary.resources = { ...this.resources.report };
     const web = this.webAccess.summary();
     if (web) summary.webAccess = web;
+    if (this.runSpec) summary.spec = this.runSpec;
+    if (this.baseCommit) summary.baseCommit = this.baseCommit;
   }
 
   /**
@@ -1807,6 +1828,17 @@ export class Orchestrator {
     } catch (e) {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
+  }
+}
+
+/** SPEC-0016 L1: HEAD do projeto (sha completo); undefined fora de repositório ou sem commit. */
+function headCommit(root: string): string | undefined {
+  try {
+    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: root });
+    const sha = r.stdout.toString().trim();
+    return r.exitCode === 0 && sha !== "" ? sha : undefined;
+  } catch {
+    return undefined;
   }
 }
 
