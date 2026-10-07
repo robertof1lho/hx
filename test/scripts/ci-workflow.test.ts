@@ -9,7 +9,11 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf-8");
 
 type Step = { uses?: string; run?: string; with?: Record<string, string>; if?: string };
 interface Workflow {
-  on: { push?: { branches?: string[]; tags?: string[] }; pull_request?: unknown; workflow_dispatch?: unknown };
+  on: {
+    push?: { branches?: string[]; tags?: string[] };
+    pull_request?: unknown;
+    workflow_dispatch?: unknown;
+  };
   concurrency?: { group?: string; "cancel-in-progress"?: boolean };
   permissions?: Record<string, string>;
   jobs: Record<
