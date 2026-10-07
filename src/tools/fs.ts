@@ -5,7 +5,7 @@
 import { posix } from "node:path";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import { secretReason } from "../operations/secrets.ts";
-import type { Tool } from "./registry.ts";
+import { type Tool, type ToolContext, secondsLeft } from "./registry.ts";
 
 const MAX_READ_CHARS = 40_000;
 const SKIP_NAMES = new Set([".git", "__pycache__", ".venv", "node_modules"]);
@@ -230,8 +230,67 @@ export class Sandbox {
   }
 }
 
-export function fsTools(sandbox: Sandbox): Tool[] {
+/** SPEC-0015 E1 (D8): teto de cada comando `on_edit` e da saída anexada por comando. */
+const ON_EDIT_TIMEOUT_S = 30;
+const ON_EDIT_MAX_CHARS = 2_000;
+
+export interface FsToolsOptions {
+  /**
+   * SPEC-0015 E1 (D8): `[validation] on_edit` — comandos rápidos (typecheck, lint) que rodam
+   * pelo backend do sandbox depois de cada `write_file`/`edit_file` bem-sucedido; a saída
+   * truncada vai no fim do resultado. Comando falho não derruba a ferramenta.
+   */
+  onEdit?: string[];
+}
+
+function clip(text: string, max: number): string {
+  return text.length <= max
+    ? text
+    : `${text.slice(0, max)}\n… (${text.length - max} chars truncated)`;
+}
+
+// SPEC-0015 E1: um bloco por comando, com o código de saída; exceção/timeout viram texto.
+async function onEditFeedback(
+  ops: Operations,
+  commands: string[],
+  ctx: ToolContext | undefined,
+): Promise<string> {
+  const blocks: string[] = [];
+  for (const cmd of commands) {
+    if (ctx?.signal?.aborted) break;
+    const left = secondsLeft(ctx);
+    const timeoutS = left === undefined ? ON_EDIT_TIMEOUT_S : Math.min(ON_EDIT_TIMEOUT_S, left);
+    if (timeoutS <= 0) {
+      blocks.push(`[on_edit] $ ${cmd} → skipped (run deadline reached)`);
+      break;
+    }
+    try {
+      const r = await ops.run(cmd, timeoutS, ctx?.signal);
+      const status = r.timedOut
+        ? `timed out after ${Math.round(timeoutS)}s`
+        : r.aborted
+          ? "aborted"
+          : `exit ${r.exitCode}`;
+      const out = clip(`${r.stdout}${r.stderr ? `\n${r.stderr}` : ""}`.trim(), ON_EDIT_MAX_CHARS);
+      blocks.push(`[on_edit] $ ${cmd} → ${status}${out ? `\n${out}` : ""}`);
+    } catch (e) {
+      blocks.push(`[on_edit] $ ${cmd} → failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return blocks.length ? `\n${blocks.join("\n")}` : "";
+}
+
+export function fsTools(sandbox: Sandbox, opts: FsToolsOptions = {}): Tool[] {
   const ops = sandbox.ops;
+  const onEdit = (opts.onEdit ?? []).filter((c) => c.trim() !== "");
+  // Sem `on_edit` o resultado é o de sempre (síncrono); com ele, a saída vem anexada.
+  const withFeedback =
+    (fn: (args: Record<string, unknown>) => string) =>
+    (args: Record<string, unknown>, ctx?: ToolContext): string | Promise<string> => {
+      const result = fn(args);
+      if (onEdit.length === 0 || !result.startsWith("ok:")) return result;
+      return onEditFeedback(ops, onEdit, ctx).then((tail) => result + tail);
+    };
   // SPEC-0013 Q26.1: conteúdo visto na última leitura/escrita do agente, por caminho.
   const seen = new Map<string, string>();
 
@@ -336,7 +395,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
         },
         required: ["path", "content"],
       },
-      fn: writeFile,
+      fn: withFeedback(writeFile),
       mutates: true,
     },
     {
@@ -357,7 +416,7 @@ export function fsTools(sandbox: Sandbox): Tool[] {
         },
         required: ["path", "old", "new"],
       },
-      fn: editFile,
+      fn: withFeedback(editFile),
       mutates: true,
     },
     {

@@ -351,6 +351,8 @@ export async function compact(
   const tail = rest.slice(cut);
   if (middle.length === 0) return messages;
 
+  // SPEC-0015 H2: fonte do hook declarativo `pre_compact` — logo antes de compactar.
+  log.emit("pre_compact", { droppedMessages: middle.length, keptTurns: keep });
   const historyPayloads = logPayloadsEnabled();
   const historyFile = saveHistory(messages, log.runDir, historyPayloads);
   const files = touchedFiles(middle);
