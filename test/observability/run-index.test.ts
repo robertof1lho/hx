@@ -30,7 +30,7 @@ test("registra início e fim de um run uma vez só, com projeto, pasta e desfech
     runId: "r1",
     projectRoot: project,
     mode: "agentic",
-    task: "Objetivo",
+    task: "fazer X",
   });
   expect(lines[0].runDir).toBe(join(project, ".ai", "runs", "r1"));
   expect(lines[1]).toMatchObject({ runId: "r1", outcome: "completed" });

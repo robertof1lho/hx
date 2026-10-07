@@ -31,11 +31,26 @@ export function runIndexPath(home: string): string {
   return join(home, "runs", "index.jsonl");
 }
 
-/** Primeira linha com texto da tarefa, sem `#` de título — o mesmo critério do observatório. */
+// Títulos de seção do formato TAREFA (docs/templates/TAREFA.md): não descrevem a tarefa.
+const TAREFA_SECTIONS = new Set([
+  "objetivo",
+  "contexto",
+  "escopo",
+  "criterios",
+  "pronto quando",
+  "relatorio",
+]);
+const fold = (t: string): string => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+
+/** Primeira linha com texto da tarefa, sem `#`; título genérico de seção TAREFA é pulado — o
+ *  mesmo critério do observatório. */
 function taskLine(raw: unknown): string {
   for (const line of String(raw ?? "").split("\n")) {
-    const t = line.trim().replace(/^#+\s*/, "");
-    if (t) return t.slice(0, TASK_MAX);
+    const trimmed = line.trim();
+    const t = trimmed.replace(/^#+\s*/, "");
+    if (!t) continue;
+    if (t !== trimmed && TAREFA_SECTIONS.has(fold(t))) continue;
+    return t.slice(0, TASK_MAX);
   }
   return "";
 }
