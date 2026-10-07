@@ -69,3 +69,16 @@ test("Q42.3 compactação seguida de microcompactação ainda preserva o <wiki>"
   const second = microcompact(grown, cfg);
   expect(second[1]?.content).toBe(WIKI_TASK);
 });
+
+test("Q42.4 compact() e microcompact() não alteram messages[0..1] (system + briefing)", async () => {
+  const log = new EventLog(mkdtempSync(join(tmpdir(), "hx-q42-")));
+  const input = history(8);
+  const head = structuredClone(input.slice(0, 2));
+  const compacted = await compact(input, summarizer, new Spend(), cfg, log, null);
+  const micro = microcompact(input, cfg);
+  expect(compacted.slice(0, 2)).toEqual(head);
+  expect(micro.slice(0, 2)).toEqual(head);
+  expect(compacted[0]).toBe(input[0]);
+  expect(micro[0]).toBe(input[0]);
+  expect(input.slice(0, 2)).toEqual(head);
+});
