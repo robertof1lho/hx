@@ -30,6 +30,7 @@ test("C8: entrada válida vira LspServerConfig com padrões", async () => {
       env: {},
       languages: [".ts", ".tsx"],
       timeoutS: 30,
+      readyTimeoutS: 30,
     },
   ]);
   const root = await load(`${ok}root_uri = "packages/web"\ntimeout_s = 60\n`);
@@ -67,4 +68,25 @@ test("C8: name inválido, extensão em dois servidores e timeout_s inválido fal
   expect((await load(dup)).error).toContain("'.ts' já coberta pelo servidor 'ts'");
   expect((await load(`${ok}timeout_s = 0\n`)).error).toContain("timeout_s");
   expect((await load(`${ok.replace("args", "args = 1\n#")}`)).error).toContain("args");
+});
+
+test("D4: initialization_options passa literal (chaves sem conversão) e ready_timeout_s é lido", async () => {
+  const { error, cfg } = await load(
+    `${ok}initialization_options = { tsserver = { useSyntaxServer = "never" }, preferences = { quotePreference = "double" } }\nready_timeout_s = 5\n`,
+  );
+  expect(error).toBe("");
+  expect(cfg?.lsp.servers?.[0]).toMatchObject({
+    initializationOptions: {
+      tsserver: { useSyntaxServer: "never" },
+      preferences: { quotePreference: "double" },
+    },
+    readyTimeoutS: 5,
+  });
+});
+
+test("D4: initialization_options que não é tabela e ready_timeout_s inválido falham citando o campo", async () => {
+  expect((await load(`${ok}initialization_options = "never"\n`)).error).toContain(
+    "initialization_options",
+  );
+  expect((await load(`${ok}ready_timeout_s = -1\n`)).error).toContain("ready_timeout_s");
 });

@@ -1,7 +1,7 @@
 ---
 name: main
 description: Implements one task end to end in the implement workflow (IMPLEMENT and CORRECT phases). Use when a single agent should carry a well-specified task from code to green gates.
-tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open, delegate
+tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, note_append, note_read, skill_open, delegate, lsp_definition, lsp_references, lsp_hover, lsp_diagnostics
 network: none
 eager_skills: tdd
 max_iterations: 30
@@ -86,6 +86,10 @@ before changing code, and work against them.
 ## Tools
 
 - `read_file`, `list_dir`, `grep`, `find_files`: locate and read code before changing it.
+- `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics` (present only when the
+  project declares a language server): for a symbol's definition, callers or type, prefer them
+  over `grep`, which also matches comments and strings; use `grep` for text. `lsp_diagnostics`
+  shows a file's type errors right after an edit, before the gates.
 - `edit_file` for changes to existing files; `write_file` for new files.
 - `run_command`: tests and gates, only commands in the `<run_context>` allowlist.
 - `note_append` / `note_read`: the criterion map, decisions and open questions, so they survive

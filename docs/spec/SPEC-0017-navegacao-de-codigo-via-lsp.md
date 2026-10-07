@@ -1,6 +1,6 @@
 # SPEC-0017 — Navegação de código via LSP (go-to-definition, references, hover, diagnostics)
 
-- **Status:** implementada (2026-10-07, branch `feat/spec-lsp`, commit `5999d06`): C1–C7 em `test/lsp/tools.test.ts` (servidor LSP falso), C8 em `test/config/lsp-servers.test.ts`, C9 em `test/cli/doctor.test.ts`, C10 em `test/workers/capabilities.test.ts` e `test/workers/runner.test.ts`; D9 em `test/cli-commands/init-lsp.test.ts`; não validada ainda contra um language server real
+- **Status:** implementada (2026-10-07, branch `feat/spec-lsp`, commit `5999d06`): C1–C7 em `test/lsp/tools.test.ts` (servidor LSP falso), C8 em `test/config/lsp-servers.test.ts`, C9 em `test/cli/doctor.test.ts`, C10 em `test/workers/capabilities.test.ts` e `test/workers/runner.test.ts`; D9 em `test/cli-commands/init-lsp.test.ts`; medida contra o `typescript-language-server` real em 2026-10-07 (§9) e os quatro defeitos achados corrigidos no commit `0c3e1a3`; `lsp_*` nos perfis padrão desde então
 - **Data:** 2026-10-07
 - **Depende de:** ADR-0016 (emendado por ADR-0028), ADR-0019, SPEC-0013 §11 (gatilho
   G2), SPEC-0014 (detecção de pilha pelo `hx init`), SPEC-0015 M1 (cliente MCP, D12)
@@ -63,7 +63,7 @@ existe.
 | # | Decisão | Por quê |
 |---|---|---|
 | D1 | Ferramenta nativa (`lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`), não via `[[mcp.servers]]` | Framing e semântica do LSP são incompatíveis com o `StdioConnection` atual (`src/mcp/client.ts:194-211` lê uma mensagem JSON-RPC por linha; o LSP usa `Content-Length: N\r\n\r\n<json>` e negocia com `initialize`/métodos fixos, não `tools/list`/`tools/call`). Registrada na ADR-0029 |
-| D2 | Nova seção `[[lsp.servers]]` no `config.toml` do projeto: `name`, `command`, `args`, `env`, `root_uri` (padrão: raiz do projeto), `languages` (lista de extensões ou `languageId`, ex. `[".ts", ".tsx"]`). Ausente = recurso desligado | Opt-in explícito, mesma forma de `[[mcp.servers]]` (`src/config/sections.ts:35-43`); sem seção, nenhum processo sobe e as ferramentas `lsp_*` não entram no registry |
+| D2 | Nova seção `[[lsp.servers]]` no `config.toml` do projeto: `name`, `command`, `args`, `env`, `root_uri` (padrão: raiz do projeto), `languages` (lista de extensões ou `languageId`, ex. `[".ts", ".tsx"]`). Ausente = recurso desligado. §9 acrescenta `initialization_options` (tabela literal do `initialize`) e `ready_timeout_s` (teto da espera pelo carregamento, padrão 30 s) | Opt-in explícito, mesma forma de `[[mcp.servers]]` (`src/config/sections.ts:35-43`); sem seção, nenhum processo sobe e as ferramentas `lsp_*` não entram no registry |
 | D3 | Um processo por entrada de `[[lsp.servers]]`, iniciado sob demanda na primeira chamada do run e mantido no `Orchestrator` (campo `lspHub`, espelhando `mcpHub`); encerrado ao fim do run ou no `exit` do hx, reaproveitando `trackChild`/`killGroup` (`src/mcp/client.ts:118-136`) | Evita reabrir o processo a cada chamada (custo de inicialização de um language server é alto) sem introduzir estado de módulo global — o handle fica na instância do run, como o `mcpHub` |
 | D4 | O processo roda fora do jail; a execução da própria ferramenta (ler a resposta e devolver texto) roda no processo do hx, não dentro do jail de um worker | Mesmo modelo de confiança do MCP e do `ai-memory` (`src/mcp/client.ts:1-2`): a declaração versionada em `.hx/config.toml` é a autorização. Um worker list a ferramenta `lsp_*` no seu perfil (interseção vanilla ∩ projeto ∩ grant, ADR-0016/ADR-0028) mas não precisa dela montada dentro do jail — ela não toca o filesystem do worker, só consulta um processo já vivo |
 | D5 | Superfície fixa de 4 operações somente-leitura; exclui `rename`, code actions e `workspace/executeCommand` | Decisão já registrada em `docs/concepts/lacunas-e-gatilhos.md:48`; qualquer operação que mute código entra por `edit_file`, já revisado por gates e reviewer, não por um protocolo de terceiro |
@@ -132,6 +132,21 @@ existe.
 **Decisão:** `lsp_*` fica fora dos perfis padrão até os defeitos 1 e 2 serem corrigidos. Depois disso:
 `lsp_definition`/`lsp_references`/`lsp_hover` no `reader` e no `reviewer`; `lsp_diagnostics` também no
 `main` e no `implementer`, com uma linha no prompt dizendo quando preferir LSP a `grep`.
+
+**Correção (2026-10-07, commit `0c3e1a3`):** os quatro defeitos foram corrigidos e a decisão acima foi
+aplicada.
+
+| # | Correção | Onde | Verificação |
+|---|---|---|---|
+| 1 | Duas camadas. (a) `[[lsp.servers]]` aceita `initialization_options`, enviado literal no `initialize`; o exemplo TS do `hx init` usa `{ tsserver = { useSyntaxServer = "never" } }`. (b) O cliente declara `window.workDoneProgress` e acompanha `$/progress` begin/end: não pergunta com carregamento ativo e, na partida, só dá o servidor por pronto após 1 s sem progresso ativo depois do 1º `didOpen` (o begin chega ~0,4 s depois). Sem confirmação dentro de `ready_timeout_s` (padrão 30 s), devolve `ERROR: lsp_<op>: server still indexing, retry in a few seconds` e emite `lsp_server_not_ready` | `src/lsp/client.ts` (`awaitReady`), `src/config/sections.ts`, `src/cli-commands/init.ts` | `test/lsp/tools.test.ts` D1/D4 (servidor falso que responde errado do `didOpen` ao end); servidor real só com (b): 1ª definição `src/prompts/review.ts:16:17`, hover `boolean \| null`, referências 78/14 já na 1ª chamada (~4,5 s, contra `any` e 1/78 antes); com (a)+(b), o mesmo |
+| 2 | Antes de cada chamada, todo documento aberto é comparado com o disco (`mtime`+tamanho, depois o texto) e reenviado por `didChange` (ou `didClose` se sumiu); qualquer mudança derruba o cache de diagnósticos inteiro | `src/lsp/client.ts` (`syncAll`) | `test/lsp/tools.test.ts` D2; servidor real: `b.ts` mostra o TS2322 logo depois de `a.ts` mudar no disco, e o hover de `f` em `b.ts` passa a `f(): string` |
+| 3 | Linha além do fim do arquivo ou coluna além do fim da linha viram `ERROR:` de uma linha, sem consultar o servidor | `src/tools/lsp.ts` | `test/lsp/tools.test.ts` D3 |
+| 4 | Exemplo do `hx init` pede `npm i -D typescript-language-server typescript@5`; falha de partida que cita `tsserver` acrescenta o que instalar | `src/cli-commands/init.ts`, `src/lsp/client.ts` (`explainStartFailure`) | `test/cli-commands/init-lsp.test.ts`, `test/lsp/tools.test.ts` D4; servidor real com `typescript@7` |
+
+Perfis: `reader` e `reviewer` com `lsp_definition`/`lsp_references`/`lsp_hover`; `main` e `implementer`
+também com `lsp_diagnostics` (`test/lsp/profiles.test.ts`). Sem `[[lsp.servers]]` as ferramentas saem
+caladas do registry e os perfis seguem rodando com o resto. Custo: a partida fica ~1 s mais lenta (a
+janela de silêncio) e um servidor sem `$/progress` paga essa janela uma vez por run.
 
 ## 8. Riscos e perguntas abertas
 

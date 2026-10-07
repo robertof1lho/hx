@@ -27,6 +27,7 @@ function server(extra: Partial<LspServerConfig> = {}): LspServerConfig {
     env: {},
     languages: [".ts", ".tsx"],
     timeoutS: 5,
+    progressGraceMs: 0,
     ...extra,
   };
 }
@@ -226,4 +227,97 @@ test("servidor que não sobe vira ERROR e lsp_server_failed", async () => {
   const out = await reg.call("lsp_hover", { file: "src/a.ts", line: 1, column: 1 });
   expect(out).toStartWith("ERROR: lsp_hover:");
   expect(events(log).some((e) => e.kind === "lsp_server_failed")).toBe(true);
+});
+
+// --- Medição com servidor real (SPEC-0017 §9): defeitos 1–4 ---
+
+test("D4: initialization_options vai literal no initialize e o cliente declara workDoneProgress", async () => {
+  const initlog = join(mkdtempSync(join(tmpdir(), "hx-lsp-init-")), "init.json");
+  const opts = { tsserver: { useSyntaxServer: "never" } };
+  const { reg } = setup([
+    server({ env: { FAKE_LSP_INITLOG: initlog }, initializationOptions: opts }),
+  ]);
+  await reg.call("lsp_hover", { file: "src/a.ts", line: 1, column: 1 });
+  const params = JSON.parse(readFileSync(initlog, "utf8")) as Record<string, unknown>;
+  expect(params.initializationOptions).toEqual(opts);
+  expect(params.capabilities).toMatchObject({ window: { workDoneProgress: true } });
+});
+
+test("D1: nenhuma resposta antes do $/progress end do carregamento — 1ª chamada já correta", async () => {
+  const { reg } = setup([server({ env: { FAKE_LSP_PROGRESS: "60,400" }, progressGraceMs: 300 })]);
+  expect(await reg.call("lsp_hover", { file: "src/a.ts", line: 1, column: 11 })).toBe(
+    wrap("```ts\nfunction soma(a: number, b: number): number\n```\nAdds two numbers."),
+  );
+  expect(await reg.call("lsp_definition", { file: "src/a.ts", line: 1, column: 11 })).toBe(
+    wrap("src/def.ts:10:5"),
+  );
+});
+
+test("D1: carregamento que não termina no teto vira ERROR explícito, não resposta parcial", async () => {
+  const { reg, log } = setup([
+    server({ env: { FAKE_LSP_PROGRESS: "0,60000" }, progressGraceMs: 300, readyTimeoutS: 0.5 }),
+  ]);
+  const out = await reg.call("lsp_references", { file: "src/a.ts", line: 1, column: 11 });
+  expect(out).toBe("ERROR: lsp_references: server still indexing, retry in a few seconds");
+  expect(events(log).some((e) => e.kind === "lsp_server_not_ready")).toBe(true);
+  expect(await reg.call("lsp_diagnostics", { file: "src/a.ts" })).toBe(
+    "ERROR: lsp_diagnostics: server still indexing, retry in a few seconds",
+  );
+});
+
+test("D2: arquivo já consultado que muda no disco é reenviado (definição reflete o texto novo)", async () => {
+  const { root, reg } = setup();
+  writeFileSync(join(root, "src", "def.ts"), "export function soma(a, b) {}\n");
+  expect(await reg.call("lsp_hover", { file: "src/def.ts", line: 1, column: 17 })).toContain(
+    "soma",
+  );
+  expect(await reg.call("lsp_definition", { file: "src/a.ts", line: 1, column: 11 })).toBe(
+    wrap("src/def.ts:1:17"),
+  );
+  // def.ts muda no disco; a próxima consulta é sobre a.ts, não sobre def.ts.
+  writeFileSync(join(root, "src", "def.ts"), "// novo\n\nexport function soma(a, b) {}\n");
+  expect(await reg.call("lsp_definition", { file: "src/a.ts", line: 1, column: 11 })).toBe(
+    wrap("src/def.ts:3:17"),
+  );
+});
+
+test("D2: diagnóstico de um arquivo reflete a mudança de outro já aberto (cache invalidado)", async () => {
+  const { root, reg } = setup();
+  writeFileSync(join(root, "src", "b.ts"), "import { y } from './ok';\n");
+  expect(await reg.call("lsp_hover", { file: "src/ok.ts", line: 1, column: 1 })).toContain("soma");
+  expect(await reg.call("lsp_diagnostics", { file: "src/b.ts" })).toBe(
+    wrap("No diagnostics for src/b.ts."),
+  );
+  writeFileSync(join(root, "src", "ok.ts"), "export const y = 'QUEBRA';\n");
+  expect(await reg.call("lsp_diagnostics", { file: "src/b.ts" })).toBe(
+    wrap("src/b.ts:1:1 error [fake] broken by ok.ts"),
+  );
+  // e volta quando o outro é corrigido
+  writeFileSync(join(root, "src", "ok.ts"), "export const y = 1;\n");
+  expect(await reg.call("lsp_diagnostics", { file: "src/b.ts" })).toBe(
+    wrap("No diagnostics for src/b.ts."),
+  );
+});
+
+test("D3: linha além do fim do arquivo ou coluna além do fim da linha → ERROR de uma linha", async () => {
+  const { reg, log } = setup();
+  // a.ts tem 3 linhas e termina em \n: a linha 4 (vazia) existe, a 5 não.
+  const past = await reg.call("lsp_hover", { file: "src/a.ts", line: 99, column: 1 });
+  expect(past).toBe("ERROR: lsp_hover: line 99 is past the end of src/a.ts (last line: 4)");
+  expect(await reg.call("lsp_definition", { file: "src/a.ts", line: 1, column: 80 })).toBe(
+    "ERROR: lsp_definition: column 80 is past the end of line 1 of src/a.ts (last column: 22)",
+  );
+  expect(await reg.call("lsp_hover", { file: "src/a.ts", line: 4, column: 1 })).toContain("soma");
+  // validação local: nenhum servidor subiu para as chamadas inválidas
+  expect(events(log).filter((e) => e.kind === "lsp_server_started")).toHaveLength(1);
+});
+
+test("D4: TypeScript sem tsserver.js (typescript@7) vira ERROR que pede typescript@5", async () => {
+  const msg =
+    'The TypeScript of the workspace (TypeScript 7.0.2 at "/p/node_modules/typescript/lib") provides no tsserver.js. No other valid TypeScript installation was found. Exiting.';
+  const { reg } = setup([server({ env: { FAKE_LSP_INIT_ERROR: msg } })]);
+  const out = await reg.call("lsp_hover", { file: "src/a.ts", line: 1, column: 1 });
+  expect(out).toStartWith("ERROR: lsp_hover: initialize:");
+  expect(out).toContain("provides no tsserver.js");
+  expect(out).toContain("npm i -D typescript-language-server typescript@5");
 });

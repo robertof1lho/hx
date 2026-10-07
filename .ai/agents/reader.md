@@ -2,7 +2,7 @@
 name: reader
 description: Cheap, fast read-only helper - lists, locates, reads files and runs one allowed command such as the test suite. Use when the answer needs no synthesis: does X exist, where is Y, run the tests.
 model: gpt-oss-120b-medium
-tools: read_file, list_dir, grep, find_files, run_command
+tools: read_file, list_dir, grep, find_files, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 10
 ---
@@ -29,6 +29,9 @@ so return exactly what was asked, in as few words as carry it.
 
 - `list_dir`, `find_files`: list and locate.
 - `grep`, `read_file`: find and read the relevant lines.
+- `lsp_definition`, `lsp_references`, `lsp_hover` (present only when the project declares a
+  language server): for where a symbol is defined, used or what type it has, prefer them over
+  `grep`, which also matches comments, strings and same-named symbols; use `grep` for text.
 - `run_command`: the command the request names, from the allowlist.
 
 ## Output

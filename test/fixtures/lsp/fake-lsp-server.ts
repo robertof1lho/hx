@@ -5,6 +5,15 @@
 // FAKE_LSP_SPAWNLOG, acrescenta o próprio pid numa linha a cada partida; com FAKE_LSP_PIDFILE,
 // grava o pid. Pede `workspace/configuration` ao cliente depois do `initialized` (como servidores
 // reais fazem) e só responde ao resto depois da resposta.
+// Com FAKE_LSP_INITLOG, grava os params do `initialize` (JSON); com FAKE_LSP_INIT_ERROR, recusa o
+// `initialize` com essa mensagem. Com FAKE_LSP_PROGRESS="atraso,duração"
+// (ms) e o cliente declarando `window.workDoneProgress`, o 1º `didOpen` dispara, depois do atraso,
+// `window/workDoneProgress/create` + `$/progress` begin e, depois da duração, o end — como o
+// typescript-language-server carregando o projeto; nesse intervalo definição e hover respondem
+// errado (`src/wrong.ts:1:1`, `any`), como o servidor só-sintaxe. Documentos abertos ficam em
+// memória: a definição de `soma` sai do documento aberto que a declara (`export function soma`);
+// toda mudança republica os diagnósticos de todos os abertos, e um documento aberto contendo
+// `QUEBRA` vira erro nos outros (dependência entre arquivos, como o TS2322 do servidor real).
 import { appendFileSync, writeFileSync } from "node:fs";
 
 if (process.env.FAKE_LSP_SPAWNLOG)
@@ -12,6 +21,11 @@ if (process.env.FAKE_LSP_SPAWNLOG)
 if (process.env.FAKE_LSP_PIDFILE) writeFileSync(process.env.FAKE_LSP_PIDFILE, String(process.pid));
 
 let rootUri = "file:///";
+let clientProgress = false;
+let loading = false;
+let loadStarted = false;
+const docs = new Map<string, string>();
+const PROGRESS = (process.env.FAKE_LSP_PROGRESS ?? "").split(",").map(Number);
 const encoder = new TextEncoder();
 
 function send(message: Record<string, unknown>): void {
@@ -26,9 +40,46 @@ function at(path: string, line: number, character: number): Record<string, unkno
   return { uri: `${rootUri.replace(/\/$/, "")}/${path}`, range: { start: pos, end: pos } };
 }
 
+function publishAll(): void {
+  for (const [uri, text] of docs) publish(uri, text);
+}
+
+function startLoading(): void {
+  if (loadStarted || !clientProgress || PROGRESS.length !== 2) return;
+  loadStarted = true;
+  loading = true; // errado desde o didOpen, antes mesmo do begin (como o servidor só-sintaxe)
+  const [delay = 0, duration = 0] = PROGRESS;
+  setTimeout(() => {
+    send({
+      id: "srv-progress",
+      method: "window/workDoneProgress/create",
+      params: { token: "load" },
+    });
+    send({
+      method: "$/progress",
+      params: { token: "load", value: { kind: "begin", title: "Loading" } },
+    });
+    setTimeout(() => {
+      loading = false;
+      send({ method: "$/progress", params: { token: "load", value: { kind: "end" } } });
+    }, duration);
+  }, delay);
+}
+
 function publish(uri: string, text: string): void {
   if (text.includes("SILENT")) return;
   const diagnostics: Record<string, unknown>[] = [];
+  for (const [other, body] of docs) {
+    if (other !== uri && body.includes("QUEBRA")) {
+      const pos = { line: 0, character: 0 };
+      diagnostics.push({
+        range: { start: pos, end: pos },
+        severity: 1,
+        source: "fake",
+        message: `broken by ${other.split("/").pop()}`,
+      });
+    }
+  }
   text.split("\n").forEach((line, i) => {
     const erro = line.indexOf("ERRO");
     if (erro >= 0) {
@@ -59,8 +110,17 @@ function handle(msg: Record<string, unknown>): void {
   const params = (msg.params ?? {}) as Record<string, unknown>;
   const doc = (params.textDocument ?? {}) as Record<string, unknown>;
   switch (msg.method) {
-    case "initialize":
+    case "initialize": {
       rootUri = String(params.rootUri ?? rootUri);
+      const caps = (params.capabilities ?? {}) as Record<string, Record<string, unknown>>;
+      clientProgress = caps.window?.workDoneProgress === true;
+      if (process.env.FAKE_LSP_INITLOG) {
+        writeFileSync(process.env.FAKE_LSP_INITLOG, JSON.stringify(params));
+      }
+      if (process.env.FAKE_LSP_INIT_ERROR) {
+        send({ id, error: { code: -32603, message: process.env.FAKE_LSP_INIT_ERROR } });
+        return;
+      }
       send({
         id,
         result: {
@@ -74,20 +134,43 @@ function handle(msg: Record<string, unknown>): void {
         },
       });
       return;
+    }
     case "initialized":
       send({ id: "srv-1", method: "workspace/configuration", params: { items: [{}] } });
       return;
     case "textDocument/didOpen":
-      publish(String(doc.uri), String(doc.text ?? ""));
+      docs.set(String(doc.uri), String(doc.text ?? ""));
+      startLoading();
+      publishAll();
       return;
     case "textDocument/didChange": {
       const changes = (params.contentChanges ?? []) as Array<Record<string, unknown>>;
-      publish(String(doc.uri), String(changes.at(-1)?.text ?? ""));
+      docs.set(String(doc.uri), String(changes.at(-1)?.text ?? ""));
+      publishAll();
       return;
     }
-    case "textDocument/definition":
+    case "textDocument/didClose":
+      docs.delete(String(doc.uri));
+      publishAll();
+      return;
+    case "textDocument/definition": {
+      if (loading) {
+        send({ id, result: [at("src/wrong.ts", 0, 0)] });
+        return;
+      }
+      for (const [uri, text] of docs) {
+        const lines = text.split("\n");
+        const line = lines.findIndex((l) => l.includes("export function soma"));
+        if (line >= 0) {
+          const character = (lines[line] ?? "").indexOf("soma");
+          const pos = { line, character };
+          send({ id, result: [{ uri, range: { start: pos, end: pos } }] });
+          return;
+        }
+      }
       send({ id, result: [at("src/def.ts", 9, 4)] });
       return;
+    }
     case "textDocument/references": {
       const pos = (params.position ?? {}) as { line: number; character: number };
       const ctx = (params.context ?? {}) as Record<string, unknown>;
@@ -99,6 +182,10 @@ function handle(msg: Record<string, unknown>): void {
       return;
     }
     case "textDocument/hover":
+      if (loading) {
+        send({ id, result: { contents: { kind: "markdown", value: "```ts\nconst x: any\n```" } } });
+        return;
+      }
       send({
         id,
         result: {
