@@ -1,6 +1,6 @@
 # SPEC-0014 — Portabilidade, generalização e robustez do hx
 
-- **Status:** proposta
+- **Status:** implementada (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): ondas 1–5 em frentes paralelas, merges `9e4b28b`…`bf527bd`; executável Windows verificado na CI (job `windows`); a suíte inteira no Windows segue com `continue-on-error` até zerar as falhas restantes
 - **Data:** 2026-10-06
 - **Depende de:** ADR-0009, ADR-0010, ADR-0016, ADR-0018, ADR-0023, ADR-0026, ADR-0027, ADR-0028
 - **Fontes:** RESEARCH-0004; varredura somente-leitura do código em 2026-10-06 (arquivo:linha abaixo)

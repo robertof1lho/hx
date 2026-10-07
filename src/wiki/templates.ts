@@ -202,6 +202,7 @@ Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três ca
 | Pesquisa | \`docs/research/RESEARCH-NNNN-slug.md\` | idem | Uma pergunta respondida com fontes; não obriga a nada. |
 | Conceito | \`docs/concepts/slug.md\` | frontmatter (\`title type status updated summary sources\`) | Síntese de 2 ou mais fontes, ou central a uma. |
 | Fonte bruta | \`docs/raw/slug.md\` | frontmatter (\`source_url ingested sha256\`) | Via \`hx wiki ingest\`. |
+| Feature | \`docs/features/SPEC-NNNN-slug.md\` | blocos \`<!-- hx:gerado:<bloco> -->\` gerados pelo código + Resumo, Entrada de changelog, Pendências | Gerada no fechamento de uma spec (\`hx run --spec\`, fases DOCUMENT e ARCHIVE) ou por \`hx wiki feature SPEC-NNNN\`; o status da spec aponta para ela (SPEC-0016). |
 | Mapa de contextos | \`docs/domain/mapa-de-contextos.md\` | tabela com as colunas Contexto, Propósito, Glossário e, opcional, \`## Relações\` | Quando o projeto tem mais de um contexto delimitado; nunca vazio. |
 
 Crie com \`hx wiki new <adr|spec|research|concept> "<título>"\`: numera, preenche e registra no log.
@@ -279,5 +280,6 @@ hx wiki ingest <arq> [--url U]    fonte bruta imutável com sha256
 hx wiki index [--check]           regenera (ou confere) docs/index.md
 hx wiki log <op> "<mensagem>"     acrescenta ao log
 hx wiki lint [--strict] [--json]  saúde da wiki
+hx wiki feature SPEC-NNNN [--check]  gera (ou confere) a página da feature
 \`\`\`
 `;

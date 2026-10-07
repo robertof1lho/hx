@@ -207,6 +207,10 @@ const COMMANDS = [
   "doctor",
   "resume",
   "run",
+  "pr",
+  "fix-ci",
+  "review",
+  "checkpoints",
 ] as const;
 
 /** Distância de edição (Levenshtein) — base da sugestão do comando mais próximo. */

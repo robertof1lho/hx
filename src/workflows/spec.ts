@@ -110,7 +110,7 @@ function draftInstruction(
     `${goal} Follow the \`wiki\` skill (SPEC flow); open it with skill_open if it is not already in your context.`,
     "1. Investigate the code with the read tools and collect evidence (file:line) for the Problem section. Done when each claim in the Problem has a file:line.",
     ...creationStep(existing, mode),
-    "3. Fill EVERY section: Problem, Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Critério | Como se verifica |`, each criterion verifiable), Out of scope and Risks. Done when no template text is left and every criterion has a `Como se verifica` cell.",
+    "3. Fill EVERY section: Problem, Domain (bounded context and glossary terms; use skill_open modelo-de-dominio), Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Critério | Como se verifica |`, each criterion verifiable), Out of scope and Risks. Done when no template text is left and every criterion has a `Como se verifica` cell.",
     adrStep(mode),
     limits,
   ].join("\n");

@@ -46,3 +46,31 @@ child returns, check its claims with `run_inspect` and a spot `read_file` before
 | `CONFLICT:` from a team patch | `skill_open conflitos-de-merge` |
 | `BLOCKED:` needs authorization (auto mode) | manager decides with `authorize`, narrowest pattern |
 | run stopped (`halted_*`) | the operator resumes with `hx resume <id>` |
+
+## Feature lifecycle (SPEC-0016)
+
+Domain → spec → plan → implement → verify → document → archive. Domain, model and plan are
+optional sections of the spec (`skill_open modelo-de-dominio`, `skill_open planejamento`); the
+lint rule `dominio-coerente` checks them only when present. Closing a spec (`hx run --spec
+SPEC-NNNN`) requires every criteria row to carry `Estado` and `Evidência` that resolve to real
+paths; after an approved review the run generates `docs/features/SPEC-NNNN-*.md` from the run
+artifacts (DOCUMENT), marks the spec `implementada`, and appends to `CHANGELOG.md` (ARCHIVE).
+`hx wiki feature SPEC-NNNN [--check]` renders or checks that page.
+
+## Delivery and extensions (SPEC-0015)
+
+| Need | Command or config |
+|---|---|
+| open a draft PR after green gates | `hx run … --pr`, or `hx pr <runId>` for a finished run |
+| start from a GitHub issue | `hx run --issue <n> [--close]` |
+| fix a red CI on a branch or PR | `hx fix-ci --pr <n>` (`--max-attempts`, default 2) |
+| independent review of any diff or PR | `hx review --diff <a>..<b>` or `--pr <n> [--comment]` |
+| run hx in GitHub Actions | `action.yml` at the repo root (input `mode`: run, review or fix-ci) |
+| attach screenshots to a task | `hx run --image <file>` (repeatable); `images` in `hx_start` |
+| fast feedback after every edit | `[validation] on_edit = ["<cmd>"]` |
+| react to run events from shell or HTTP | `[[hooks]] event = "run_end" command = "…"` or `url = "…"` |
+| go back to an earlier phase | `hx checkpoints <runId>`, then `hx run --revert <runId> --to <n>` |
+| use a third-party MCP server's tools | `[[mcp.servers]] name, command/args or url`; list `mcp__<server>__*` in the profile's `tools` |
+
+All GitHub operations go through the authenticated `gh` CLI; a resumed run tells the agent
+which tool call was interrupted, so verify that call's effect before repeating it.

@@ -17,6 +17,10 @@ export const PROTECTED_GLOBS = [
   ".ai/hooks/**",
   // Trilha S2: configuração de política (ex.: workers.toml — modelos, jail, limites).
   ".ai/*.toml",
+  // A mesma política em `.hx/` (hx init; este repo desde 2026-10-06) e a release fixada dos
+  // perfis e skills padrão: o agente não reescreve a própria config nem os próprios prompts.
+  ".hx/*.toml",
+  ".hx/lib/**",
 ];
 
 export const GUARDED_TOOLS = new Set(["write_file", "edit_file"]);

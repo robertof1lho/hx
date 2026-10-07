@@ -1,6 +1,6 @@
 # SPEC-0015 — Integração com GitHub, revisão de PR, imagem, feedback por edição, hooks, checkpoints, retomada e cliente MCP
 
-- **Status:** proposta
+- **Status:** implementada (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): frentes F1–F6 mescladas (`bf1cf0c` F1, `70a32ba` F2, `9e4b28b` F3, F4, `c67d565` F5, `08c4f15` F6); nenhum teste toca o GitHub real; validação com `gh` real e modelo real ainda não feita
 - **Data:** 2026-10-06
 - **Depende de:** ADR-0003, ADR-0008, ADR-0013, ADR-0016, ADR-0024, ADR-0025, SPEC-0013 (Q25 snapshot e revert), SPEC-0014
 - **Fontes:** comparação com 15 harnesses de referência em 2026-10-06 (resumida na RESEARCH-0004 e no relatório da sessão); decisão do operador em 2026-10-06: implementar os 11 itens de uma vez, em paralelo
@@ -33,6 +33,7 @@ correção de CI, revisão, issue como entrada) e oferecem extensões que o hx n
 - **D2 — PR é opt-in e só depois dos portões.** `hx run … --pr` (e `hx pr <runId>`) empurra a
   branch do run e abre PR rascunho com o relatório (critérios e evidência) no corpo. Sem portões
   verdes não há PR. Nunca empurra para `main`/`master`.
+  Guia de uso: [Entregar pelo GitHub com o hx](../concepts/entregar-pelo-github-com-o-hx.md).
 - **D3 — Issue como tarefa.** `hx run --issue <n>` lê título, corpo e rótulos da issue e monta
   a tarefa no formato TAREFA; o PR resultante referencia a issue (`Closes #n` só com `--close`).
 - **D4 — Laço de CI.** `hx fix-ci [--pr <n> | --branch <b>]` lê o log do último run falho

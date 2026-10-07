@@ -1,6 +1,6 @@
 # SPEC-0016 — Ciclo de vida DDD que fecha com a documentação da feature
 
-- **Status:** proposta
+- **Status:** implementada (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): frentes L (`1e8dce7`) e D (`366a118`); §Domínio exigida em specs com Data ≥ 2026-10-07; DOCUMENT/ARCHIVE testados só com LLM falso
 - **Data:** 2026-10-06
 - **Depende de:** ADR-0019, ADR-0020, ADR-0026, SPEC-0015
 - **Fontes:** pesquisa da sessão de 2026-10-06 (Evans, DDD Reference; Vernon; ddd-crew: bounded context canvas, aggregate design canvas, context mapping; Matt Pocock `domain-modeling`; GitHub spec-kit; Kiro; OpenSpec; Martraire, Living Documentation; Keep a Changelog), resumida na RESEARCH-0004 e no relatório da sessão; pedido do operador: o ciclo de implementação com DDD termina gerando a documentação da feature com os artefatos
@@ -14,7 +14,7 @@ mas o ciclo não começa no domínio nem termina num registro da feature:
   plano de tarefas (`docs/templates/SPEC.md`, `src/wiki/spec-check.ts`).
 - **Fechamento:** `--spec` só exige que o status saia de `proposta`/`rascunho`
   (`src/wiki/gate.ts`, conjunto `OPEN`); não confere que cada critério tem estado e evidência.
-- **Registro:** não existe página da feature, changelog nem arquivamento. `.ai/runs/` fica fora do
+- **Registro:** não existe página da feature, changelog nem arquivamento. .ai/runs/ fica fora do
   git, então a evidência de cada run se perde se nada a destilar para `docs/`. O `report.json` não
   guarda a spec alvo nem o commit de base (`src/orchestrator/machine.ts`).
 
@@ -44,7 +44,7 @@ mas o ciclo não começa no domínio nem termina num registro da feature:
   `Invariante | Comando | Evento | Estados`) e **§Plano** opcional
   (`| T# | Critérios | Altere | Depende |`). Critérios podem usar a forma EARS
   ("QUANDO … O SISTEMA DEVE …").
-- **D7 — Contextos delimitados, criados sob demanda.** `docs/domain/mapa-de-contextos.md`
+- **D7 — Contextos delimitados, criados sob demanda.** docs/domain/mapa-de-contextos.md (criado sob demanda)
   (contexto, propósito, relação e direção, segundo os padrões de context mapping) e glossário por
   contexto: seções `## <Contexto>` no `.ai/CONTEXT.md`, separadas em `.ai/contexts/<ctx>.md` só
   quando houver mais de um contexto. Nada é criado vazio.
@@ -58,7 +58,7 @@ mas o ciclo não começa no domínio nem termina num registro da feature:
 | # | Critério | Como se verifica |
 |---|---|---|
 | L1 | `report.json` de um run com `--spec SPEC-0001` traz `spec` e `baseCommit` | teste em `test/orchestrator/` |
-| L2 | Com `--spec`, o portão falha enquanto alguma linha de critério não tem `Estado` e `Evidência`, ou cita `test/x.test.ts`/`arquivo:linha` inexistente; passa com tudo preenchido | testes em `test/wiki/gate*.test.ts` |
+| L2 | Com `--spec`, o portão falha enquanto alguma linha de critério não tem `Estado` e `Evidência`, ou cita test/x.test.ts/`arquivo:linha` inexistente; passa com tudo preenchido | testes em `test/wiki/gate*.test.ts` |
 | L3 | `hx wiki feature SPEC-NNNN` cria `docs/features/SPEC-NNNN-<slug>.md` com os blocos gerados a partir de runs e git falsos; `--check` reprova bloco gerado editado à mão e aprova o recém-gerado | testes em `test/wiki/feature*.test.ts` |
 | L4 | `implement --spec` com revisão aprovada passa por DOCUMENT e ARCHIVE: página da feature com as três seções do agente, spec `implementada (feature: …)`, entrada em `CHANGELOG.md` sob `[Unreleased]`, log da wiki | teste de workflow com LLM falso |
 | L5 | `docs/index.md` lista a seção Features; o lint cobra o vínculo spec ↔ feature | teste em `test/wiki/` |
