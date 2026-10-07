@@ -7,15 +7,10 @@ name: Build Portable Executable
 #
 # Artefatos (SPEC-0014 D2, ADR-0027): executáveis compilados com `bun build --compile`
 # (hx-linux-x64, hx-linux-arm64, hx-windows-x64.exe). Quem baixa não precisa de Bun.
+# Sem push/PR (decisão do operador, 2026-10-07): o binário Linux já é conferido em todo push pelo
+# job `binary-linux` do ci.yml, e o runner Windows conta em dobro na cota do repo privado. A matriz
+# inteira roda na release (workflow_call) ou à mão.
 on:
-  push:
-    branches:
-      - main
-      - develop
-  pull_request:
-    branches:
-      - main
-      - develop
   workflow_call:
   workflow_dispatch:
 

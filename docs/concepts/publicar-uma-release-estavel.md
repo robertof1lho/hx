@@ -67,8 +67,9 @@ que publica.
 
 ## A cada release
 
-1. **Confira o `main`.** CI verde — inclusive os jobs `binary-linux` (binário num
-   `ubuntu:24.04` sem Bun) e `windows` (o `.exe` num `windows-latest`).
+1. **Confira o `main`.** CI verde — inclusive o job `binary-linux` (binário num `ubuntu:24.04`
+   sem Bun). O job `windows` (o `.exe` num `windows-latest`) só roda em tag `v*` ou à mão
+   (*Actions → CI → Run workflow*), para poupar a cota de minutos; rode-o à mão antes da tag.
 2. **Crie a tag.** `git tag v0.2.0 && git push origin v0.2.0` (ou rode o workflow *Release*
    manualmente informando `0.2.0`). A versão do `npm-wrapper/package.json` é ajustada no job
    (`npm version --allow-same-version`), não precisa de commit.

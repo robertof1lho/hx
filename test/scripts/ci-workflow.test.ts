@@ -9,7 +9,7 @@ const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf-8");
 
 type Step = { uses?: string; run?: string; with?: Record<string, string>; if?: string };
 interface Workflow {
-  on: { push?: { branches?: string[] }; pull_request?: unknown; workflow_dispatch?: unknown };
+  on: { push?: { branches?: string[]; tags?: string[] }; pull_request?: unknown; workflow_dispatch?: unknown };
   concurrency?: { group?: string; "cancel-in-progress"?: boolean };
   permissions?: Record<string, string>;
   jobs: Record<
@@ -29,6 +29,7 @@ const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as Workflow;
 describe("ci.yml", () => {
   it("dispara em qualquer push de branch e em PR (merge direto também é verificado)", () => {
     expect(ci.on.push?.branches).toEqual(["**"]);
+    expect(ci.on.push?.tags).toEqual(["v*"]);
     expect("pull_request" in ci.on).toBe(true);
   });
 
@@ -81,6 +82,12 @@ describe("ci.yml", () => {
     for (const c of ["version", "doctor", "init . --offline", "wiki lint"]) {
       expect(runs).toContain(`/hx/hx-linux-x64 ${c}`);
     }
+  });
+
+  it("o job windows só roda em tag v* ou à mão (cota de minutos do repo privado)", () => {
+    const job = ci.jobs.windows as { if?: string } | undefined;
+    expect(job?.if).toContain("startsWith(github.ref, 'refs/tags/v')");
+    expect(job?.if).toContain("github.event_name == 'workflow_dispatch'");
   });
 
   it("W1/W2/W6: um job windows-latest compila o .exe e roda o ciclo de um projeto novo", () => {
