@@ -29,6 +29,8 @@ export interface LaunchSpec {
   mode: "agentic" | "workflow";
   workflow?: string;
   permissionMode?: string;
+  /** SPEC-0015 I2: caminhos absolutos das imagens, repassados como `--image`. */
+  images?: string[];
 }
 
 export interface StartArgs {
@@ -38,6 +40,8 @@ export interface StartArgs {
   mode?: "agentic" | "workflow";
   workflow?: string;
   permission_mode?: string;
+  /** SPEC-0015 I2: imagens (relativas a project_dir) anexadas à tarefa. */
+  images?: string[];
 }
 
 export type StartResult =
@@ -138,6 +142,7 @@ export function defaultCommand(s: LaunchSpec, host: LaunchHost = currentHost()):
     ...(s.mode === "agentic" ? ["--agentic"] : []),
     ...(s.workflow ? ["--workflow", s.workflow] : []),
     ...(s.permissionMode ? ["--permission-mode", s.permissionMode] : []),
+    ...(s.images ?? []).flatMap((p) => ["--image", p]),
     s.task,
   ];
 }
@@ -294,6 +299,10 @@ export class RunControl {
       args.task ??
       (args.task_file ? readFileSync(resolve(projectDir, args.task_file), "utf8") : undefined);
     if (!task?.trim()) return { ok: false, error: "informe task ou task_file" };
+    // SPEC-0015 I2: relativas a project_dir; formato e teto o `hx run` valida antes do modelo.
+    const images = (args.images ?? []).map((p) => resolve(projectDir, p));
+    const missing = images.find((p) => !existsSync(p));
+    if (missing) return { ok: false, error: `imagem não encontrada: ${missing}` };
 
     const runId = newRunId();
     const runDir = join(projectDir, ".ai", "runs", runId);
@@ -306,6 +315,7 @@ export class RunControl {
       mode: args.mode ?? "agentic",
       ...(args.workflow ? { workflow: args.workflow } : {}),
       ...(args.permission_mode ? { permissionMode: args.permission_mode } : {}),
+      ...(images.length ? { images } : {}),
     };
     // A tarefa vai como argumento (argv), nunca por shell: metacaracteres são texto.
     const proc = Bun.spawn(this.command(spec), {

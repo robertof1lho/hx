@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { type LLMReply, type Message, contentText } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 
 // loadConfig() mescla ~/.hx/config.toml por baixo do config.toml do projeto, e
@@ -225,7 +225,7 @@ test("Q37.2: mais específico sozinho acima do teto é mantido no teto (os gerai
 function instructionBlocks(spy: SpyLLM): string[] {
   const out: string[] = [];
   for (const m of spy.seen.flat()) {
-    const found = (m.content ?? "").match(
+    const found = contentText(m.content).match(
       /<project_instructions>[\s\S]*?<\/project_instructions>/g,
     );
     if (found) out.push(...found);

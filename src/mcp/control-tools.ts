@@ -37,6 +37,12 @@ export const CONTROL_TOOLS = [
           description: "Workflow name when mode is 'workflow' (default: implement).",
         },
         permission_mode: { type: "string", enum: ["strict", "auto"] },
+        images: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Image files (PNG, JPEG, WebP or GIF; paths relative to project_dir) attached to the task, e.g. a screenshot of the bug.",
+        },
       },
       required: ["project_dir"],
     },
@@ -128,6 +134,12 @@ export async function callControlTool(
       if (args.mode === "agentic" || args.mode === "workflow") start.mode = args.mode;
       if (typeof args.workflow === "string") start.workflow = args.workflow;
       if (typeof args.permission_mode === "string") start.permission_mode = args.permission_mode;
+      // SPEC-0015 I2
+      if (args.images !== undefined) {
+        if (!Array.isArray(args.images) || !args.images.every((p) => typeof p === "string"))
+          throw new Error("argument 'images' must be an array of strings");
+        start.images = args.images;
+      }
       return { ...(await control.start(start)) };
     }
     case "hx_status":

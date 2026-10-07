@@ -26,6 +26,7 @@ import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/b
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { IDLE_ABORT_REASON, haltOutcome, watchIdle } from "../kernel/idle.ts";
+import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient, LLMError, authHeaders } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
@@ -221,6 +222,8 @@ export class Orchestrator {
   private readonly webAccess = new WebAccessLedger();
   private readonly resources?: ResourceGuard;
   private resumedFrom?: string;
+  /** SPEC-0015 I1: imagens da tarefa — vão na 1ª mensagem do `main`/`manager`. */
+  private images: ImageAttachment[] = [];
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
   /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
@@ -873,6 +876,11 @@ export class Orchestrator {
     return text;
   }
 
+  /** SPEC-0015 I1: metadados das imagens no evento de início (nunca os dados). */
+  private imagesField(): { images?: Record<string, unknown>[] } {
+    return this.images.length ? { images: this.images.map(imageMeta) } : {};
+  }
+
   private mainProfile(): AgentProfile {
     const p = this.profiles.main;
     if (!p) throw new Error(`perfil 'main' não encontrado em ${this.cfg.agentsDir}/main.md`);
@@ -959,6 +967,8 @@ export class Orchestrator {
         });
         return runner.run(profile, tools, instruction, {
           extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
+          // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
+          ...(profileName === "main" && this.images.length ? { images: this.images } : {}),
         });
       },
       worker: async (name, task, opts = {}) => {
@@ -1018,10 +1028,16 @@ export class Orchestrator {
 
   async run(
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string } = {},
+    opts: { ui?: boolean; spec?: string; workflow?: string; images?: ImageAttachment[] } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
-    this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    this.images = opts.images ?? [];
+    this.log.emit("run_start", {
+      runId: this.runId,
+      task,
+      budget: { ...this.budget },
+      ...this.imagesField(),
+    });
     this.noteGatesEmpty(opts.workflow ?? "implement");
     if (this.eagerPreflight()) {
       const st: RunState = {
@@ -1298,7 +1314,10 @@ export class Orchestrator {
   // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
   // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
   // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
-  async runAgentic(task: string): Promise<AgenticSummary> {
+  async runAgentic(
+    task: string,
+    opts: { images?: ImageAttachment[] } = {},
+  ): Promise<AgenticSummary> {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
@@ -1311,10 +1330,12 @@ export class Orchestrator {
     const runner = this.runnerFor(manager, 0, { budget: this.budget });
     const tools = this.toolsOf(manager);
 
+    this.images = opts.images ?? [];
     this.log.emit("agentic_run_start", {
       runId: this.runId,
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
+      ...this.imagesField(),
     });
     this.noteGatesEmpty("agentic");
     if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
@@ -1338,6 +1359,7 @@ export class Orchestrator {
       });
       const result = await runner.run(manager, tools, taskBlock(task), {
         extraContext: joinBlocks(this.contextBlock(undefined, task), runContext),
+        ...(this.images.length ? { images: this.images } : {}),
       });
       // Trilha S1: interrupção externa fecha como no workflow (`halted_user`); o watchdog
       // ocioso (Q51), em `halted_idle`.
