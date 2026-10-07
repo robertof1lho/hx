@@ -14,6 +14,7 @@ import {
   parsePermissionMode,
 } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import { waitForDeclarativeHooks } from "./hooks/declarative.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
   EXIT_RESOURCES,
@@ -91,6 +92,8 @@ const MEMORY_FLUSH_MS = 15_000;
  * `run_end`; sem esperar, o `process.exit` os cortava. Melhor esforço com teto.
  */
 async function flushMemory(orch: Orchestrator): Promise<void> {
+  // SPEC-0015 H1: hooks declarativos do fim do run (`run_end`) também não podem ser cortados.
+  await waitForDeclarativeHooks(MEMORY_FLUSH_MS);
   const pending = orch.memoryExporter?.waitForPending();
   if (!pending) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
