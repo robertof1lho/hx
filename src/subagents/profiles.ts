@@ -26,12 +26,14 @@ export function parseNetworkAccess(raw: unknown, where: string): NetworkAccess {
 /**
  * SPEC-0015 M1: nomes do perfil com as ferramentas MCP resolvidas contra o registry —
  * `mcp__<servidor>__*` expande para as do servidor; uma `mcp__…` ausente (servidor que não subiu,
- * `mcp_server_failed`) sai da lista em vez de derrubar o run.
+ * `mcp_server_failed`) sai da lista em vez de derrubar o run, como uma `lsp_*` sem servidor LSP.
  */
 function expandMcpTools(registry: ToolRegistry, names: readonly string[]): string[] {
   const available = registry.names();
   const out: string[] = [];
   for (const name of names) {
+    // SPEC-0017: `lsp_*` sem `[[lsp.servers]]` não existe no registry; sai como a MCP ausente.
+    if (name.startsWith("lsp_") && !available.includes(name)) continue;
     if (!name.startsWith("mcp__")) out.push(name);
     else if (name.endsWith("__*")) {
       const prefix = name.slice(0, -1);

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
 import { HookRegistry } from "../../src/hooks/registry.ts";
 import { BudgetExceeded, Spend } from "../../src/kernel/budget.ts";
@@ -445,4 +445,98 @@ test("Q57.3: VALIDATE emite stray_file_suspect uma vez por arquivo novo suspeito
   expect(s.phases.filter((p) => p === "VALIDATE")).toHaveLength(2);
   const stray = events(ctx.runDir).filter((e) => e.kind === "stray_file_suspect");
   expect(stray.map((e) => e.path)).toEqual(["test/scratch.test.ts", "out.log"]);
+});
+
+// ---------- SPEC-0013 Q36: fase PLAN por capacidade (opt-in) ----------
+
+type AgentCall = { profile: string; instruction: string; opts: Parameters<Ctx["agent"]>[2] };
+
+/** `agent` falso que grava as chamadas; o `planner` escreve o plano em `plan.md` do run. */
+async function planCtx(input: Record<string, unknown>, models: Record<string, string> = {}) {
+  const calls: AgentCall[] = [];
+  const { ctx } = await implementCtx({});
+  Object.assign(ctx.cfg.models, models);
+  const c: Ctx = {
+    ...ctx,
+    input,
+    agent: async (profile, instruction, opts) => {
+      calls.push({ profile, instruction, opts });
+      if (profile === "planner")
+        writeFileSync(join(ctx.runDir, "plan.md"), "1. edit src/soma.ts\n2. test it\n");
+      return { ok: true, output: "plano pronto", iterations: 1, reason: "completed" };
+    },
+  };
+  return { ctx: c, calls };
+}
+
+test("Q36.1: plan: true roda PLAN antes de IMPLEMENT, só com plan.md gravável, e o plano chega ao implementador", async () => {
+  const { ctx, calls } = await planCtx({ task: "x", plan: true });
+  const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+  expect(s.outcome).toBe("completed");
+  expect(s.phases).toEqual(["PLAN", "IMPLEMENT", "VALIDATE"]);
+  expect(calls.map((c) => c.profile)).toEqual(["planner", "main"]);
+  const rel = relative(ctx.cfg.projectRoot, join(ctx.runDir, "plan.md")).split(sep).join("/");
+  expect(calls[0]?.opts?.writePaths).toEqual([rel]);
+  expect(calls[0]?.instruction).toContain(rel);
+  // O implementador não fica confinado e recebe o plano no contexto.
+  expect(calls[1]?.opts?.writePaths).toBeUndefined();
+  expect(calls[1]?.opts?.extraContext).toContain("1. edit src/soma.ts");
+  expect(calls[1]?.opts?.extraContext).toContain("<plan");
+  const plan = events(ctx.runDir).find((e) => e.kind === "plan_written");
+  expect(plan?.path).toBe(rel);
+});
+
+test("Q36.1: planner sem plan.md — a resposta final vira o plano; falha do planner encerra o run", async () => {
+  const { ctx, calls } = await planCtx({ task: "x", plan: true });
+  const c: Ctx = {
+    ...ctx,
+    agent: async (profile, instruction, opts) => {
+      calls.push({ profile, instruction, opts });
+      return { ok: true, output: "1. só na resposta", iterations: 1, reason: "completed" };
+    },
+  };
+  const s = await runWorkflow(implementWorkflow, c, PROFILES);
+  expect(s.outcome).toBe("completed");
+  expect(readFileSync(join(c.runDir, "plan.md"), "utf8")).toContain("1. só na resposta");
+  expect(calls[1]?.opts?.extraContext).toContain("1. só na resposta");
+
+  const failed = await planCtx({ task: "x", plan: true });
+  const f: Ctx = {
+    ...failed.ctx,
+    agent: async () => ({ ok: false, output: "", iterations: 3, reason: "interrupted" }),
+  };
+  const s2 = await runWorkflow(implementWorkflow, f, PROFILES);
+  expect(s2.outcome).toBe("halted_user");
+  expect(s2.phases).toEqual(["PLAN"]);
+});
+
+test("Q36.2: o planner usa [models] planner; sem ele, cai no model: do perfil (model null)", async () => {
+  const own = await planCtx({ task: "x", plan: true }, { planner: "fake/planner" });
+  await runWorkflow(implementWorkflow, own.ctx, PROFILES);
+  expect(own.calls[0]?.opts?.model).toBe("fake/planner");
+  // O IMPLEMENT segue no modelo de sempre: o tier do planner não vaza.
+  expect(own.calls[1]?.opts?.model).toBeUndefined();
+
+  const fallback = await planCtx({ task: "x", plan: true }, { planner: "" });
+  await runWorkflow(implementWorkflow, fallback.ctx, PROFILES);
+  expect(fallback.calls[0]?.opts?.model).toBeNull();
+});
+
+test("Q36 C3: sem plan (ou plan: false), fases, chamadas e eventos são os de antes", async () => {
+  const kinds: string[][] = [];
+  for (const input of [{ task: "x" }, { task: "x", plan: false }]) {
+    const { ctx, calls } = await planCtx(input);
+    const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
+    expect(s.phases).toEqual(["IMPLEMENT", "VALIDATE"]);
+    expect(calls.map((c) => c.profile)).toEqual(["main"]);
+    expect(calls[0]?.opts).toEqual({ extraContext: ctx.state.data.context as string });
+    const evs = events(ctx.runDir);
+    expect(evs.some((e) => String(e.kind).startsWith("plan"))).toBe(false);
+    expect(evs.filter((e) => e.kind === "phase_done").map((e) => e.phase)).toEqual([
+      "IMPLEMENT",
+      "VALIDATE",
+    ]);
+    kinds.push(evs.map((e) => String(e.kind)));
+  }
+  expect(kinds[1]).toEqual(kinds[0] ?? []);
 });

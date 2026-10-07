@@ -113,3 +113,23 @@ test("R2: Bun abaixo de .bun-version é uma falha acionável; igual ou acima pas
   expect(bunVersionProblem("1.4.2", "1.4.0")).toBeNull();
   expect(bunVersionProblem("1.3.9", "latest")).toBeNull();
 });
+
+// SPEC-0017 C9: language server ausente do PATH é aviso, não falha (saída inalterada).
+test("C9: [[lsp.servers]].command fora do PATH → aviso, código de saída 0", async () => {
+  const lsp = (command: string) =>
+    `[[lsp.servers]]\nname = "ts"\ncommand = ${JSON.stringify(command)}\nlanguages = [".ts"]\n`;
+  const r = await doctor(projeto({ extra: lsp("hx-lsp-inexistente") }));
+  expect(r.falhas).toEqual([]);
+  expect(r.code).toBe(0);
+  expect(r.stdout).toContain(
+    "aviso: [[lsp.servers]] 'ts': comando 'hx-lsp-inexistente' não encontrado no PATH",
+  );
+  const json = await doctor(projeto({ extra: lsp("hx-lsp-inexistente") }), {}, true);
+  expect(json.code).toBe(0);
+  expect(JSON.parse(json.stdout).lsp.avisos).toHaveLength(1);
+  const presente = await doctor(projeto({ extra: lsp(process.execPath) }), {}, true);
+  expect(JSON.parse(presente.stdout).lsp).toEqual({
+    servers: [{ name: "ts", command: process.execPath, languages: [".ts"] }],
+    avisos: [],
+  });
+}, 30_000);

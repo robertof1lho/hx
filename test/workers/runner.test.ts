@@ -267,3 +267,72 @@ tools = ["read_file"]
   );
   expect(spawned.capabilitySummary.networkAccess).toBe("open");
 });
+
+// SPEC-0017 C10: `lsp_*` concedida chega ao worker contra o servidor do run, com o escopo de
+// leitura do worker; sem `[[lsp.servers]]` a concessão sai em vez de derrubar o worker.
+test("runWorker entrega lsp_* concedida, presa ao read_paths do worker", async () => {
+  const { LspHub } = await import("../../src/lsp/client.ts");
+  const { root, log } = setup();
+  writeFileSync(join(root, "fora.ts"), "x\n");
+  writeFileSync(
+    join(root, ".ai", "workers.toml"),
+    `
+[workers.reader]
+base = "reader"
+read_paths = ["src/**"]
+tools = ["read_file", "lsp_definition"]
+`,
+  );
+  const fake = join(import.meta.dir, "../fixtures/lsp/fake-lsp-server.ts");
+  const hub = new LspHub(
+    [
+      {
+        name: "ts",
+        command: process.execPath,
+        args: [fake],
+        env: {},
+        languages: [".ts"],
+        timeoutS: 5,
+      },
+    ],
+    { log, root },
+  );
+  const seen: { names: string[]; inside: string; outside: string }[] = [];
+  const deps = (lsp?: InstanceType<typeof LspHub>) => ({
+    root,
+    ops: new LocalOperations(root),
+    log,
+    profiles: { main: profile },
+    skills: {},
+    skillsTools: [],
+    ...(lsp ? { lsp } : {}),
+    sandboxFor: (ops: LocalOperations) => ops,
+    extraContext: "",
+    runnerFor: () => ({
+      run: async (_p: AgentProfile, registry: ToolRegistry) => {
+        const names = registry.names();
+        const has = names.includes("lsp_definition");
+        seen.push({
+          names,
+          inside: has
+            ? await registry.call("lsp_definition", { file: "src/allowed.ts", line: 1, column: 14 })
+            : "",
+          outside: has
+            ? await registry.call("lsp_definition", { file: "fora.ts", line: 1, column: 1 })
+            : "",
+        });
+        return { ok: true, output: "", iterations: 1, reason: "completed" as const };
+      },
+    }),
+  });
+  try {
+    await runWorker("reader", { task: "x" }, deps(hub));
+    await runWorker("reader", { task: "x" }, deps());
+  } finally {
+    hub.dispose();
+  }
+  expect(seen[0]?.names).toEqual(["lsp_definition", "read_file", "request_orchestrator"]);
+  expect(seen[0]?.inside).toContain("src/def.ts:10:5");
+  expect(seen[0]?.outside).toStartWith("ERROR: lsp_definition: path not granted for read");
+  expect(seen[1]?.names).toEqual(["read_file", "request_orchestrator"]);
+});

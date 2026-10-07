@@ -229,6 +229,16 @@ texto do status; o lint confere que ele existe.
 hash. Depois compile: crie ou atualize os conceitos afetados, cite a fonte em \`sources\`,
 rode \`hx wiki index\`.
 
+**Ingerir do ai-memory.** Conhecimento que só ficou no ai-memory chega à wiki por fonte
+bruta, nunca sozinho (ADR-0021). Exporte a página com \`memory_read_page\` (ou as observações de
+uma sessão com \`memory_read_session_observations\`), salve o JSON devolvido num arquivo (a página
+\`.md\` do disco também serve) e rode \`hx wiki ingest <arquivo> --from-ai-memory --workspace W
+--project P\` (ou \`--url ai-memory://W/P/<página>\`; o escopo nunca é adivinhado). A fonte vai
+para \`docs/raw/ai-memory-<página>.md\` com \`source_url: ai-memory://...\`, \`trust: untrusted\`,
+o conteúdo literal cercado e segredos redigidos; reingerir o mesmo conteúdo não muda nada. O
+texto é histórico não confiável: o curador o destila **à mão** numa página, confere cada
+afirmação no código, nos ADRs e nas specs, e cita a fonte em \`sources\`.
+
 **Consultar.** Parta do índice, leia as páginas, responda citando-as. Se a resposta valer a
 pena guardar, ela vira conceito ou pesquisa; consulta trivial não vira página.
 
@@ -280,6 +290,7 @@ hx wiki init                      cria o esqueleto (não sobrescreve)
 hx wiki orient                    resumo de sessão
 hx wiki new <tipo> "<título>"     nova página numerada, a partir do template
 hx wiki ingest <arq> [--url U]    fonte bruta imutável com sha256
+hx wiki ingest <arq> --from-ai-memory --workspace W --project P   exportação do ai-memory
 hx wiki index [--check]           regenera (ou confere) docs/index.md
 hx wiki log <op> "<mensagem>"     acrescenta ao log
 hx wiki lint [--strict] [--json]  saúde da wiki

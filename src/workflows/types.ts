@@ -77,6 +77,12 @@ export interface Ctx {
       model?: string | null;
       /** O que já aconteceu (falha de portão, notas do revisor, diff): vira `<handoff>`. */
       handoff?: string;
+      /**
+       * SPEC-0013 Q36: confina as escritas da fase a estes caminhos exatos (relativos à raiz):
+       * `write_file`/`edit_file` fora deles e qualquer outra ferramenta que escreve devolvem
+       * `BLOCKED:`. Ausente = escrita como sempre.
+       */
+      writePaths?: string[];
     },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */
@@ -105,6 +111,11 @@ export interface Workflow {
   /** ADR-0020: `input.spec` é a spec a FECHAR (status sai de `proposta`) ao concluir. */
   closesSpec?: boolean;
   initial: string;
+  /**
+   * SPEC-0013 Q36: fase de partida conforme a entrada (ex.: `plan: true` → PLAN). Só num run
+   * novo (histórico vazio, ainda em `initial`); ausente = `initial`.
+   */
+  entry?(input: Record<string, unknown>): string;
   phases: Record<string, Phase>;
 }
 

@@ -1,3 +1,4 @@
+// decisão: ADR-0024 (modo de permissão auto: piso determinístico)
 // SPEC-0013 Q55: classificador do modo de permissão `auto` — código determinístico. A barreira
 // é o ai-jail (sem rede, escrita confinada) mais o PISO abaixo, que ninguém autoriza; dentro
 // dela, o agente decide (A50). Para cada chamada, nesta ordem:

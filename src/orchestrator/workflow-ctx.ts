@@ -2,7 +2,8 @@
 // projeto e `<run_context>` da fase), `worker` (worker isolado com capacidades e contrato de
 // design), `gates` e `sh` pelas operações do run.
 import type { buildOperations } from "../operations/factory.ts";
-import { workerEnvironment } from "../prompts/run-context.ts";
+import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
+import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
 import { runGates } from "../validation/gates.ts";
 import { runWorker } from "../workers/runner.ts";
@@ -24,6 +25,7 @@ export type WorkflowCtxWiring = Pick<
   | "profiles"
   | "skills"
   | "skillsTools"
+  | "lspHub"
   | "images"
   | "withEagerSkills"
   | "toolsOf"
@@ -60,19 +62,35 @@ export function workflowCtx(
       const profile = w.withEagerSkills({ ...base, model: opts.model ?? base.model });
       const budget = w.budgetFor(opts);
       const runner = w.runnerFor(profile, 0, { budget });
-      const tools = w.toolsOf(profile);
+      // SPEC-0013 Q36: fase confinada (PLAN) — escrita só nos `writePaths`, e o <run_context>
+      // diz isso no lugar de "o projeto inteiro".
+      const confined = opts.writePaths;
+      const tools = confined ? confineWrites(w.toolsOf(profile), confined) : w.toolsOf(profile);
       const runContext = w.runContextFor({
         workflow: workflow.name,
         phase: state.phase,
         profile,
         tools,
         budget,
+        ...(confined
+          ? {
+              environment: {
+                ...withNetworkAccess(environmentOf(w.cfg.operations), profile.network ?? "none"),
+                writable: `${confined.join(", ") || "nothing"} (file tools refuse any other write with BLOCKED)`,
+              },
+            }
+          : {}),
         history: state.history,
         correctionLoops: state.correctionLoops,
         ...(opts.handoff ? { handoff: opts.handoff } : {}),
       });
       return runner.run(profile, tools, instruction, {
-        extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
+        // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
+        extraContext: joinBlocks(
+          opts.extraContext ?? (state.data.context as string),
+          runContext,
+          state.data.contextTail as string | undefined,
+        ),
         // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
         ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
       });
@@ -91,22 +109,30 @@ export function workflowCtx(
           profiles: w.profiles(),
           skills: w.skills(),
           skillsTools: w.skillsTools(),
+          lsp: w.lspHub(),
           runnerFor: (profile) => w.runnerFor(profile, 0, { worker: true }),
           web: { ledger: w.webAccess, blockedPorts: proxyPorts(w.cfg.llm.baseUrl) },
           extraContext: state.data.context as string,
           gateCommands: w.cfg.gates.filter((g) => g.enabled !== false).map((g) => g.cmd),
+          // Q41: o runner do worker junta `extraContext` (estável) e isto; a parte volátil
+          // vem depois do `<run_context>`, como no agente.
           runContext: (profile, capability) =>
-            w.runContextFor({
-              workflow: workflow.name,
-              phase: state.phase,
-              profile,
-              budget: w.budget(),
-              environment: workerEnvironment(capability),
-              commands: capability.tools.includes("run_command") ? capability.allowCommands : null,
-              history: state.history,
-              correctionLoops: state.correctionLoops,
-              ...(opts.handoff ? { handoff: opts.handoff } : {}),
-            }),
+            joinBlocks(
+              w.runContextFor({
+                workflow: workflow.name,
+                phase: state.phase,
+                profile,
+                budget: w.budget(),
+                environment: workerEnvironment(capability),
+                commands: capability.tools.includes("run_command")
+                  ? capability.allowCommands
+                  : null,
+                history: state.history,
+                correctionLoops: state.correctionLoops,
+                ...(opts.handoff ? { handoff: opts.handoff } : {}),
+              }),
+              state.data.contextTail as string | undefined,
+            ),
           ...w.workerDeps,
         },
       );

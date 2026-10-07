@@ -1,4 +1,5 @@
 // paridade: reference/harness/skills/loader.py
+// decisão: ADR-0002 (skills com divulgação progressiva)
 // Skills = pastas com SKILL.md. Divulgação progressiva: só nome + descrição
 // entram no system prompt; o corpo é carregado sob demanda por skill_open.
 import { readFileSync, statSync } from "node:fs";

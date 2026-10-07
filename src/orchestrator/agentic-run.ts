@@ -10,7 +10,7 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { llmFailureClass } from "../workflows/types.ts";
 import { AgenticLedger } from "./agentic-outcome.ts";
-import { type AgenticSummary, type OrchestratorWiring, joinBlocks } from "./types.ts";
+import { type AgenticSummary, type OrchestratorWiring, withRunContext } from "./types.ts";
 
 export type AgenticWiring = Pick<
   OrchestratorWiring,
@@ -45,7 +45,7 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
     });
     const images = w.images();
     const result = await runner.run(manager, tools, taskBlock(m.task), {
-      extraContext: joinBlocks(w.contextBlock(undefined, m.task), runContext),
+      extraContext: withRunContext(w.contextBlock(undefined, m.task), runContext),
       ...(images.length ? { images } : {}),
     });
     // Trilha S1: interrupção externa fecha como no workflow (`halted_user`); o watchdog

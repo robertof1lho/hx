@@ -1,3 +1,4 @@
+// decisão: ADR-0026 (piso embutido de perfis e skills)
 // Piso embutido de perfis e skills (Q63): os perfis padrão (manager, implementer, reader,
 // researcher, reviewer) e as skills padrão existem em todo projeto, mesmo sem `hx init` e
 // com um `.hx/lib` de release antiga. No código-fonte o piso é o `.ai/` do checkout; no

@@ -19,6 +19,8 @@ export interface RunSuiteOpts {
    * Sem isso a sala sumia com o run e não dava para ler o que o revisor viu.
    */
   archiveDir?: string;
+  /** Campos somados a cada tentativa (o eval por skill marca skill, braço e modelo). */
+  extra?: Partial<Attempt>;
 }
 
 async function diffFrom(dir: string, sha: string): Promise<string> {
@@ -88,6 +90,7 @@ export async function runSuite(o: RunSuiteOpts): Promise<Attempt[]> {
           ...(v.exit === 0 ? {} : { oracleFailures: oracleFailures(v.output) }),
           falseApproval: r.reviewApproved === true && v.exit !== 0,
           wall_s: Math.round(wall * 100) / 100,
+          ...(o.extra ?? {}),
         };
         if (o.archiveDir) await archiveAttempt(o.archiveDir, c, dir, a, v.output);
         out.push(a);
@@ -112,7 +115,11 @@ export interface OracleCheck {
  * Q11.2: roda cada oráculo no repo inicial, sem agente. Q59: caso com `reference/` roda de novo
  * com a solução de referência por cima, que precisa passar.
  */
-export async function checkOracles(suite: Suite, workspaces: Workspaces): Promise<OracleCheck[]> {
+export async function checkOracles(
+  suite: Suite,
+  workspaces: Workspaces,
+  applyReference: (c: EvalCase, dir: string) => void | Promise<void> = applyReferenceDir,
+): Promise<OracleCheck[]> {
   const out: OracleCheck[] = [];
   for (const c of suite.cases) {
     const dir = await workspaces.prepare(c);
@@ -125,7 +132,7 @@ export async function checkOracles(suite: Suite, workspaces: Workspaces): Promis
     if (c.referenceDir) {
       const ref = await workspaces.prepare(c);
       try {
-        applyReferenceDir(c, ref);
+        await applyReference(c, ref);
         r.reference = await runOracle(c.checkPath, ref);
       } finally {
         await workspaces.dispose(ref);

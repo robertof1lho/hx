@@ -18,6 +18,9 @@ strong   = ""
 # reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → gpt-5.6-terra,
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
+# planner (fase PLAN, `hx run --plan`, SPEC-0013 Q36): vazio = `model:` do perfil
+# (.ai/agents/planner.md → claude-opus-5-5).
+planner  = ""
 
 # Fallback em 429 (cooldown/rate limit do provedor): o LLMClient tenta, em
 # ordem, as alternativas do modelo que falhou. O llm_call registra o modelo que

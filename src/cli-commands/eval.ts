@@ -3,6 +3,8 @@
 //   hx eval <suite> [--repeat k] [--only id,id] [--repos-root dir] [--budget-usd x] [--baseline out.json]
 //   hx eval <suite> --check-oracles [--repos-root dir]
 //   hx eval --compare <A.jsonl|baseline.json> <B.jsonl|baseline.json>
+//   hx eval skills [skill…] [--models a,b] [--arms with,without] [--repeat k] [--only id,id] [--budget-usd x]
+//   hx eval skills [skill…] --check-oracles
 //
 // A suíte smoke tem 8 casos: 01–05 (salas de UI) e 06–08 (código com teste: função pura,
 // bug plantado, rota da API). Cada caso é um oráculo `check.sh` com portões, estrutura e,
@@ -16,6 +18,17 @@ import { hxAgent } from "../eval/agent.ts";
 import { compareRuns, formatComparison } from "../eval/compare.ts";
 import { oracleFailures } from "../eval/oracle.ts";
 import { checkOracles, runSuite } from "../eval/runner.ts";
+import {
+  DEFAULT_SKILL_MODELS,
+  SKILL_ARMS,
+  type SkillArm,
+  checkSkillOracles,
+  formatSkillSummary,
+  listSkillSuites,
+  loadSkillSuite,
+  runSkillEval,
+  summarizeSkillEval,
+} from "../eval/skill.ts";
 import { findReposRoot, loadSuite } from "../eval/suite.ts";
 import { formatSummary, summarize } from "../eval/summary.ts";
 import type { AgentRunner, Attempt, Workspaces } from "../eval/types.ts";
@@ -32,7 +45,15 @@ export interface EvalDeps {
   log: (line: string) => void;
 }
 
-const VALUE_FLAGS = new Set(["--repeat", "--repos-root", "--budget-usd", "--baseline", "--only"]);
+const VALUE_FLAGS = new Set([
+  "--repeat",
+  "--repos-root",
+  "--budget-usd",
+  "--baseline",
+  "--only",
+  "--models",
+  "--arms",
+]);
 
 function flag(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -113,6 +134,7 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
     return 2;
   }
   const evalsDir = deps.evalsDir ?? join(HX_ROOT, "evals");
+  if (name === "skills") return skillsCommand(argv, evalsDir, deps, log, now);
   const suite = loadSuite(evalsDir, name);
   const only = flag(argv, "--only");
   if (only) {
@@ -202,6 +224,116 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
     );
     log(`baseline: ${path}`);
   }
+  return existsSync(outPath) ? 0 : 1;
+}
+
+const list = (v: string | undefined): string[] =>
+  (v ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/**
+ * RESEARCH-0004: `hx eval skills` — cada cenário de `evals/skills/<skill>/` com e sem a skill no
+ * catálogo, em cada modelo de `--models` (padrão: um barato e um forte). Sem skill nomeada, roda
+ * todas as que têm suíte.
+ */
+async function skillsCommand(
+  argv: string[],
+  evalsDir: string,
+  deps: Partial<EvalDeps>,
+  log: (line: string) => void,
+  now: () => Date,
+): Promise<number> {
+  const named = positionals(argv).slice(1);
+  const skills = named.length ? named : listSkillSuites(evalsDir);
+  if (!skills.length) {
+    log(`nenhuma suíte de skill em ${join(evalsDir, "skills")}`);
+    return 2;
+  }
+  const only = flag(argv, "--only");
+  const suites = skills.map((skill) => {
+    const suite = loadSkillSuite(evalsDir, skill);
+    if (only) {
+      const ids = new Set(list(only));
+      suite.cases = suite.cases.filter((c) => ids.has(c.id));
+    }
+    return { skill, suite };
+  });
+  const wsFor = (overlay: string | null) => deps.workspaces ?? gitWorkspaces("", overlay);
+
+  if (argv.includes("--check-oracles")) {
+    let failsAtStart = true;
+    let passesAtRef = true;
+    for (const { skill, suite } of suites) {
+      for (const r of await checkSkillOracles(suite, skill, wsFor(suite.overlayDir))) {
+        log(
+          `${skill}/${r.id}  inicial exit=${r.exit}  referência exit=${r.reference?.exit ?? "—"}`,
+        );
+        for (const f of oracleFailures(r.output)
+          .filter((l) => l.startsWith("FALHA"))
+          .slice(0, 8))
+          log(`    inicial: ${f}`);
+        if (r.reference && r.reference.exit !== 0)
+          for (const f of oracleFailures(r.reference.output).slice(0, 10)) log(`    ${f}`);
+        failsAtStart &&= r.exit !== 0;
+        passesAtRef &&= r.reference?.exit === 0;
+      }
+    }
+    log(
+      failsAtStart
+        ? "ok: todos os oráculos falham na sala inicial"
+        : "ERRO: oráculo passa na sala inicial",
+    );
+    log(
+      passesAtRef
+        ? "ok: todos os oráculos passam com a solução de referência"
+        : "ERRO: oráculo reprova a solução de referência (ou caso sem reference/)",
+    );
+    return failsAtStart && passesAtRef ? 0 : 1;
+  }
+
+  const models = list(flag(argv, "--models"));
+  const arms = list(flag(argv, "--arms"));
+  const badArm = arms.find((a) => !SKILL_ARMS.includes(a as SkillArm));
+  if (badArm) {
+    log(`--arms aceita with e without, veio '${badArm}'`);
+    return 2;
+  }
+  const repeat = Math.max(1, Number(flag(argv, "--repeat") ?? "1") || 1);
+  const resultsDir = deps.resultsDir ?? join(evalsDir, "results");
+  mkdirSync(resultsDir, { recursive: true });
+  const outPath = join(resultsDir, `${stamp(now())}.jsonl`);
+  const runAgent =
+    deps.runAgent ??
+    hxAgent(join(HX_ROOT, "src", "cli.ts"), { budgetUsd: flag(argv, "--budget-usd") });
+  const attempts: Attempt[] = [];
+  for (const { skill, suite } of suites) {
+    attempts.push(
+      ...(await runSkillEval({
+        suite,
+        skill,
+        models: models.length ? models : DEFAULT_SKILL_MODELS,
+        arms: arms.length ? (arms as SkillArm[]) : SKILL_ARMS,
+        repeat,
+        runAgent,
+        workspaces: wsFor(suite.overlayDir),
+        now,
+        archiveDir: join(outPath.replace(/\.jsonl$/, ""), skill),
+        onAttempt: (a) => {
+          appendFileSync(outPath, `${JSON.stringify(a)}\n`, "utf8");
+          log(
+            `${a.skill}/${a.case} ${a.model} ${a.arm} #${a.attempt}: ${a.pass ? "PASS" : "FAIL"} (${a.outcome}${a.failureClass ? `/${a.failureClass}` : ""}) tokens ${a.tokens} ${a.wall_s}s`,
+          );
+          if (a.stderrTail)
+            log(`    hx run sem resumo; stderr: ${a.stderrTail.split("\n").slice(-3).join(" | ")}`);
+          for (const f of (a.oracleFailures ?? []).slice(0, 6)) log(`    ${f}`);
+        },
+      })),
+    );
+  }
+  log(`\nresultados: ${outPath}`);
+  log(formatSkillSummary(summarizeSkillEval(attempts)));
   return existsSync(outPath) ? 0 : 1;
 }
 

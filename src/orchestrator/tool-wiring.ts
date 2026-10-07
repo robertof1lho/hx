@@ -1,11 +1,12 @@
 // Fiação das ferramentas do run: o registro que todo perfil recorta (`profileTools`) — fs,
-// busca, shell, notas, inspeção, memória, web, MCP de terceiros, skills, delegate, agentic e
+// busca, shell, notas, inspeção, memória, web, MCP de terceiros, LSP, skills, delegate, agentic e
 // spawn_team (com worktree por filho no backend local).
 import { type Config, memoryActive } from "../config/index.ts";
 import type { Budget, Spend } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { AgentLike } from "../kernel/loop.ts";
 import type { Runner } from "../kernel/runners.ts";
+import type { LspHub } from "../lsp/client.ts";
 import type { McpServerHandle } from "../mcp/client.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { memoryTools } from "../memory/tools.ts";
@@ -15,6 +16,7 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { inspectTools } from "../tools/inspect.ts";
+import { lspTools } from "../tools/lsp.ts";
 import { mcpTools } from "../tools/mcp.ts";
 import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
@@ -36,6 +38,8 @@ export interface RunToolsDeps {
   skills: Record<string, Skill>;
   webAccess: WebAccessLedger;
   mcpServers: readonly McpServerHandle[];
+  /** SPEC-0017: servidores LSP do run (`[[lsp.servers]]`); ausente = sem ferramentas `lsp_*`. */
+  lspHub?: LspHub;
   runnerFor(
     profile: AgentProfile,
     depth: number,
@@ -74,6 +78,16 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
   // SPEC-0015 M1: `mcp__<servidor>__<ferramenta>`, fora do jail como o ai-memory; só chegam a
   // perfil que as lista (`profileTools`). Os filhos stdio morrem no fim do run (`McpHub`).
   for (const t of mcpTools(d.mcpServers)) reg.add(t);
+  // SPEC-0017: `lsp_*` só com `[[lsp.servers]]`; o servidor roda no host, fora do jail, e lê o
+  // arquivo da raiz local do projeto (caminho contido nela, symlink incluído).
+  if (d.lspHub) {
+    const local = new Sandbox(d.cfg.projectRoot);
+    for (const t of lspTools(d.lspHub, {
+      root: d.cfg.projectRoot,
+      resolve: (rel) => local.resolve(rel),
+    }))
+      reg.add(t);
+  }
   const skillsList = skillTools(d.skills, d.cfg.projectRoot);
   for (const t of skillsList) reg.add(t);
   for (const t of subagentTools({

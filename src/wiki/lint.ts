@@ -1,3 +1,4 @@
+// decisão: ADR-0019
 // Lint determinístico da wiki (ADR-0019). Sem LLM: custa ~0 e roda como portão. Cobre o
 // que o padrão "LLM wiki" deixa a cargo da disciplina do agente: referências quebradas,
 // páginas órfãs, fontes brutas alteradas, status que envelhece e índice fora de dia.
@@ -6,6 +7,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { ENTRY_PAGE, type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
+import { lintDecisionLinks } from "./lint-decisoes.ts";
+import { lintPrompts } from "./lint-prompts.ts";
 import { LOG_PATH, parseLog } from "./log.ts";
 import { fold, sections, tableRows } from "./spec-check.ts";
 
@@ -51,6 +54,9 @@ const STALE_STATUS = new Set(["proposta", "proposed", "rascunho"]);
 
 const CONCEPT_REQUIRED = ["title", "type", "status", "updated", "summary", "sources"];
 const RAW_REQUIRED = ["source_url", "ingested", "sha256"];
+// A integridade da fonte bruta não se desliga por comentário: o corpo é texto de fora (Q46),
+// e um `wiki-lint-ignore` dentro dele esconderia a própria adulteração.
+const NOT_IGNORABLE = new Set(["raw-alterado", "frontmatter-incompleto"]);
 const CONFIDENCE = new Set(["high", "medium", "low"]);
 const MAX_CONCEPT_LINES = 200;
 const MAX_LOG_ENTRIES = 500;
@@ -309,6 +315,16 @@ export function lintWiki(opts: LintOptions): Finding[] {
 
   findings.push(...domainCoherence(root, docs)); // SPEC-0016 D8
 
+  // --- RESEARCH-0004: skills/perfis bem escritos e links código→docs que apontam para ADR vivo ---
+  findings.push(...lintPrompts(root));
+  findings.push(
+    ...lintDecisionLinks(root, (id) => {
+      const target = byId.get(id)?.[0];
+      if (!target) return "ausente";
+      return HISTORICAL.has(target.statusKey ?? "") ? "substituido" : "vigente";
+    }),
+  );
+
   // --- índice e log ---
   const indexPath = join(root, INDEX_PATH);
   if (!existsSync(indexPath)) {
@@ -344,7 +360,7 @@ export function lintWiki(opts: LintOptions): Finding[] {
     }
   }
 
-  return findings.filter((f) => !ignored.get(f.path)?.has(f.rule));
+  return findings.filter((f) => NOT_IGNORABLE.has(f.rule) || !ignored.get(f.path)?.has(f.rule));
 }
 
 interface FeatureLink {

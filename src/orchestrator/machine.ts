@@ -24,6 +24,7 @@ import type { PreflightResult } from "../kernel/preflight.ts";
 import { setLogPayloads } from "../kernel/redact.ts";
 import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
+import { LspHub } from "../lsp/client.ts";
 import { McpHub } from "../mcp/client.ts";
 import { attachRunIndex } from "../observability/run-index.ts";
 import { buildOperations } from "../operations/factory.ts";
@@ -94,7 +95,7 @@ import type {
   RunSummary,
   RunnerOptions,
 } from "./types.ts";
-import { phaseHandoff } from "./types.ts";
+import { type ContextBlocks, phaseHandoff } from "./types.ts";
 import { workflowCtx } from "./workflow-ctx.ts";
 
 export type { AgenticSummary, RunSummary } from "./types.ts";
@@ -145,6 +146,8 @@ export class Orchestrator {
   memoryExporter?: { waitForPending(): Promise<void> };
   /** SPEC-0015 M1: servidores MCP de terceiros que subiram (`[[mcp.servers]]`). */
   mcpHub?: McpHub;
+  /** SPEC-0017 D3: servidores LSP do run (`[[lsp.servers]]`), sobem na primeira chamada. */
+  lspHub?: LspHub;
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
@@ -306,6 +309,14 @@ export class Orchestrator {
       });
       orchestrator.rebuildRegistry();
     }
+    // SPEC-0017 D3: nenhum processo sobe aqui; o fim do run derruba os que subiram.
+    if (cfg.lsp.servers?.length) {
+      orchestrator.lspHub = new LspHub(cfg.lsp.servers, {
+        log: orchestrator.log,
+        root: cfg.projectRoot,
+      });
+      orchestrator.rebuildRegistry();
+    }
     return orchestrator;
   }
 
@@ -332,6 +343,7 @@ export class Orchestrator {
       profiles: () => this.profiles,
       skills: () => this.skills,
       skillsTools: () => this.skillsToolsList,
+      lspHub: () => this.lspHub,
       images: () => this.images,
       position: () => this.position,
       withEagerSkills: (p) => this.withEagerSkills(p),
@@ -459,6 +471,7 @@ export class Orchestrator {
       skills: this.skills,
       webAccess: this.webAccess,
       mcpServers: this.mcpHub?.servers ?? [],
+      ...(this.lspHub ? { lspHub: this.lspHub } : {}),
       runnerFor: (p, depth, opts) => this.runnerFor(p, depth, opts),
       withEagerSkills: (p) => this.withEagerSkills(p),
       childRunContext: (p, tools, kind, isolation) =>
@@ -474,9 +487,17 @@ export class Orchestrator {
     this.wikiOn = this.context.startWiki(state, spec, closes, this.records);
   }
 
-  /** Bloco de contexto do projeto (sem `design`, o de uma tarefa que não é de UI). */
-  private contextBlock(design?: DesignRun, task?: string, spec?: string): string {
+  /** Contexto do projeto (sem `design`, o de uma tarefa que não é de UI), partido em estável e
+   *  volátil (SPEC-0013 Q41). */
+  private contextBlock(design?: DesignRun, task?: string, spec?: string): ContextBlocks {
     return this.context.block(this.skills, design, task, spec);
+  }
+
+  /** Q41: `context` é a parte estável (antes do `<run_context>`); `contextTail`, a volátil
+   *  (depois dele). `workflow-ctx.ts` monta a mensagem nessa ordem. */
+  private setContext(state: WorkflowRunState, blocks: ContextBlocks): void {
+    state.data.context = blocks.stable;
+    state.data.contextTail = blocks.volatile;
   }
 
   // ---------- <run_context> (.ai/PROMPTING.md) ----------
@@ -582,8 +603,7 @@ export class Orchestrator {
     const taskText = typeof input.task === "string" ? input.task : undefined;
     const spec = typeof input.spec === "string" ? input.spec : undefined;
     this.startWiki(state, spec, this.workflows.get(name).closesSpec === true);
-    const context = this.contextBlock(design, taskText, spec);
-    state.data.context = context;
+    this.setContext(state, this.contextBlock(design, taskText, spec));
     state.data.reviewEnabled = this.cfg.reviewEnabled;
     state.data.reviewer = (task: string, extra?: string) => this.review(task, design, extra);
     const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
@@ -632,7 +652,14 @@ export class Orchestrator {
 
   async run(
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string; images?: ImageAttachment[] } = {},
+    opts: {
+      ui?: boolean;
+      spec?: string;
+      workflow?: string;
+      images?: ImageAttachment[];
+      /** SPEC-0013 Q36: fase PLAN antes do IMPLEMENT (`hx run --plan`). */
+      plan?: boolean;
+    } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.images = opts.images ?? [];
@@ -671,7 +698,7 @@ export class Orchestrator {
     assertRunId(originRunId);
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
     const meta = saved.state.data.resume as
-      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown }
+      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown; plan?: unknown }
       | undefined;
     if (!meta || typeof meta.task !== "string")
       throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
@@ -686,6 +713,7 @@ export class Orchestrator {
       ui: meta.ui === true,
       ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
       ...(typeof meta.workflow === "string" ? { workflow: meta.workflow } : {}),
+      ...(meta.plan === true ? { plan: true } : {}),
     };
     await this.validateWorkerPolicy();
     this.log.emit("run_start", {
@@ -730,7 +758,7 @@ export class Orchestrator {
     workflow: Workflow,
     state: WorkflowRunState,
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string },
+    opts: { ui?: boolean; spec?: string; workflow?: string; plan?: boolean },
     resume?: { from: string; handoff: string },
   ): Promise<RunSummary> {
     state.data.resume = {
@@ -738,18 +766,23 @@ export class Orchestrator {
       ui: opts.ui === true,
       ...(opts.spec ? { spec: opts.spec } : {}),
       ...(opts.workflow ? { workflow: opts.workflow } : {}),
+      ...(opts.plan ? { plan: true } : {}),
     };
     if (resume) this.records.resumedFrom = resume.from;
     // SPEC-0013 Q25: snapshot sombra antes de qualquer mutação do run.
     this.snapshot.take();
     const design = this.context.designRun(opts.ui === true);
     this.startWiki(state, opts.spec, workflow.closesSpec === true);
-    state.data.context = this.contextBlock(design, task, opts.spec);
+    this.setContext(state, this.contextBlock(design, task, opts.spec));
     state.data.reviewEnabled = this.cfg.reviewEnabled;
     state.data.reviewer = (originalTask: string, extra?: string) =>
       this.review(originalTask, design, extra);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const input = opts.spec ? { task, spec: opts.spec } : { task };
+    const input = {
+      task,
+      ...(opts.spec ? { spec: opts.spec } : {}),
+      ...(opts.plan ? { plan: true } : {}),
+    };
     const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.records.trackWorkers(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);

@@ -64,11 +64,11 @@ describe("ciclo de vida da feature (SPEC-0016 L1/L4)", () => {
     fx = makeFixture();
     fx.write(
       ".ai/agents/main.md",
-      "---\nname: main\ndescription: d\ntools: write_file, read_file\n---\nprompt de main\n",
+      "---\nname: main\ndescription: d. Use when testing.\ntools: write_file, read_file\n---\nprompt de main\n",
     );
     fx.write(
       ".ai/agents/reviewer.md",
-      "---\nname: reviewer\ndescription: d\ntools: read_file\n---\nprompt de reviewer\n",
+      "---\nname: reviewer\ndescription: d. Use when testing.\ntools: read_file\n---\nprompt de reviewer\n",
     );
     fx.write(".gitignore", ".ai/runs/\n");
     healthy(fx);

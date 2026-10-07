@@ -327,6 +327,28 @@ test("Q35.1 — com só skill_open no meio, microcompact não muda nada", () => 
   expect(microcompact(msgs, cfg({ keepLastTurns: 2 }))).toBe(msgs);
 });
 
+test("Q35.1 — compact preserva o resultado de skill_open: microcompactação e depois compactação", async () => {
+  const body = "# SKILL: tdd\ncorpo do procedimento Q35.1";
+  const c = cfg({ keepLastTurns: 3 });
+  const micro = microcompact(
+    buildWith([
+      turnTool(1, "skill_open", { name: "tdd" }, body),
+      turnTool(2, "grep", { pattern: "x" }, "saída de grep"),
+    ]),
+    c,
+  );
+  const out = await compact(
+    micro,
+    new FakeSummarizer("resumo"),
+    new Spend(),
+    c,
+    new EventLog(tmp(), { echo: false }),
+    "x",
+  );
+  expect(String(out[2]!.content)).toContain(body);
+  validaParesToolCall(out);
+});
+
 test("Q35.2 — o resumo traz 'Files touched' com os caminhos escritos/editados, sem duplicar", async () => {
   const msgs = buildWith([
     turnTool(1, "write_file", { path: "src/a.ts", content: "x" }, "ok: src/a.ts gravado"),

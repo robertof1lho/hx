@@ -1,3 +1,4 @@
+// decisão: ADR-0025 (ferramentas hx_start/status/wait/report/runs/interrupt)
 // SPEC-0013 Q56: as ferramentas de controle assíncrono do MCP (texto para o modelo, em inglês —
 // .ai/PROMPTING.md). Cada chamada responde em segundos: o run roda destacado e é consultado aos poucos.
 import type { RunControl, RunRef, StartArgs } from "./control.ts";

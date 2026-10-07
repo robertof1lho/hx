@@ -1,6 +1,6 @@
 ---
 name: modulos-profundos
-description: Deep-module design check for a change inside an hx task: keep a small interface over a lot of behaviour. Use before adding a public function, export or parameter; when deciding which module a new behaviour belongs to; when a test seems to need a module's internals.
+description: Deep-module design check for a change inside an hx task: keep a small interface over a lot of behaviour. Use when about to add a public function, export or parameter; when deciding which module a new behaviour belongs to; when a test seems to need a module's internals.
 ---
 # Deep modules
 

@@ -1,4 +1,5 @@
 // paridade: reference/harness/kernel/compaction.py
+// decisão: ADR-0007 (compactação de contexto)
 // Compactação de contexto (ADR-0007). Gatilho determinístico: compara o
 // input_tokens da última resposta contra um teto configurável — sem lib de
 // contagem de tokens. O que descartar usa um LLM (resumir com critério exige

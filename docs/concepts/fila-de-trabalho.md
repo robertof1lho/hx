@@ -22,28 +22,26 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 | SPEC-0016 — ciclo de vida DDD que fecha com a página da feature (domínio, modelo, plano, evidência, documentação, changelog) | implementada (2026-10-06) | [SPEC-0016](../spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md) |
 | SPEC-0015 — GitHub (PR, issue, CI, Action), revisão de PR, imagem, feedback por edição, hooks declarativos, checkpoints por fase, retomada que avisa, cliente MCP | implementada (2026-10-06) | [SPEC-0015](../spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md) |
 | SPEC-0014 — portabilidade, generalização e robustez, em 4 ondas (falhar alto; pilha do projeto e modelos conferidos; binário compilado e distribuição; robustez de execução) | implementada (2026-10-06) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) |
-| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente: 7 de 18 tentativas feitas (7 PASS); espera o `claude-sonnet-5-5` voltar ao CLIProxy | SPEC-0013 Q61, §8.2 |
-| Workflow `spec` real num worktree mantendo `escopo-docs` verde (Q44.2, M3) | não exercitado | SPEC-0013 §8.1 (M3 parcial) |
+| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | em andamento (2026-10-07): as 18 tentativas de novo, todas com `claude-sonnet-5` (o `claude-sonnet-5-5` saiu do CLIProxy); a rodada parcial de 2026-10-06 com `sonnet-5-5` (7/7 PASS) fica como referência | SPEC-0013 Q61, §8.2 |
 | Release estável `v0.1.0`: o rc exercitou tudo menos o NPM | exige o secret `NPM_TOKEN` | [Publicar uma release estável](publicar-uma-release-estavel.md) |
-| SPEC-0012 8a.4 | pendente | SPEC-0012 |
 | Release nova a partir do `main` (rc2 ou estável): a rc1 está 260+ commits atrás e não traz o piso embutido nem o template do `hx init` | pendente | [Publicar uma release estável](publicar-uma-release-estavel.md), ADR-0026 |
 | Binário autossuficiente (`bun build --compile`): o artefato atual é um bundle com `#!/usr/bin/env bun` e exige Bun na máquina | proposta (onda 3) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) P1 |
 | Repo privado: `hx init`/`hx upgrade` só baixam a release com `GITHUB_TOKEN`; tornar as releases públicas ou documentar o token | decisão do operador | ADR-0018, ADR-0026 |
-| Lint de skills e perfis: limites de `name`/`description`, cláusula "Use when", referências a um nível, sumário em arquivo > 100 linhas | pendente | RESEARCH-0004 |
-| Evals por skill (≥ 3 cenários, com e sem a skill, modelo barato e forte) | pendente | RESEARCH-0004 |
-| Links código→docs: `// decisão: ADR-NNNN` nos módulos, verificado pelo lint como o `// paridade:` | pendente | RESEARCH-0004 |
 
 Feitos em 2026-10-06 e tirados da fila: a linha `Status:` da SPEC-0013 com o merge de cada item; `.hx/*.toml` e `.hx/lib/**` nos caminhos protegidos (`src/permissions/paths.ts`, `d23378e`); a divisão do `orchestrator/machine.ts` (1.778 → 917 linhas, `00df427`).
 
-## Só com gatilho (Q62 mediu; nenhum disparou)
+| Primeira medição real dos evals por skill (`hx eval skills`: `tdd` e `conflitos-de-merge`, 24 tentativas, ~US$ 4–6 equivalente) | pendente | `evals/README.md` |
+| Medição Q41.2 (`cacheHitRate` k=3 antes/depois da nova ordem do contexto, com wiki ativa) | pendente | SPEC-0013 Q41 |
+| Exercitar as ferramentas `lsp_*` com um language server real (`typescript-language-server`) e decidir se entram nos perfis padrão | pendente | SPEC-0017 |
+
+Feitos em 2026-10-07 (onda `feat/onda-2026-10-07`, por decisão do operador): Q35 (guarda), Q36 (`hx run --plan`), Q41, Q46 (`--from-ai-memory`), M3 (workflow `spec` real), SPEC-0017 (LSP, ADR-0029), lint de skills e perfis e links `// decisão: ADR-NNNN` no `hx wiki lint`, evals por skill (`hx eval skills`); SPEC-0012 8a.4 finalizado (informado pelo operador).
+
+## Só com gatilho
+
+Q36, Q41, Q35, Q46 e o LSP (G2) saíram desta lista em 2026-10-07: o operador decidiu implementá-los antes dos gatilhos (SPEC-0013 A81–A85). Os gatilhos seguem como medição a posteriori.
 
 | Item | Gatilho | Medição mais recente (Q62, A80) |
 |---|---|---|
-| Q36 (PLAN) | G1: ≥ 2 de 5 tarefas falhando por plano errado | 0 de 2 |
-| Q41 | G3: `cacheHitRate` de ≥ 3 runs reais com wiki ativa | 0 runs com wiki ativa |
-| Q35 (compactação) | L14: `compaction` em ≥ 1 run | máx. 112k tokens por chamada |
-| Q46 | G5: ≥ 5 casos de informação só no ai-memory | 0 em 28 runs; fechado até o primeiro caso |
-| MCP cliente / LSP | G2: tarefa real que exija ferramenta de terceiro ou erro de navegação que `grep`+`tsc` não resolvam | — |
 | Replay; isolamento acima de container | [Lacunas e gatilhos](lacunas-e-gatilhos.md) | — |
 
 ## Fechados com dado (não reabrir sem dado novo)

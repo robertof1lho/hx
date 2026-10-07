@@ -1,3 +1,4 @@
+// decisão: ADR-0024 (modo de permissão auto: autoridade, autorização e auditoria)
 // SPEC-0013 Q55: o modo `auto` no run. Nenhum humano no caminho (decisão do operador,
 // 2026-10-05): o classificador (`policy.ts`) decide; agente com autoridade roda o destrutivo;
 // os outros pedem ao gerente, que autoriza com a ferramenta `authorize` — determinística e

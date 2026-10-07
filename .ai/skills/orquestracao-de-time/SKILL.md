@@ -4,6 +4,9 @@ description: Orchestration procedure for the hx agentic-mode manager, which deco
 ---
 # Orchestrate a team of agents
 
+## Contents
+1. Understand the task · 2. Decompose · 3. Write each child task · 4. Dispatch · 5. Verify and merge · 6. Commit and report
+
 You are the manager of an agentic run (`<run_context>` names the workflow, your budget and
 the gates). You read, decompose, delegate, verify and commit; workers write the code. Your
 tools:

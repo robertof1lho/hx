@@ -27,13 +27,14 @@ import {
   runLockPath,
 } from "./kernel/resources.ts";
 import { SNAPSHOT_DIR, listCheckpoints, revertSnapshot } from "./kernel/snapshot.ts";
+import { missingLspCommands } from "./lsp/client.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
-// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 import { selectShell } from "./operations/local.ts";
@@ -603,6 +604,16 @@ if (cmd === "init") {
     }
   }
 
+  // SPEC-0017 D8: language server declarado e ausente do PATH é aviso (saída inalterada).
+  const lspSummary = {
+    servers: (cfg.lsp.servers ?? []).map((sv) => ({
+      name: sv.name,
+      command: sv.command,
+      languages: sv.languages,
+    })),
+    avisos: missingLspCommands(cfg.lsp.servers ?? []),
+  };
+
   // SPEC-0013 Q48: teto efetivo que um run teria e se o cgroup está disponível aqui.
   const cgroupError = cgroupProbe();
   const pressure = readPressure();
@@ -631,6 +642,7 @@ if (cmd === "init") {
       gates: cfg.gates.map((g) => g.name),
       workflows: orch.workflows.names(),
       mcp: cfg.mcp,
+      lsp: lspSummary,
       operations: cfg.operations,
       observabilidade: {
         provider: cfg.observability.provider,
@@ -746,6 +758,11 @@ if (cmd === "init") {
     console.log(
       `mcp clientes: ${(cfg.mcp.servers ?? []).map((sv) => `${sv.name} (${sv.url ? `http ${sv.url}` : `stdio ${sv.command}`}) ${orchOrNull?.mcpHub?.servers.some((h) => h.config.name === sv.name) ? `ok, ${orch.registry.names().filter((n) => n.startsWith(`mcp__${sv.name}__`)).length} ferramentas` : "FALHOU (mcp_server_failed)"}`).join("; ") || "(nenhum)"} — fora do jail; só para perfis que listam mcp__<servidor>__…`,
     );
+    // SPEC-0017: language servers das ferramentas lsp_* (sob demanda, fora do jail).
+    console.log(
+      `lsp:       ${lspSummary.servers.map((sv) => `${sv.name} (${sv.command}; ${sv.languages.join(" ")})`).join("; ") || "(nenhum)"}${lspSummary.servers.length ? " — sobem na 1ª chamada, fora do jail; só para perfis que listam lsp_*" : ""}`,
+    );
+    for (const aviso of lspSummary.avisos) console.log(`  aviso: ${aviso}`);
     // SPEC-0013 Q56 (A57): o servidor só controla runs; quem executa ferramentas é o run, pelo
     // backend do projeto (jail por padrão). Registrar: `claude mcp add -s user hx -- bun
     // --env-file=<hx>/.env <hx>/src/cli.ts mcp` (sem ai-jail na frente).
@@ -955,6 +972,14 @@ if (cmd === "init") {
     console.error("--spec e --workflow não se aplicam a --agentic");
     process.exit(2);
   }
+  // SPEC-0013 Q36: --plan põe a fase PLAN antes do IMPLEMENT (só no workflow implement).
+  const planFlag = rest.includes("--plan");
+  if (planFlag && (rest.includes("--agentic") || (workflowFlag && workflowFlag !== "implement"))) {
+    console.error(
+      "--plan só se aplica ao workflow implement (não a --agentic nem a --workflow spec)",
+    );
+    process.exit(2);
+  }
   if (workflowFlag && !orch.workflows.names().includes(workflowFlag)) {
     console.error(
       `workflow '${workflowFlag}' não existe. Disponíveis: ${orch.workflows.names().join(", ")}`,
@@ -972,6 +997,7 @@ if (cmd === "init") {
             spec: specFlag,
             workflow: workflowFlag,
             images,
+            ...(planFlag ? { plan: true } : {}),
           });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
