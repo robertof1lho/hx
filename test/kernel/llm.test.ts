@@ -323,6 +323,27 @@ test("Q06.11: criação de cache (streaming e não streaming) chega a Usage e é
   expect(r2.usage.costUsd).toBeCloseTo(0.3 + 2.5 + 5);
 });
 
+// Visto no CLIProxy em 2026-10-07 (Claude com cache_control): a escrita de cache vem dentro de
+// `prompt_tokens_details`, como `cached_creation_tokens` e `cache_write_tokens`, e o hx a contava como 0.
+test("criação de cache no formato do CLIProxy (cached_creation_tokens / cache_write_tokens) é cobrada", async () => {
+  const prices = { m: { input: 10, output: 0, cachedInput: 1, cacheCreationInput: 12.5 } };
+  for (const details of [
+    { cached_tokens: 300_000, cached_creation_tokens: 200_000, cache_write_tokens: 200_000 },
+    { cached_tokens: 300_000, cache_write_tokens: 200_000 },
+  ]) {
+    const s = usageServer({
+      prompt_tokens: 1_000_000,
+      completion_tokens: 0,
+      prompt_tokens_details: details,
+    });
+    const c = new LLMClient({ baseUrl: s.url, apiKey: "k", defaultModel: "m", prices });
+    const r = await c.complete([{ role: "user", content: "oi" }]);
+    s.stop();
+    expect(r.usage.cacheCreationInputTokens).toBe(200_000);
+    expect(r.usage.costUsd).toBeCloseTo(0.3 + 2.5 + 5);
+  }
+});
+
 test("Q06.13: chamada de modelo precificada soma em spend.usd e em spend.usdEquivalent", async () => {
   const s = usageServer({ prompt_tokens: 1000, completion_tokens: 100 });
   const c = new LLMClient({
