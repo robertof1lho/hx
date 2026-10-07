@@ -33,7 +33,7 @@ import { buildOperations } from "./operations/factory.ts";
 import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
-// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 import { selectShell } from "./operations/local.ts";
@@ -955,6 +955,14 @@ if (cmd === "init") {
     console.error("--spec e --workflow não se aplicam a --agentic");
     process.exit(2);
   }
+  // SPEC-0013 Q36: --plan põe a fase PLAN antes do IMPLEMENT (só no workflow implement).
+  const planFlag = rest.includes("--plan");
+  if (planFlag && (rest.includes("--agentic") || (workflowFlag && workflowFlag !== "implement"))) {
+    console.error(
+      "--plan só se aplica ao workflow implement (não a --agentic nem a --workflow spec)",
+    );
+    process.exit(2);
+  }
   if (workflowFlag && !orch.workflows.names().includes(workflowFlag)) {
     console.error(
       `workflow '${workflowFlag}' não existe. Disponíveis: ${orch.workflows.names().join(", ")}`,
@@ -972,6 +980,7 @@ if (cmd === "init") {
             spec: specFlag,
             workflow: workflowFlag,
             images,
+            ...(planFlag ? { plan: true } : {}),
           });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);

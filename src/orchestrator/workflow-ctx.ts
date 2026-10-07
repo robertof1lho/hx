@@ -2,7 +2,8 @@
 // projeto e `<run_context>` da fase), `worker` (worker isolado com capacidades e contrato de
 // design), `gates` e `sh` pelas operações do run.
 import type { buildOperations } from "../operations/factory.ts";
-import { workerEnvironment } from "../prompts/run-context.ts";
+import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
+import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
 import { runGates } from "../validation/gates.ts";
 import { runWorker } from "../workers/runner.ts";
@@ -60,13 +61,24 @@ export function workflowCtx(
       const profile = w.withEagerSkills({ ...base, model: opts.model ?? base.model });
       const budget = w.budgetFor(opts);
       const runner = w.runnerFor(profile, 0, { budget });
-      const tools = w.toolsOf(profile);
+      // SPEC-0013 Q36: fase confinada (PLAN) — escrita só nos `writePaths`, e o <run_context>
+      // diz isso no lugar de "o projeto inteiro".
+      const confined = opts.writePaths;
+      const tools = confined ? confineWrites(w.toolsOf(profile), confined) : w.toolsOf(profile);
       const runContext = w.runContextFor({
         workflow: workflow.name,
         phase: state.phase,
         profile,
         tools,
         budget,
+        ...(confined
+          ? {
+              environment: {
+                ...withNetworkAccess(environmentOf(w.cfg.operations), profile.network ?? "none"),
+                writable: `${confined.join(", ") || "nothing"} (file tools refuse any other write with BLOCKED)`,
+              },
+            }
+          : {}),
         history: state.history,
         correctionLoops: state.correctionLoops,
         ...(opts.handoff ? { handoff: opts.handoff } : {}),

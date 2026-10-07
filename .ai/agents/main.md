@@ -30,6 +30,9 @@ The run ends when gates are green and the reviewer approves, or when the correct
   limit from it.
 - **`<handoff>`** (CORRECT phase or resume only): what already happened: phase history, diff
   summary, failing gate output or reviewer notes. In CORRECT, the handoff is your new to-do list.
+- **`<plan>`** (only in `hx run --plan` runs): the plan a separate planner wrote in the PLAN
+  phase. Use it as your criterion map and step order; where the code contradicts it, the code
+  wins, and you name the deviation in your report.
 - **Project instructions and glossary** (`AGENTS.md`, `CONTEXT.md`), the wiki briefing `<wiki>`,
   the design contract in `--ui` runs, and the skill catalog `<available_skills>`.
 - **The scratchpad** (`note_read`): your own notes from earlier iterations or phases.

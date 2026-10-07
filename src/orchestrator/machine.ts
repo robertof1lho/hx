@@ -639,7 +639,14 @@ export class Orchestrator {
 
   async run(
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string; images?: ImageAttachment[] } = {},
+    opts: {
+      ui?: boolean;
+      spec?: string;
+      workflow?: string;
+      images?: ImageAttachment[];
+      /** SPEC-0013 Q36: fase PLAN antes do IMPLEMENT (`hx run --plan`). */
+      plan?: boolean;
+    } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.images = opts.images ?? [];
@@ -678,7 +685,7 @@ export class Orchestrator {
     assertRunId(originRunId);
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
     const meta = saved.state.data.resume as
-      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown }
+      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown; plan?: unknown }
       | undefined;
     if (!meta || typeof meta.task !== "string")
       throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
@@ -693,6 +700,7 @@ export class Orchestrator {
       ui: meta.ui === true,
       ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
       ...(typeof meta.workflow === "string" ? { workflow: meta.workflow } : {}),
+      ...(meta.plan === true ? { plan: true } : {}),
     };
     await this.validateWorkerPolicy();
     this.log.emit("run_start", {
@@ -737,7 +745,7 @@ export class Orchestrator {
     workflow: Workflow,
     state: WorkflowRunState,
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string },
+    opts: { ui?: boolean; spec?: string; workflow?: string; plan?: boolean },
     resume?: { from: string; handoff: string },
   ): Promise<RunSummary> {
     state.data.resume = {
@@ -745,6 +753,7 @@ export class Orchestrator {
       ui: opts.ui === true,
       ...(opts.spec ? { spec: opts.spec } : {}),
       ...(opts.workflow ? { workflow: opts.workflow } : {}),
+      ...(opts.plan ? { plan: true } : {}),
     };
     if (resume) this.records.resumedFrom = resume.from;
     // SPEC-0013 Q25: snapshot sombra antes de qualquer mutação do run.
@@ -756,7 +765,11 @@ export class Orchestrator {
     state.data.reviewer = (originalTask: string, extra?: string) =>
       this.review(originalTask, design, extra);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const input = opts.spec ? { task, spec: opts.spec } : { task };
+    const input = {
+      task,
+      ...(opts.spec ? { spec: opts.spec } : {}),
+      ...(opts.plan ? { plan: true } : {}),
+    };
     const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.records.trackWorkers(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);

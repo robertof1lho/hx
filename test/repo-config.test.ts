@@ -16,6 +16,7 @@ test("perfis do repo: main trata Criteria como pronto; reviewer julga contra ele
     "implementer",
     "main",
     "manager",
+    "planner",
     "reader",
     "researcher",
     "reviewer",
@@ -51,6 +52,9 @@ test("perfis do repo: main trata Criteria como pronto; reviewer julga contra ele
   expect(p.researcher?.model).toBe("gpt-oss-120b-medium");
   // Orquestração no Opus 5.5 (escolha do operador; o CLIProxy ≥ v7.3.15 serve o modelo).
   expect(p.manager?.model).toBe("claude-opus-5-5");
+  // SPEC-0013 Q36.2: o planner (PLAN, `hx run --plan`) no tier forte; `[models] planner` sobrescreve.
+  expect(p.planner?.model).toBe("claude-opus-5-5");
+  expect(p.planner?.tools).not.toContain("run_command");
   // Revisor de outra família que a implementação (sonnet-5-5), ADR-0013.
   expect(p.reviewer?.model).toBe("gpt-5.6-terra");
 });
@@ -94,6 +98,7 @@ test("NET.2/NET.5: rede por perfil no repo e guarda de prompt injection no resea
     implementer: "none",
     main: "none",
     manager: "none",
+    planner: "none",
     reader: "none",
     researcher: "open",
     reviewer: "none",
