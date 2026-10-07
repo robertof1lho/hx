@@ -696,6 +696,10 @@ if (cmd === "init") {
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
+    // SPEC-0015 M1: servidores MCP de terceiros declarados e os que subiram (fora do jail).
+    console.log(
+      `mcp clientes: ${(cfg.mcp.servers ?? []).map((sv) => `${sv.name} (${sv.url ? `http ${sv.url}` : `stdio ${sv.command}`}) ${orchOrNull?.mcpHub?.servers.some((h) => h.config.name === sv.name) ? `ok, ${orch.registry.names().filter((n) => n.startsWith(`mcp__${sv.name}__`)).length} ferramentas` : "FALHOU (mcp_server_failed)"}`).join("; ") || "(nenhum)"} — fora do jail; só para perfis que listam mcp__<servidor>__…`,
+    );
     // SPEC-0013 Q56 (A57): o servidor só controla runs; quem executa ferramentas é o run, pelo
     // backend do projeto (jail por padrão). Registrar: `claude mcp add -s user hx -- bun
     // --env-file=<hx>/.env <hx>/src/cli.ts mcp` (sem ai-jail na frente).
