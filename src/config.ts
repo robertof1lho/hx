@@ -15,6 +15,7 @@ import { type Budget, defaultBudget } from "./kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "./kernel/compaction.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "./kernel/images.ts";
 import { type ResourcesConfig, resourcesFromToml } from "./kernel/resources.ts";
+import type { McpServerConfig } from "./mcp/client.ts";
 import type { OperationsConfig } from "./operations/factory.ts";
 import { PERMISSION_MODES, type PermissionMode } from "./permissions/mode.ts";
 import type { GateSpec } from "./validation/gates.ts";
@@ -209,6 +210,11 @@ export interface Config {
     maxSessionUsd: number;
     maxSessionTokens: number;
     maxWorkflowCalls: number;
+    /**
+     * SPEC-0015 M1: `[[mcp.servers]]` — servidores MCP de terceiros cujas ferramentas viram
+     * `mcp__<servidor>__<ferramenta>`. Ausente quando o config não declara nenhum.
+     */
+    servers?: McpServerConfig[];
   };
   budgetAgentic: Budget;
   /**
@@ -288,6 +294,7 @@ interface RawConfig {
     max_session_usd?: number;
     max_session_tokens?: number;
     max_workflow_calls?: number;
+    servers?: unknown;
   };
   budget_agentic?: Record<string, unknown>;
   git?: { user_name?: string; user_email?: string };
@@ -300,6 +307,50 @@ interface RawConfig {
     exploration_nudge_after?: number;
     exploration_stop_after?: number;
   };
+}
+
+/** SPEC-0015 M1: nome do servidor entra no nome da ferramenta (`mcp__<nome>__x`). */
+const MCP_SERVER_NAME = /^[A-Za-z0-9-]{1,32}$/;
+const DEFAULT_MCP_SERVER_TIMEOUT_S = 30;
+
+/**
+ * SPEC-0015 M1: `[[mcp.servers]]` com `name` e exatamente um de `command` (stdio, com `args` e
+ * `env`) ou `url` (HTTP); `timeout_s` opcional. Entrada inválida falha fechada (erro de config).
+ */
+function mcpServersFromToml(raw: unknown): { servers?: McpServerConfig[] } {
+  if (raw === undefined) return {};
+  if (!Array.isArray(raw)) throw new Error("[[mcp.servers]]: esperado uma lista de tabelas");
+  const seen = new Set<string>();
+  const servers = raw.map((entry, i): McpServerConfig => {
+    const where = `[[mcp.servers]] #${i + 1}`;
+    if (!isPlainObject(entry)) throw new Error(`${where}: esperado uma tabela`);
+    const name = entry.name;
+    if (typeof name !== "string" || !MCP_SERVER_NAME.test(name)) {
+      throw new Error(`${where}: name obrigatório (letras, dígitos e '-', até 32)`);
+    }
+    if (seen.has(name)) throw new Error(`${where}: name '${name}' repetido`);
+    seen.add(name);
+    const command = typeof entry.command === "string" ? entry.command.trim() : "";
+    const url = typeof entry.url === "string" ? entry.url.trim() : "";
+    if (Boolean(command) === Boolean(url)) {
+      throw new Error(`${where} '${name}': declare exatamente um de command (stdio) ou url (HTTP)`);
+    }
+    if (entry.args !== undefined && !Array.isArray(entry.args)) {
+      throw new Error(`${where} '${name}': args precisa ser uma lista`);
+    }
+    const timeout = entry.timeout_s ?? DEFAULT_MCP_SERVER_TIMEOUT_S;
+    if (typeof timeout !== "number" || !(timeout > 0)) {
+      throw new Error(`${where} '${name}': timeout_s precisa ser um número positivo`);
+    }
+    return {
+      name,
+      ...(command ? { command } : { url }),
+      args: ((entry.args as unknown[] | undefined) ?? []).map(String),
+      env: stringMap(entry.env, `${where} '${name}'.env`),
+      timeoutS: timeout,
+    };
+  });
+  return servers.length ? { servers } : {};
 }
 
 /** Valida o modo (falha fechada: valor desconhecido não vira `auto` nem `strict` calado). */
@@ -729,6 +780,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       maxSessionUsd: raw.mcp?.max_session_usd ?? DEFAULT_MCP.maxSessionUsd,
       maxSessionTokens: raw.mcp?.max_session_tokens ?? DEFAULT_MCP.maxSessionTokens,
       maxWorkflowCalls: raw.mcp?.max_workflow_calls ?? DEFAULT_MCP.maxWorkflowCalls,
+      ...mcpServersFromToml(raw.mcp?.servers),
     },
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
     git: {

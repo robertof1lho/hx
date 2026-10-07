@@ -24,10 +24,29 @@ export function parseNetworkAccess(raw: unknown, where: string): NetworkAccess {
 }
 
 /**
+ * SPEC-0015 M1: nomes do perfil com as ferramentas MCP resolvidas contra o registry —
+ * `mcp__<servidor>__*` expande para as do servidor; uma `mcp__…` ausente (servidor que não subiu,
+ * `mcp_server_failed`) sai da lista em vez de derrubar o run.
+ */
+function expandMcpTools(registry: ToolRegistry, names: readonly string[]): string[] {
+  const available = registry.names();
+  const out: string[] = [];
+  for (const name of names) {
+    if (!name.startsWith("mcp__")) out.push(name);
+    else if (name.endsWith("__*")) {
+      const prefix = name.slice(0, -1);
+      out.push(...available.filter((n) => n.startsWith(prefix)));
+    } else if (available.includes(name)) out.push(name);
+  }
+  return [...new Set(out)];
+}
+
+/**
  * Ferramentas que um perfil recebe do registry do run. Com lista explícita (runtime `model`):
  * o subconjunto; sem lista, ou com runtime que traz as próprias ferramentas: o registry
  * inteiro. Em todos os casos `web_fetch`/`web_search` só chegam a perfil com `network: open`
- * (um perfil montado em código que as liste sem `open` falha fechado, como no loader).
+ * (um perfil montado em código que as liste sem `open` falha fechado, como no loader), e as
+ * `mcp__…` só a perfil que as lista (SPEC-0015 M1).
  */
 export function profileTools(
   registry: ToolRegistry,
@@ -39,9 +58,13 @@ export function profileTools(
     if (web.length && !open) {
       throw new Error(`perfil '${profile.name}': ${web.join(", ")} exige network: open`);
     }
-    return registry.subset(profile.tools);
+    return registry.subset(expandMcpTools(registry, profile.tools));
   }
-  return open ? registry : registry.without(NETWORK_TOOLS);
+  const hidden = [
+    ...(open ? [] : NETWORK_TOOLS),
+    ...registry.names().filter((n) => n.startsWith("mcp__")),
+  ];
+  return registry.without(hidden);
 }
 
 export interface AgentProfile {

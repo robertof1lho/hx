@@ -43,6 +43,7 @@ import {
   sealSnapshot,
   takeSnapshot,
 } from "../kernel/snapshot.ts";
+import { McpHub } from "../mcp/client.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter, SESSION_RECORDS_FILE } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
@@ -80,6 +81,7 @@ import { type AgentProfile, loadProfiles, profileTools } from "../subagents/prof
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { inspectTools } from "../tools/inspect.ts";
+import { mcpTools } from "../tools/mcp.ts";
 import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
@@ -254,6 +256,8 @@ export class Orchestrator {
   exporter?: { waitForPending(): Promise<void> };
   /** SPEC-0013 Q49: fechamento da sessão do ai-memory em curso ao fim da run. */
   memoryExporter?: { waitForPending(): Promise<void> };
+  /** SPEC-0015 M1: servidores MCP de terceiros que subiram (`[[mcp.servers]]`). */
+  mcpHub?: McpHub;
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
@@ -416,6 +420,14 @@ export class Orchestrator {
       }
       throw e;
     }
+    // SPEC-0015 M1: servidor que não sobe vira `mcp_server_failed` e o run segue sem ele.
+    if (cfg.mcp.servers?.length) {
+      orchestrator.mcpHub = await McpHub.connect(cfg.mcp.servers, {
+        log: orchestrator.log,
+        cwd: cfg.projectRoot,
+      });
+      orchestrator.rebuildRegistry();
+    }
     return orchestrator;
   }
 
@@ -552,6 +564,9 @@ export class Orchestrator {
       blockedPorts: proxyPorts(this.cfg.llm.baseUrl),
     }))
       reg.add(t);
+    // SPEC-0015 M1: `mcp__<servidor>__<ferramenta>`, fora do jail como o ai-memory; só chegam a
+    // perfil que as lista (`profileTools`). Os filhos stdio morrem no fim do run (`McpHub`).
+    for (const t of mcpTools(this.mcpHub?.servers ?? [])) reg.add(t);
     this.skillsToolsList = skillTools(this.skills, this.cfg.projectRoot);
     for (const t of this.skillsToolsList) reg.add(t);
     for (const t of subagentTools({
