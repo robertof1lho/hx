@@ -207,6 +207,9 @@ max_usd = 1.0
 [observability]
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.
 enabled = false
+# Payload (o que foi ao modelo e o que voltou, já redigido) no events.jsonl de todo run, headless
+# inclusive; é o que o observatório mostra no detalhe do run. Padrão ligado; false desliga.
+log_payloads = true
 
 ${gatesSection(stack)}`;
 }

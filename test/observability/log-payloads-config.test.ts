@@ -21,10 +21,10 @@ function projeto(toml: string): string {
   return d;
 }
 
-test("LP.1: [observability] log_payloads é lido do config (padrão false)", async () => {
-  expect((await loadConfig(projeto(""))).observability.logPayloads).toBe(false);
-  const cfg = await loadConfig(projeto("[observability]\nlog_payloads = true\n"));
-  expect(cfg.observability.logPayloads).toBe(true);
+test("LP.1: [observability] log_payloads é lido do config (padrão true desde 2026-10-06)", async () => {
+  expect((await loadConfig(projeto(""))).observability.logPayloads).toBe(true);
+  const cfg = await loadConfig(projeto("[observability]\nlog_payloads = false\n"));
+  expect(cfg.observability.logPayloads).toBe(false);
 });
 
 test("LP.2: o Orchestrator liga o payload pelo config; a variável de ambiente continua valendo", async () => {
@@ -37,4 +37,17 @@ test("LP.2: o Orchestrator liga o payload pelo config; a variável de ambiente c
   setLogPayloads(false);
   process.env.HX_LOG_PAYLOADS = "1";
   expect(logPayloadsEnabled()).toBe(true);
+});
+
+test("LP.3: run headless sem config grava os payloads; opt-out por projeto e por HX_LOG_PAYLOADS=0", async () => {
+  Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
+  new Orchestrator(await loadConfig(projeto("")), { echo: false });
+  expect(logPayloadsEnabled()).toBe(true);
+  new Orchestrator(await loadConfig(projeto("[observability]\nlog_payloads = false\n")), {
+    echo: false,
+  });
+  expect(logPayloadsEnabled()).toBe(false);
+  new Orchestrator(await loadConfig(projeto("")), { echo: false });
+  process.env.HX_LOG_PAYLOADS = "0";
+  expect(logPayloadsEnabled()).toBe(false);
 });

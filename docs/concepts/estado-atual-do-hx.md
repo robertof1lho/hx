@@ -69,6 +69,13 @@ envelhece a cada merge.
   fallback (`llm_stream_disabled`).
 - **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):
   o trace fica no `events.jsonl`, lido pelo observatório.
+- **Payloads gravados por padrão** desde 2026-10-06 (decisão do operador, emenda a Q09 da
+  SPEC-0013): todo run, headless inclusive, grava no `events.jsonl` o que foi ao modelo e o que
+  voltou, já pela redação central (`src/kernel/redact.ts`); `[observability] log_payloads = false`
+  ou `HX_LOG_PAYLOADS=0` desligam.
+- **Registro central de runs** em `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
+  o observatório acha runs de projetos fora da sua configuração; o `report.json` agêntico guarda a
+  `finalMessage` do manager, que o `hx_report` devolve.
 
 ## MCP, workers, wiki e memória
 

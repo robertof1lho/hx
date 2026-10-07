@@ -262,8 +262,8 @@ export class Orchestrator {
     if (opts.runId !== undefined) assertRunId(opts.runId);
     this.cfg = cfg;
     this.resources = opts.resources;
-    // Q09: payload de LLM pelo config do projeto (a variável de ambiente continua valendo).
-    if (cfg.observability.logPayloads) setLogPayloads(true);
+    // Payload de LLM pelo config do projeto (padrão ligado; a variável de ambiente vence).
+    setLogPayloads(cfg.observability.logPayloads);
     this.workerDeps = opts.workerDeps ?? {};
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
     this.runId = opts.runId ?? `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
@@ -346,7 +346,7 @@ export class Orchestrator {
       | { subscriber: EventSubscriber; waitForPending(): Promise<void> }
       | undefined;
     // Antes do exportador: ele decide na construção se manda prompts e respostas.
-    if (cfg.observability.logPayloads) setLogPayloads(true);
+    setLogPayloads(cfg.observability.logPayloads);
     if (cfg.observability.enabled) {
       langfuseExporter = await LangfuseExporter.fromConfig(cfg);
       subscribers.push(langfuseExporter.subscriber);

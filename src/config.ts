@@ -607,7 +607,9 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       hostEnv: raw.observability?.host_env ?? DEFAULT_OBSERVABILITY.hostEnv,
       publicKeyEnv: raw.observability?.public_key_env ?? DEFAULT_OBSERVABILITY.publicKeyEnv,
       secretKeyEnv: raw.observability?.secret_key_env ?? DEFAULT_OBSERVABILITY.secretKeyEnv,
-      logPayloads: raw.observability?.log_payloads ?? false,
+      // Padrão ligado (operador, 2026-10-06): todo run, headless inclusive, grava o que foi ao
+      // modelo e o que voltou, já redigido; `log_payloads = false` desliga por projeto.
+      logPayloads: raw.observability?.log_payloads ?? true,
     },
     wiki: {
       enabled: raw.wiki?.enabled ?? DEFAULT_WIKI.enabled,
