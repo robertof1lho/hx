@@ -1,10 +1,10 @@
 // Cliente de GitHub Releases para `hx init` e `hx upgrade`.
 //
 // Contrato com .github/workflows/release.yml: cada release publica os binários
-// `hx-<os>-<arch>`, `CHECKSUMS-<versão>.txt` (formato `sha256sum`) e
+// `hx-<os>-<arch>` (`hx-windows-x64.exe` no Windows), `CHECKSUMS-<versão>.txt` (formato `sha256sum`) e
 // `manifest-<versão>.json`. O harness `.hx/` é procurado como
 // `hx-harness-<tag>.tar.gz` (gerado por scripts/package-harness.mjs); numa
-// release sem ele, o fallback é o binário da plataforma em `.hx/bin/hx`. Em ambos os casos o SHA-256 é
+// release sem ele, o fallback é o binário da plataforma em `.hx/bin/hx` (`hx.exe` no Windows). Em ambos os casos o SHA-256 é
 // conferido contra o CHECKSUMS antes de qualquer arquivo tocar `.hx/`.
 
 import {
@@ -43,9 +43,14 @@ export function normalizeTag(version: string): string {
   return version.startsWith("v") ? version : `v${version}`;
 }
 
+/** Token da API do GitHub: `GITHUB_TOKEN` (Actions) ou `GH_TOKEN` (o mesmo que o `gh` usa). */
+export function githubToken(): string | undefined {
+  return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined;
+}
+
 function headers(accept: string): Record<string, string> {
   const h: Record<string, string> = { Accept: accept, "User-Agent": "hx-cli" };
-  const token = process.env.GITHUB_TOKEN;
+  const token = githubToken();
   if (token) h.Authorization = `Bearer ${token}`;
   return h;
 }
@@ -61,8 +66,13 @@ async function request(url: string, what: string, accept: string): Promise<Respo
   }
   if (res.ok) return res;
   if (res.status === 404) {
+    // O GitHub responde 404 (e não 401/403) a quem não tem acesso a um repo privado: sem token,
+    // "não encontrada" quase sempre quer dizer "faltou autenticar".
+    const hint = githubToken()
+      ? " Se o repositório for privado, confira se o token em GITHUB_TOKEN/GH_TOKEN tem acesso de leitura a ele."
+      : " Se o repositório for privado, exporte GITHUB_TOKEN (ou GH_TOKEN) com acesso de leitura e tente de novo.";
     throw new ReleaseError(
-      `${what} não encontrada em github.com/${RELEASES_REPO}/releases (HTTP 404). Confira a versão ou use --version com uma tag publicada.`,
+      `${what} não encontrada em github.com/${RELEASES_REPO}/releases (HTTP 404). Confira a versão ou use --version com uma tag publicada.${hint}`,
     );
   }
   if (
@@ -70,12 +80,12 @@ async function request(url: string, what: string, accept: string): Promise<Respo
     (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0")
   ) {
     throw new ReleaseError(
-      `Limite de requisições da API do GitHub atingido (HTTP ${res.status}) ao buscar ${what}. Aguarde alguns minutos ou exporte GITHUB_TOKEN para um limite maior.`,
+      `Limite de requisições da API do GitHub atingido (HTTP ${res.status}) ao buscar ${what}. Aguarde alguns minutos ou exporte GITHUB_TOKEN (ou GH_TOKEN) para um limite maior.`,
     );
   }
   if (res.status === 403) {
     throw new ReleaseError(
-      `Acesso negado pela API do GitHub (HTTP 403) ao buscar ${what}. Pode ser limite de requisições: exporte GITHUB_TOKEN e tente de novo.`,
+      `Acesso negado pela API do GitHub (HTTP 403) ao buscar ${what}. Pode ser limite de requisições: exporte GITHUB_TOKEN (ou GH_TOKEN) e tente de novo.`,
     );
   }
   throw new ReleaseError(`Falha ao buscar ${what}: HTTP ${res.status}.`);
@@ -134,10 +144,13 @@ export function checksumFor(checksums: string, name: string): string | null {
   return null;
 }
 
-/** Só Linux tem binário publicado (ADR-0023). */
-function platformBinary(): string {
-  const arch = process.arch === "arm64" ? "arm64" : "x64";
-  return `hx-linux-${arch}`;
+/** Binário publicado para esta máquina (ADR-0027): Linux x64/arm64 e Windows x64. */
+export function platformBinary(
+  platform: string = process.platform,
+  arch: string = process.arch,
+): string {
+  if (platform === "win32") return "hx-windows-x64.exe";
+  return `hx-linux-${arch === "arm64" ? "arm64" : "x64"}`;
 }
 
 async function extractTarGz(archive: string, dest: string): Promise<void> {
@@ -197,9 +210,10 @@ export async function installHarness(hxPath: string, version: string): Promise<v
       writeFileSync(archive, data);
       await extractTarGz(archive, tree);
     } else {
+      const exe = process.platform === "win32" ? "hx.exe" : "hx";
       mkdirSync(join(tree, "bin"));
-      writeFileSync(join(tree, "bin", "hx"), data);
-      chmodSync(join(tree, "bin", "hx"), 0o755);
+      writeFileSync(join(tree, "bin", exe), data);
+      chmodSync(join(tree, "bin", exe), 0o755);
     }
     writeFileSync(join(tree, "VERSION"), `${tag}\n`);
 

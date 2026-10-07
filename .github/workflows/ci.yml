@@ -65,3 +65,104 @@ jobs:
             bun src/cli.ts wiki orient
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # P1 (SPEC-0014 D2): o executável compilado roda numa imagem SEM Bun. Compila o hx-linux-x64 e
+  # o executa num `ubuntu:24.04` limpo; `doctor` pode sair 1 (sem proxy, sem ai-jail), mas não pode
+  # quebrar: a última linha do diagnóstico precisa sair.
+  binary-linux:
+    name: binário linux-x64 (ubuntu:24.04 sem Bun)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build hx-linux-x64 e hx-linux-arm64
+        run: bun scripts/build.mjs --target linux-x64 --target linux-arm64
+
+      - name: Formato dos binários
+        run: |
+          file dist/hx-linux-x64 | tee /dev/stderr | grep -q 'ELF 64-bit.*x86-64'
+          file dist/hx-linux-arm64 | tee /dev/stderr | grep -q 'ELF 64-bit.*aarch64'
+          ls -l dist/
+
+      - name: version, doctor, init e wiki num ubuntu:24.04 sem Bun
+        run: |
+          docker run --rm -v "$PWD/dist:/hx:ro" ubuntu:24.04 bash -euo pipefail -c '
+            if command -v bun; then echo "a imagem tem bun"; exit 1; fi
+            # git é pré-requisito declarado (INSTALL.md); sem ele o `doctor` aborta no
+            # `git ls-files` (src/cli.ts) — achado registrado para a frente da CLI.
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends git >/dev/null
+            mkdir -p /tmp/p && cd /tmp/p
+            /hx/hx-linux-x64 version | tee /dev/stderr | grep -q "target: linux-x64"
+            set +e; /hx/hx-linux-x64 doctor > doctor.txt 2>&1; code=$?; set -e
+            cat doctor.txt
+            echo "doctor saiu com $code"
+            if [ "$code" -gt 1 ]; then echo "doctor quebrou"; exit 1; fi
+            grep -q "^proxy:" doctor.txt
+            /hx/hx-linux-x64 init . --offline
+            /hx/hx-linux-x64 wiki orient
+            /hx/hx-linux-x64 wiki index
+            /hx/hx-linux-x64 wiki lint
+          '
+
+  # W1/W2/W6 (ADR-0027): o hx-windows-x64.exe num windows-latest limpo. Compila, tira o Bun do
+  # PATH e roda o ciclo de um projeto novo. `doctor` pode sair 1 (proxy inacessível), mas não
+  # pode quebrar. A suíte de testes roda no fim, ainda sem reprovar o job: os ajustes de código
+  # para Windows estão numa frente paralela (SPEC-0014 W3-W6).
+  windows:
+    name: windows (hx-windows-x64.exe)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build hx-windows-x64.exe
+        run: bun scripts/build.mjs --target windows-x64
+
+      - name: Smoke num projeto novo, sem Bun no PATH
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $hx = Join-Path $PWD 'dist\hx-windows-x64.exe'
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '(?i)bun' }) -join ';'
+          if (Get-Command bun -ErrorAction SilentlyContinue) { throw 'bun ainda está no PATH' }
+          $proj = Join-Path $env:RUNNER_TEMP 'hx-smoke'
+          New-Item -ItemType Directory -Force $proj | Out-Null
+          Set-Location $proj
+          git init -q .
+          & $hx version
+          $PSNativeCommandUseErrorActionPreference = $false
+          & $hx doctor *> doctor.txt
+          $code = $LASTEXITCODE
+          $PSNativeCommandUseErrorActionPreference = $true
+          Get-Content doctor.txt
+          Write-Host "doctor saiu com $code"
+          if ($code -gt 1 -or -not (Select-String -Path doctor.txt -Pattern '^proxy:' -Quiet)) {
+            throw "doctor quebrou (saída $code)"
+          }
+          & $hx init . --offline
+          & $hx wiki orient
+          & $hx wiki index
+          & $hx wiki lint
+          & $hx check
+
+      - name: bun test (Windows, ainda não reprova)
+        continue-on-error: true
+        run: bun test

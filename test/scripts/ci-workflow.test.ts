@@ -71,6 +71,38 @@ describe("ci.yml", () => {
     expect(ci.concurrency?.group).toContain("head_ref");
   });
 
+  it("P1: um job compila o hx-linux-x64 e o roda num ubuntu:24.04 sem Bun", () => {
+    const job = ci.jobs["binary-linux"];
+    expect(job?.["runs-on"]).toMatch(/^ubuntu-\d{2}\.\d{2}$/);
+    const runs = (job?.steps ?? []).map((s) => s.run ?? "").join("\n");
+    expect(runs).toContain("bun scripts/build.mjs --target linux-x64");
+    expect(runs).toMatch(/file dist\/hx-linux-x64.*ELF/);
+    expect(runs).toContain("ubuntu:24.04");
+    for (const c of ["version", "doctor", "init . --offline", "wiki lint"]) {
+      expect(runs).toContain(`/hx/hx-linux-x64 ${c}`);
+    }
+  });
+
+  it("W1/W2/W6: um job windows-latest compila o .exe e roda o ciclo de um projeto novo", () => {
+    const job = ci.jobs.windows;
+    expect(job?.["runs-on"]).toBe("windows-latest");
+    const steps = job?.steps ?? [];
+    const runs = steps.map((s) => s.run ?? "").join("\n");
+    expect(runs).toContain("bun scripts/build.mjs --target windows-x64");
+    // sem Bun no PATH durante o smoke
+    expect(runs).toContain("bun ainda está no PATH");
+    for (const c of ["version", "doctor", "init . --offline", "wiki orient", "wiki index"]) {
+      expect(runs).toContain(`& $hx ${c}`);
+    }
+    expect(runs).toContain("& $hx wiki lint");
+    expect(runs).toContain("& $hx check");
+    // W6: a suíte roda no Windows, ainda sem reprovar (código Windows numa frente paralela)
+    const test = steps.find((s) => s.run === "bun test") as
+      | (Step & { "continue-on-error"?: boolean })
+      | undefined;
+    expect(test?.["continue-on-error"]).toBe(true);
+  });
+
   it("o resumo da wiki roda mesmo com o check vermelho", () => {
     const summary = ci.jobs.check?.steps.find((s) => s.run?.includes("wiki orient"));
     expect(summary?.if).toBe("always()");

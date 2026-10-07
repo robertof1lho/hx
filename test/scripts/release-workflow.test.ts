@@ -1,5 +1,6 @@
-// Guarda da distribuição só Linux (ADR-0023): a matriz de build, o manifesto da release e o
-// release.yml não podem voltar a produzir binários darwin nem publicar no Homebrew.
+// Guarda da distribuição (ADR-0023 emendado pelo ADR-0027): Linux x64/arm64 e Windows x64. A
+// matriz de build, o manifesto da release e o release.yml não podem voltar a produzir binários
+// darwin nem publicar no Homebrew.
 import { describe, expect, it } from "bun:test";
 import {
   existsSync,
@@ -22,25 +23,44 @@ function run(argv: string[], cwd: string): string {
   return p.stdout.toString();
 }
 
-describe("distribuição só Linux", () => {
-  it("a matriz de build gera só linux-x64 e linux-arm64, em runner Ubuntu", () => {
+describe("distribuição Linux + Windows", () => {
+  it("a matriz de build gera linux-x64, linux-arm64 e windows-x64, cada um no runner do seu SO", () => {
     const out = run(
       ["node", join(ROOT, "scripts", "ci-build-matrix.mjs"), "--github-actions"],
       ROOT,
     );
     const { include } = JSON.parse(out) as {
-      include: { os: string; target: string; artifact: string }[];
+      include: { os: string; target: string; artifact: string; bun_version: string }[];
     };
-    expect(include.map((t) => t.artifact).sort()).toEqual(["hx-linux-arm64", "hx-linux-x64"]);
-    for (const t of include) expect(t.os).toStartWith("ubuntu");
+    expect(include.map((t) => t.artifact).sort()).toEqual([
+      "hx-linux-arm64",
+      "hx-linux-x64",
+      "hx-windows-x64.exe",
+    ]);
+    for (const t of include) {
+      expect(t.os).toStartWith(t.target.startsWith("windows") ? "windows" : "ubuntu");
+      // P2: a versão do Bun é a de .bun-version, nunca `latest`
+      expect(t.bun_version).toBe(read(".bun-version").trim());
+    }
   });
 
-  it("o manifesto lista só binários linux e não gera o arquivo de checksums do Homebrew", () => {
+  it("P2: nenhum workflow nem a matriz usam o Bun `latest`; setup-bun lê .bun-version", () => {
+    for (const wf of ["build-portable.yml", "ci.yml", "release.yml"]) {
+      const text = read(`.github/workflows/${wf}`);
+      expect(text).not.toMatch(/bun-version:\s*latest/);
+      const setups = [...text.matchAll(/uses: oven-sh\/setup-bun@\S+\n\s+with:\n\s+(\S+):/g)];
+      expect(setups.length).toBe((text.match(/oven-sh\/setup-bun/g) ?? []).length);
+      for (const m of setups) expect(m[1]).toBe("bun-version-file");
+    }
+    expect(read("scripts/ci-build-matrix.mjs")).not.toContain('"latest"');
+  });
+
+  it("o manifesto lista os binários linux e windows e não gera o arquivo do Homebrew", () => {
     const work = mkdtempSync(join(tmpdir(), "hx-manifest-linux-"));
     try {
       const build = join(work, "dist", "build");
       mkdirSync(build, { recursive: true });
-      for (const b of ["hx-linux-x64", "hx-linux-arm64", "hx-darwin-arm64"]) {
+      for (const b of ["hx-linux-x64", "hx-linux-arm64", "hx-windows-x64.exe", "hx-darwin-arm64"]) {
         writeFileSync(join(build, b), `${b}\n`);
       }
       run(["node", join(ROOT, "scripts", "generate-release-manifest.mjs"), "9.8.7"], work);
@@ -53,15 +73,19 @@ describe("distribuição só Linux", () => {
       expect(manifest.binaries.map((b) => b.name).sort()).toEqual([
         "hx-linux-arm64",
         "hx-linux-x64",
+        "hx-windows-x64.exe",
       ]);
-      expect(manifest.binaries.every((b) => b.platform === "linux")).toBe(true);
+      for (const b of manifest.binaries) {
+        expect(b.platform).toBe(b.name.includes("windows") ? "windows" : "linux");
+      }
+      expect(checksums).toContain("hx-windows-x64.exe");
       expect(readdirSync(rel).filter((f) => f.includes("homebrew"))).toEqual([]);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }
   });
 
-  it("o release.yml não publica no Homebrew nem anuncia binários macOS; npm e download ficam", () => {
+  it("o release.yml não publica no Homebrew nem anuncia macOS; anuncia Linux e Windows", () => {
     const release = Bun.YAML.parse(read(".github/workflows/release.yml")) as {
       jobs: Record<string, unknown>;
     };
@@ -69,6 +93,7 @@ describe("distribuição só Linux", () => {
     const text = read(".github/workflows/release.yml");
     expect(text).not.toMatch(/homebrew|brew |darwin/i);
     expect(text).toContain("hx-linux-x64");
+    expect(text).toContain("hx-windows-x64.exe");
     expect(existsSync(join(ROOT, "formula"))).toBe(false);
   });
 });

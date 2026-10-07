@@ -10,7 +10,8 @@ a versão original em Python está congelada no tag `v0-python`, só como histó
 > O que funciona hoje está em [Estado atual do hx](docs/concepts/estado-atual-do-hx.md); o que
 > não funciona, em [Limitações conhecidas](docs/concepts/limitacoes-conhecidas.md); armadilhas,
 > em [Cuidados não óbvios](docs/concepts/cuidados-nao-obvios.md). Índice da pilha local:
-> [`../README.md`](../README.md). Instalação do executável: [`INSTALL.md`](INSTALL.md).
+> [`../README.md`](../README.md). Instalação: [`INSTALL.md`](INSTALL.md) — executável compilado
+> para Linux (x64/ARM64) e Windows (x64), sem precisar de Bun; `bun run build` gera o da máquina.
 
 ## Começar (neste checkout)
 
