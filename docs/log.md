@@ -28,3 +28,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-07] edit | criada docs/adr/ADR-0028-teto-de-comandos-e-rede-dos-workers-vem-do-projeto.md
 ## [2026-10-07] decision | Payloads de LLM gravados por padrão em todo run, headless inclusive (emenda a Q09 da SPEC-0013, decisão do operador); log_payloads = false ou HX_LOG_PAYLOADS=0 desligam
 ## [2026-10-07] spec | criada docs/spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md
+## [2026-10-07] edit | criada docs/concepts/usar-o-hx-no-github-actions.md

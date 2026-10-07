@@ -278,6 +278,10 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "review") {
+  // hx review [--diff a..b | --pr <n>] [--comment] [--verdict-as-review] — SPEC-0015 G5.
+  const { runReviewCli } = await import("./cli-commands/review.ts");
+  process.exit(await runReviewCli(rest, root));
 } else if (cmd === "wiki") {
   // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
   process.exit(runWikiCommand(rest, root));
