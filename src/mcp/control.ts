@@ -1,3 +1,4 @@
+// decisão: ADR-0025 (MCP como plano de controle assíncrono fora do jail)
 import {
   existsSync,
   mkdirSync,

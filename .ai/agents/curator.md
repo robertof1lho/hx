@@ -1,6 +1,6 @@
 ---
 name: curator
-description: Maintains the knowledge wiki in docs/ - ingests sources, compiles concepts, drafts specs and ADRs. Runs as the `wiki-curator` worker (writes only to docs/, under jail) or, when the policy lacks that worker, as an in-process agent.
+description: Maintains the knowledge wiki in docs/ - ingests sources, compiles concepts, drafts specs and ADRs. Use when docs/ needs a page created or updated: a source to ingest, a concept to compile, a spec or ADR to draft. Runs as the `wiki-curator` worker (writes only to docs/, under jail) or, when the policy lacks that worker, as an in-process agent.
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, skill_open
 network: none
 eager_skills: wiki

@@ -1,3 +1,4 @@
+// decisão: ADR-0016, ADR-0028 (capacidades declarativas; teto vem do projeto)
 import type { NetworkAccess } from "../subagents/profiles.ts";
 
 export type DelegableField =

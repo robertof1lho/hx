@@ -1,8 +1,11 @@
 ---
 name: modelo-de-dominio
-description: Domain-model procedure for the glossary (.ai/CONTEXT.md, .ai/contexts/), the bounded-context map (docs/domain/mapa-de-contextos.md) and a spec's §Domínio and §Modelo. Use when a task uses a domain term the glossary lacks or defines differently; when you name a new concept in code; when a change alters what a term means; when a spec needs its §Domínio or §Modelo; when the same word starts meaning different things in two parts of the system.
+description: Domain-model procedure for the glossary (.ai/CONTEXT.md), the bounded-context map and a spec's §Domínio and §Modelo. Use when a task uses a domain term the glossary lacks or defines differently; when you name a new concept in code; when a change alters what a term means; when a spec needs its §Domínio or §Modelo; when the same word starts meaning different things in two parts of the system.
 ---
 # Domain model
+
+## Contents
+1. Read the vocabulary first · 2. Place the work in a bounded context · 3. Decide what to record · 4. Write the glossary entry · 5. Fill a spec's §Domínio · 6. Fill a spec's §Modelo · 7. Where the edit goes
 
 Four artifacts carry the domain. The rule for all of them: **create on demand, never empty**.
 A file or section exists only once it has a real entry; a template with blanks is noise every
