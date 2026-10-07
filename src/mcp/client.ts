@@ -119,7 +119,8 @@ export function childEnv(
 const liveChildren = new Set<Subprocess>();
 let exitHookInstalled = false;
 
-function trackChild(proc: Subprocess): void {
+/** Também usado pelo cliente LSP (SPEC-0017 D3): o mesmo `exit` derruba os servidores LSP. */
+export function trackChild(proc: Subprocess): void {
   liveChildren.add(proc);
   if (exitHookInstalled) return;
   exitHookInstalled = true;
@@ -133,6 +134,11 @@ function trackChild(proc: Subprocess): void {
     }
     liveChildren.clear();
   });
+}
+
+/** O filho saiu ou foi fechado: deixa de ser derrubado no `exit`. */
+export function untrackChild(proc: Subprocess): void {
+  liveChildren.delete(proc);
 }
 
 interface Pending {
@@ -525,7 +531,11 @@ export class McpServerHandle {
 }
 
 /** Eventos que encerram o run: os filhos MCP morrem aqui (e reabrem se houver nova chamada). */
-const RUN_END_EVENTS = new Set(["run_end", "agentic_run_end", "session_close"]);
+export const RUN_END_EVENTS: ReadonlySet<string> = new Set([
+  "run_end",
+  "agentic_run_end",
+  "session_close",
+]);
 
 /** Conjunto de servidores de um run: só os que subiram e listaram ficam em `servers`. */
 export class McpHub {

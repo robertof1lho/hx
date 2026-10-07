@@ -10,6 +10,7 @@ import type { Budget } from "../kernel/budget.ts";
 import type { CompactionConfig } from "../kernel/compaction.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
 import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
+import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
@@ -21,6 +22,7 @@ import {
   authHeaderName,
   budgetFromToml,
   compactionFromToml,
+  lspServersFromToml,
   mcpServersFromToml,
   parseDeclarativeHooks,
   parseOnEdit,
@@ -215,6 +217,11 @@ export interface Config {
      */
     servers?: McpServerConfig[];
   };
+  /**
+   * SPEC-0017 D2: `[[lsp.servers]]` — language servers das ferramentas `lsp_*` (só leitura,
+   * fora do jail). Ausente quando o config não declara nenhum: o recurso fica desligado.
+   */
+  lsp: { servers?: LspServerConfig[] };
   budgetAgentic: Budget;
   /**
    * SPEC-0013 Q52: `[git] user_name/user_email` — identidade do `commit` do `--agentic` quando o
@@ -295,6 +302,7 @@ interface RawConfig {
     max_workflow_calls?: number;
     servers?: unknown;
   };
+  lsp?: { servers?: unknown };
   budget_agentic?: Record<string, unknown>;
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
@@ -495,6 +503,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       maxWorkflowCalls: raw.mcp?.max_workflow_calls ?? DEFAULT_MCP.maxWorkflowCalls,
       ...mcpServersFromToml(raw.mcp?.servers),
     },
+    lsp: lspServersFromToml(raw.lsp?.servers),
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
     git: {
       ...(raw.git?.user_name ? { name: raw.git.user_name } : {}),

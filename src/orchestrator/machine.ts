@@ -24,6 +24,7 @@ import type { PreflightResult } from "../kernel/preflight.ts";
 import { setLogPayloads } from "../kernel/redact.ts";
 import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
+import { LspHub } from "../lsp/client.ts";
 import { McpHub } from "../mcp/client.ts";
 import { attachRunIndex } from "../observability/run-index.ts";
 import { buildOperations } from "../operations/factory.ts";
@@ -145,6 +146,8 @@ export class Orchestrator {
   memoryExporter?: { waitForPending(): Promise<void> };
   /** SPEC-0015 M1: servidores MCP de terceiros que subiram (`[[mcp.servers]]`). */
   mcpHub?: McpHub;
+  /** SPEC-0017 D3: servidores LSP do run (`[[lsp.servers]]`), sobem na primeira chamada. */
+  lspHub?: LspHub;
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
@@ -306,6 +309,14 @@ export class Orchestrator {
       });
       orchestrator.rebuildRegistry();
     }
+    // SPEC-0017 D3: nenhum processo sobe aqui; o fim do run derruba os que subiram.
+    if (cfg.lsp.servers?.length) {
+      orchestrator.lspHub = new LspHub(cfg.lsp.servers, {
+        log: orchestrator.log,
+        root: cfg.projectRoot,
+      });
+      orchestrator.rebuildRegistry();
+    }
     return orchestrator;
   }
 
@@ -332,6 +343,7 @@ export class Orchestrator {
       profiles: () => this.profiles,
       skills: () => this.skills,
       skillsTools: () => this.skillsToolsList,
+      lspHub: () => this.lspHub,
       images: () => this.images,
       position: () => this.position,
       withEagerSkills: (p) => this.withEagerSkills(p),
@@ -459,6 +471,7 @@ export class Orchestrator {
       skills: this.skills,
       webAccess: this.webAccess,
       mcpServers: this.mcpHub?.servers ?? [],
+      ...(this.lspHub ? { lspHub: this.lspHub } : {}),
       runnerFor: (p, depth, opts) => this.runnerFor(p, depth, opts),
       withEagerSkills: (p) => this.withEagerSkills(p),
       childRunContext: (p, tools, kind, isolation) =>

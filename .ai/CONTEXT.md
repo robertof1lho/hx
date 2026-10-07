@@ -43,6 +43,21 @@ A task in the `docs/templates/TAREFA.md` format, with English headings (`Goal`, 
 A sandboxed subset of a profile declared in `.hx/workers.toml` (older projects: `.ai/workers.toml`): read/write paths, tools, allowed
 commands and skills, run under `ai-jail` without network (ADR-0016, SPEC-0011).
 
+## Ferramenta (tool)
+One pure function plus a JSON schema in the run's `ToolRegistry` (`src/tools/`). A profile or a
+worker only gets the tools it lists, intersected with the vanilla profile and the project policy
+(ADR-0016, ADR-0028). Tools never throw into the loop: an error comes back as text prefixed
+`ERROR:` or `BLOCKED:`. `mutates: false` declares a read-only tool; third-party output (MCP, LSP)
+comes back inside `<untrusted_tool_output>`.
+
+## Servidor LSP (LSP server) and `[[lsp.servers]]`
+A language server process declared per stack in `[[lsp.servers]]` of the project config
+(`name`, `command`, `args`, `env`, `languages`, `root_uri`, `timeout_s`). It backs the read-only
+tools `lsp_definition`, `lsp_references`, `lsp_hover` and `lsp_diagnostics` (SPEC-0017,
+ADR-0029). It runs outside the jail, starts on the first call of a run, one process per entry,
+is kept by the `Orchestrator` (`lspHub`, like the `McpHub`) and dies at the end of the run. No
+entry covering a file's extension means a deterministic `ERROR`, never a fallback.
+
 ## Wiki
 `docs/` treated as a compiled knowledge base maintained by agents (the "LLM wiki" pattern):
 immutable raw sources in `docs/raw/`, compiled pages, and the schema `docs/WIKI.md`. It has a

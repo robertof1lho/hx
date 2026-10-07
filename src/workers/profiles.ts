@@ -71,7 +71,11 @@ export function isProjectDecided(values: readonly string[]): boolean {
 }
 
 const READ_TOOLS = ["read_file", "list_dir", "grep", "find_files"];
-const CODE_TOOLS = [...READ_TOOLS, "write_file", "edit_file", "run_command", "skill_open"];
+// SPEC-0017: navegação via LSP (só leitura, no processo do hx). Entra no teto dos perfis que
+// leem código; o curador (só `docs/`) fica sem. O projeto e o grant só restringem (ADR-0016).
+const LSP_TOOLS = ["lsp_definition", "lsp_references", "lsp_hover", "lsp_diagnostics"];
+const CODE_READ_TOOLS = [...READ_TOOLS, ...LSP_TOOLS];
+const CODE_TOOLS = [...CODE_READ_TOOLS, "write_file", "edit_file", "run_command", "skill_open"];
 // Rede (hosts e networkAccess), mounts e ambiente nunca são delegáveis: só a política do projeto os define.
 const READ_DELEGABLE: DelegableField[] = [
   "readPaths",
@@ -90,7 +94,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   reader: {
     name: "reader",
     capabilities: {
-      tools: READ_TOOLS,
+      tools: CODE_READ_TOOLS,
       skills: [],
       allowCommands: [],
       allowReadPaths: true,
@@ -107,7 +111,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   researcher: {
     name: "researcher",
     capabilities: {
-      tools: [...READ_TOOLS, "skill_open", "web_fetch", "web_search"],
+      tools: [...CODE_READ_TOOLS, "skill_open", "web_fetch", "web_search"],
       skills: ["pesquisa-com-evidencias"],
       allowCommands: [],
       allowReadPaths: true,
@@ -158,7 +162,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   "test-runner": {
     name: "test-runner",
     capabilities: {
-      tools: [...READ_TOOLS, "run_command"],
+      tools: [...CODE_READ_TOOLS, "run_command"],
       skills: [],
       allowCommands: projectDecides(),
       allowReadPaths: true,
@@ -175,7 +179,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
   reviewer: {
     name: "reviewer",
     capabilities: {
-      tools: [...READ_TOOLS, "run_command", "skill_open"],
+      tools: [...CODE_READ_TOOLS, "run_command", "skill_open"],
       skills: ["revisao-dois-eixos"],
       allowCommands: projectDecides(),
       allowReadPaths: true,

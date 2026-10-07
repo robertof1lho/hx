@@ -10,6 +10,7 @@ import type { ImageAttachment } from "../kernel/images.ts";
 import type { AgentLike } from "../kernel/loop.ts";
 import type { ResourcesReport } from "../kernel/resources.ts";
 import type { Runner } from "../kernel/runners.ts";
+import type { LspHub } from "../lsp/client.ts";
 import type { AutoPolicy } from "../permissions/auto.ts";
 import type { RunContext, RunEnvironment } from "../prompts/run-context.ts";
 import type { Skill } from "../skills/loader.ts";
@@ -186,6 +187,8 @@ export interface OrchestratorWiring {
   profiles(): Record<string, AgentProfile>;
   skills(): Record<string, Skill>;
   skillsTools(): Tool[];
+  /** SPEC-0017: servidores LSP do run; os workers recebem `lsp_*` com o próprio escopo. */
+  lspHub(): LspHub | undefined;
   images(): ImageAttachment[];
   position(): RunPositionState;
   withEagerSkills(profile: AgentProfile): AgentProfile;

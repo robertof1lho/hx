@@ -25,6 +25,7 @@ export type WorkflowCtxWiring = Pick<
   | "profiles"
   | "skills"
   | "skillsTools"
+  | "lspHub"
   | "images"
   | "withEagerSkills"
   | "toolsOf"
@@ -108,6 +109,7 @@ export function workflowCtx(
           profiles: w.profiles(),
           skills: w.skills(),
           skillsTools: w.skillsTools(),
+          lsp: w.lspHub(),
           runnerFor: (profile) => w.runnerFor(profile, 0, { worker: true }),
           web: { ledger: w.webAccess, blockedPorts: proxyPorts(w.cfg.llm.baseUrl) },
           extraContext: state.data.context as string,
