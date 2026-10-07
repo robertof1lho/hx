@@ -7,7 +7,7 @@ import type { Config } from "../config.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
-import { runGates } from "../validation/gates.ts";
+import { noGates, runGates } from "../validation/gates.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_OUTPUT = 4_000;
@@ -97,6 +97,11 @@ export function agenticTools(
   // qualquer momento — é assim que ele decide "quando validar", que no modo
   // determinístico era uma transição fixa da máquina de estados.
   const runValidation = async (): Promise<string> => {
+    // SPEC-0014 R1: sem portões, dizer que nada foi validado (não um "ok" vazio).
+    if (noGates(cfg.gates)) {
+      log.emit("validation", { summary: "no gates", passed: true, reason: "gates_empty" });
+      return "ok: no validation gates are configured — nothing was validated.";
+    }
     const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false, ops });
     log.emit("validation", { summary: report.summary(), passed: report.passed });
     if (report.passed) return `ok: ${report.summary()}`;
@@ -116,6 +121,11 @@ export function agenticTools(
   // commitar sem os portões verdes, mesmo que o modelo tente.
   const commit = async (args: Record<string, unknown>): Promise<string> => {
     const message = String(args.message);
+    // SPEC-0014 R1: zero portões não é "tudo verde" — sem `allow_no_gates`, nada é entregue.
+    if (noGates(cfg.gates) && cfg.allowNoGates !== true) {
+      log.emit("commit_attempt", { summary: "no gates", passed: false, reason: "gates_empty" });
+      return `BLOCKED: no validation gates are configured, commit refused.\nAdd gates under [validation] in config.toml, or set [validation] allow_no_gates = true to deliver without them. ${NOT_DELIVERED}`;
+    }
     const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true, ops });
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {

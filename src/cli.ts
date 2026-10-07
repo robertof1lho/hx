@@ -44,6 +44,22 @@ import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
 import { assertRunId } from "./workflows/runner.ts";
 
+/**
+ * SPEC-0014 R3: erro não tratado (config inválido, `Orchestrator.create` que falha) sai com
+ * uma linha no stderr e código ≠ 0 — nunca o stack trace cru. `HX_DEBUG=1` mostra o stack.
+ */
+function failLoud(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  const line = message.split("\n").find((l) => l.trim() !== "") ?? "erro desconhecido";
+  process.stderr.write(`hx: ${line.trim()}\n`);
+  if (process.env.HX_DEBUG && error instanceof Error && error.stack) {
+    process.stderr.write(`${error.stack}\n`);
+  }
+  process.exit(1);
+}
+process.on("uncaughtException", failLoud);
+process.on("unhandledRejection", failLoud);
+
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf("--root");
 const root = rootIndex >= 0 ? (args[rootIndex + 1] ?? ".") : ".";
@@ -144,6 +160,59 @@ function admitOrExit(guard: ResourceGuard): void {
   if (!guard.report.cgroup) {
     console.error(`hx: sem teto de memória/CPU (${guard.report.reason})`);
   }
+}
+
+/** Comandos conhecidos; um token solto fora desta lista é erro de digitação (SPEC-0014 R4). */
+const COMMANDS = [
+  "init",
+  "version",
+  "upgrade",
+  "wiki",
+  "eval",
+  "stats",
+  "memory",
+  "authorizations",
+  "mcp",
+  "check",
+  "doctor",
+  "resume",
+  "run",
+] as const;
+
+/** Distância de edição (Levenshtein) — base da sugestão do comando mais próximo. */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur.push(Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost));
+    }
+    prev = cur;
+  }
+  return prev[b.length] ?? 0;
+}
+
+/** SPEC-0014 R4: o comando conhecido mais próximo de `typed` (só se for parecido o bastante). */
+function closestCommand(typed: string): string | undefined {
+  let best: { name: string; d: number } | undefined;
+  for (const name of COMMANDS) {
+    const d = editDistance(typed.toLowerCase(), name);
+    if (!best || d < best.d) best = { name, d };
+  }
+  return best && best.d <= Math.max(2, Math.floor(typed.length / 2)) ? best.name : undefined;
+}
+
+/** SPEC-0014 R4: `--budget-usd` precisa ser número finito > 0; validado antes de qualquer efeito. */
+function budgetUsdOrExit(): number | undefined {
+  if (!rest.includes("--budget-usd")) return undefined;
+  const raw = flag("--budget-usd");
+  const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    console.error(`hx: --budget-usd espera um número > 0 (recebido: ${raw ?? "nada"})`);
+    process.exit(2);
+  }
+  return value;
 }
 
 /** Desfecho do run → código de saída: recurso esgotado é 75 (tente de novo depois). */
@@ -668,9 +737,9 @@ if (cmd === "init") {
   }
   const yolo = yoloOrExit();
   const permissionMode = permissionModeOrExit();
+  const budgetUsd = budgetUsdOrExit();
   const cfg = await loadConfig(root);
-  const budgetFlag = flag("--budget-usd");
-  if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
+  if (budgetUsd !== undefined) (cfg.budget as { maxUsd: number }).maxUsd = budgetUsd;
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   const resources = governOrExit(cfg, "run");
   // SPEC-0013 Q56: o `hx_start` do MCP escolhe o runId antes de lançar este processo.
@@ -722,6 +791,15 @@ if (cmd === "init") {
   });
   process.exit(code);
 } else {
+  // SPEC-0014 R4: palavra solta que não é comando (`hx rnu`) é erro de digitação, não semente
+  // da TUI; texto com espaço (`hx "corrige o bug"`) continua abrindo a TUI com o pedido.
+  if (cmd && !cmd.startsWith("-") && !/\s/.test(cmd)) {
+    const near = closestCommand(cmd);
+    console.error(
+      `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}`,
+    );
+    process.exit(2);
+  }
   const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
   const cfg = await loadConfig(root);
   process.exit(await runTui(cfg, seed));

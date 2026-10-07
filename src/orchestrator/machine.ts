@@ -73,7 +73,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { WebAccessLedger, type WebAccessSummary, proxyPorts, webTools } from "../tools/web.ts";
-import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { type ValidationReport, noGates, runGates } from "../validation/gates.ts";
 import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
@@ -157,6 +157,8 @@ export interface AgenticSummary {
   failureClass?: FailureClass;
   /** SPEC-0013 Q52: o que não foi entregue (commit que falhou, delegações sem nova tentativa ok). */
   incomplete?: AgenticIncomplete;
+  /** SPEC-0014 R1: avisos do run (ex.: `gates_empty`), como no `RunSummary`. */
+  warnings?: string[];
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
@@ -360,7 +362,22 @@ export class Orchestrator {
     if (langfuseExporter) {
       orchestrator.exporter = langfuseExporter;
     }
-    await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
+    try {
+      await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
+    } catch (e) {
+      // SPEC-0014 R3: falhou depois de o run existir — o run não fica "em andamento":
+      // `run_end` com `failureClass` (padrão `config`) antes de a exceção subir à CLI.
+      if (existsSync(orchestrator.runDir)) {
+        const own = exceptionClass(e);
+        orchestrator.log.emit("run_end", {
+          runId: orchestrator.runId,
+          outcome: "halted_config",
+          failureClass: own === "agent" ? "config" : own,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+      throw e;
+    }
     return orchestrator;
   }
 
@@ -863,6 +880,7 @@ export class Orchestrator {
     const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
+    this.noteGatesEmpty(name);
     try {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
@@ -965,12 +983,24 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * SPEC-0014 R1: sem portão habilitado o run segue, mas emite `gates_empty` e o report
+   * grava o aviso. Chamado logo após o `run_start` (o diretório do run só nasce no 1º emit);
+   * o workflow `spec` tem portões próprios e fica de fora.
+   */
+  private noteGatesEmpty(workflow: string): void {
+    if (workflow === "spec" || !noGates(this.cfg.gates)) return;
+    if (!this.warnings.includes("gates_empty")) this.warnings.push("gates_empty");
+    this.log.emit("gates_empty", { workflow, allowNoGates: this.cfg.allowNoGates === true });
+  }
+
   async run(
     task: string,
     opts: { ui?: boolean; spec?: string; workflow?: string } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    this.noteGatesEmpty(opts.workflow ?? "implement");
     if (this.eagerPreflight()) {
       const st: RunState = {
         runId: this.runId,
@@ -1022,6 +1052,7 @@ export class Orchestrator {
       budget: { ...this.budget },
       resumedFrom: originRunId,
     });
+    this.noteGatesEmpty(opts.workflow ?? "implement");
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     seedSpend(this.spend, saved.spend);
     const state: WorkflowRunState = {
@@ -1150,6 +1181,7 @@ export class Orchestrator {
     let report: ValidationReport | undefined;
 
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    this.noteGatesEmpty("implement");
 
     for (;;) {
       try {
@@ -1262,6 +1294,7 @@ export class Orchestrator {
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
     });
+    this.noteGatesEmpty("agentic");
     if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
     if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
       return this.finishAgentic("halted_resources", 0);
@@ -1333,6 +1366,7 @@ export class Orchestrator {
       runDir: this.runDir,
       ...(cls ? { failureClass: cls } : {}),
       ...(incomplete ? { incomplete } : {}),
+      ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
     };

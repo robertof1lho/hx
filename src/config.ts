@@ -112,6 +112,11 @@ export interface Config {
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
   gates: GateSpec[];
+  /**
+   * SPEC-0014 R1: `[validation] allow_no_gates`. Falso (padrão) = o `commit` agêntico recusa
+   * quando não há portão nenhum; verdadeiro = entrega sem portões, só com o aviso no report.
+   */
+  allowNoGates?: boolean;
   allowCommands: string[];
   /**
    * SPEC-0013 Q55: `strict` (padrão) = allowlist e hooks negam; `auto` = sem aprovação
@@ -205,6 +210,7 @@ interface RawConfig {
   budget?: Record<string, unknown>;
   validation?: {
     gates?: GateSpec[];
+    allow_no_gates?: boolean;
     review_enabled?: boolean;
     ui_review_max_iterations?: number;
   };
@@ -499,6 +505,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},
     gates: raw.validation?.gates ?? [],
+    allowNoGates: raw.validation?.allow_no_gates === true,
     allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
     permissions: permissionsFromToml(raw.permissions),
     reviewEnabled: raw.validation?.review_enabled ?? true,

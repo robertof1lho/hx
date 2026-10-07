@@ -125,11 +125,14 @@ test("AG.1 o filho é parado pelo teto agêntico quando ele existe", async () =>
 
 // ---- AG.3: desfecho honesto -------------------------------------------------------------
 
+// SPEC-0014 R1: sem portões o `commit` recusa; aqui o assunto é o git, então libera.
+const NO_GATES_OK = "[validation]\nallow_no_gates = true\n";
+
 test.skipIf(!hasGit)(
   "AG.3 commit que falha (git) → halted_commit_failed, classe env, no report e no evento",
   async () => {
     // repositório sem nada a commitar: `git commit` sai 1 (o mesmo caminho do "Author identity unknown")
-    const dir = projeto("", { repo: true });
+    const dir = projeto(NO_GATES_OK, { repo: true });
     const { summary, events, report } = await rodar(dir, [
       call("commit", { message: "feat: x" }),
       done("entreguei"),
@@ -157,7 +160,7 @@ test.skipIf(!hasGit)(
 );
 
 test.skipIf(!hasGit)("AG.3 commit que falhou e depois deu certo → completed", async () => {
-  const dir = projeto("", { repo: true });
+  const dir = projeto(NO_GATES_OK, { repo: true });
   const { summary } = await rodar(dir, [
     call("commit", { message: "feat: nada" }), // nada a commitar → falha
     () => {
@@ -170,7 +173,7 @@ test.skipIf(!hasGit)("AG.3 commit que falhou e depois deu certo → completed", 
 });
 
 test.skipIf(!hasGit)("AG.3 todas as delegações ok e commit ok → completed", async () => {
-  const dir = projeto("", { repo: true });
+  const dir = projeto(NO_GATES_OK, { repo: true });
   writeFileSync(join(dir, "b.txt"), "b"); // a mudança que o commit entrega
   const { summary, report } = await rodar(dir, [
     delegate(),

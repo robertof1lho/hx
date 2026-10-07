@@ -69,6 +69,15 @@ export interface GateSpec {
   enabled?: boolean;
 }
 
+/**
+ * SPEC-0014 R1: nenhum portão habilitado. `ValidationReport.passed` é `every(...)` e dá
+ * verdadeiro para lista vazia — quem entrega (`commit`, report do run) consulta isto para
+ * não tratar "nada rodou" como "tudo passou".
+ */
+export function noGates(gates: readonly GateSpec[]): boolean {
+  return !gates.some((g) => g.enabled !== false);
+}
+
 export class ValidationReport {
   readonly results: GateResult[];
 
