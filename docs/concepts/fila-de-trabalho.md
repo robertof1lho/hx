@@ -22,7 +22,7 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 | SPEC-0016 — ciclo de vida DDD que fecha com a página da feature (domínio, modelo, plano, evidência, documentação, changelog) | implementada (2026-10-06) | [SPEC-0016](../spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md) |
 | SPEC-0015 — GitHub (PR, issue, CI, Action), revisão de PR, imagem, feedback por edição, hooks declarativos, checkpoints por fase, retomada que avisa, cliente MCP | implementada (2026-10-06) | [SPEC-0015](../spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md) |
 | SPEC-0014 — portabilidade, generalização e robustez, em 4 ondas (falhar alto; pilha do projeto e modelos conferidos; binário compilado e distribuição; robustez de execução) | implementada (2026-10-06) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) |
-| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | em andamento (2026-10-07): as 18 tentativas de novo, todas com `claude-sonnet-5` (o `claude-sonnet-5-5` saiu do CLIProxy); a rodada parcial de 2026-10-06 com `sonnet-5-5` (7/7 PASS) fica como referência | SPEC-0013 Q61, §8.2 |
+| Baseline k=3 da suíte `observatorio` com os 6 casos (Q61.5), antes de usar o comparador como portão | pendente: rodadas de 2026-10-06/07 interrompidas (o `claude-sonnet-5-5` sumia do CLIProxy a cada boot sem rede — corrigido com espera de rede no serviço e CLIProxy 8.0.17); o operador parou a medição em 2026-10-07 | SPEC-0013 Q61, §8.2 |
 | Release estável `v0.1.0`: o rc exercitou tudo menos o NPM | exige o secret `NPM_TOKEN` | [Publicar uma release estável](publicar-uma-release-estavel.md) |
 | Release nova a partir do `main` (rc2 ou estável): a rc1 está 260+ commits atrás e não traz o piso embutido nem o template do `hx init` | pendente | [Publicar uma release estável](publicar-uma-release-estavel.md), ADR-0026 |
 | Binário autossuficiente (`bun build --compile`): o artefato atual é um bundle com `#!/usr/bin/env bun` e exige Bun na máquina | proposta (onda 3) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) P1 |
@@ -30,11 +30,12 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 
 Feitos em 2026-10-06 e tirados da fila: a linha `Status:` da SPEC-0013 com o merge de cada item; `.hx/*.toml` e `.hx/lib/**` nos caminhos protegidos (`src/permissions/paths.ts`, `d23378e`); a divisão do `orchestrator/machine.ts` (1.778 → 917 linhas, `00df427`).
 
-| Primeira medição real dos evals por skill (`hx eval skills`: `tdd` e `conflitos-de-merge`, 24 tentativas, ~US$ 4–6 equivalente) | pendente | `evals/README.md` |
 | Medição Q41.2 (`cacheHitRate` k=3 antes/depois da nova ordem do contexto, com wiki ativa) | pendente | SPEC-0013 Q41 |
 | Exercitar as ferramentas `lsp_*` com um language server real (`typescript-language-server`) e decidir se entram nos perfis padrão | pendente | SPEC-0017 |
 
 Feitos em 2026-10-07 (onda `feat/onda-2026-10-07`, por decisão do operador): Q35 (guarda), Q36 (`hx run --plan`), Q41, Q46 (`--from-ai-memory`), M3 (workflow `spec` real), SPEC-0017 (LSP, ADR-0029), lint de skills e perfis e links `// decisão: ADR-NNNN` no `hx wiki lint`, evals por skill (`hx eval skills`); SPEC-0012 8a.4 finalizado (informado pelo operador).
+
+**Evals por skill, 1ª medição (2026-10-07, k=1, 24 tentativas, 23 PASS):** `conflitos-de-merge` no Haiku 4.5 com a skill 3/3 × sem 2/3 (+33 p.p., e 20% menos tokens); no Sonnet 5, 3/3 nos dois braços. `tdd` 3/3 em todos os braços, e no Sonnet 5 custou 86k tokens com a skill × 50k sem. Os cenários saturaram; cenários mais difíceis e k=3 ficaram de fora por decisão do operador.
 
 ## Só com gatilho
 
