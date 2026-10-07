@@ -26,7 +26,7 @@ falha de três jeitos.
   `.hx/`, não o binário, e recusa tags `-rc` (`src/cli-commands/upgrade.ts:46`).
 
 **Generalização (qualquer projeto, linguagem e provedor).**
-- Bun/TypeScript está fixo nos padrões: `DEFAULT_ALLOW` (`src/config.ts:18-28`), os comandos
+- Bun/TypeScript está fixo nos padrões: `DEFAULT_ALLOW` (src/config.ts:18-28), os comandos
   dos perfis vanilla de worker (`src/workers/profiles.ts:97,131,148`), o `WORKERS_TEMPLATE` do
   init (`src/cli-commands/init.ts`, `src/**`, `test/**`, `bun test`), o hook de diagnóstico que
   só conhece o biome (`src/hooks/diagnostics.ts:27-36`) e o texto das skills (`tdd`,
