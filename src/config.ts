@@ -15,17 +15,14 @@ import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "./wiki/briefing.
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
 const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
-const DEFAULT_ALLOW = [
-  "bun test",
-  "bun x tsc",
-  "bun x biome",
-  "git status",
-  "git diff",
-  "git add",
-  "git commit",
-  "ls",
-  "cat",
-];
+// SPEC-0014 G3 / ADR-0028: nenhum comando de pilha fixo. Sem `[tools].allow_commands`, o agente
+// principal roda estes mais os comandos dos portões do projeto (`defaultAllow`).
+const DEFAULT_ALLOW = ["git status", "git diff", "git add", "git commit", "ls", "cat"];
+
+function defaultAllow(gates: GateSpec[]): string[] {
+  const fromGates = gates.filter((g) => g.enabled !== false).map((g) => g.cmd.trim());
+  return [...new Set([...DEFAULT_ALLOW, ...fromGates.filter(Boolean)])];
+}
 
 const DEFAULT_OBSERVABILITY = {
   enabled: false,
@@ -499,7 +496,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},
     gates: raw.validation?.gates ?? [],
-    allowCommands: raw.tools?.allow_commands ?? [...DEFAULT_ALLOW],
+    allowCommands: raw.tools?.allow_commands ?? defaultAllow(raw.validation?.gates ?? []),
     permissions: permissionsFromToml(raw.permissions),
     reviewEnabled: raw.validation?.review_enabled ?? true,
     uiReviewMaxIterations: raw.validation?.ui_review_max_iterations ?? 30,

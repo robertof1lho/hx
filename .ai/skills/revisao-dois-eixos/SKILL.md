@@ -24,7 +24,8 @@ The diff is capped: `…[truncado: N chars omitidos]…` marks a cut.
 
 **Tools.** `read_file`, `grep`, `find_files` to read context around a diff line.
 `run_command` only for the `commands` allowlist in `<run_context>`: `git diff -- <path>` to
-recover a truncated file, a targeted `bun test <file>` to confirm a claim. The gates already
+recover a truncated file, the project's test command from the gates in
+`<run_context>`, narrowed to one file, to confirm a claim. The gates already
 ran; spend your iterations on reading.
 
 When you run this on your own diff (the second trigger), do steps 1 to 4, fix what you find,
