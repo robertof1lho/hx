@@ -1,6 +1,6 @@
 # SPEC-0012 — Fase 8a: contrato de design web declarativo
 
-- **Status:** implementada (8a.1–8a.3; 8a.4 pendente)
+- **Status:** implementada (8a.1–8a.4; 8a.4 finalizado, informado pelo operador em 2026-10-07)
 - **Data:** 2026-09-14
 - **Depende de:** ADR-0002, ADR-0014, ADR-0016, ADR-0017
 - **Implementação prevista:** TypeScript estrito, zero dependência de runtime no núcleo

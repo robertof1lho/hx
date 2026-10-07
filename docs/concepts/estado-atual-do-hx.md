@@ -2,7 +2,7 @@
 title: Estado atual do hx
 type: concept
 status: vigente
-updated: 2026-10-06
+updated: 2026-10-07
 confidence: high
 summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
 sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
@@ -91,8 +91,14 @@ envelhece a cada merge.
   (`WorkerSetupError`, A18).
 - **Curador da wiki como worker** (Q44): DRAFT e CORRECT do workflow `spec` rodam no
   worker `wiki-curator` (`.hx/workers.toml`), que só escreve em `docs/**`.
+- **Navegação via LSP** (SPEC-0017, ADR-0029): ferramentas nativas só leitura `lsp_definition`,
+  `lsp_references`, `lsp_hover`, `lsp_diagnostics`, com cliente LSP próprio (`src/lsp/client.ts`)
+  e servidor declarado em `[[lsp.servers]]` (opt-in; o hx não instala language server).
+  Nenhum perfil padrão lista `lsp_*`; o `hx init` escreve o exemplo comentado por pilha.
 - **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
-  (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49).
+  (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49). Uma
+  exportação vira fonte bruta com `hx wiki ingest <arquivo> --from-ai-memory` (Q46), que o
+  curador destila à mão.
 
 ## Perfis, skills e projeto novo (ADR-0026)
 
@@ -107,6 +113,13 @@ envelhece a cada merge.
 - **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release
   baixar (`src/cli-commands/project-template.ts`, `test/cli-commands/init-template.test.ts`).
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
+- **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
+  escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
+- **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
+  `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache.
+- **Lint de skills e perfis** no `hx wiki lint` (RESEARCH-0004): `name`, `description` com
+  "Use when", corpo < 500 linhas, referências a um nível, sumário acima de 100 linhas; e os
+  links `// decisão: ADR-NNNN` no código conferidos contra as ADRs.
 - **Índice da wiki** com uma linha de resumo por ADR, spec e pesquisa (`src/wiki/index-gen.ts`).
 
 ## Medição
@@ -119,7 +132,11 @@ envelhece a cada merge.
   `final_verdict: true` em `.ai/agents/reviewer.md` dá um turno final sem ferramentas.
   `hx eval` recusa caso com `reference/` em sala com backend `local` (A79).
 - **Baselines** em `evals/baselines/`: `baseline-observatorio-50b2f1b.json` (3 casos, k=1,
-  3/3, 0 aprovações falsas). O baseline k=3 dos 6 casos (Q61.5) ainda não está gravado.
+  3/3, 0 aprovações falsas). O baseline k=3 dos 6 casos (Q61.5) está sendo medido com
+  `claude-sonnet-5` (o `sonnet-5-5` saiu do CLIProxy em 2026-10-06).
+- **Evals por skill** (`hx eval skills`, RESEARCH-0004): cada cenário roda com e sem a skill no
+  catálogo e em modelo barato e forte; `tdd` e `conflitos-de-merge` com 3 cenários cada
+  (`evals/skills/`), oráculos provados, primeira medição real pendente.
   A suíte `smoke` está congelada (A71), com `baseline-df34c2d.json` como referência.
 - **Pendências medidas** (Q62, A80): nenhum gatilho disparou em 28 runs reais; Q26
   cascata, Q29, Q33 e Q46 fechados com dado; reproduza com

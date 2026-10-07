@@ -191,6 +191,7 @@ api_key_env = "HX_PROXY_KEY"
 # [models]
 # main = "gpt-5.5"
 # reviewer = "claude-sonnet-5"
+# planner = "claude-opus-5-5"   # fase PLAN (hx run --plan)
 
 [operations]
 ${operations}${workers}

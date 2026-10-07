@@ -41,7 +41,7 @@ existe.
 
 - **Contexto:** —
 
-  (O projeto hx tem um único contexto delimitado; `docs/domain/mapa-de-contextos.md` ainda não
+  (O projeto hx tem um único contexto delimitado; o mapa de contextos ainda não
   existe, e só passa a existir quando um segundo contexto aparecer.)
 - **Termos:** ferramenta, worker, perfil, portão
 
