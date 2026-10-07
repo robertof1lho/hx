@@ -19,11 +19,11 @@ falta.
 
 ## 1. Download direto (recomendado)
 
-Troque `vX.Y.Z` pela tag desejada (lista em https://github.com/robertof1lho/hx/releases).
+Troque `vX.Y.Z` pela tag desejada (lista em https://github.com/robertof1lho/hx-releases/releases).
 
 ### Linux (x86-64)
 ```bash
-curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-linux-x64 \
+curl -fL https://github.com/robertof1lho/hx-releases/releases/download/vX.Y.Z/hx-linux-x64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 hx version
@@ -31,7 +31,7 @@ hx version
 
 ### Linux (ARM64)
 ```bash
-curl -fL https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-linux-arm64 \
+curl -fL https://github.com/robertof1lho/hx-releases/releases/download/vX.Y.Z/hx-linux-arm64 \
   -o /usr/local/bin/hx
 chmod +x /usr/local/bin/hx
 hx version
@@ -41,7 +41,7 @@ hx version
 ```powershell
 $dir = "$env:LOCALAPPDATA\Programs\hx"
 New-Item -ItemType Directory -Force $dir | Out-Null
-Invoke-WebRequest https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/hx-windows-x64.exe `
+Invoke-WebRequest https://github.com/robertof1lho/hx-releases/releases/download/vX.Y.Z/hx-windows-x64.exe `
   -OutFile "$dir\hx.exe"
 # Põe o diretório no PATH do usuário (abra um terminal novo depois)
 [Environment]::SetEnvironmentVariable("Path", "$([Environment]::GetEnvironmentVariable('Path','User'));$dir", "User")
@@ -52,23 +52,19 @@ No Windows não há ai-jail: use `backend = "local"` (sem sandbox) ou `"containe
 Desktop). Instale o [Git for Windows](https://git-scm.com/download/win) para os comandos de
 agente e portões rodarem pelo `bash`.
 
-### Repositório privado
+### De onde vêm os binários
 
-Enquanto o repositório for privado, o download pelo navegador exige login e o `curl` acima
-devolve 404. Use o `gh` (já autenticado) ou um token:
-
-```bash
-gh release download vX.Y.Z --repo robertof1lho/hx --pattern 'hx-linux-x64'
-# `hx init` e `hx upgrade` baixam o harness pela API: exporte um token com leitura do repo
-export GH_TOKEN=...        # ou GITHUB_TOKEN
-```
+O código-fonte do hx é privado; os assets de cada release (binários, pacote do harness,
+`CHECKSUMS`, manifesto) ficam no repositório **público** `robertof1lho/hx-releases`. O `curl`
+acima, o `hx init`/`hx upgrade` e o wrapper npm baixam de lá sem token. `GITHUB_TOKEN` ou
+`GH_TOKEN`, se exportados, só elevam o limite de requisições da API do GitHub.
 
 ### Verificar o checksum
 
 Cada release publica `CHECKSUMS-X.Y.Z.txt` (formato `sha256sum`):
 
 ```bash
-curl -fLO https://github.com/robertof1lho/hx/releases/download/vX.Y.Z/CHECKSUMS-X.Y.Z.txt
+curl -fLO https://github.com/robertof1lho/hx-releases/releases/download/vX.Y.Z/CHECKSUMS-X.Y.Z.txt
 sha256sum -c --ignore-missing CHECKSUMS-X.Y.Z.txt
 ```
 
@@ -86,7 +82,7 @@ npm install -g @robertof1lho/hx
 hx version
 ```
 
-Se o download do `postinstall` falhar (rede, repo privado), baixe o binário à mão e aponte
+Se o download do `postinstall` falhar (rede, proxy), baixe o binário à mão e aponte
 `HX_BINARY` para ele, ou ponha-o no PATH com o nome da plataforma (`hx-linux-x64`,
 `hx-windows-x64.exe`).
 
@@ -98,7 +94,7 @@ O executável roda numa imagem base sem runtime nenhum:
 FROM ubuntu:24.04
 ARG HX_VERSION=vX.Y.Z
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git \
- && curl -fL "https://github.com/robertof1lho/hx/releases/download/${HX_VERSION}/hx-linux-x64" \
+ && curl -fL "https://github.com/robertof1lho/hx-releases/releases/download/${HX_VERSION}/hx-linux-x64" \
       -o /usr/local/bin/hx \
  && chmod +x /usr/local/bin/hx \
  && rm -rf /var/lib/apt/lists/*
@@ -137,7 +133,7 @@ Tags com sufixo (`v0.1.0-rc1`, `-alpha`, `-beta`) publicam **apenas** uma GitHub
 marcada como prerelease — não vão para o npm. Baixe o binário direto:
 
 ```bash
-curl -fL -o hx https://github.com/robertof1lho/hx/releases/download/v0.1.0-rc1/hx-linux-x64
+curl -fL -o hx https://github.com/robertof1lho/hx-releases/releases/download/v0.1.0-rc1/hx-linux-x64
 chmod +x hx
 ./hx version
 ```
@@ -177,8 +173,8 @@ chmod +x /usr/local/bin/hx
 ```
 
 ### 404 ao baixar ou em `hx init`/`hx upgrade`
-Tag inexistente ou repositório privado sem autenticação. Para o `hx`, exporte `GITHUB_TOKEN`
-ou `GH_TOKEN` com leitura do repositório; para o download, use `gh release download`.
+Tag inexistente: confira a lista em https://github.com/robertof1lho/hx-releases/releases. O
+repositório das releases é público; não precisa de token.
 
 ### "Plataforma não suportada"
 Só Linux x64/ARM64 e Windows x64 têm binário. Em outra plataforma, rode do código-fonte (seção

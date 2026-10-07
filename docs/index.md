@@ -81,7 +81,7 @@ Histórico de operações: [log.md](log.md).
 | [História do hx](concepts/historia-do-hx.md) | Cronologia condensada do hx — da pesquisa inicial à Fase 9 (SPEC-0013, até Q62) — com o ADR ou spec que registra cada virada. | vigente |
 | [Lacunas e gatilhos](concepts/lacunas-e-gatilhos.md) | Lacunas de arquitetura do hx que já fecharam, as que seguem abertas com o gatilho que as reabre, e as fases (6 a 9) que fecharam cada uma; o antigo ROADMAP de lacunas. | vigente |
 | [Limitações conhecidas](concepts/limitacoes-conhecidas.md) | O que o hx sabidamente não faz, só testou em simulação ou aceita como risco residual — sandbox, rede, retomada, hooks, workers, eval e distribuição. | vigente |
-| [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) sem o workflow falhar por falta de secret. | rascunho |
+| [Publicar uma release estável](concepts/publicar-uma-release-estavel.md) | Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) com o código-fonte privado, os binários espelhados no repo público hx-releases e o npm por Trusted Publishing. | rascunho |
 | [Usar o hx no GitHub Actions](concepts/usar-o-hx-no-github-actions.md) | Como rodar o hx na CI pela action composta da raiz (run, review, fix-ci), com um workflow de exemplo completo, e como o `hx review` avulso julga um PR ou um intervalo de commits. | vigente |
 | [Visão geral e por onde começar](concepts/visao-geral-e-por-onde-comecar.md) | O que é o hx, o princípio que guia cada decisão e o roteiro de uma sessão nova (agente ou humano); substitui o antigo HANDOFF.md como porta de entrada. | vigente |
 

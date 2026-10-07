@@ -62,7 +62,7 @@ function main() {
   if (!path) {
     console.error(
       `hx: executável ${binary} não encontrado. Procurado em:\n  ${candidates(binary).join("\n  ")}\n` +
-        "Reinstale o pacote (o postinstall baixa o binário) ou baixe-o de https://github.com/robertof1lho/hx/releases e aponte HX_BINARY para ele.",
+        "Reinstale o pacote (o postinstall baixa o binário) ou baixe-o de https://github.com/robertof1lho/hx-releases/releases e aponte HX_BINARY para ele.",
     );
     return 1;
   }

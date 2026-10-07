@@ -20,7 +20,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const RELEASES_REPO = "robertof1lho/hx";
+// Repositório PÚBLICO que espelha só os assets das releases: o código-fonte (robertof1lho/hx)
+// é privado, e quem baixa o hx não precisa de token (decisão do operador, 2026-10-07).
+export const RELEASES_REPO = "robertof1lho/hx-releases";
 
 /** Arquivos de política do projeto: nunca vêm do release, nunca são apagados. */
 export const PROJECT_FILES: readonly string[] = ["config.toml", "workers.toml"];
@@ -43,7 +45,10 @@ export function normalizeTag(version: string): string {
   return version.startsWith("v") ? version : `v${version}`;
 }
 
-/** Token da API do GitHub: `GITHUB_TOKEN` (Actions) ou `GH_TOKEN` (o mesmo que o `gh` usa). */
+/**
+ * Token da API do GitHub: `GITHUB_TOKEN` (Actions) ou `GH_TOKEN` (o mesmo que o `gh` usa).
+ * Opcional: o repo das releases é público; o token só eleva o limite de requisições.
+ */
 export function githubToken(): string | undefined {
   return process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined;
 }
@@ -66,13 +71,8 @@ async function request(url: string, what: string, accept: string): Promise<Respo
   }
   if (res.ok) return res;
   if (res.status === 404) {
-    // O GitHub responde 404 (e não 401/403) a quem não tem acesso a um repo privado: sem token,
-    // "não encontrada" quase sempre quer dizer "faltou autenticar".
-    const hint = githubToken()
-      ? " Se o repositório for privado, confira se o token em GITHUB_TOKEN/GH_TOKEN tem acesso de leitura a ele."
-      : " Se o repositório for privado, exporte GITHUB_TOKEN (ou GH_TOKEN) com acesso de leitura e tente de novo.";
     throw new ReleaseError(
-      `${what} não encontrada em github.com/${RELEASES_REPO}/releases (HTTP 404). Confira a versão ou use --version com uma tag publicada.${hint}`,
+      `${what} não encontrada em github.com/${RELEASES_REPO}/releases (HTTP 404). Confira a versão ou use --version com uma tag publicada.`,
     );
   }
   if (

@@ -91,7 +91,7 @@ describe("package-harness", () => {
       hostname: "127.0.0.1",
       fetch(req: Request): Response {
         const { pathname } = new URL(req.url);
-        if (pathname === `/repos/robertof1lho/hx/releases/tags/${TAG}`) {
+        if (pathname === `/repos/robertof1lho/hx-releases/releases/tags/${TAG}`) {
           return Response.json({
             tag_name: TAG,
             assets: [

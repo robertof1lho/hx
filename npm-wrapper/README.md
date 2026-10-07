@@ -7,7 +7,7 @@ Este é um wrapper NPM para o executável portável `hx` (Harness executor).
 ```bash
 npm install -g @robertof1lho/hx
 # ou
-yarn global add hx
+yarn global add @robertof1lho/hx
 ```
 
 Ele automaticamente:
@@ -45,7 +45,9 @@ Não há binários para macOS (ADR-0023, ADR-0027).
 
 Se preferir não usar NPM, use:
 
-- **Direto**: Ver [INSTALL.md](../INSTALL.md)
+- **Direto**: baixe o executável da plataforma em
+  https://github.com/robertof1lho/hx-releases/releases (sem token: o repositório é público)
+  e confira o SHA-256 com o `CHECKSUMS-<versão>.txt` da mesma release.
 
 ## Verificar versão
 
@@ -84,13 +86,13 @@ npm install -g @robertof1lho/hx
 Tente instalação manual:
 ```bash
 # Descobre versão
-npm view hx version
+npm view @robertof1lho/hx version
 
 # Verifica plataforma
 node -e "console.log(process.platform, process.arch)"
 
 # Baixa manualmente
-# https://github.com/robertof1lho/hx/releases
+# https://github.com/robertof1lho/hx-releases/releases
 ```
 
 ### "Unsupported platform"
@@ -99,24 +101,8 @@ Seu sistema não é suportado. Alternativas:
 - Use versão local do repositório
 - Compile seu próprio binário
 
-## Desenvolvimento
-
-Modificar wrapper localmente:
-
-```bash
-# Clone repositório
-git clone https://github.com/robertof1lho/hx.git
-cd hx/npm-wrapper
-
-# Testa localmente
-node bin/hx.js version
-
-# Publica novo wrapper
-npm publish
-```
-
 ## Links
 
-- Repositório: https://github.com/robertof1lho/hx
-- Releases: https://github.com/robertof1lho/hx/releases
-- Issues: https://github.com/robertof1lho/hx/issues
+- Releases (binários, `CHECKSUMS`, manifesto): https://github.com/robertof1lho/hx-releases/releases
+
+O código-fonte do hx é privado; o repositório `hx-releases` guarda só os assets das releases.

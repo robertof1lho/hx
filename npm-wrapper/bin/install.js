@@ -10,8 +10,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { binaryName } from "./hx.js";
 
-// Repositório que hospeda os binários das releases.
-const REPO = "robertof1lho/hx";
+// Repositório público que hospeda os binários das releases (o código-fonte é privado).
+const REPO = "robertof1lho/hx-releases";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rootDir = dirname(here);

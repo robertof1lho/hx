@@ -2,18 +2,15 @@
   "name": "@robertof1lho/hx",
   "version": "0.1.0",
   "description": "Harness executor: execute multi-step workflows with built-in orchestration and validation",
-  "author": "Anthropic",
-  "license": "Proprietary",
-  "homepage": "https://github.com/robertof1lho/hx",
+  "author": "Roberto Diniz Branco Filho",
+  "license": "UNLICENSED",
+  "homepage": "https://github.com/robertof1lho/hx-releases",
   "repository": {
     "type": "git",
-    "url": "https://github.com/robertof1lho/hx.git"
-  },
-  "bugs": {
-    "url": "https://github.com/robertof1lho/hx/issues"
+    "url": "git+https://github.com/robertof1lho/hx.git"
   },
   "bin": {
-    "hx": "./bin/hx.js"
+    "hx": "bin/hx.js"
   },
   "type": "module",
   "engines": {

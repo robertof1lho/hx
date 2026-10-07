@@ -31,7 +31,7 @@ describe("releases (GitHub Releases)", () => {
   it("R1: getLatestVersion lê tag_name do servidor via HX_RELEASES_API", async () => {
     fake.latest = "v3.4.5";
     expect(await getLatestVersion()).toBe("v3.4.5");
-    expect(fake.requests).toContain("/repos/robertof1lho/hx/releases/latest");
+    expect(fake.requests).toContain("/repos/robertof1lho/hx-releases/releases/latest");
   });
 
   it("R2: init baixa, verifica checksum e extrai o harness em .hx/", async () => {
@@ -46,10 +46,10 @@ describe("releases (GitHub Releases)", () => {
     expect(readFileSync(join(dir, ".hx", "config.toml"), "utf-8")).toContain("[project]");
     // Baixa pela URL de API do asset (vale em repo público e privado).
     expect(fake.requests).toContain(
-      "/repos/robertof1lho/hx/releases/assets/v1.2.0/hx-harness-v1.2.0.tar.gz",
+      "/repos/robertof1lho/hx-releases/releases/assets/v1.2.0/hx-harness-v1.2.0.tar.gz",
     );
     expect(fake.requests).toContain(
-      "/repos/robertof1lho/hx/releases/assets/v1.2.0/CHECKSUMS-1.2.0.txt",
+      "/repos/robertof1lho/hx-releases/releases/assets/v1.2.0/CHECKSUMS-1.2.0.txt",
     );
   });
 
@@ -95,20 +95,14 @@ describe("releases (GitHub Releases)", () => {
       setEnv("GH_TOKEN", saved.GH_TOKEN);
     });
 
-    it("P4: 404 sem token manda exportar GITHUB_TOKEN/GH_TOKEN (repo privado responde 404)", async () => {
+    it("P4: 404 aponta o repo público das releases e não pede token", async () => {
       fake.failWith = 404;
       const err = await installHarness(join(dir, ".hx"), "v9.9.9").catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ReleaseError);
       expect(String(err)).toContain("não encontrada");
-      expect(String(err)).toContain("exporte GITHUB_TOKEN (ou GH_TOKEN)");
-    });
-
-    it("P4: 404 com token sugere conferir o acesso do token, não exportá-lo", async () => {
-      process.env.GH_TOKEN = "t-gh";
-      fake.failWith = 404;
-      const err = await getLatestVersion().catch((e: unknown) => e);
-      expect(String(err)).toContain("tem acesso de leitura");
-      expect(String(err)).not.toContain("exporte");
+      expect(String(err)).toContain("github.com/robertof1lho/hx-releases/releases");
+      expect(String(err)).not.toContain("GITHUB_TOKEN");
+      expect(String(err)).not.toContain("privado");
     });
 
     it("P4: GH_TOKEN é aceito e vai no Authorization", async () => {
