@@ -10,7 +10,12 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import { type ValidationReport, runGates } from "../validation/gates.ts";
 import { agentOutcome, correctionInstruction } from "../workflows/implement.ts";
 import { llmFailureClass } from "../workflows/types.ts";
-import { type OrchestratorWiring, type RunState, type RunSummary, joinBlocks } from "./types.ts";
+import {
+  type OrchestratorWiring,
+  type RunState,
+  type RunSummary,
+  withRunContext,
+} from "./types.ts";
 
 export type LegacyWiring = Pick<
   OrchestratorWiring,
@@ -69,7 +74,7 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
           ...(handoff ? { handoff } : {}),
         });
         const result = await runner.run(main, tools, instruction, {
-          extraContext: joinBlocks(context, runContext),
+          extraContext: withRunContext(context, runContext),
         });
         st.history.push({ phase: st.phase, ok: result.ok, reason: result.reason });
         // SPEC-0013 Q01: só `completed` avança (mesma regra do workflow implement).

@@ -102,6 +102,22 @@ export function joinBlocks(...blocks: (string | undefined)[]): string {
   return blocks.filter((b): b is string => Boolean(b?.trim())).join("\n\n");
 }
 
+/**
+ * SPEC-0013 Q41: contexto do projeto partido pela volatilidade. `stable` (instruções,
+ * CONTEXT.md, skills) não muda entre runs; `volatile` (catálogo e pré-carga da wiki, contrato
+ * de design) muda com a wiki e com a tarefa. O `<run_context>` entra entre os dois, para que o
+ * prefixo em cache vá até o fim dos portões mesmo quando a wiki muda.
+ */
+export interface ContextBlocks {
+  stable: string;
+  volatile: string;
+}
+
+/** Mensagem inicial do agente na ordem estável → volátil (a tarefa vem depois, no loop). */
+export function withRunContext(ctx: ContextBlocks, runContext: string): string {
+  return joinBlocks(ctx.stable, runContext, ctx.volatile);
+}
+
 /** `<handoff>`: o histórico de fases (quando há) e o que a fase passou. */
 export function phaseHandoff(history: PhaseHistoryEntry[], extra?: string): string | undefined {
   const parts: string[] = [];
@@ -177,7 +193,7 @@ export interface OrchestratorWiring {
   runnerFor(profile: AgentProfile, depth?: number, opts?: RunnerOptions): Runner;
   budgetFor(opts: { fraction?: number; budget?: Budget }): Budget;
   runContextFor(request: RunContextRequest): string;
-  contextBlock(design?: DesignRun, task?: string, spec?: string): string;
+  contextBlock(design?: DesignRun, task?: string, spec?: string): ContextBlocks;
   review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict>;
   noteGatesEmpty(workflow: string): void;
 }

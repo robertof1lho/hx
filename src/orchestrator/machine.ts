@@ -94,7 +94,7 @@ import type {
   RunSummary,
   RunnerOptions,
 } from "./types.ts";
-import { phaseHandoff } from "./types.ts";
+import { type ContextBlocks, phaseHandoff } from "./types.ts";
 import { workflowCtx } from "./workflow-ctx.ts";
 
 export type { AgenticSummary, RunSummary } from "./types.ts";
@@ -474,9 +474,17 @@ export class Orchestrator {
     this.wikiOn = this.context.startWiki(state, spec, closes, this.records);
   }
 
-  /** Bloco de contexto do projeto (sem `design`, o de uma tarefa que não é de UI). */
-  private contextBlock(design?: DesignRun, task?: string, spec?: string): string {
+  /** Contexto do projeto (sem `design`, o de uma tarefa que não é de UI), partido em estável e
+   *  volátil (SPEC-0013 Q41). */
+  private contextBlock(design?: DesignRun, task?: string, spec?: string): ContextBlocks {
     return this.context.block(this.skills, design, task, spec);
+  }
+
+  /** Q41: `context` é a parte estável (antes do `<run_context>`); `contextTail`, a volátil
+   *  (depois dele). `workflow-ctx.ts` monta a mensagem nessa ordem. */
+  private setContext(state: WorkflowRunState, blocks: ContextBlocks): void {
+    state.data.context = blocks.stable;
+    state.data.contextTail = blocks.volatile;
   }
 
   // ---------- <run_context> (.ai/PROMPTING.md) ----------
@@ -582,8 +590,7 @@ export class Orchestrator {
     const taskText = typeof input.task === "string" ? input.task : undefined;
     const spec = typeof input.spec === "string" ? input.spec : undefined;
     this.startWiki(state, spec, this.workflows.get(name).closesSpec === true);
-    const context = this.contextBlock(design, taskText, spec);
-    state.data.context = context;
+    this.setContext(state, this.contextBlock(design, taskText, spec));
     state.data.reviewEnabled = this.cfg.reviewEnabled;
     state.data.reviewer = (task: string, extra?: string) => this.review(task, design, extra);
     const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
@@ -744,7 +751,7 @@ export class Orchestrator {
     this.snapshot.take();
     const design = this.context.designRun(opts.ui === true);
     this.startWiki(state, opts.spec, workflow.closesSpec === true);
-    state.data.context = this.contextBlock(design, task, opts.spec);
+    this.setContext(state, this.contextBlock(design, task, opts.spec));
     state.data.reviewEnabled = this.cfg.reviewEnabled;
     state.data.reviewer = (originalTask: string, extra?: string) =>
       this.review(originalTask, design, extra);

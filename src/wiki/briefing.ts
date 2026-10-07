@@ -1,6 +1,9 @@
 // Briefing da wiki no contexto de cada run (ADR-0020). Divulgação progressiva, como o
 // contrato de design (ADR-0017): catálogo barato sempre; corpo só das páginas que a tarefa
 // nomeia por ID. Determinístico: nenhuma chamada de LLM decide o que entra.
+// SPEC-0013 Q41: o catálogo (`<wiki>`) só depende da wiki, nunca da tarefa; dicas e páginas
+// pré-carregadas (`<wiki_preload>`) variam com a tarefa e saem em bloco próprio, para que o
+// orquestrador ponha cada um no seu lugar da ordem estável → volátil do contexto.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type WikiDoc, loadDocs } from "./docs.ts";
@@ -45,7 +48,11 @@ export interface BriefingOptions {
 }
 
 export interface Briefing {
-  block: string;
+  /** `<wiki>`: instruções e catálogo. Estável por run: não depende da tarefa. */
+  catalog: string;
+  /** `<wiki_preload>`: dicas por título e páginas nomeadas por ID. Ausente se a tarefa não
+   *  puxa nada. */
+  preload?: string;
   /** Caminhos das páginas que o harness leu para o agente. */
   preloaded: string[];
 }
@@ -140,16 +147,22 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
     "- Supersede, do not delete: `- **Supersede:** ID` in the new page and `substituído por ID` in the old one.",
   ];
   if (open.length > 0) lines.push(`Open proposals: ${open.map((d) => d.id).join(", ")}`);
-  if (hints.length > 0) {
-    lines.push(`Possibly relevant: ${hints.map((h) => h.d.path).join(", ")}`);
-  }
   lines.push("Catalog:");
   for (const d of catalogable) {
     lines.push(`- ${label(d)} [${d.statusKey ?? "?"}] ${shortTitle(d)} → ${d.path}`);
   }
   if (cut > 0) lines.push(`(+${cut} more page(s) in docs/index.md)`);
   if (omitted > 0) lines.push(`(${omitted} superseded/obsolete page(s) left out of the catalog)`);
-  for (const p of pages) lines.push("", p);
   lines.push("</wiki>");
-  return { block: lines.join("\n"), preloaded: preloaded.map((d) => d.path) };
+
+  const extra: string[] = [];
+  if (hints.length > 0) extra.push(`Possibly relevant: ${hints.map((h) => h.d.path).join(", ")}`);
+  extra.push(...pages);
+  return {
+    catalog: lines.join("\n"),
+    ...(extra.length > 0
+      ? { preload: `<wiki_preload>\n${extra.join("\n\n")}\n</wiki_preload>` }
+      : {}),
+    preloaded: preloaded.map((d) => d.path),
+  };
 }

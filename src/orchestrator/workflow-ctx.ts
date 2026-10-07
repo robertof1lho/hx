@@ -72,7 +72,12 @@ export function workflowCtx(
         ...(opts.handoff ? { handoff: opts.handoff } : {}),
       });
       return runner.run(profile, tools, instruction, {
-        extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
+        // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
+        extraContext: joinBlocks(
+          opts.extraContext ?? (state.data.context as string),
+          runContext,
+          state.data.contextTail as string | undefined,
+        ),
         // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
         ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
       });
@@ -95,18 +100,25 @@ export function workflowCtx(
           web: { ledger: w.webAccess, blockedPorts: proxyPorts(w.cfg.llm.baseUrl) },
           extraContext: state.data.context as string,
           gateCommands: w.cfg.gates.filter((g) => g.enabled !== false).map((g) => g.cmd),
+          // Q41: o runner do worker junta `extraContext` (estável) e isto; a parte volátil
+          // vem depois do `<run_context>`, como no agente.
           runContext: (profile, capability) =>
-            w.runContextFor({
-              workflow: workflow.name,
-              phase: state.phase,
-              profile,
-              budget: w.budget(),
-              environment: workerEnvironment(capability),
-              commands: capability.tools.includes("run_command") ? capability.allowCommands : null,
-              history: state.history,
-              correctionLoops: state.correctionLoops,
-              ...(opts.handoff ? { handoff: opts.handoff } : {}),
-            }),
+            joinBlocks(
+              w.runContextFor({
+                workflow: workflow.name,
+                phase: state.phase,
+                profile,
+                budget: w.budget(),
+                environment: workerEnvironment(capability),
+                commands: capability.tools.includes("run_command")
+                  ? capability.allowCommands
+                  : null,
+                history: state.history,
+                correctionLoops: state.correctionLoops,
+                ...(opts.handoff ? { handoff: opts.handoff } : {}),
+              }),
+              state.data.contextTail as string | undefined,
+            ),
           ...w.workerDeps,
         },
       );

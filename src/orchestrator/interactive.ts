@@ -5,7 +5,7 @@ import { AgentLoop } from "../kernel/loop.ts";
 import { buildOperations } from "../operations/factory.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
-import { type OrchestratorWiring, joinBlocks } from "./types.ts";
+import { type OrchestratorWiring, withRunContext } from "./types.ts";
 
 export type SessionWiring = Pick<
   OrchestratorWiring,
@@ -72,7 +72,7 @@ export function openManagerSession(
     profile: manager,
     tools,
     systemPrompt: manager.systemPrompt,
-    context: joinBlocks(
+    context: withRunContext(
       w.contextBlock(),
       w.runContextFor({
         workflow: "session",
