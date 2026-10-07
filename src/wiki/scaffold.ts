@@ -113,25 +113,71 @@ export function ingestRaw(
   opts: IngestOptions = {},
   now = new Date(),
 ): string {
+  const body = readTextSource(source);
+  const name = slugify(opts.name ?? basename(source, extname(source)));
+  return writeRawSource(
+    root,
+    {
+      name,
+      origin: opts.url ?? `local:${basename(source)}`,
+      body,
+      logFrom: opts.url ?? relative(root, source),
+    },
+    now,
+  ).rel;
+}
+
+/** Lê uma fonte de texto (recusa binário) e devolve o corpo sem espaços nas pontas. */
+export function readTextSource(source: string): string {
   const bytes = readFileSync(source);
   if (bytes.includes(0)) throw new Error(`${basename(source)} não é um arquivo de texto`);
-  const body = bytes.toString("utf-8").trim();
-  const name = slugify(opts.name ?? basename(source, extname(source)));
-  if (name === "") throw new Error("nome da fonte vazio; use --name");
-  const rel = `docs/raw/${name}.md`;
+  return bytes.toString("utf-8").trim();
+}
+
+export interface RawSource {
+  /** Nome em `docs/raw/` (slug, sem extensão). */
+  name: string;
+  /** Vai para `source_url`. */
+  origin: string;
+  body: string;
+  /** Origem citada no log (`<rel> <- <logFrom>`). */
+  logFrom: string;
+  /** Campos extras do frontmatter, depois dos obrigatórios. */
+  extra?: Record<string, string>;
+  /** Mesmo sha256 já gravado: devolve o existente em vez de falhar (Q46). */
+  idempotent?: boolean;
+}
+
+/**
+ * Grava uma fonte bruta imutável. O sha256 cobre o corpo aparado, como o lint o confere.
+ * Arquivo já existente: erro, salvo `idempotent` com o mesmo sha256 (nada é reescrito).
+ */
+export function writeRawSource(
+  root: string,
+  src: RawSource,
+  now = new Date(),
+): { rel: string; created: boolean } {
+  if (src.name === "") throw new Error("nome da fonte vazio; use --name");
+  const rel = `docs/raw/${src.name}.md`;
   const abs = join(root, rel);
-  if (existsSync(abs))
-    throw new Error(`${rel} já existe; fontes brutas são imutáveis (use --name para outra)`);
+  const body = src.body.trim();
   const sha = createHash("sha256").update(body).digest("hex");
-  const origin = opts.url ?? `local:${basename(source)}`;
+  if (existsSync(abs)) {
+    const recorded = /^sha256: *([0-9a-f]{64}) *$/m.exec(readFileSync(abs, "utf-8"))?.[1];
+    if (src.idempotent && recorded === sha) return { rel, created: false };
+    throw new Error(`${rel} já existe; fontes brutas são imutáveis (use --name para outra)`);
+  }
+  const extra = Object.entries(src.extra ?? {})
+    .map(([k, v]) => `${k}: ${v}\n`)
+    .join("");
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(
     abs,
-    `---\nsource_url: ${origin}\ningested: ${isoDay(now)}\nsha256: ${sha}\n---\n\n${body}\n`,
+    `---\nsource_url: ${src.origin}\ningested: ${isoDay(now)}\nsha256: ${sha}\n${extra}---\n\n${body}\n`,
   );
-  appendLog(root, "ingest", `${rel} <- ${opts.url ?? relative(root, source)}`, now);
+  appendLog(root, "ingest", `${rel} <- ${src.logFrom}`, now);
   refreshIndex(root);
-  return rel;
+  return { rel, created: true };
 }
 
 /** Cria o esqueleto da wiki. Nunca sobrescreve o que já existe. */

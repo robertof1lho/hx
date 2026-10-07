@@ -2,6 +2,7 @@
 // saída vai por `out` para os testes não dependerem do console.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { type AiMemoryIngestOptions, AiMemoryUsageError, ingestAiMemory } from "./ai-memory.ts";
 import { loadDocs } from "./docs.ts";
 import { checkFeature, writeFeature } from "./feature.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
@@ -14,12 +15,14 @@ const USAGE = `uso: hx wiki <comando>
   orient                    resumo de sessão: páginas, propostas, lint, log
   new <tipo> "<título>"     tipo: adr | spec | research | concept
   ingest <arq> [--url U] [--name N]   fonte bruta imutável com sha256
+  ingest <arq> --from-ai-memory (--workspace W --project P | --url ai-memory://...) [--page P] [--name N]
+                            exportação do ai-memory como fonte bruta não confiável
   index [--check]           regenera (ou confere) docs/index.md
   feature <SPEC-NNNN> [--check]   gera (ou confere) docs/features/SPEC-NNNN-<slug>.md
   log <op> "<mensagem>"     op: ${LOG_OPS.join(" | ")}
   lint [--strict] [--json]  saúde da wiki`;
 
-const VALUE_FLAGS = new Set(["--url", "--name"]);
+const VALUE_FLAGS = new Set(["--url", "--name", "--workspace", "--project", "--page"]);
 
 function flagValue(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
@@ -106,6 +109,22 @@ export function runWikiCommand(
       case "ingest": {
         const [source] = pos;
         if (!source) return fail("faltou o arquivo: hx wiki ingest <arquivo> [--url U]");
+        if (rest.includes("--from-ai-memory")) {
+          // SPEC-0013 Q46: o operador exporta do ai-memory e ingere; o curador destila à mão.
+          const opts: AiMemoryIngestOptions = {};
+          for (const k of ["url", "workspace", "project", "page", "name"] as const) {
+            const v = flagValue(rest, `--${k}`);
+            if (v !== undefined) opts[k] = v;
+          }
+          try {
+            const r = ingestAiMemory(root, resolve(source), opts, now);
+            out(r.created ? r.rel : `${r.rel} (já ingerida, mesmo sha256)`);
+            return 0;
+          } catch (e) {
+            if (e instanceof AiMemoryUsageError) return fail(e.message);
+            throw e;
+          }
+        }
         out(
           ingestRaw(
             root,
