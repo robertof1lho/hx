@@ -34,4 +34,4 @@ mais novo que Node; `.bun-version` fixa a versão.
 > `pyproject.toml`) foi **removido** neste mesmo dia; o tag `v0-python` (`86254c6`,
 > local e no remoto) preserva o Python para consulta. Os comentários `// paridade:`
 > em `src/` viram breadcrumbs históricos — apontam para caminhos que só existem no
-> tag. Fila "Fases 6+" liberada em `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+> tag. Fila "Fases 6+" liberada em [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md).

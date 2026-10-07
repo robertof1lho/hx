@@ -128,7 +128,7 @@ se `[observability].enabled`) e o *bridge* da TUI (empurra `rec` para o `Channel
 | `harness/cli.py` | `hx` sem subcomando e sem `--headless` → `run_tui`. `hx "texto"` → seed. `run`/`check`/`doctor` mantidos. `--headless` no parser raiz. | baixo |
 | `pyproject.toml` | `[project.optional-dependencies] interactive = ["prompt_toolkit>=3", "rich>=13"]`. | — |
 | `docs/adr/ADR-0012-*.md` | **Novo.** | — |
-| `README.md`, `docs/spec/ROADMAP-lacunas-conhecidas.md` | seção "Modo interativo"; Steering → Fechadas; fila SPEC-0004/0005/0006. | — |
+| `README.md`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) | seção "Modo interativo"; Steering → Fechadas; fila SPEC-0004/0005/0006. | — |
 
 ---
 

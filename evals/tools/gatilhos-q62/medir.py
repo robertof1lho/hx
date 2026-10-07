@@ -3,9 +3,9 @@
 
 Somente leitura. Fontes:
   - runs reais: <projeto>/.ai/runs/*/events.jsonl (observatorio, estante-livros)
-  - baselines de eval: hx/docs/evals/*.json (agregados por tentativa; os events.jsonl das salas não persistem)
+  - baselines de eval: hx/evals/baselines/*.json (agregados por tentativa; os events.jsonl das salas não persistem)
 
-Uso: python3 scripts/gatilhos-q62/medir.py [--json saida.json]
+Uso: python3 evals/tools/gatilhos-q62/medir.py [--json saida.json]
   (HX_GATILHOS_RUNS=dir1:dir2 troca as pastas de runs)
 """
 import glob
@@ -14,7 +14,7 @@ import os
 import sys
 from collections import Counter, defaultdict
 
-HX = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+HX = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 RUN_ROOTS = [
     p
     for p in os.environ.get(
@@ -161,7 +161,7 @@ def measure_run(path):
 
 def evals():
     out = []
-    for f in sorted(glob.glob(f"{HX}/docs/evals/*.json")):
+    for f in sorted(glob.glob(f"{HX}/evals/baselines/*.json")):
         d = json.load(open(f))
         s = d["summary"]
         fails = [
@@ -236,7 +236,7 @@ def main():
     for k, v in agg.items():
         if k != "runIds":
             print(f"{k}: {v}")
-    print("\n## Baselines de eval (docs/evals)")
+    print("\n## Baselines de eval (evals/baselines)")
     for e in ev:
         print(json.dumps({k: v for k, v in e.items() if k != "runIds"}, ensure_ascii=False))
     ea = {"edit_calls": sum(e["editFileError"]["calls"] for e in ev), "edit_err": sum(e["editFileError"]["count"] for e in ev),

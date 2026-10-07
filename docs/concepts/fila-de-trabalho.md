@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: O que falta fazer no hx, por ordem de prontidão — próximos passos, itens só com gatilho e o que está fora de escopo —, apontando para a spec ou o item que decide cada um.
-sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/research/RESEARCH-0004-repositorio-pronto-para-agentes-e-llm-wiki-referencias-e-recomendacoes.md, docs/spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md, docs/spec/ROADMAP-lacunas-conhecidas.md, docs/debts/technical/2026-09-04-control-center-e-observabilidade.md, docs/spec/SPEC-0012-contrato-de-design-web.md, docs/concepts/publicar-uma-release-estavel.md
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/research/RESEARCH-0004-repositorio-pronto-para-agentes-e-llm-wiki-referencias-e-recomendacoes.md, docs/spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md, docs/concepts/lacunas-e-gatilhos.md, docs/debts/technical/2026-09-04-control-center-e-observabilidade.md, docs/spec/SPEC-0012-contrato-de-design-web.md, docs/concepts/publicar-uma-release-estavel.md
 ---
 
 # Fila de trabalho
@@ -33,7 +33,8 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 | Lint de skills e perfis: limites de `name`/`description`, cláusula "Use when", referências a um nível, sumário em arquivo > 100 linhas | pendente | RESEARCH-0004 |
 | Evals por skill (≥ 3 cenários, com e sem a skill, modelo barato e forte) | pendente | RESEARCH-0004 |
 | Links código→docs: `// decisão: ADR-NNNN` nos módulos, verificado pelo lint como o `// paridade:` | pendente | RESEARCH-0004 |
-| Limpeza restante do repo: `config.toml` da raiz e `.ai/workers.toml` → `.hx/`; `docs/evals/*.json` → `evals/baselines/`; ROADMAP vira conceito; dividir `orchestrator/machine.ts` (1.778 linhas) | pendente (risco médio/alto) | RESEARCH-0004 |
+| Incluir `.hx/*.toml` nos caminhos protegidos (`src/permissions/paths.ts`): a config do projeto em `.hx/` fica editável pelo agente | pendente | [Cuidados não óbvios](cuidados-nao-obvios.md) |
+| Dividir `orchestrator/machine.ts` (1.778 linhas); o resto da limpeza do repo (config em `.hx/`, baselines em `evals/baselines/`, roadmap como conceito) foi feito em 2026-10-06 | pendente (risco médio/alto) | RESEARCH-0004 |
 
 ## Só com gatilho (Q62 mediu; nenhum disparou)
 
@@ -44,7 +45,7 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 | Q35 (compactação) | L14: `compaction` em ≥ 1 run | máx. 112k tokens por chamada |
 | Q46 | G5: ≥ 5 casos de informação só no ai-memory | 0 em 28 runs; fechado até o primeiro caso |
 | MCP cliente / LSP | G2: tarefa real que exija ferramenta de terceiro ou erro de navegação que `grep`+`tsc` não resolvam | — |
-| Replay; isolamento acima de container | `ROADMAP-lacunas-conhecidas.md` | — |
+| Replay; isolamento acima de container | [Lacunas e gatilhos](lacunas-e-gatilhos.md) | — |
 
 ## Fechados com dado (não reabrir sem dado novo)
 

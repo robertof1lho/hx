@@ -7,7 +7,7 @@
   que disso vale adotar, e o acoplamento atual dos módulos do `hx` bloqueia algum item?
 - **Método:** leitura do código em `harness/` (branch `spec-0003-tui`, 152 funções de
   teste em `tests/`), dos ADRs 0002/0006/0007/0008/0009/0012, de `SPEC-0001` §2/§7,
-  `SPEC-0003`, `ROADMAP-lacunas-conhecidas.md` e `AGENTS.md` (até 2026-10-06 em .ai/). Os pontos do Decode vêm
+  `SPEC-0003`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) e `AGENTS.md` (até 2026-10-06 em .ai/). Os pontos do Decode vêm
   do resumo fornecido no briefing (não foram reverificados na fonte — ver *Fontes*).
   Toda afirmação sobre o `hx` cita `arquivo:linha` ou `arquivo::símbolo`.
 
@@ -250,5 +250,5 @@ de hooks, então não conflita com nada da fila; (iii) é a spec mais barata da 
   (não acessado). Onde a paridade depende de um detalhe fino do Decode (ex.: o
   comportamento exato do abort sobre as duas filas), a comparação vale como *inferência a
   partir do resumo*, não como fato verificado.
-- ADR-0009 já cita a lição 3 do mesmo curso; `ROADMAP-lacunas-conhecidas.md` já cita as
+- ADR-0009 já cita a lição 3 do mesmo curso; [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) já cita as
   lições 4/5, 6, 7 e 8 — esta pesquisa não abre uma fonte nova, aprofunda uma já aceita.

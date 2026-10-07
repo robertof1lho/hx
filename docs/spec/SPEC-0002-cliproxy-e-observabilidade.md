@@ -252,7 +252,7 @@ class LangfuseExporter:
   Documenta também o borramento cota-vs-dólar: com ChatGPT/Gemini/Claude atrás do proxy,
   quase todo caminho consome cota, não dólar — daí a cota per-provedor de D5.
 - **ADR-0011 — Observabilidade via Langfuse self-hosted.** Fecha a lacuna
-  "Langfuse/Phoenix" do `ROADMAP-lacunas-conhecidas.md`. Registra: exportador é plugin do
+  "Langfuse/Phoenix" do [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md). Registra: exportador é plugin do
   `EventLog`, nunca dependência do núcleo; custo oficial sai do harness; dados ficam na
   máquina do operador (self-hosted), não em SaaS — foi por isso que Langfuse ganhou de
   LangSmith.

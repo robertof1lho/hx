@@ -5,7 +5,7 @@
 
 ## Contexto
 
-O `ROADMAP-lacunas-conhecidas.md` listava "Langfuse/Phoenix" como lacuna aberta,
+O [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) listava "Langfuse/Phoenix" como lacuna aberta,
 com gatilho "quando o `events.jsonl` deixar de ser suficiente para depurar custo".
 Com o CLIProxy (ADR-0010), o custo em dólar deixou de vir pronto do provedor —
 passou a ser estimado localmente por uma tabela parcial. Isso antecipa o gatilho:

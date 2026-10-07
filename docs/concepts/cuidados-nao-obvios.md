@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: Armadilhas que o código não deixa óbvias — hooks com privilégio total, opt-out do sandbox, orçamentos, custo de assinatura, id do Langfuse, .hx/ versionado, eval e proxy — e o porquê de cada uma.
-sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config.ts
+sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config.ts, src/permissions/paths.ts
 ---
 
 # Cuidados não óbvios
@@ -18,9 +18,14 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
 - **Hooks executam código arbitrário** (`.ai/hooks/*.ts`) com o privilégio total do
   processo do hx. Apontar o harness para um repositório não confiável multiplica o risco.
   `[hooks].enabled = false` desliga tudo (ADR-0008).
+- **`.hx/config.toml` e `.hx/workers.toml` não são caminhos protegidos** (2026-10-06). Os
+  padrões de `src/permissions/paths.ts` cobrem o `config.toml` da raiz e `.ai/*.toml`, não
+  `.hx/`; desde que a config deste repo foi para `.hx/` (como em todo projeto do
+  `hx init`), um agente pode editar a própria config sem o hook `protected_paths` negar.
+  Pendente: incluir `.hx/*.toml` nos padrões.
 - **`backend = "local"` desliga o sandbox do orquestrador.** É opt-out consciente (o report
   avisa `unsandboxed_run`); testes e projetos que precisam de rede nos portões o declaram,
-  como o `config.toml` deste repositório (ADR-0009, Q31).
+  como o `.hx/config.toml` deste repositório (ADR-0009, Q31).
 - **`ContainerOperations` não é isolamento forte:** kernel compartilhado (ADR-0009).
 - **AGENTS.md hierárquico** (Q37): entram o .ai/AGENTS.md (legado; neste repo o canônico é o `AGENTS.md` da raiz desde 2026-10-06) e os `AGENTS.md` da raiz até o
   cwd, com teto de 32 KiB (`INSTRUCTIONS_MAX_BYTES` em `src/config.ts`); acima dele perde-se
@@ -33,7 +38,7 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   decide sozinho quando validar, revisar e commitar; o orçamento só impede runaway. Desde
   a Q52 ele vale para o run agêntico inteiro (gerente e filhos) e o `[budget]` não entra
   nele (ADR-0006).
-- **Tetos rígidos de gasto estão desligados** no `config.toml` (`max_usd = 0` etc.); a
+- **Tetos rígidos de gasto estão desligados** no `.hx/config.toml` (`max_usd = 0` etc.); a
   proteção ativa é o aviso suave `warn_usd`/`warn_tokens`, que emite `budget_warning` e
   segue.
 - **`total_cost_usd` de `claude -p` não é fatura na assinatura:** é estimativa, guardada em
