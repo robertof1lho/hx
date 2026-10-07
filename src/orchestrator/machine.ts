@@ -1,6 +1,11 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type Config, INSTRUCTIONS_MAX_BYTES, memoryActive } from "../config.ts";
+import {
+  type Config,
+  INSTRUCTIONS_MAX_BYTES,
+  memoryActive,
+  remapProfileModels,
+} from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -19,10 +24,10 @@ import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/b
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { IDLE_ABORT_REASON, haltOutcome, watchIdle } from "../kernel/idle.ts";
-import { LLMClient, LLMError } from "../kernel/llm.ts";
+import { LLMClient, LLMError, authHeaders } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
-import { type PreflightResult, preflight } from "../kernel/preflight.ts";
+import { type PreflightResult, modelChains, preflight } from "../kernel/preflight.ts";
 // paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
@@ -292,6 +297,8 @@ export class Orchestrator {
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
+      authHeader: cfg.llm.authHeader,
+      extraHeaders: cfg.llm.extraHeaders,
       defaultModel: selection?.model ?? cfg.models.main ?? "gpt-5.5",
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
@@ -302,7 +309,8 @@ export class Orchestrator {
       onEvent: (type, data) => this.log.emit(type, data),
     });
     this.skills = loadSkills(cfg.skillsDirs);
-    this.profiles = loadProfiles(cfg.agentsDirs);
+    // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
+    this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
@@ -1433,7 +1441,11 @@ export class Orchestrator {
     const configured = Object.values(this.cfg.models).filter(Boolean);
     try {
       const response = await fetch(`${this.cfg.llm.baseUrl.replace(/\/+$/, "")}/models`, {
-        headers: { Authorization: `Bearer ${process.env[this.cfg.llm.apiKeyEnv] ?? ""}` },
+        headers: authHeaders(
+          process.env[this.cfg.llm.apiKeyEnv] ?? "",
+          this.cfg.llm.authHeader,
+          this.cfg.llm.extraHeaders,
+        ),
         signal: AbortSignal.timeout(5_000),
       });
       if (!response.ok) return [...new Set(configured)];
@@ -1563,6 +1575,16 @@ export class Orchestrator {
       baseUrl: this.cfg.llm.baseUrl,
       apiKey: process.env[this.cfg.llm.apiKeyEnv] ?? "",
       apiKeyEnv: this.cfg.llm.apiKeyEnv,
+      authHeader: this.cfg.llm.authHeader,
+      extraHeaders: this.cfg.llm.extraHeaders,
+      // SPEC-0014 G4: cada perfil e papel precisa de ao menos um modelo publicado na cadeia.
+      chains: modelChains({
+        profiles: this.profiles,
+        models: this.cfg.models,
+        fallbackModels: this.cfg.fallbackModels,
+        defaultModel: this.llm.defaultModel ?? "",
+        overrides: this.cfg.models.reviewer ? { reviewer: this.cfg.models.reviewer } : {},
+      }),
     });
   }
 

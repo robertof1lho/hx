@@ -100,6 +100,11 @@ export interface ModelCatalogEntry {
 export interface Config {
   projectRoot: string;
   models: Record<string, string>;
+  /**
+   * SPEC-0014 G4 (D5): `[models.profiles]` — perfil → modelo. Remapeia o `model:` de um perfil
+   * (inclusive os padrão do piso) sem copiar o arquivo do perfil.
+   */
+  modelProfiles: Record<string, string>;
   /** `[fallback_models]`: modelo → alternativas tentadas em 429 (cooldown). */
   fallbackModels: Record<string, string[]>;
   /** `[model_catalog.<id>]`: capacidades usadas pelo ModelRouter. */
@@ -108,7 +113,15 @@ export interface Config {
   modelPools: Record<string, string[]>;
   budget: Budget;
   /** `timeoutS`: teto por chamada ao proxy; estourou → 1 retry e depois fallback. */
-  llm: { baseUrl: string; apiKeyEnv: string; timeoutS: number };
+  llm: {
+    baseUrl: string;
+    apiKeyEnv: string;
+    timeoutS: number;
+    /** SPEC-0014 G5: `"bearer"` (padrão) ou o nome do cabeçalho que leva a chave (`x-api-key`). */
+    authHeader: string;
+    /** SPEC-0014 G5: cabeçalhos fixos enviados ao provedor em toda chamada. */
+    extraHeaders: Record<string, string>;
+  };
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
   gates: GateSpec[];
@@ -187,7 +200,7 @@ export interface Config {
 }
 
 interface RawConfig {
-  models?: Record<string, string>;
+  models?: Record<string, unknown>;
   fallback_models?: Record<string, string[]>;
   model_catalog?: Record<
     string,
@@ -199,7 +212,13 @@ interface RawConfig {
     }
   >;
   model_pools?: Record<string, string[]>;
-  llm?: { base_url?: string; api_key_env?: string; timeout_s?: number };
+  llm?: {
+    base_url?: string;
+    api_key_env?: string;
+    timeout_s?: number;
+    auth_header?: unknown;
+    extra_headers?: unknown;
+  };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
   budget?: Record<string, unknown>;
@@ -416,6 +435,77 @@ function withDefaultChains(own: Record<string, string[]>): Record<string, string
   return { ...out, ...own };
 }
 
+/**
+ * SPEC-0014 G4: `[models]` guarda papéis (`main`, `strong`, `reviewer` → modelo) e a subtabela
+ * `[models.profiles]` (perfil → modelo). Separa as duas; valor de papel que não é texto é
+ * recusado (nome com ponto sem aspas vira tabela no TOML, como em `[fallback_models]`).
+ */
+function modelsTable(raw: Record<string, unknown> | undefined): {
+  models: Record<string, string>;
+  profiles: Record<string, string>;
+} {
+  if (raw === undefined) return { models: { main: "gpt-5.5" }, profiles: {} };
+  const models: Record<string, string> = {};
+  let profiles: Record<string, string> = {};
+  for (const [role, value] of Object.entries(raw)) {
+    if (role === "profiles") {
+      profiles = stringMap(value, "[models.profiles]");
+      continue;
+    }
+    if (typeof value !== "string") {
+      throw new Error(
+        `[models] '${role}': esperado o nome de um modelo; para remapear perfis use [models.profiles] (ex.: reader = "gpt-4o-mini")`,
+      );
+    }
+    models[role] = value;
+  }
+  return { models, profiles };
+}
+
+/** Tabela TOML de texto → texto (`[models.profiles]`, `[llm].extra_headers`). */
+function stringMap(raw: unknown, where: string): Record<string, string> {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(`${where}: esperado uma tabela de chave = "texto"`);
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v !== "string") throw new Error(`${where} '${k}': esperado texto`);
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * SPEC-0014 G5: `[llm].auth_header` — `"bearer"` (padrão) ou o nome de um cabeçalho HTTP que
+ * leva a chave crua (`"x-api-key"`, `"api-key"`).
+ */
+function authHeaderName(raw: unknown): string {
+  if (raw === undefined) return "bearer";
+  if (typeof raw !== "string" || !/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(raw)) {
+    throw new Error(
+      `[llm].auth_header ${JSON.stringify(raw)}: esperado "bearer" ou o nome de um cabeçalho (ex.: "x-api-key")`,
+    );
+  }
+  return raw.toLowerCase();
+}
+
+/**
+ * SPEC-0014 G4: aplica `[models.profiles]` aos perfis carregados — o `model:` do arquivo cede ao
+ * remapeamento, sem copiar o perfil para o projeto. Devolve cópias; perfil ausente é ignorado.
+ */
+export function remapProfileModels<P extends { model: string | null }>(
+  profiles: Record<string, P>,
+  remap: Readonly<Record<string, string>>,
+): Record<string, P> {
+  const out: Record<string, P> = { ...profiles };
+  for (const [name, model] of Object.entries(remap)) {
+    const p = out[name];
+    if (p && model) out[name] = { ...p, model };
+  }
+  return out;
+}
+
 /** Modelos em uso (papéis, perfis) sem nenhuma alternativa na cadeia — o `hx doctor` avisa. */
 export function modelsWithoutFallback(
   models: readonly string[],
@@ -479,9 +569,11 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   const rawProject = await readToml(join(abs, "config.toml"));
   const raw = mergeRaw(mergeRaw(rawGlobal, rawHx), rawProject) as RawConfig;
 
+  const modelsCfg = modelsTable(raw.models);
   return {
     projectRoot: abs,
-    models: raw.models ?? { main: "gpt-5.5" },
+    models: modelsCfg.models,
+    modelProfiles: modelsCfg.profiles,
     fallbackModels: withDefaultChains(modelLists(raw.fallback_models)),
     modelCatalog: Object.fromEntries(
       Object.entries(raw.model_catalog ?? {}).map(([id, { context_window, ...entry }]) => [
@@ -495,6 +587,8 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
       apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,
       timeoutS: raw.llm?.timeout_s ?? 300,
+      authHeader: authHeaderName(raw.llm?.auth_header),
+      extraHeaders: stringMap(raw.llm?.extra_headers, "[llm].extra_headers"),
     },
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},

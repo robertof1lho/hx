@@ -76,9 +76,32 @@ export interface TraceContext {
 /** Eventos do cliente (`llm_retry`, `cost_unknown`) — quem cria liga ao EventLog. */
 export type LLMEventSink = (type: string, data: Record<string, unknown>) => void;
 
+/**
+ * SPEC-0014 G5 (D6): cabeçalhos de autenticação do provedor. `authHeader` é `"bearer"` (padrão:
+ * `Authorization: Bearer <chave>`) ou o nome de um cabeçalho que leva a chave crua (`x-api-key`).
+ * Chave vazia não envia cabeçalho de autenticação nenhum (antes saía `Bearer ` vazio). Os
+ * `extra` vão sempre e nunca sobrescrevem o de autenticação.
+ */
+export function authHeaders(
+  apiKey: string,
+  authHeader = "bearer",
+  extra: Readonly<Record<string, string>> = {},
+): Record<string, string> {
+  const out: Record<string, string> = { ...extra };
+  if (!apiKey) return out;
+  const name = authHeader.toLowerCase();
+  if (name === "bearer" || name === "authorization") out.Authorization = `Bearer ${apiKey}`;
+  else out[name] = apiKey;
+  return out;
+}
+
 export interface LLMClientOpts {
   baseUrl?: string;
   apiKey?: string;
+  /** SPEC-0014 G5: `"bearer"` (padrão) ou nome do cabeçalho que leva a chave (`x-api-key`). */
+  authHeader?: string;
+  /** SPEC-0014 G5: cabeçalhos fixos enviados em toda chamada (`[llm].extra_headers`). */
+  extraHeaders?: Record<string, string>;
   defaultModel?: string;
   /** Sobrescreve o catálogo datado de `models.ts` por modelo. */
   prices?: Record<string, ModelPrice>;
@@ -214,6 +237,8 @@ function httpMessage(status: number, detail: string): string {
 export class LLMClient {
   readonly baseUrl: string;
   readonly apiKey: string;
+  readonly authHeader: string;
+  readonly extraHeaders: Readonly<Record<string, string>>;
   readonly defaultModel: string;
   readonly prices: Record<string, ModelPrice>;
   readonly quotaMap: Record<string, string>;
@@ -235,6 +260,8 @@ export class LLMClient {
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
     this.apiKey = opts.apiKey ?? "";
+    this.authHeader = opts.authHeader ?? "bearer";
+    this.extraHeaders = opts.extraHeaders ?? {};
     this.defaultModel = opts.defaultModel ?? "gpt-5.5";
     this.prices = opts.prices ?? {};
     this.quotaMap = opts.quotaMap ?? {};
@@ -356,8 +383,8 @@ export class LLMClient {
         resp = await this.#transport(`${this.baseUrl}/chat/completions`, {
           method: "POST",
           headers: {
+            ...authHeaders(this.apiKey, this.authHeader, this.extraHeaders),
             "Content-Type": "application/json",
-            Authorization: `Bearer ${this.apiKey}`,
             ...(trace
               ? {
                   // Trace onde o hx registra a chamada: a da sessão interativa,

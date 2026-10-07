@@ -66,7 +66,8 @@ test("Q48.1: pouca memória recusa o check (75); doctor, wiki e version seguem",
 
   expect((await hx(["version", "--root", dir], low)).code).toBe(0);
   const doctor = await hx(["doctor", "--json", "--root", dir], low);
-  expect(doctor.code).toBe(0);
+  // SPEC-0014 R2: o doctor pode reprovar a prontidão (proxy, modelo); a admissão não o recusa.
+  expect(doctor.code).not.toBe(75);
   expect(JSON.parse(doctor.stdout).recursos.availableMb).toBe(10);
   const wikiLow = await hx(["wiki", "lint", "--root", dir], low);
   const wikiNormal = await hx(["wiki", "lint", "--root", dir], { XDG_RUNTIME_DIR: xdg });
