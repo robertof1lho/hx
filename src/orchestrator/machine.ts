@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type Config, INSTRUCTIONS_MAX_BYTES, memoryActive } from "../config.ts";
+import { type Config, INSTRUCTIONS_MAX_BYTES, globalConfigDir, memoryActive } from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -34,6 +34,7 @@ import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter, SESSION_RECORDS_FILE } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
+import { attachRunIndex } from "../observability/run-index.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
@@ -160,6 +161,8 @@ export interface AgenticSummary {
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
+  /** Mensagem final do manager ao operador (critérios e evidência). */
+  finalMessage?: string;
 }
 
 interface RunState {
@@ -261,6 +264,8 @@ export class Orchestrator {
       echo: opts.echo ?? true,
       subscribers: opts.subscribers ?? [],
     });
+    // Registro central (observatório): todo run, headless ou não, fica achável fora do projeto.
+    attachRunIndex(this.log, { home: globalConfigDir(), projectRoot: cfg.projectRoot });
     this.spend = new Spend();
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
@@ -1294,10 +1299,11 @@ export class Orchestrator {
         return this.finishAgentic("halted_resources", result.iterations);
       }
       // Q52: o gerente terminar bem não basta — o commit final e as delegações decidem.
-      if (result.ok) return this.finishAgentic(ledger.verdict(), result.iterations);
+      if (result.ok) return this.finishAgentic(ledger.verdict(), result.iterations, result.output);
       return this.finishAgentic(
         { outcome: result.reason, incomplete: ledger.incomplete() },
         result.iterations,
+        result.output,
       );
     } catch (e) {
       if (this.interruption.signal.aborted) {
@@ -1320,6 +1326,7 @@ export class Orchestrator {
   private finishAgentic(
     end: string | { outcome: string; failureClass?: FailureClass; incomplete?: AgenticIncomplete },
     managerIterations: number,
+    finalMessage?: string,
   ): AgenticSummary {
     const { outcome, failureClass, incomplete } = typeof end === "string" ? { outcome: end } : end;
     const web = this.webAccess.summary();
@@ -1335,6 +1342,9 @@ export class Orchestrator {
       ...(incomplete ? { incomplete } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
+      // A resposta do manager ao operador (critérios e evidência): o headless e o `hx_report`
+      // a mostram, e o observatório a lê do report. Saída para humano, não prompt.
+      ...(finalMessage?.trim() ? { finalMessage } : {}),
     };
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("agentic_run_end", { ...summary });
