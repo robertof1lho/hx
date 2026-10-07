@@ -94,7 +94,7 @@ envelhece a cada merge.
 - **Navegação via LSP** (SPEC-0017, ADR-0029): ferramentas nativas só leitura `lsp_definition`,
   `lsp_references`, `lsp_hover`, `lsp_diagnostics`, com cliente LSP próprio (`src/lsp/client.ts`)
   e servidor declarado em `[[lsp.servers]]` (opt-in; o hx não instala language server).
-  Nenhum perfil padrão lista `lsp_*`; o `hx init` escreve o exemplo comentado por pilha.
+  Os perfis padrão listam `lsp_*` (`reader`/`reviewer`: definição, referências, hover; `main`/`implementer`: também diagnósticos; SPEC-0017 §9) e as perdem caladas sem `[[lsp.servers]]`; o `hx init` escreve o exemplo comentado por pilha.
 - **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
   (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49). Uma
   exportação vira fonte bruta com `hx wiki ingest <arquivo> --from-ai-memory` (Q46), que o
