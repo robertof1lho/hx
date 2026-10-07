@@ -1,5 +1,6 @@
 // Integração REAL do backend container (ADR-0009) — só roda com HX_CONTAINER_E2E=1;
-// pulado no CI. Sobe `docker run -d <imagem> sleep 600` antes e derruba depois:
+// na CI, pelo .github/workflows/e2e.yml (SPEC-0014 R9). Sobe `docker run -d <imagem> sleep 600`
+// antes e derruba depois:
 //   docker run -d --name hx-s1a-alpine alpine:3 sleep 600
 //   HX_CONTAINER_E2E=1 HX_CONTAINER_E2E_NAMES=hx-s1a-alpine,hx-s1a-debian \
 //     bun test test/operations/container.e2e.test.ts

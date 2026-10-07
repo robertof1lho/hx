@@ -8,7 +8,16 @@
 //     jail, portões e `bun test` são filhos e herdam o mesmo teto, somado por run.
 // Sem cgroup (macOS, sem barramento do usuário) o run segue com `resources_unbounded`, nunca
 // em silêncio. O ai-jail 1.21 só limita NPROC/NOFILE/CORE (medido, A19): não é teto de memória.
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { availableParallelism, loadavg, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 
@@ -164,7 +173,8 @@ export interface RunLock {
 
 export type LockResult = { ok: true; lock: RunLock } | { ok: false; message: string };
 
-function pidAlive(pid: number): boolean {
+/** O processo `pid` existe? `EPERM` (de outro usuário) conta como vivo. */
+export function pidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -183,8 +193,92 @@ function readHolder(path: string): LockHolder | null {
 }
 
 /**
- * Trava por arquivo criado com `wx` (exclusivo). O dono que morreu (OOM, SIGKILL) deixa o
- * arquivo: pid inexistente conta como trava velha e é tomada. `flock` não existe no Bun sem FFI.
+ * Cria `path` com `content` só se ele não existir, sem nunca expor o arquivo pela metade:
+ * grava um temporário e o publica com `link` (atômico, falha com EEXIST). Um leitor que visse
+ * o arquivo vazio de um `wx` em curso o tomaria por trava velha (SPEC-0014 R8). Sistema de
+ * arquivos sem hard link cai no `wx`. Devolve `false` em EEXIST; outros erros lançam.
+ */
+function createExclusive(path: string, content: string): boolean {
+  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  writeFileSync(tmp, content, { flag: "wx", mode: 0o600 });
+  try {
+    linkSync(tmp, path);
+    return true;
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code === "EEXIST") return false;
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "EOPNOTSUPP" && code !== "ENOSYS")
+      throw e;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  try {
+    writeFileSync(path, content, { flag: "wx", mode: 0o600 });
+    return true;
+  } catch (e) {
+    if ((e as { code?: string }).code === "EEXIST") return false;
+    throw e;
+  }
+}
+
+/** Idade (ms) de um arquivo, ou `null` se sumiu. */
+function ageMs(path: string): number | null {
+  try {
+    return Date.now() - statSync(path).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+/** Uma tomada de trava velha leva poucas syscalls; acima disto o dono morreu no meio dela. */
+const TAKEOVER_STALE_MS = 10_000;
+
+type Takeover = "taken" | "retry";
+
+/**
+ * SPEC-0014 R8: troca uma trava velha pela nossa sem a janela do "apaga e recria". Quem
+ * decide que a trava está velha passa antes por um mutex (`<trava>.takeover`, criação
+ * exclusiva): dentro dele relê a trava e só a substitui se ela ainda for a MESMA que viu velha
+ * (mesmo token), com `rename` atômico de um temporário — o caminho nunca fica ausente, então
+ * ninguém cria por fora uma trava nova que depois seria apagada. Fora do mutex a trava só é
+ * criada quando não existe, e só seu dono vivo a remove; logo, nenhuma trava nova é apagada
+ * por outro processo, e de dois disputantes exatamente um vence.
+ */
+function takeOverStale(
+  path: string,
+  seen: LockHolder | null,
+  holder: LockHolder,
+  alive: (pid: number) => boolean,
+): Takeover {
+  const mutex = `${path}.takeover`;
+  if (!createExclusive(mutex, JSON.stringify({ pid: holder.pid, token: holder.token }))) {
+    // Mutex de outro disputante. Só um dono morto e antigo o deixa para trás.
+    const other = readHolder(mutex);
+    const age = ageMs(mutex);
+    if (age !== null && age > TAKEOVER_STALE_MS && (!other || !alive(other.pid))) {
+      rmSync(mutex, { force: true });
+    }
+    return "retry";
+  }
+  try {
+    if (!existsSync(path)) return "retry"; // o dono liberou: a criação exclusiva decide
+    const now = readHolder(path);
+    if ((now?.token ?? null) !== (seen?.token ?? null)) return "retry"; // trocou de dono
+    if (now === null && (ageMs(path) ?? 0) < TAKEOVER_STALE_MS) return "retry"; // ilegível e recente
+    const tmp = `${path}.${holder.token}.tmp`;
+    writeFileSync(tmp, JSON.stringify(holder), { flag: "wx", mode: 0o600 });
+    renameSync(tmp, path);
+    return readHolder(path)?.token === holder.token ? "taken" : "retry";
+  } finally {
+    // Só o próprio mutex: se outro o tomou por velho, o dele fica.
+    if (readHolder(mutex)?.token === holder.token) rmSync(mutex, { force: true });
+  }
+}
+
+/**
+ * Trava por arquivo de criação exclusiva (`createExclusive`). O dono que morreu (OOM,
+ * SIGKILL) deixa o arquivo: pid inexistente conta como trava velha e é tomada por
+ * `takeOverStale`, sem corrida (SPEC-0014 R8). `flock` não existe no Bun sem FFI.
  */
 export function acquireRunLock(
   path: string,
@@ -195,23 +289,21 @@ export function acquireRunLock(
   const alive = deps.alive ?? pidAlive;
   const token = deps.token ?? crypto.randomUUID();
   const holder: LockHolder = { pid, token, ...info, startedAt: new Date().toISOString() };
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const acquired = (): LockResult => ({
+    ok: true,
+    lock: {
+      path,
+      token,
+      release: () => {
+        if (readHolder(path)?.token === token) unlinkSync(path);
+      },
+    },
+  });
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      writeFileSync(path, JSON.stringify(holder), { flag: "wx", mode: 0o600 });
-      return {
-        ok: true,
-        lock: {
-          path,
-          token,
-          release: () => {
-            if (readHolder(path)?.token === token) unlinkSync(path);
-          },
-        },
-      };
+      if (createExclusive(path, JSON.stringify(holder))) return acquired();
     } catch (e) {
-      if ((e as { code?: string }).code !== "EEXIST") {
-        return { ok: false, message: `não consegui criar a trava ${path}: ${String(e)}` };
-      }
+      return { ok: false, message: `não consegui criar a trava ${path}: ${String(e)}` };
     }
     const current = readHolder(path);
     if (current && current.pid !== pid && alive(current.pid)) {
@@ -220,11 +312,11 @@ export function acquireRunLock(
         message: `já há um run pesado nesta máquina (pid ${current.pid}, hx ${current.command}, desde ${current.startedAt}, em ${current.root}). Espere terminar, ou permita em paralelo com HX_ALLOW_PARALLEL=1 ou [resources].allow_parallel = true (trava: ${path})`,
       };
     }
-    // Trava velha (dono morto ou arquivo ilegível): remove e tenta de novo, uma vez.
+    // Trava velha (dono morto ou arquivo ilegível): troca atômica sob o mutex de tomada.
     try {
-      unlinkSync(path);
-    } catch {
-      // outro processo removeu antes; o `wx` da próxima volta decide
+      if (takeOverStale(path, current, holder, alive) === "taken") return acquired();
+    } catch (e) {
+      return { ok: false, message: `não consegui tomar a trava ${path}: ${String(e)}` };
     }
   }
   return { ok: false, message: `não consegui tomar a trava ${path} (disputa)` };
