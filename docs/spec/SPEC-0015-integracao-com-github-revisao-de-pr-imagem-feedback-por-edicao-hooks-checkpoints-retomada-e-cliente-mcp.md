@@ -43,7 +43,7 @@ correção de CI, revisão, issue como entrada) e oferecem extensões que o hx n
   revisão no PR.
 - **D6 — GitHub Action.** `action.yml` na raiz (composite) instala o executável da release e
   roda `hx run --headless` (ou `review`/`fix-ci`) com entradas declaradas; segredos só por
-  `secrets.*`.
+  `secrets.*`. Exemplo completo em [Usar o hx no GitHub Actions](../concepts/usar-o-hx-no-github-actions.md).
 - **D7 — Imagem.** `hx run --image <arquivo>` (repetível) e `images` no `hx_start` anexam PNG,
   JPEG, WebP ou GIF como partes `image_url` (data URL base64) na primeira mensagem, no dialeto
   OpenAI; teto de tamanho por imagem; o payload gravado guarda hash e tamanho, não a imagem.

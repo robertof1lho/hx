@@ -114,7 +114,7 @@ import {
   llmFailureClass,
 } from "../workflows/types.ts";
 import { type AgenticIncomplete, AgenticLedger } from "./agentic-outcome.ts";
-import { formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
+import { type RepoDiff, formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -1638,6 +1638,57 @@ export class Orchestrator {
     // reprovação costuma vir no fim, depois da tabela de critérios — com 400 ele sumia.
     this.log.emit("review", { approved, notes: res.output.slice(0, REVIEW_NOTES_MAX) });
     return { approved, notes: res.output, status: approved ? "approved" : "rejected" };
+  }
+
+  /**
+   * SPEC-0015 G5: revisão avulsa (`hx review`) — o perfil `reviewer` sobre um diff já
+   * calculado (de `--diff a..b` ou `gh pr diff`), não o do working tree. Mesmo modelo,
+   * eager skills e prompt da fase REVIEW; mas, ao contrário do `review` do workflow, uma
+   * revisão sem veredito devolve `approved: null` (quem chama decide; a CLI falha fechado).
+   */
+  async reviewDiff(
+    task: string,
+    diff: RepoDiff,
+  ): Promise<{ approved: boolean | null; notes: string; status: string }> {
+    const base = this.profiles.reviewer;
+    if (!base)
+      return { approved: null, notes: "(sem perfil de revisor configurado)", status: "skipped" };
+    const model = this.cfg.models.reviewer || base.model;
+    const profile = this.withEagerSkills({ ...base, model });
+    const budget = this.budgetFor({ fraction: 0.5 });
+    const child: Runner = this.runnerFor(profile, 1, { budget });
+    const subset = this.toolsOf(profile);
+    const runContext = this.runContextFor({
+      workflow: "review",
+      phase: "REVIEW",
+      profile,
+      tools: subset,
+      budget,
+      position: {
+        now: "independently review the diff injected in this message (a commit range or a pull request, not necessarily the working tree) against <task>",
+        next: "your verdict is printed to the operator and may be posted on the pull request; no agent corrects the change in this run.",
+        expects:
+          "the first line is exactly APPROVED or REJECTED; below it, the justification in Brazilian Portuguese. On REJECTED, list each problem with file:line and what must change",
+      },
+    });
+    const res = await child.run(profile, subset, reviewRequest(task, [formatDiff(diff)]), {
+      extraContext: runContext,
+    });
+    const verdict = parseVerdict(res.output);
+    if (!res.ok || INCONCLUSIVE.has(res.reason)) {
+      this.log.emit("review_inconclusive", { reason: res.reason, notes: res.output.slice(0, 300) });
+      return {
+        approved: null,
+        notes: `(revisão inconclusiva: ${res.reason || "not_ok"})\n\n${res.output}`.trim(),
+        status: "inconclusive",
+      };
+    }
+    if (verdict === null) {
+      this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
+      return { approved: null, notes: res.output, status: "no_verdict" };
+    }
+    this.log.emit("review", { approved: verdict, notes: res.output.slice(0, REVIEW_NOTES_MAX) });
+    return { approved: verdict, notes: res.output, status: verdict ? "approved" : "rejected" };
   }
 
   /**
