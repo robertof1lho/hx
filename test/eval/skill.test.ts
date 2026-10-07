@@ -23,8 +23,22 @@ import { attempt } from "./fixtures.ts";
 import { EVALS } from "./oracle-helpers.ts";
 
 const SKILLS = join(EVALS, "skills");
-const TDD_IDS = ["01-discount-boundary", "02-parse-duration", "03-slug-separators"];
-const MERGE_IDS = ["01-both-add-options", "02-rename-vs-fix", "03-name-validation"];
+const TDD_IDS = [
+  "01-discount-boundary",
+  "02-parse-duration",
+  "03-slug-separators",
+  "04-paginate-boundaries",
+  "05-excerpt-unicode",
+  "06-page-ranges",
+];
+const MERGE_IDS = [
+  "01-both-add-options",
+  "02-rename-vs-fix",
+  "03-name-validation",
+  "04-currency-call-sites",
+  "05-move-rename-validate",
+  "06-applied-migration",
+];
 
 const done = (over: Partial<AgentResult> = {}): AgentResult => ({
   outcome: "completed",
