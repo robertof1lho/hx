@@ -157,7 +157,13 @@ interface RawToolCall {
 interface RawUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
-  prompt_tokens_details?: { cached_tokens?: number; cache_creation_input_tokens?: number };
+  prompt_tokens_details?: {
+    cached_tokens?: number;
+    cache_creation_input_tokens?: number;
+    /** CLIProxy (visto em 2026-10-07): a escrita de cache com estes dois nomes, mesmo valor. */
+    cached_creation_tokens?: number;
+    cache_write_tokens?: number;
+  };
   /** Formato Anthropic repassado por gateways; ausente em OpenAI puro. */
   cache_creation_input_tokens?: number;
 }
@@ -169,6 +175,8 @@ function cacheTokens(usage: RawUsage | undefined): { read: number; created: numb
     created:
       usage?.cache_creation_input_tokens ??
       usage?.prompt_tokens_details?.cache_creation_input_tokens ??
+      usage?.prompt_tokens_details?.cache_write_tokens ??
+      usage?.prompt_tokens_details?.cached_creation_tokens ??
       0,
   };
 }
