@@ -74,12 +74,17 @@ export interface Attempt extends AgentResult {
   /** Q59/M2: o revisor aprovou e o oráculo reprovou — a aprovação falsa que a suíte mede. */
   falseApproval?: boolean;
   wall_s: number;
+  /** Eval por skill (RESEARCH-0004): a skill medida, o braço (com/sem ela no catálogo) e o modelo. */
+  skill?: string;
+  arm?: "with" | "without";
+  model?: string;
 }
 
 export type AgentRunner = (
   task: string,
   workdir: string,
-  opts: { ui: boolean },
+  /** `env` soma-se ao ambiente do agente (ex.: o piso de skills do braço no eval por skill). */
+  opts: { ui: boolean; env?: Record<string, string> },
 ) => Promise<AgentResult>;
 
 export interface Workspaces {

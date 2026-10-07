@@ -7,6 +7,64 @@ descartável; o veredito é só o exit do `check.sh` (sem LLM).
 |---|---|---|
 | `observatorio` | **a suíte em uso** (Q59) | árvore inicial empacotada no próprio caso (`<caso>/repo/`) |
 | `smoke` | congelada como histórico (A71): o os-study-planner não testa mais o hx | cópia do `os-study-planner` local no commit do arquivo `repo` |
+| `skills/<skill>` | eval por skill (RESEARCH-0004): com × sem a skill, modelo barato × forte | árvore inicial empacotada (`<caso>/repo/`) + `setup.sh` |
+
+## Evals por skill (`hx eval skills`)
+
+Mede se uma skill muda o resultado (RESEARCH-0004, recomendação "evals por skill"). Cada cenário
+de `skills/<skill>/` roda nos dois **braços** — `with` (a skill no catálogo do agente) e `without`
+(fora dele) — em cada **modelo** (padrão `claude-haiku-4-5-20251001` e `claude-sonnet-5`). O
+veredito é o `check.sh`; o resumo dá, por skill e modelo, a taxa de acerto de cada braço e o
+**delta** (com − sem, em pontos percentuais). Provider/config ficam fora do denominador.
+
+| Skill | Por que ela | Cenários | O que o oráculo cobra além do resultado |
+|---|---|---|---|
+| `tdd` | comportamento observável: o teste vem antes e reprova o código antigo | `01-discount-boundary` (bug de fronteira), `02-parse-duration` (função nova por critérios), `03-slug-separators` (bug de separadores) | um teste do agente em `test/` que **reprova a árvore inicial** (rodado contra `git archive` da base); no 02, ≥ 3 testes novos |
+| `conflitos-de-merge` | estado final verificável no git: merge concluído, sem marcador, intenção dos dois lados | `01-both-add-options` (dois campos no mesmo lugar), `02-rename-vs-fix` (renomeação × correção; o teste de `feature` mescla limpo e quebra), `03-name-validation` (junção ingênua viola a intenção de `main`, dita só na mensagem do commit) | `HEAD` é merge de `refs/hx-eval/ours` com `feature`, nada fora do commit, testes dos dois lados mantidos |
+
+Testes ocultos em `<caso>/oracle/*.test.ts` (copiados para `hx-oracle/` só no veredito) e
+`reference/` ficam fora da sala; como na observatorio, só rodam com o jail (`backend = "local"`
+é recusado).
+
+Como o braço é montado (`src/eval/skill.ts`):
+
+- **Catálogo:** o piso de perfis e skills (`HX_VANILLA_DIR`, `src/config/builtin-floor.ts`) vira
+  uma cópia do `.ai/` do hx ao lado da sala, sem a pasta da skill no braço `without`. Antes do
+  agente, o catálogo é lido pelo mesmo caminho do run (`loadConfig` + `loadSkills`): se a skill
+  ainda aparecer (global em `$HX_HOME/skills`, `.ai/skills` da sala), a tentativa falha fechada.
+  Perfis que a carregam como `eager_skills` (ex.: `main` → `tdd`) seguem com o aviso
+  `eager_skill_missing`, sem a skill.
+- **Modelo:** `.hx/config.toml` com `[models].main` (e `[models.profiles]` de `main` e
+  `implementer`), `strong = ""` e cadeia de fallback vazia, commitado na sala. A sobreposição
+  `skills/overlay/config.toml` desliga revisão e escalonamento e libera os comandos de git do
+  merge.
+- **Cenário:** `setup.sh` (do caso ou da skill) roda depois, com `HX_EVAL_CASE_DIR`; o de
+  `conflitos-de-merge` cria `feature` com `<caso>/theirs/`, aplica `<caso>/ours/` em `main` e para
+  em `git merge feature`. `reference.sh` conclui o merge da referência no `--check-oracles`.
+
+```
+# provar os oráculos (sem agente, sem custo, ~5 s): falham na sala inicial, passam na referência
+bun src/cli.ts eval skills --check-oracles
+
+# rodada completa: 2 skills x 3 cenários x 2 braços x 2 modelos = 24 tentativas
+bun --env-file=.env src/cli.ts eval skills --budget-usd 1
+
+# uma skill, outros modelos, um braço, k=3
+bun --env-file=.env src/cli.ts eval skills tdd --models claude-haiku-4-5-20251001 --arms without --repeat 3
+```
+
+**Custo.** As salas são pequenas e sem revisor: estimativa de 100–200 mil tokens por tentativa
+(a observatorio, com revisão e tarefas maiores, mede ~430 mil). A rodada completa (24
+tentativas, k=1) fica em ~3–5 milhões de tokens, ~US$ 4–6 a preço de tabela (Haiku 4.5 ~US$
+0,10 e Sonnet 5 ~US$ 0,25 por tentativa) e ~1–1,5 h em sequência. No proxy por assinatura o
+`usdEquivalent` é 0 e o gasto sai da cota Claude; o resumo mostra tokens médios por braço.
+`--budget-usd` é o teto por tentativa. k=1 mede direção, não significância: com 3 cenários por
+skill, um delta só é sinal quando repete em k ≥ 3.
+
+Cenário novo: `skills/<skill>/NN-nome/` com `task.md` (TAREFA em inglês), `repo/`, `oracle/`,
+`reference/` e `check.sh` (fonte `skills/lib.sh`); o `--check-oracles` precisa mostrar
+`inicial exit≠0` e `referência exit=0`. Skill nova: a pasta com o nome dela (como no
+frontmatter) sob `skills/`.
 
 ## Suíte `observatorio`
 

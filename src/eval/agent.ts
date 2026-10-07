@@ -105,7 +105,7 @@ export function agentResultFrom(summary: HxSummary | null, eventsJsonl: string):
 
 /** Runner real: `bun <hx>/src/cli.ts run [--ui] <tarefa> --root <workdir>`. */
 export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): AgentRunner {
-  return async (task, workdir, { ui }) => {
+  return async (task, workdir, { ui, env }) => {
     const args = ["bun", hxCli, "run", task, "--root", workdir];
     if (ui) args.push("--ui");
     if (opts.budgetUsd) args.push("--budget-usd", opts.budgetUsd);
@@ -113,7 +113,7 @@ export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): Agent
     // Bun.spawn sem `env` não vê essa mutação: o filho tentava a trava da máquina e era recusado.
     const proc = Bun.spawn(args, {
       cwd: workdir,
-      env: { ...process.env },
+      env: { ...process.env, ...(env ?? {}) },
       stdout: "pipe",
       stderr: "pipe",
     });
