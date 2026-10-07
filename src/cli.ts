@@ -421,20 +421,75 @@ if (cmd === "init") {
   });
   const runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
 
-  // Coleta de dados compartilhada
-  let proxyReachable = false;
-  let proxyError: string | null = null;
-  try {
-    const key = process.env[cfg.llm.apiKeyEnv] ?? "";
-    const r = await fetch(`${cfg.llm.baseUrl}/models`, {
-      headers: { Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(2000),
-    });
-    proxyReachable = r.ok;
-    if (!r.ok) proxyError = `HTTP ${r.status}`;
-  } catch (e) {
-    proxyReachable = false;
-    proxyError = String(e);
+  // SPEC-0014 R2: o doctor reprova (saída ≠ 0) a máquina que não está pronta, uma linha
+  // acionável por falha. Import dinâmico: a mudança fica contida neste ramo.
+  const { bunVersionProblem, listModels, missingChains, modelChains } = await import(
+    "./kernel/preflight.ts"
+  );
+  const { HX_SOURCE_ROOT } = await import("./builtin-floor.ts");
+  const { readFileSync } = await import("node:fs");
+  const falhas: string[] = [];
+  const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";
+  // Coleta de dados compartilhada (G5: mesmo cabeçalho de autenticação das chamadas reais)
+  const listing = await listModels({
+    baseUrl: cfg.llm.baseUrl,
+    apiKey: llmKey,
+    apiKeyEnv: cfg.llm.apiKeyEnv,
+    authHeader: cfg.llm.authHeader,
+    extraHeaders: cfg.llm.extraHeaders,
+    timeoutMs: 2000,
+  });
+  const proxyReachable = listing.ok;
+  const proxyError: string | null = listing.ok ? null : listing.message;
+  // `[validation] allow_no_gates` chega por outra frente (SPEC-0014 R1): lido com tolerância.
+  const allowNoGates = (() => {
+    const c = cfg as unknown as {
+      allowNoGates?: unknown;
+      validation?: { allowNoGates?: unknown; allow_no_gates?: unknown };
+    };
+    if (c.allowNoGates === true || c.validation?.allowNoGates === true) return true;
+    for (const file of ["config.toml", join(".hx", "config.toml")]) {
+      try {
+        const text = readFileSync(join(cfg.projectRoot, file), "utf8");
+        const raw = Bun.TOML.parse(text) as { validation?: { allow_no_gates?: unknown } };
+        if (raw.validation?.allow_no_gates === true) return true;
+      } catch {
+        // arquivo ausente ou TOML inválido (o loadConfig já teria reprovado)
+      }
+    }
+    return false;
+  })();
+  if (cfg.gates.length === 0 && !allowNoGates) {
+    falhas.push(
+      "portões: nenhum em [validation].gates — declare [[validation.gates]] (ex.: o comando de teste) ou [validation] allow_no_gates = true",
+    );
+  }
+  if (!llmKey) {
+    falhas.push(
+      `chave do LLM: $${cfg.llm.apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
+    );
+  }
+  if (!listing.ok) falhas.push(`proxy: ${listing.message}`);
+  // G4: cada papel e perfil precisa de ao menos um modelo publicado na cadeia.
+  const modelosAusentes =
+    listing.ok && listing.ids
+      ? missingChains(
+          modelChains({
+            profiles: orch.profiles,
+            models: cfg.models,
+            fallbackModels: cfg.fallbackModels,
+            defaultModel: cfg.models.main || "gpt-5.5",
+            overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
+          }),
+          listing.ids,
+        )
+      : [];
+  for (const m of modelosAusentes) falhas.push(`modelo: ${m}`);
+  // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
+  const bunVersionFile = join(HX_SOURCE_ROOT, ".bun-version");
+  if (existsSync(bunVersionFile)) {
+    const problema = bunVersionProblem(Bun.version, readFileSync(bunVersionFile, "utf8"));
+    if (problema) falhas.push(`bun: ${problema}`);
   }
 
   // SPEC-0013 Q43: o exportador do ai-memory falha em silêncio por desenho (nunca derruba a
@@ -549,6 +604,8 @@ if (cmd === "init") {
         reachable: proxyReachable,
         error: proxyError,
       },
+      modelosAusentes,
+      falhas,
     };
     console.log(JSON.stringify(output));
   } else {
@@ -660,6 +717,9 @@ if (cmd === "init") {
       console.log("aviso:     .ai/runs rastreado pelo git — adicione-o ao .gitignore");
     }
   }
+  // SPEC-0014 R2: uma linha acionável por falha, no stderr (o --json segue legível no stdout).
+  for (const f of falhas) console.error(`hx doctor: ${f}`);
+  if (falhas.length) process.exitCode = 1;
   if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
