@@ -59,18 +59,35 @@ Run the branch the task asks for.
 and the page has at most 200 lines.
 
 ### Write a spec
-1. Create the page (`hx wiki new spec`, or the reserved path in the task).
-2. Fill **Problema** with file:line evidence, **Decisões** with IDs (D1…), and **Critérios**
-   as `| # | Critério | Como se verifica |`; every row names a test, a command with expected
-   output, or a file:line.
-3. A decision that is expensive to reverse becomes an ADR (branch below) and the spec cites
+1. Create the page (`hx wiki new spec`, or the reserved path in the task). The template's
+   sections, in order: Problema, Domínio, Decisões, Modelo (optional), Critérios de aceite,
+   Plano (optional), Fora de escopo, Riscos.
+2. Fill **Problema** with file:line evidence and **Decisões** with IDs (D1…).
+3. Fill **Domínio** (required in specs dated 2026-10-07 or later; `spec-completa` fails
+   without it): `- **Contexto:**` naming a context from `docs/domain/mapa-de-contextos.md`, or
+   `—` when the project has one context; `- **Termos:**` with the glossary terms the spec uses;
+   an optional numbered domain story. `skill_open modelo-de-dominio` has the procedure; it also
+   creates the context map, only once a second context exists.
+4. Keep **Modelo** only when the spec creates or changes a business rule: one
+   `| Invariante | Comando | Evento | Estados |` table per aggregate, every invariant citing a
+   criterion ID. Otherwise delete the section.
+5. Fill **Critérios** as `| # | Critério | Como se verifica |`; every row names a test, a
+   command with expected output, or a file:line. Behaviour rows may use the EARS form
+   `QUANDO <gatilho>, O SISTEMA DEVE <resposta>`.
+6. Keep **Plano** only when the work splits into tasks: `| T# | Critérios | Altere | Depende |`,
+   every criterion in some task, no file in two tasks of the same wave (`planejamento` skill).
+   Otherwise delete the section.
+7. Delete every template instruction line and `<placeholder>`; `spec-completa` fails on any
+   left behind.
+8. A decision that is expensive to reverse becomes an ADR (branch below) and the spec cites
    its ID.
-4. Status stays `proposta` until code exists. When implementing it (`hx run --spec
+9. Status stays `proposta` until code exists. When implementing it (`hx run --spec
    SPEC-NNNN`), set `implementada` or `parcial` with the evidence (commit or tests) in the
    status text.
 
-**Done when:** every criterion row has a non-empty `Como se verifica`, and the status matches
-the code that exists.
+**Done when:** every criterion row has a non-empty `Como se verifica`, the lint reports no
+`dominio-coerente` error for the page (contexts in the map, invariants citing criteria, plan
+covering every criterion), and the status matches the code that exists.
 
 ### Write an ADR
 1. Create the page (`hx wiki new adr`, or the reserved path; copy the format of an existing
