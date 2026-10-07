@@ -10,24 +10,24 @@ a versão original em Python está congelada no tag `v0-python`, só como histó
 > O que funciona hoje está em [Estado atual do hx](docs/concepts/estado-atual-do-hx.md); o que
 > não funciona, em [Limitações conhecidas](docs/concepts/limitacoes-conhecidas.md); armadilhas,
 > em [Cuidados não óbvios](docs/concepts/cuidados-nao-obvios.md). Índice da pilha local:
-> [`../README.md`](../README.md). Instalação do executável: [`INSTALL.md`](INSTALL.md).
+> [`../README.md`](../README.md). Instalar, atualizar e compilar: [`INSTALL.md`](INSTALL.md).
 
 ## Começar (neste checkout)
 
-Aqui, `hx` é `bun src/cli.ts` (o `bin` do `package.json`); instalado, é o executável.
+Aqui, `hx` é `bun src/cli.ts` (o `bin` do `package.json`); instalado, é o executável. As
+dependências de desenvolvimento seguem [INSTALL.md § Compilar do código-fonte](INSTALL.md#compilar-do-código-fonte).
 
 ```bash
-bun install
 bun run check                    # bun test + tsc --noEmit + biome + wiki lint
 
 # Modelos vêm pelo CLIProxyAPI local (ADR-0010), em http://127.0.0.1:8317/v1.
 # A chave fica em $HX_PROXY_KEY (no .env, não versionado):
 bun --env-file=.env run src/cli.ts doctor   # fiação, backend/ai-jail, workers, ping no proxy
-hx check                                    # só os portões determinísticos do config.toml
+hx check                                    # só os portões determinísticos do .hx/config.toml
 hx run "adicione um teste para X" --budget-usd 0.20
 ```
 
-`hx doctor` não gasta token; rode-o sempre que mexer em `config.toml`, agentes ou skills.
+`hx doctor` não gasta token; rode-o sempre que mexer em `.hx/`, agentes ou skills.
 
 ## Comandos
 
@@ -78,24 +78,33 @@ VALIDATE (só o que a run piorou), impacto no revisor e log. `hx doctor` mostra 
 ## Estrutura
 
 ```
-config.toml              modelos, fallback, orçamento, allowlist, portões, backend
+AGENTS.md                instruções do projeto para todo agente (o CLAUDE.md importa)
+INSTALL.md               instalar, atualizar, compilar do código-fonte
+.hx/                     config deste repo, como em todo projeto do `hx init`
+  config.toml            modelos, fallback, orçamento, allowlist, portões, backend
+  workers.toml           workers com capacidades declarativas (ADR-0016)
 .ai/
-  AGENTS.md              instruções do projeto (curto de propósito)
   agents/*.md            perfis: main, manager, implementer, reviewer, researcher, reader, curator
   skills/*/SKILL.md      procedimentos carregados sob demanda
   hooks/*.ts             hooks interceptivos
-  workers.toml           workers com capacidades declarativas (ADR-0016)
-  runs/<id>/             events.jsonl · state.json · NOTES.md · report.json
+  CONTEXT.md             glossário · PROMPTING.md: formato do texto que vai para um modelo
+  runs/<id>/             events.jsonl · state.json · NOTES.md · report.json (não versionado)
 src/
-  cli.ts                 ponto de entrada
+  cli.ts                 ponto de entrada · cli-commands/: um arquivo por comando
   kernel/                loop, LLM, orçamento, eventos, compactação, recursos
   orchestrator/          máquina de estados e modo agêntico
   tools/                 arquivo, busca, shell, notas, web, delegate, spawn_team
   operations/            backends: jail, local, ssh, container
-  validation/gates.ts    portões determinísticos
-  workflows/ wiki/ eval/ mcp/ tui/ workers/ permissions/ hooks/ …
-evals/                   suítes de eval (casos com oráculo oculto)
-docs/                    wiki: adr/, spec/, concepts/, research/, evals/
+  validation/            portões determinísticos
+  workflows/ wiki/ eval/ mcp/ tui/ workers/ permissions/ hooks/ memory/ observability/ …
+test/                    espelha src/ (`bun test`)
+evals/                   suítes de eval (smoke/, observatorio/: casos com oráculo oculto)
+  baselines/             baselines versionados do `hx eval`
+  tools/                 scripts de medição (ex.: gatilhos-q62)
+docs/                    wiki: adr/, spec/, concepts/, research/, debts/, raw/, templates/
+scripts/                 build e release (.mjs)
+npm-wrapper/             pacote npm que baixa o executável
+.github/                 CI e release
 ```
 
 ## Estender
@@ -105,12 +114,12 @@ docs/                    wiki: adr/, spec/, concepts/, research/, evals/
 | Novo papel de agente | `.ai/agents/nome.md` com frontmatter | não |
 | Novo procedimento | `.ai/skills/nome/SKILL.md` | não |
 | Novo hook | `.ai/hooks/nome.ts` exportando `register(hooks, cfg)` | não |
-| Novo worker | bloco em `.ai/workers.toml` | não |
-| Novo portão | bloco `[[validation.gates]]` no `config.toml` | não |
+| Novo worker | bloco em `.hx/workers.toml` | não |
+| Novo portão | bloco `[[validation.gates]]` no `.hx/config.toml` | não |
 | Trocar de modelo | `[models]` / `model:` do perfil / `[fallback_models]` | não |
 | Nova ferramenta | código em `src/tools/` + registro em `src/tools/registry.ts` | sim |
 
-Texto que vai para um modelo (perfis, skills, `.ai/AGENTS.md`) é em inglês, no formato de
+Texto que vai para um modelo (perfis, skills, `AGENTS.md`) é em inglês, no formato de
 [`.ai/PROMPTING.md`](.ai/PROMPTING.md).
 
 ## Modelos
@@ -119,7 +128,7 @@ Tudo passa pelo CLIProxyAPI local, um endpoint OpenAI-compatible que expõe as a
 Claude/ChatGPT/Gemini (ADR-0010). O `main` vem de `[models]`; perfis podem fixar o próprio
 `model:` (o `reviewer` roda num modelo de **família diferente** da implementação, ADR-0013).
 Em 429, 5xx ou timeout, o cliente percorre `[fallback_models]`; cada `llm_call` registra o
-modelo pedido e o servido. Os modelos atuais estão no `config.toml` e em `.ai/agents/`.
+modelo pedido e o servido. Os modelos atuais estão no `.hx/config.toml` e em `.ai/agents/`.
 
 O runtime `claude_agent` (`claude -p`, ADR-0004) continua disponível para um perfil que
 declare `runtime: claude_agent`, mas nenhum perfil deste repositório o usa.
@@ -160,7 +169,7 @@ As ferramentas de arquivo, busca e shell delegam a um `Operations`
 (`[operations].backend`): **`jail` é o padrão** e falha fechado — sem o `ai-jail` no PATH, o
 hx recusa montar as operações (`src/operations/factory.ts`). Dentro do jail os comandos rodam
 sem rede (internet só via `web_fetch`/`web_search`, para perfil com `network: open`). `local`
-é opt-out explícito, sem sandbox, e o report marca `unsandboxed_run`; o `config.toml` deste
+é opt-out explícito, sem sandbox, e o report marca `unsandboxed_run`; o `.hx/config.toml` deste
 repositório o declara. Há ainda `ssh` e `container`. Ver
 [ADR-0009](docs/adr/ADR-0009-abstracao-de-operacoes.md) e o adendo da SPEC-0013 Q31.
 
@@ -173,7 +182,7 @@ ainda existe como opcional, mas está desligado (`[observability] enabled = fals
 
 Pelo proxy, o gasto real é **cota de assinatura**, não dólar. O `usd` do relatório é
 estimativa por token a partir de `[prices]` (`usdKnown` diz se todo modelo tinha preço). No
-`config.toml` deste repositório os tetos rígidos de `[budget]` (`max_usd`, `max_tokens`,
+`.hx/config.toml` deste repositório os tetos rígidos de `[budget]` (`max_usd`, `max_tokens`,
 `max_llm_calls`, `max_tool_calls`, `max_subscription_calls` por provedor) estão em `0` =
 desligados; a proteção ativa são os avisos `warn_usd`/`warn_tokens` (emitem `budget_warning`
 e seguem) e o tempo (3 h de parede, 1 h ociosa). `--budget-usd N` religa `max_usd` para uma

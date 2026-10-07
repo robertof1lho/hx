@@ -24,6 +24,8 @@ O que foi decidido, em uma ou duas frases, e as regras que decorrem disso.
 O que fica mais fácil, o que fica mais difícil e o gatilho para revisar esta decisão.
 `,
 
+  // SPEC-0016 D6: §Domínio obrigatória (para specs novas, ver spec-check.ts); §Modelo e §Plano
+  // opcionais, conferidas pela regra `dominio-coerente` do lint só quando existem.
   SPEC: `# SPEC-{{NUMBER}} — {{TITLE}}
 
 - **Status:** proposta
@@ -34,18 +36,44 @@ O que fica mais fácil, o que fica mais difícil e o gatilho para revisar esta d
 ## 1. Problema
 O que falha ou falta hoje, com evidência (arquivo:linha, run, relato). Sem solução aqui.
 
-## 2. Decisões
+## 2. Domínio
+- **Contexto:** <contexto delimitado listado em docs/domain/mapa-de-contextos.md; — se o projeto tem um só>
+- **Termos:** <termos do glossário que a spec usa ou cria, separados por vírgula>
+
+História de domínio opcional: frases numeradas no vocabulário dos termos (ator, verbo, objeto).
+Termo novo entra no glossário (.ai/CONTEXT.md) pela skill modelo-de-dominio.
+
+## 3. Decisões
 Cada decisão com ID (D1, D2…) e o porquê. A que for cara de reverter vira ADR e é citada aqui.
 
-## 3. Critérios de aceite
+## 4. Modelo (opcional)
+Só quando a spec cria ou muda regra de negócio; senão, apague a seção. Uma tabela por agregado,
+e cada invariante cita o ID do critério que a verifica.
+
+### Agregado <Nome>
+| Invariante | Comando | Evento | Estados |
+|---|---|---|---|
+| <regra que nunca quebra> (F1) | <ação que a protege> | <fato no passado> | <estado → estado> |
+
+## 5. Critérios de aceite
+Comportamento pode seguir a forma EARS: QUANDO <gatilho>, O SISTEMA DEVE <resposta>.
+
 | # | Critério | Como se verifica |
 |---|---|---|
 | F1 | <comportamento observável> | <teste nomeado, comando com saída esperada ou arquivo:linha> |
 
-## 4. Fora de escopo
+## 6. Plano (opcional)
+Só quando o trabalho se divide em tarefas; senão, apague a seção. Todo critério cai numa tarefa;
+tarefas da mesma onda (mesmas dependências satisfeitas) não alteram o mesmo arquivo.
+
+| T# | Critérios | Altere | Depende |
+|---|---|---|---|
+| T1 | F1 | <arquivos que a tarefa altera> | — |
+
+## 7. Fora de escopo
 O que esta spec deliberadamente não faz, e o gatilho para fazer depois.
 
-## 5. Riscos e perguntas abertas
+## 8. Riscos e perguntas abertas
 O que ainda pode mudar a decisão. Pergunta que só o dono do produto responde vai aqui.
 `,
 
@@ -85,6 +113,69 @@ com 3 ou mais fontes termina com a proveniência \`^[docs/raw/fonte.md]\`.
 Se duas fontes divergem, registre as duas posições com data e fonte, e marque
 \`status: contestado\` no frontmatter. Não sobrescreva em silêncio.
 `,
+  // Q63: formato de tarefa para agentes; `hx wiki init` o grava em todo projeto novo.
+  TAREFA: `# Modelo de tarefa de implementação
+
+Fonte única do formato de tarefa dada a um agente: prompt de subagente, \`hx run
+"<tarefa>"\` e \`hx run --ui\`. A tarefa é texto para modelo, por isso vai inteira em inglês,
+cabeçalhos incluídos (\`.ai/PROMPTING.md\`). Espelha os critérios de aceite das specs: o agente
+recebe o mesmo contrato verificável que a spec define, com as linhas da tabela da spec
+(\`| # | Critério | Como se verifica |\`) copiadas sob o cabeçalho em inglês
+\`| # | Criterion | How to verify |\`.
+
+Os perfis em \`.ai/agents/\` tratam a seção **Criteria** como a definição de pronto e a
+seção **Scope** como o perímetro de escrita. Por isso as duas são obrigatórias.
+
+## Formato
+
+\`\`\`markdown
+## Goal
+One sentence: the observable result the task delivers.
+
+## Context
+- Starting files (exact path): where the relevant code lives.
+- Source spec/ADR, if any (path only — the agent reads it).
+- What is already known: observed deviations, with file:line.
+
+## Scope
+- Change: <files or directories>.
+- Read: <what serves as reference>.
+- Keep: <what another work stream or decision owns>.
+
+## Criteria
+| # | Criterion | How to verify |
+|---|---|---|
+| C1 | <behavior or property> | <named test, command, or file:line inspection> |
+
+Inherit the spec's IDs when the task implements one (F28, D11…); create local IDs only
+for criteria the spec does not have.
+
+A task that implements a spec: pass \`hx run --spec SPEC-NNNN\` and include the criterion
+\`| W1 | SPEC-NNNN leaves 'proposta' with evidence | wiki-regressao gate green |\`; the harness
+requires the spec to close, and the pages that cite the changed code go to the reviewer.
+
+## Done when
+- Every criterion has a state: **done** (file:line + how it was verified) or **already
+  met** (file:line that shows it).
+- Gates green: <commands, e.g. \`bun run check\`>.
+
+## Report
+Table criterion → state → evidence; files changed; assumptions.
+\`\`\`
+
+## Regras de escrita
+
+- **Critério verificável:** cada linha diz como provar — teste nomeado, comando com
+  saída esperada ou arquivo:linha. "Melhorar a acessibilidade" não é critério;
+  "barra de progresso expõe \`role=progressbar\` com \`aria-valuenow\`" é.
+- **Escopo em positivo:** diga o que alterar (**Change**) e o que permanece (**Keep**); o
+  agente escreve dentro do perímetro de **Change**.
+- **Contexto aponta, não copia:** caminho da spec, do contrato de design ou do
+  código. O hx já injeta \`AGENTS.md\`, \`CONTEXT.md\` e, em \`--ui\`, o \`.ai/design.md\`;
+  repetir esse conteúdo na tarefa cria duas fontes para a mesma regra.
+- **Desvios conhecidos com arquivo:linha:** encurtam a exploração. Sem eles, o agente
+  gasta o orçamento procurando.
+`,
 } as const;
 
 export type TemplateName = keyof typeof TEMPLATES;
@@ -100,7 +191,7 @@ Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três ca
 | Camada | Onde | Quem escreve |
 |---|---|---|
 | Fontes brutas | \`docs/raw/\` | \`hx wiki ingest\`. **Imutáveis** depois de gravadas. |
-| Wiki | \`docs/adr\`, \`docs/spec\`, \`docs/research\`, \`docs/concepts\` | Humanos e o agente curador. |
+| Wiki | \`docs/adr\`, \`docs/spec\`, \`docs/research\`, \`docs/concepts\`, \`docs/domain\` | Humanos e o agente curador. |
 | Esquema | este arquivo e o \`CLAUDE.md\` | Humanos, por PR. |
 
 \`docs/index.md\` (catálogo) e \`docs/log.md\` (histórico) são gerados por \`hx wiki\`; não os edite à mão.
@@ -114,6 +205,8 @@ Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três ca
 | Pesquisa | \`docs/research/RESEARCH-NNNN-slug.md\` | idem | Uma pergunta respondida com fontes; não obriga a nada. |
 | Conceito | \`docs/concepts/slug.md\` | frontmatter (\`title type status updated summary sources\`) | Síntese de 2 ou mais fontes, ou central a uma. |
 | Fonte bruta | \`docs/raw/slug.md\` | frontmatter (\`source_url ingested sha256\`) | Via \`hx wiki ingest\`. |
+| Feature | \`docs/features/SPEC-NNNN-slug.md\` | blocos \`<!-- hx:gerado:<bloco> -->\` gerados pelo código + Resumo, Entrada de changelog, Pendências | Gerada no fechamento de uma spec (\`hx run --spec\`, fases DOCUMENT e ARCHIVE) ou por \`hx wiki feature SPEC-NNNN\`; o status da spec aponta para ela (SPEC-0016). |
+| Mapa de contextos | \`docs/domain/mapa-de-contextos.md\` | tabela com as colunas Contexto, Propósito, Glossário e, opcional, \`## Relações\` | Quando o projeto tem mais de um contexto delimitado; nunca vazio. |
 
 Crie com \`hx wiki new <adr|spec|research|concept> "<título>"\`: numera, preenche e registra no log.
 
@@ -140,11 +233,13 @@ rode \`hx wiki index\`.
 pena guardar, ela vira conceito ou pesquisa; consulta trivial não vira página.
 
 **Especificar.** \`hx wiki new spec\` → preencher problema, decisões e **critérios com "Como
-se verifica"** → status \`proposta\` → implementar (em worktree) → status \`implementada\` com o
+se verifica"** (§Domínio obrigatória; §Modelo e §Plano só quando servem) → status \`proposta\` → implementar (em worktree) → status \`implementada\` com o
 commit ou PR como evidência → \`hx wiki log spec "<ID> implementada"\`.
 
 **Linter.** \`hx wiki lint\` (portão do \`hx check\`): erros reprovam, avisos orientam
-(\`--strict\` reprova avisos). Rode após mudar código citado por uma página.
+(\`--strict\` reprova avisos). Rode após mudar código citado por uma página. A regra
+\`dominio-coerente\` confere a spec contra o mapa de contextos e o glossário (\`.ai/CONTEXT.md\`,
+\`.ai/contexts/*.md\`) e, quando existem, §Modelo (invariante cita critério) e §Plano.
 
 ## Regras de consistência
 
@@ -188,5 +283,6 @@ hx wiki ingest <arq> [--url U]    fonte bruta imutável com sha256
 hx wiki index [--check]           regenera (ou confere) docs/index.md
 hx wiki log <op> "<mensagem>"     acrescenta ao log
 hx wiki lint [--strict] [--json]  saúde da wiki
+hx wiki feature SPEC-NNNN [--check]  gera (ou confere) a página da feature
 \`\`\`
 `;

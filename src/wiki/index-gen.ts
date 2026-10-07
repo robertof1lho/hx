@@ -9,6 +9,7 @@ const SECTIONS: { kind: DocKind; title: string }[] = [
   { kind: "spec", title: "SPECs" },
   { kind: "research", title: "Pesquisas" },
   { kind: "concept", title: "Conceitos" },
+  { kind: "feature", title: "Features" },
   { kind: "raw", title: "Fontes brutas" },
   { kind: "other", title: "Outros" },
 ];
@@ -21,6 +22,75 @@ function cell(s: string): string {
 function shortTitle(doc: WikiDoc): string {
   const t = doc.title ?? doc.path;
   return t.replace(/^(?:ADR|SPEC|RESEARCH)-\d{4}\s*[:—–-]\s*/, "");
+}
+
+// Q63: uma linha por página para o agente decidir o que abrir sem ler (padrão LLM-wiki).
+// `summary` do frontmatter vence; senão, a primeira frase da seção que decide a página.
+const SUMMARY_SECTIONS: Partial<Record<DocKind, string[]>> = {
+  adr: ["decisao"],
+  spec: ["objetivo", "problema", "contexto"],
+  research: ["pergunta", "conclusao", "recomendacao", "contexto"],
+  feature: ["resumo"],
+};
+const SUMMARY_MAX = 160;
+
+function fold(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/^[\d.\s]+/, "")
+    .trim();
+}
+
+/** Primeiro parágrafo de prosa de um trecho (pula títulos, bullets de cabeçalho e cercas). */
+function firstProse(text: string): string {
+  const lines: string[] = [];
+  let fence = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("```")) {
+      fence = !fence;
+      continue;
+    }
+    if (fence || line.startsWith("#") || line.startsWith("|") || /^- \*\*[^:*]+:\*\*/.test(line)) {
+      if (lines.length) break;
+      continue;
+    }
+    if (!line) {
+      if (lines.length) break;
+      continue;
+    }
+    lines.push(line.replace(/^(?:\d+\.|[-*>])\s+/, ""));
+  }
+  return lines.join(" ");
+}
+
+function firstSentence(text: string): string {
+  const flat = text
+    .replace(/\*\*|__/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const end = flat.search(/[.!?](\s|$)/);
+  const sentence = end >= 0 ? flat.slice(0, end + 1) : flat;
+  return sentence.length <= SUMMARY_MAX
+    ? sentence
+    : `${sentence.slice(0, SUMMARY_MAX - 1).trimEnd()}…`;
+}
+
+export function docSummary(doc: WikiDoc): string {
+  if (doc.meta.summary) return doc.meta.summary;
+  const sections = doc.body.split(/^## /m);
+  for (const want of SUMMARY_SECTIONS[doc.kind] ?? []) {
+    const hit = sections.find((sec) => fold(sec.split("\n", 1)[0] ?? "").startsWith(want));
+    const prose = hit ? firstProse(hit.slice(hit.indexOf("\n") + 1)) : "";
+    if (prose) return firstSentence(prose);
+  }
+  const fallback = sections
+    .slice(1)
+    .map((sec) => firstProse(sec.slice(sec.indexOf("\n") + 1)))
+    .find(Boolean);
+  return fallback ? firstSentence(fallback) : "";
 }
 
 function rel(doc: WikiDoc): string {
@@ -42,14 +112,17 @@ export function renderIndex(docs: WikiDoc[]): string {
       .filter((d) => d.kind === kind)
       .sort((a, b) => (a.id ?? a.path).localeCompare(b.id ?? b.path));
     if (group.length === 0) continue;
-    const withSummary = kind === "concept";
+    const byTitle = kind === "concept" || kind === "raw" || kind === "other" || kind === "feature";
     out.push(`## ${title}`, "");
-    out.push(withSummary ? "| Página | Resumo | Status |" : "| ID | Título | Status |");
-    out.push("|---|---|---|");
+    out.push(byTitle ? "| Página | Resumo | Status |" : "| ID | Título | Resumo | Status |");
+    out.push(byTitle ? "|---|---|---|" : "|---|---|---|---|");
     for (const d of group) {
       const label = d.id ?? d.meta.title ?? shortTitle(d);
-      const second = withSummary ? (d.meta.summary ?? "") : shortTitle(d);
-      out.push(`| [${cell(label)}](${rel(d)}) | ${cell(second)} | ${cell(d.status ?? "—")} |`);
+      // SPEC-0016 L5: a feature resume pela seção Resumo que o agente escreve.
+      const middle = byTitle
+        ? cell(kind === "feature" ? docSummary(d) : (d.meta.summary ?? ""))
+        : `${cell(shortTitle(d))} | ${cell(docSummary(d))}`;
+      out.push(`| [${cell(label)}](${rel(d)}) | ${middle} | ${cell(d.status ?? "—")} |`);
     }
     out.push("");
   }

@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, win32 } from "node:path";
 
 export interface RunResult {
   exitCode: number;
@@ -46,15 +46,123 @@ export interface Operations {
 // No Windows, se um shell POSIX está no PATH (Git Bash traz `bash`), roda por ele.
 // SPEC-0013 Q05: o processo sobe como líder de grupo (`detached`) e o timeout
 // mata o GRUPO inteiro — `proc.kill()` só no shell deixava `sleep 30 | cat` vivo.
-export function killGroup(proc: {
-  pid: number;
-  kill(signal?: number | NodeJS.Signals): void;
-}): void {
+// ADR-0027 / SPEC-0014 W4: no Windows não há grupo POSIX; `taskkill /T` derruba a árvore.
+export function killGroup(
+  proc: {
+    pid: number;
+    kill(signal?: number | NodeJS.Signals): void;
+  },
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (platform === "win32") {
+    try {
+      Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(proc.pid)], {
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      });
+    } catch {
+      // taskkill ausente: cai no kill do próprio processo
+    }
+    proc.kill("SIGKILL");
+    return;
+  }
   try {
     process.kill(-proc.pid, "SIGKILL");
   } catch {
-    proc.kill("SIGKILL"); // Windows / grupo já encerrado
+    proc.kill("SIGKILL"); // grupo já encerrado
   }
+}
+
+/** Shell que roda `run_command` e os portões no backend local (ADR-0027 / SPEC-0014 W4). */
+export interface ShellChoice {
+  kind: "bash" | "sh" | "cmd";
+  /** Executável resolvido (caminho absoluto quando achado no PATH). */
+  path: string;
+  argv(cmd: string): string[];
+  /** `cmd.exe /s /c "<cmd>"` precisa da linha sem o escape de aspas do MSVCRT. */
+  windowsVerbatimArguments: boolean;
+}
+
+export interface ShellProbe {
+  platform?: NodeJS.Platform;
+  which?: (bin: string) => string | null;
+  exists?: (path: string) => boolean;
+}
+
+// `C:\Windows\System32\bash.exe` e o alias da Store são o lançador do WSL, não o Git Bash:
+// rodariam o comando em outra máquina (a distro Linux), com outro filesystem.
+function isWslLauncher(path: string): boolean {
+  const p = path.replace(/\//g, "\\").toLowerCase();
+  return p.includes("\\windows\\system32\\") || p.includes("\\windowsapps\\");
+}
+
+// O instalador do Git for Windows põe só `<Git>\cmd` no PATH por padrão; o `bash.exe` fica em
+// `<Git>\bin`. A partir do `git.exe` achado, tenta os dois layouts (`cmd\` e `mingw64\bin\`).
+function gitBashFromGit(gitExe: string, exists: (p: string) => boolean): string | null {
+  const dir = win32.dirname(gitExe);
+  for (const up of [[".."], ["..", ".."]]) {
+    const bash = win32.resolve(dir, ...up, "bin", "bash.exe");
+    if (exists(bash)) return bash;
+  }
+  return null;
+}
+
+/**
+ * ADR-0027 / SPEC-0014 W4: escolhe o shell. Fora do Windows, `bash` → `sh` do PATH (ou
+ * `/bin/sh`). No Windows, o `bash` do Git for Windows (PATH, sem o lançador do WSL, ou ao lado
+ * do `git.exe`) e, sem ele, `cmd.exe /d /s /c`. `probe` existe para teste.
+ */
+export function selectShell(probe: ShellProbe = {}): ShellChoice {
+  const platform = probe.platform ?? process.platform;
+  const which = probe.which ?? ((bin: string) => Bun.which(bin));
+  const exists = probe.exists ?? existsSync;
+  const posixShell = (kind: "bash" | "sh", path: string): ShellChoice => ({
+    kind,
+    path,
+    argv: (cmd) => [path, "-c", cmd],
+    windowsVerbatimArguments: false,
+  });
+  if (platform !== "win32") {
+    const bash = which("bash");
+    if (bash) return posixShell("bash", bash);
+    return posixShell("sh", which("sh") ?? "/bin/sh");
+  }
+  const bash = which("bash");
+  if (bash && !isWslLauncher(bash)) return posixShell("bash", bash);
+  const gitExe = which("git");
+  const gitBash = gitExe ? gitBashFromGit(gitExe, exists) : null;
+  if (gitBash) return posixShell("bash", gitBash);
+  const sh = which("sh");
+  if (sh && !isWslLauncher(sh)) return posixShell("sh", sh);
+  const cmdExe = which("cmd.exe") ?? "cmd.exe";
+  return {
+    kind: "cmd",
+    path: cmdExe,
+    argv: (cmd) => [cmdExe, "/d", "/s", "/c", `"${cmd}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
+/**
+ * Frase para o `<run_context>` (inglês, texto para o modelo): qual shell roda os comandos. Sem o
+ * caminho absoluto, para o prompt não mudar de uma máquina para outra.
+ */
+export function describeShell(
+  shell: ShellChoice = selectShell(),
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (shell.kind === "cmd") {
+    return "cmd.exe /d /s /c on Windows — not a POSIX shell: bash syntax and POSIX tools such as grep, find and head are unavailable (installing Git for Windows provides bash)";
+  }
+  const where = platform === "win32" ? " on Windows" : "";
+  return `${shell.kind} -c${where} — POSIX syntax; use / as the path separator`;
+}
+
+/** Caminho do `bash` para scripts bash (ex.: `check.sh` do oráculo); `"bash"` se não houver. */
+export function bashPath(probe: ShellProbe = {}): string {
+  const shell = selectShell(probe);
+  return shell.kind === "bash" ? shell.path : "bash";
 }
 
 /** Resultado de um comando abortado antes de/ durante a execução (Q20). */
@@ -119,14 +227,17 @@ export async function runShell(
   signal?: AbortSignal,
 ): Promise<RunResult> {
   if (signal?.aborted) return abortedResult();
-  const shell = Bun.which("bash") ?? Bun.which("sh");
-  const argv = shell ? [shell, "-c", cmd] : ["cmd", "/c", cmd];
-  const proc = Bun.spawn(argv, {
+  const shell = selectShell();
+  const proc = Bun.spawn(shell.argv(cmd), {
     cwd,
     stdout: "pipe",
     stderr: "pipe",
     env: process.env,
-    detached: true,
+    // No Windows não há grupo POSIX (o kill é `taskkill /T`) e `detached` tiraria o console do
+    // filho; no POSIX o grupo próprio é o que o timeout mata (Q05).
+    detached: process.platform !== "win32",
+    windowsHide: true,
+    windowsVerbatimArguments: shell.windowsVerbatimArguments,
   });
   return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
 }

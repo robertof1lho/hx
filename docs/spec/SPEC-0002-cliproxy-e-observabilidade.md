@@ -110,7 +110,7 @@ O SDK `langfuse` é `optional-dependencies`, importado dentro do `__init__` do e
 | `harness/cli.py` | `hx doctor` imprime `base_url`, o mapa de cota resolvido, `observability`, e faz um `GET {base_url}/models` com timeout curto — avisa se o proxy não responde (não falha). | baixo |
 | `config.toml` | Novas seções (ver §5). `[models]` aponta para ids do proxy. | — |
 | `pyproject.toml` | Remove `litellm` de `dependencies`. Adiciona `observability = ["langfuse>=2"]` em `optional-dependencies`. | — |
-| `.ai/AGENTS.md` | "depende apenas da stdlib + litellm" → "depende apenas da stdlib". | — |
+| `AGENTS.md` (até 2026-10-06 em .ai/) | "depende apenas da stdlib + litellm" → "depende apenas da stdlib". | — |
 
 ---
 
@@ -252,7 +252,7 @@ class LangfuseExporter:
   Documenta também o borramento cota-vs-dólar: com ChatGPT/Gemini/Claude atrás do proxy,
   quase todo caminho consome cota, não dólar — daí a cota per-provedor de D5.
 - **ADR-0011 — Observabilidade via Langfuse self-hosted.** Fecha a lacuna
-  "Langfuse/Phoenix" do `ROADMAP-lacunas-conhecidas.md`. Registra: exportador é plugin do
+  "Langfuse/Phoenix" do [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md). Registra: exportador é plugin do
   `EventLog`, nunca dependência do núcleo; custo oficial sai do harness; dados ficam na
   máquina do operador (self-hosted), não em SaaS — foi por isso que Langfuse ganhou de
   LangSmith.

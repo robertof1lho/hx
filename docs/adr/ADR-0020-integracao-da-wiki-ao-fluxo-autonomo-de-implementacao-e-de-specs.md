@@ -11,7 +11,7 @@ a wiki se lembrar, e o gate de lint do `config.toml` só pega erros absolutos. N
 autônomo isso não basta, por três razões medidas no código:
 
 1. O contexto de cada run (`contextBlock()`) não sabia que a wiki existe; as instruções de
-   fluxo ficavam no `CLAUDE.md`, que o `hx run` não injeta (só `.ai/AGENTS.md` e `CONTEXT.md`).
+   fluxo ficavam no `CLAUDE.md`, que o `hx run` não injeta (só `AGENTS.md` (até 2026-10-06 em .ai/) e `CONTEXT.md`).
 2. Um gate de lint absoluto bloqueia toda run por backlog alheio (hoje 19 avisos antigos) ou
    deixa passar o que a run piorou (avisos não reprovam).
 3. A página que cita um arquivo que ainda existe, mas cujo comportamento mudou, é invisível

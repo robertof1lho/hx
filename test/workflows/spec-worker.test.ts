@@ -140,7 +140,8 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(first).toContain("<wiki>"); // o briefing da wiki chega ao worker
     // a CLI `hx` não existe no jail: o harness reserva o número e entrega o esqueleto
     expect(first).toContain("docs/spec/SPEC-0002-");
-    expect(first).toContain("## 3. Critérios de aceite");
+    expect(first).toContain("## 2. Domínio"); // SPEC-0016 D1: o esqueleto vem do template
+    expect(first).toContain("## 5. Critérios de aceite");
     expect(first).not.toContain("hx wiki new spec");
     const state = JSON.parse(readFileSync(join(o.runDir, "state.json"), "utf8")) as {
       workers: Record<string, { name: string; status: string }>;

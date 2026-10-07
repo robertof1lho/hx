@@ -37,6 +37,12 @@ export const CONTROL_TOOLS = [
           description: "Workflow name when mode is 'workflow' (default: implement).",
         },
         permission_mode: { type: "string", enum: ["strict", "auto"] },
+        images: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Image files (PNG, JPEG, WebP or GIF; paths relative to project_dir) attached to the task, e.g. a screenshot of the bug.",
+        },
       },
       required: ["project_dir"],
     },
@@ -62,6 +68,23 @@ export const CONTROL_TOOLS = [
     description:
       "Return a finished run's report.json and, for agentic runs, the manager's final message (the criteria table). Returns finished=false while the run is still going.",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+  {
+    name: "hx_inspect",
+    description:
+      "Read a run's trace (running or finished) summarised for an orchestrator: per-agent LLM calls, tool calls and failures, cost, every delegated or team child with its outcome, the failed tool calls and the most recent events. Never returns prompts or model outputs. Use it when hx_status shows a run stalling, failing or spending more than expected.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...runRefProps,
+        agent: {
+          type: "string",
+          description: "Profile name to focus failures and recent events on.",
+        },
+        last: { type: "number", default: 15, maximum: 50 },
+      },
+      required: ["run_id", "project_dir"],
+    },
   },
   {
     name: "hx_runs",
@@ -111,6 +134,12 @@ export async function callControlTool(
       if (args.mode === "agentic" || args.mode === "workflow") start.mode = args.mode;
       if (typeof args.workflow === "string") start.workflow = args.workflow;
       if (typeof args.permission_mode === "string") start.permission_mode = args.permission_mode;
+      // SPEC-0015 I2
+      if (args.images !== undefined) {
+        if (!Array.isArray(args.images) || !args.images.every((p) => typeof p === "string"))
+          throw new Error("argument 'images' must be an array of strings");
+        start.images = args.images;
+      }
       return { ...(await control.start(start)) };
     }
     case "hx_status":
@@ -124,6 +153,13 @@ export async function callControlTool(
       };
     case "hx_report":
       return { ...control.report(ref(args)) };
+    case "hx_inspect":
+      return {
+        ...control.inspect(ref(args), {
+          ...(typeof args.agent === "string" && args.agent ? { agent: args.agent } : {}),
+          ...(typeof args.last === "number" ? { last: args.last } : {}),
+        }),
+      };
     case "hx_runs":
       return {
         runs: control.runs({

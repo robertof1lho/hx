@@ -1,6 +1,6 @@
 import type { NetworkAccess } from "../subagents/profiles.ts";
 import type { WorkerPolicy } from "./config.ts";
-import { type DelegableField, VANILLA_WORKER_PROFILES } from "./profiles.ts";
+import { type DelegableField, VANILLA_WORKER_PROFILES, isProjectDecided } from "./profiles.ts";
 
 export interface WorkerGrant {
   readPaths?: string[];
@@ -55,7 +55,24 @@ function restrictList(name: string, policy: string[], grant?: string[]): string[
 }
 
 function intersectList(policy: string[], vanilla: string[]): string[] {
+  if (isProjectDecided(vanilla)) return [...policy];
   return policy.filter((value) => vanilla.includes(value));
+}
+
+/**
+ * ADR-0028 / SPEC-0014 G2: o teto de comandos de um worker com shell é a união dos comandos dos
+ * portões do projeto com o `allow_commands` da política dele. Sem `run_command` não há shell,
+ * então os portões não entram (a lista ficaria só de enfeite no resumo do worker).
+ */
+function commandCeiling(policy: WorkerPolicy, vanilla: string[], gateCommands: string[]): string[] {
+  const declared = intersectList(policy.allowCommands, vanilla);
+  if (!policy.tools.includes("run_command") || !isProjectDecided(vanilla)) return declared;
+  return [...new Set([...declared, ...gateCommands.map((c) => c.trim()).filter(Boolean)])];
+}
+
+export interface ResolveWorkerOptions {
+  /** Comandos dos portões do projeto (`[[validation.gates]]` habilitados), ADR-0028. */
+  gateCommands?: string[];
 }
 
 function restrictBudget(
@@ -77,6 +94,7 @@ function restrictBudget(
 export function resolveWorkerCapabilities(
   policy: WorkerPolicy,
   grant: WorkerGrant = {},
+  options: ResolveWorkerOptions = {},
 ): EffectiveWorkerCapabilities {
   if (!policy.enabled) throw new Error(`worker desabilitado pela política: ${policy.name}`);
   const vanilla = VANILLA_WORKER_PROFILES[policy.base];
@@ -98,7 +116,7 @@ export function resolveWorkerCapabilities(
     ),
     allowCommands: restrictList(
       "allow_commands",
-      intersectList(policy.allowCommands, vanilla.capabilities.allowCommands),
+      commandCeiling(policy, vanilla.capabilities.allowCommands, options.gateCommands ?? []),
       grant.allowCommands,
     ),
     skills: restrictList(

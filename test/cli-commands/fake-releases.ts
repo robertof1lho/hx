@@ -15,6 +15,8 @@ export interface FakeReleases {
   /** tag_name devolvido por /releases/latest. */
   latest: string;
   requests: string[];
+  /** Cabeçalho Authorization de cada requisição (null quando ausente), na ordem de `requests`. */
+  auth: (string | null)[];
   stop: () => void;
 }
 
@@ -60,6 +62,7 @@ export function startFakeReleases(): FakeReleases {
     async fetch(req) {
       const { pathname } = new URL(req.url);
       state.requests.push(pathname);
+      state.auth.push(req.headers.get("authorization"));
       if (pathname.startsWith("/repos/") && state.failWith !== null) {
         const headers: Record<string, string> =
           state.failWith === 403 ? { "x-ratelimit-remaining": "0" } : {};
@@ -119,6 +122,7 @@ export function startFakeReleases(): FakeReleases {
     privateRepo: false,
     latest: "v1.0.0",
     requests: [],
+    auth: [],
     stop: () => server.stop(true),
   };
   return state;

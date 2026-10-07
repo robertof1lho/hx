@@ -11,6 +11,7 @@ import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type Budget, type Spend, capFor } from "./budget.ts";
 import type { EventLog } from "./events.ts";
+import type { ImageAttachment } from "./images.ts";
 import type { AgentResult } from "./loop.ts";
 
 export interface Runner {
@@ -18,7 +19,8 @@ export interface Runner {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts?: { extraContext?: string },
+    /** `images` (SPEC-0015 I1) só o AgentLoop usa; os runners do Claude Code ignoram. */
+    opts?: { extraContext?: string; images?: ImageAttachment[] },
   ): Promise<AgentResult>;
 }
 

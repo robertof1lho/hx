@@ -11,7 +11,13 @@ const REQUIRED = [
   { key: "fora de escopo", label: "Fora de escopo" },
 ];
 
-function fold(s: string): string {
+// SPEC-0016 D1: §Domínio é obrigatória só nas specs datadas a partir do dia em que o template a
+// ganhou. Critério por data (e não por marcador no template) porque a spec escrita do zero, sem
+// passar por `hx wiki new`, também é cobrada; as specs anteriores continuam passando como estão.
+// §Modelo e §Plano são opcionais: os portões só as conferem quando existem (`dominio-coerente`).
+export const DOMAIN_REQUIRED_FROM = "2026-10-07";
+
+export function fold(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
@@ -20,7 +26,7 @@ const TEMPLATE_PROSE = TEMPLATES.SPEC.split("\n")
   .map((l) => l.trim())
   .filter((l) => l.length > 20 && !/^[#|\-<]/.test(l));
 
-function sections(body: string): Map<string, string> {
+export function sections(body: string): Map<string, string> {
   const out = new Map<string, string>();
   let current: string | null = null;
   let buf: string[] = [];
@@ -41,7 +47,7 @@ function sections(body: string): Map<string, string> {
   return out;
 }
 
-function tableRows(text: string): string[][] {
+export function tableRows(text: string): string[][] {
   return text
     .split("\n")
     .filter((l) => l.trim().startsWith("|"))
@@ -64,6 +70,12 @@ export function checkSpecComplete(root: string, id: string): string[] {
 
   for (const { key, label } of REQUIRED) {
     if (![...secs.keys()].some((k) => k.includes(key))) issues.push(`falta a seção '${label}'`);
+  }
+  if (
+    (doc.date ?? "") >= DOMAIN_REQUIRED_FROM &&
+    ![...secs.keys()].some((k) => /^(\d+\.\s*)?dominio\b/.test(k))
+  ) {
+    issues.push("falta a seção 'Domínio'");
   }
 
   for (const line of TEMPLATE_PROSE) {

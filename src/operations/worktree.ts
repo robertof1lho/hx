@@ -12,11 +12,16 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  statSync,
+  writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { pidAlive } from "../kernel/resources.ts";
 
 export interface GitResult {
   code: number;
@@ -227,10 +232,103 @@ const NO_NODE_MODULES = ":(exclude,glob)node_module[s]/**";
 async function scratchRoot(repoRoot: string): Promise<string> {
   const r = await git(repoRoot, ["rev-parse", "--git-common-dir"]);
   if (r.code !== 0) throw new Error(`git rev-parse --git-common-dir falhou: ${r.stderr.trim()}`);
-  const common = r.stdout.trim();
-  const dir = join(isAbsolute(common) ? common : join(repoRoot, common), "hx-worktrees");
+  const dir = scratchDirOf(repoRoot, r.stdout.trim());
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function scratchDirOf(repoRoot: string, common: string): string {
+  return join(isAbsolute(common) ? common : join(repoRoot, common), "hx-worktrees");
+}
+
+/** Dono de um `wt-*`: o processo do hx que o criou (SPEC-0014 R7). */
+interface ScratchOwner {
+  pid: number;
+  host: string;
+  createdAt: string;
+}
+
+const OWNER_FILE = "hx-owner.json";
+
+function readOwner(scratch: string): ScratchOwner | null {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(scratch, OWNER_FILE), "utf8"),
+    ) as Partial<ScratchOwner>;
+    return typeof raw.pid === "number" && typeof raw.host === "string"
+      ? (raw as ScratchOwner)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SweepOptions {
+  /** `wt-*` sem dono legível (anterior ao registro, ou de outra máquina) só sai acima disto. */
+  maxAgeMs?: number;
+  now?: number;
+  alive?: (pid: number) => boolean;
+  host?: string;
+}
+
+export interface SweepResult {
+  /** `wt-*` removidos (dono morto, ou sem dono e antigos). */
+  removed: string[];
+  /** `git worktree prune` rodou com sucesso. */
+  pruned: boolean;
+}
+
+/** Sem dono legível, um `wt-*` só é órfão depois de um dia: nenhum run o recria tão tarde. */
+const ORPHAN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * SPEC-0014 R7 (D10): limpeza na partida do run. Remove os `wt-*` do scratch cujo dono morreu
+ * (pid inexistente nesta máquina) — e, sem dono legível (criado antes do registro, ou por
+ * outra máquina com o mesmo `.git`), os mais antigos que `maxAgeMs` — e roda
+ * `git worktree prune` para apagar os metadados dos worktrees que sumiram. O worktree de um
+ * run vivo (dono com pid vivo) nunca é tocado. Fora de um repo git não faz nada; nunca lança.
+ */
+export async function sweepOrphanWorktrees(
+  repoRoot: string,
+  opts: SweepOptions = {},
+): Promise<SweepResult> {
+  const result: SweepResult = { removed: [], pruned: false };
+  try {
+    const r = await git(repoRoot, ["rev-parse", "--git-common-dir"]);
+    if (r.code !== 0) return result;
+    const dir = scratchDirOf(repoRoot, r.stdout.trim());
+    const alive = opts.alive ?? pidAlive;
+    const host = opts.host ?? hostname();
+    const now = opts.now ?? Date.now();
+    const maxAge = opts.maxAgeMs ?? ORPHAN_MAX_AGE_MS;
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      entries = []; // nenhum filho com worktree ainda
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || !e.name.startsWith("wt-")) continue;
+      const scratch = join(dir, e.name);
+      const owner = readOwner(scratch);
+      let orphan: boolean;
+      if (owner && owner.host === host) orphan = !alive(owner.pid);
+      else {
+        try {
+          orphan = now - statSync(scratch).mtimeMs > maxAge;
+        } catch {
+          continue; // sumiu no meio da varredura
+        }
+      }
+      if (!orphan) continue;
+      rmSync(scratch, { recursive: true, force: true });
+      result.removed.push(scratch);
+    }
+    result.pruned = (await git(repoRoot, ["worktree", "prune"])).code === 0;
+  } catch {
+    // limpeza é melhor esforço: nunca derruba a partida do run
+  }
+  return result;
 }
 
 /**
@@ -243,6 +341,13 @@ export async function addWorktree(
   onNotice?: (n: CopyNotice) => void,
 ): Promise<ChildWorktree> {
   const scratch = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
+  // SPEC-0014 R7: o dono do scratch, para a limpeza na partida distinguir órfão de vivo.
+  const owner: ScratchOwner = {
+    pid: process.pid,
+    host: hostname(),
+    createdAt: new Date().toISOString(),
+  };
+  writeFileSync(join(scratch, OWNER_FILE), JSON.stringify(owner), "utf8");
   const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
   let baseSha: string;
   try {

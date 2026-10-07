@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: O que o hx sabidamente não faz, só testou em simulação ou aceita como risco residual — sandbox, rede, retomada, hooks, workers, eval e distribuição.
-sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0023-suporte-so-a-ubuntu.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/spec/ROADMAP-lacunas-conhecidas.md, docs/concepts/publicar-uma-release-estavel.md
+sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0023-suporte-so-a-ubuntu.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/concepts/lacunas-e-gatilhos.md, docs/concepts/publicar-uma-release-estavel.md
 ---
 
 # Limitações conhecidas

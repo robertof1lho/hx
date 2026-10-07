@@ -9,7 +9,8 @@ A `.md` file with frontmatter in `.ai/agents/` that declares an agent role: `mod
 
 ## Runtime
 How a profile is executed: `model` (our `AgentLoop`, paid per token) or
-`claude_agent`/`claude_api` (`claude -p`; Claude Code runs the loop). See ADR-0004.
+`claude_agent`/`claude_api` (`claude -p`; Claude Code runs the loop, `src/kernel/runners.ts`). No
+profile in this repository uses them: every model comes through the CLIProxy (ADR-0010, ADR-0013).
 
 ## Eager vs. lazy skill
 Eager: the skill body is appended to the system prompt when the profile is built (`eager_skills`
@@ -29,17 +30,17 @@ A deterministic validation command (tests, `tsc`, lint, `wiki-regressao`, `escop
 
 ## Revisor (reviewer)
 The independent `reviewer` profile, on a model family different from the coder's. It judges the
-diff against the task's `Critérios` and the project standards; its first line is `APPROVED` or
+diff against the task's `Criteria` and the project standards; its first line is `APPROVED` or
 `REJECTED`.
 
-## Tarefa (task) and Critérios (acceptance criteria)
-A task in the `docs/templates/TAREFA.md` format, with Portuguese headings (`Objetivo`, `Contexto`,
-`Escopo`, `Critérios`, `Pronto quando`, `Relatório`). The `Critérios` table
-(`| # | Critério | Como se verifica |`) is the definition of done; `Escopo` (`Altere`, `Leia`,
-`Permanece`) is the write perimeter.
+## Task (tarefa) and Criteria (acceptance criteria)
+A task in the `docs/templates/TAREFA.md` format, with English headings (`Goal`, `Context`,
+`Scope`, `Criteria`, `Done when`, `Report`). The `Criteria` table
+(`| # | Criterion | How to verify |`) is the definition of done; `Scope` (`Change`, `Read`,
+`Keep`) is the write perimeter.
 
 ## Worker
-A sandboxed subset of a profile declared in `.ai/workers.toml`: read/write paths, tools, allowed
+A sandboxed subset of a profile declared in `.hx/workers.toml` (older projects: `.ai/workers.toml`): read/write paths, tools, allowed
 commands and skills, run under `ai-jail` without network (ADR-0016, SPEC-0011).
 
 ## Wiki
@@ -53,13 +54,13 @@ corrections go into the compiled page that cites it.
 
 ## Curador (curator)
 The `curator` profile (`.ai/agents/curator.md`), the agent that maintains `docs/`. In the `spec`
-workflow it runs as the `wiki-curator` worker (`.ai/workers.toml`, and `.hx/workers.toml` in
-projects created by `hx init`): `write_paths = ["docs/**"]`, no `run_command`, no network, skill
+workflow it runs as the `wiki-curator` worker (`.hx/workers.toml`, as in every project created by
+`hx init`): `write_paths = ["docs/**"]`, no `run_command`, no network, skill
 `wiki`. The enforcement is the workflow's `escopo-docs` gate, which fails the run if anything
 outside `docs/` changed since the start. Other profiles propose; the curator writes to `docs/`.
 The human gate is still the PR review.
 
 ## Cota vs. dólar (quota vs. dollars)
-Two budgets of different nature: `max_usd` (LiteLLM path, you pay per token) and
-`max_subscription_calls` (`claude -p` path on a subscription, spending quota shared with
-interactive Claude Code). See ADR-0004.
+Through the CLIProxy the real spend is subscription quota, not dollars: the report's `usd` is an
+estimate from `[prices]` (`usdKnown` says whether every model had a price). Hard caps are
+`max_usd`, `max_tokens` and `max_subscription_calls` per provider in `[budget]` (ADR-0013).

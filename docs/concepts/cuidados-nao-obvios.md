@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: Armadilhas que o código não deixa óbvias — hooks com privilégio total, opt-out do sandbox, orçamentos, custo de assinatura, id do Langfuse, .hx/ versionado, eval e proxy — e o porquê de cada uma.
-sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config.ts
+sources: docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, test/kernel/runners.test.ts, src/config.ts, src/permissions/paths.ts
 ---
 
 # Cuidados não óbvios
@@ -18,11 +18,16 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
 - **Hooks executam código arbitrário** (`.ai/hooks/*.ts`) com o privilégio total do
   processo do hx. Apontar o harness para um repositório não confiável multiplica o risco.
   `[hooks].enabled = false` desliga tudo (ADR-0008).
+- **`.hx/config.toml` e `.hx/workers.toml` não são caminhos protegidos** (2026-10-06). Os
+  padrões de `src/permissions/paths.ts` cobrem o `config.toml` da raiz e `.ai/*.toml`, não
+  `.hx/`; desde que a config deste repo foi para `.hx/` (como em todo projeto do
+  `hx init`), um agente pode editar a própria config sem o hook `protected_paths` negar.
+  Pendente: incluir `.hx/*.toml` nos padrões.
 - **`backend = "local"` desliga o sandbox do orquestrador.** É opt-out consciente (o report
   avisa `unsandboxed_run`); testes e projetos que precisam de rede nos portões o declaram,
-  como o `config.toml` deste repositório (ADR-0009, Q31).
+  como o `.hx/config.toml` deste repositório (ADR-0009, Q31).
 - **`ContainerOperations` não é isolamento forte:** kernel compartilhado (ADR-0009).
-- **AGENTS.md hierárquico** (Q37): entram o `.ai/AGENTS.md` e os `AGENTS.md` da raiz até o
+- **AGENTS.md hierárquico** (Q37): entram o .ai/AGENTS.md (legado; neste repo o canônico é o `AGENTS.md` da raiz desde 2026-10-06) e os `AGENTS.md` da raiz até o
   cwd, com teto de 32 KiB (`INSTRUCTIONS_MAX_BYTES` em `src/config.ts`); acima dele perde-se
   o mais **geral**, nunca o mais específico, e um symlink que sai da raiz é ignorado
   (`instructions_skipped`).
@@ -33,7 +38,7 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   decide sozinho quando validar, revisar e commitar; o orçamento só impede runaway. Desde
   a Q52 ele vale para o run agêntico inteiro (gerente e filhos) e o `[budget]` não entra
   nele (ADR-0006).
-- **Tetos rígidos de gasto estão desligados** no `config.toml` (`max_usd = 0` etc.); a
+- **Tetos rígidos de gasto estão desligados** no `.hx/config.toml` (`max_usd = 0` etc.); a
   proteção ativa é o aviso suave `warn_usd`/`warn_tokens`, que emite `budget_warning` e
   segue.
 - **`total_cost_usd` de `claude -p` não é fatura na assinatura:** é estimativa, guardada em
@@ -65,8 +70,9 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   loopback (o `curl` passa); rode o eval fora dele. Observado durante a Q59 (2026-10-05) e
   não reproduzido nesta revisão.
 - **Precedência de config** (o último vence): `~/.hx/config.toml` < `.hx/config.toml` <
-  `config.toml` da raiz; skills `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis
-  `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/` (ADR-0018, Fase 8c).
+  `config.toml` da raiz; skills piso embutido < `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis piso
+  embutido < `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/` (ADR-0018,
+  Fase 8c; o piso embutido é da Q63 e garante os perfis e skills padrão em todo projeto).
 - **CLIProxy:** `503 auth_unavailable` pede refazer o login do provedor no proxy; o
   catálogo do proxy pode ficar sem um modelo se o refresh falhar no boot, e o hx então o
   tira da cadeia por 15 min (Q54). Nunca leia nem versione `.env` ou o `config.yaml` do

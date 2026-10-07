@@ -12,23 +12,23 @@ on. Write it in the `docs/templates/TAREFA.md` shape, trimmed to what a read-onl
 needs:
 
 ```
-## Objetivo
+## Goal
 <one question, answerable with file:line or a URL>
 
-## Contexto
-- Arquivos de partida: <exact paths you already know>
-- Para quê: <the Critério IDs of your task this answer serves>
+## Context
+- Starting files: <exact paths you already know>
+- Purpose: <the criterion IDs of your task this answer serves>
 
-## Critérios
-| # | Critério | Como se verifica |
+## Criteria
+| # | Criterion | How to verify |
 |---|---|---|
 | R1 | <sub-question> | file:line in the report |
 
-## Relatório
+## Report
 Direct answer, evidence `file:line → what is there`, pitfalls, open sub-questions.
 ```
 
-*Done when:* the brief names the question, the starting paths and the `Critério` IDs it
+*Done when:* the brief names the question, the starting paths and the criterion IDs it
 serves.
 
 After the report comes back, open the one or two file:line citations your next edit depends

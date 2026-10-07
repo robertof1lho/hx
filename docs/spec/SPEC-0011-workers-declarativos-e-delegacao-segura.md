@@ -40,7 +40,7 @@ Langfuse. Esses itens exigem uma fonte consultável de sessões e são uma fase 
 | Termo | Significado |
 |---|---|
 | **Perfil vanilla** | Perfil distribuído com o `hx`; define o teto imutável de capacidade de um papel. |
-| **Política do projeto** | Configuração `.ai/workers.toml` que habilita perfil e somente o restringe. |
+| **Política do projeto** | Configuração `.hx/workers.toml` (ou, em projetos anteriores, o `workers.toml` em `.ai/`) que habilita perfil e somente o restringe. |
 | **Grant** | Escopo efêmero fornecido pelo Orchestrator ao criar uma instância de worker; somente restringe ou especializa campos declarados delegáveis. |
 | **Capacidade efetiva** | Interseção de vanilla, projeto e grant. É a única entrada para tools, ambiente e sandbox. |
 | **Worker** | Instância de agente de uma tarefa, identificada por `workerId`, com uma capacidade efetiva e orçamento próprio. |
@@ -69,7 +69,7 @@ explícita e ADR.
 
 ### 4.2 Política do projeto
 
-`.ai/workers.toml` é a fonte auditável de permissões locais. Ausente, nenhum worker
+`.hx/workers.toml` é a fonte auditável de permissões locais. Ausente, nenhum worker
 declarativo pode ser criado. Uma configuração inicial é:
 
 ```toml
@@ -215,7 +215,7 @@ conteúdo de mensagens por default.
 
 | Incremento | Entrega | Critério de saída |
 |---|---|---|
-| **7a — Modelo e config** | `WorkerProfile`, parser/validador de `.ai/workers.toml`, perfis vanilla e `hx doctor` | config inválida falha antes de iniciar worker; projeto só restringe vanilla |
+| **7a — Modelo e config** | `WorkerProfile`, parser/validador de `.hx/workers.toml`, perfis vanilla e `hx doctor` | config inválida falha antes de iniciar worker; projeto só restringe vanilla |
 | **7b — Grants e sandbox** | resolução por interseção, tool registry efetivo, `ai-jail` por worker | worker não lê/escreve/executa/conecta fora do escopo efetivo |
 | **7c — Mediação e eventos** | `request_orchestrator`, estado, retries e eventos estruturados | pedidos/respostas/erros/retries aparecem em `events.jsonl` e `report.json` sem segredo |
 | **7d — MCP operacional** | `.mcp.json` de exemplo usando `ai-jail -- hx mcp`; teto de sessão MCP seguro | delegação Claude Code → hx não executa sem sandbox e respeita os três tetos de sessão |
@@ -225,7 +225,7 @@ conteúdo de mensagens por default.
 | ID | Critério | Como se verifica |
 |---|---|---|
 | F28 | Perfil vanilla define ferramentas, skills, sandbox, orçamento e campos delegáveis; o projeto não pode ampliá-lo. | `test/workers/acceptance.test.ts`: "F28: perfil vanilla declara teto…", "F28: projeto não amplia o orçamento…", "F28: grant só especializa campos delegáveis…" |
-| F29 | `.ai/workers.toml` é validado no startup e erros de política impedem spawn. | `acceptance.test.ts`: "F29: política inválida impede o spawn…", "F29: Orchestrator valida .ai/workers.toml no startup do run" |
+| F29 | `.hx/workers.toml` é validado no startup e erros de política impedem spawn. | `acceptance.test.ts`: "F29: política inválida impede o spawn…", "F29: Orchestrator valida .ai/workers.toml no startup do run" |
 | F30 | Capacidade efetiva é interseção de vanilla/projeto/grant; interseção vazia falha deterministicamente. | `test/workers/capabilities.test.ts`: "restringe política com grant", "rejeita grant que amplia", "falha com interseção vazia de ferramentas" |
 | F31 | Cada worker roda em sandbox derivado da capacidade efetiva; paths, rede e ambiente não autorizados são inacessíveis. | `acceptance.test.ts`: os 7 testes "F31: …" (jail derivado da capacidade, env filtrado, paths, rede, falha fechada, `claude_agent`); `test/operations/jail.test.ts` |
 | F32 | O worker não possui ferramenta para elevar privilégios; pedidos ao Orchestrator são tipados e validados. | `acceptance.test.ts`: "F32: pedido fora do schema é negado e não há ferramenta de elevação" |

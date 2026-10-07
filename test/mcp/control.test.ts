@@ -1,11 +1,20 @@
-// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O run é um processo destacado (setsid) que
+// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O run é um processo destacado (`detached`) que
 // sobrevive ao servidor MCP; status, relatório, espera e interrupção leem o disco do run.
 // O "run" aqui é test/fixtures/mcp/fake-run.ts (processo real, sem LLM).
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { type LaunchSpec, RunControl } from "../../src/mcp/control.ts";
+import { callControlTool } from "../../src/mcp/control-tools.ts";
+import { type LaunchSpec, RunControl, defaultCommand, pidOwnsRun } from "../../src/mcp/control.ts";
 
 const FAKE = join(import.meta.dir, "..", "fixtures", "mcp", "fake-run.ts");
 const dirs: string[] = [];
@@ -27,7 +36,7 @@ function projeto(): string {
 
 function control(env: Record<string, string> = {}): RunControl {
   return new RunControl({
-    command: (s: LaunchSpec) => ["setsid", process.execPath, FAKE, "--run-id", s.runId, s.task],
+    command: (s: LaunchSpec) => [process.execPath, FAKE, "--run-id", s.runId, s.task],
     env: { ...process.env, ...env } as Record<string, string>,
   });
 }
@@ -147,4 +156,121 @@ test("Q56.5: hx_runs acha os runs do projeto e dos worktrees dele, mais novo pri
   expect(ctl.runs({ project_dir: dir, include_worktrees: false }).map((r) => r.runId)).toEqual([
     a.runId,
   ]);
+}, 15_000);
+
+// SPEC-0014 P3 / ADR-0027: hx_start relança o próprio binário; o `.ts` só entra do fonte.
+const spec: LaunchSpec = {
+  runId: "20261006T000000-abcdef",
+  task: "t",
+  projectDir: "/p",
+  mode: "agentic",
+};
+
+test("P3: do binário compilado (Windows), relança process.execPath sem src/cli.ts nem setsid", () => {
+  const argv = defaultCommand(spec, {
+    execPath: "C:\\Users\\dev\\hx\\hx-windows-x64.exe",
+    argv1: "B:\\~BUN\\root\\hx-windows-x64.exe",
+    hxRoot: "B:\\~BUN",
+    exists: () => true,
+  });
+  expect(argv).toEqual([
+    "C:\\Users\\dev\\hx\\hx-windows-x64.exe",
+    "run",
+    "--run-id",
+    spec.runId,
+    "--agentic",
+    "t",
+  ]);
+});
+
+test("P3: do fonte (argv[1] termina em .ts), soma o .env do hx e o src/cli.ts", () => {
+  const argv = defaultCommand(spec, {
+    execPath: "/usr/bin/bun",
+    argv1: "/repo/src/cli.ts",
+    hxRoot: "/repo",
+    exists: (p) => p === join("/repo", ".env"),
+  });
+  expect(argv.slice(0, 4)).toEqual([
+    "/usr/bin/bun",
+    `--env-file=${join("/repo", ".env")}`,
+    join("/repo", "src", "cli.ts"),
+    "run",
+  ]);
+  expect(defaultCommand(spec)[0]).toBe(process.execPath);
+  expect(defaultCommand(spec)).not.toContain("setsid");
+});
+
+test("P3: sem /proc vale o pid do process.json; com /proc, a linha de comando tem de citar o run", () => {
+  const semProc = mkdtempSync(join(tmpdir(), "hx-noproc-"));
+  dirs.push(semProc);
+  expect(pidOwnsRun(4242, spec.runId, semProc)).toBe(true);
+
+  const proc = mkdtempSync(join(tmpdir(), "hx-proc-"));
+  dirs.push(proc);
+  mkdirSync(join(proc, "self"));
+  mkdirSync(join(proc, "4242"));
+  writeFileSync(join(proc, "4242", "cmdline"), `bun\0run\0--run-id\0${spec.runId}\0`);
+  expect(pidOwnsRun(4242, spec.runId, proc)).toBe(true);
+  expect(pidOwnsRun(4242, "20261006T000000-ffffff", proc)).toBe(false);
+  expect(pidOwnsRun(9999, spec.runId, proc)).toBe(false);
+});
+
+// /proc/<pid>/stat só existe no Linux; no Windows o `detached` é verificado pela CI.
+test.skipIf(!existsSync("/proc/self/stat"))(
+  "P3: o run sobe destacado pelo próprio spawn (líder da sessão, sem setsid)",
+  async () => {
+    const dir = projeto();
+    const ctl = control({ FAKE_RUN_MS: "1500" });
+    const r = await ctl.start({ project_dir: dir, task: "sessão" });
+    if (!r.ok) throw new Error(r.error);
+    const stat = readFileSync(`/proc/${r.pid}/stat`, "utf8");
+    const campos = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    expect(Number(campos[3])).toBe(r.pid); // sid (campo 6 do stat)
+    await ctl.wait({ run_id: r.runId, project_dir: dir }, 5);
+  },
+  15_000,
+);
+
+// SPEC-0015 I2: `images` do hx_start (relativas a project_dir) chegam ao run destacado como `--image`.
+test("I2: hx_start com images lança o run com --image <caminho absoluto> por imagem", async () => {
+  const dir = projeto();
+  mkdirSync(join(dir, "shots"));
+  writeFileSync(join(dir, "shots", "a.png"), "x");
+  writeFileSync(join(dir, "b.png"), "y");
+  let argv: string[] = [];
+  const ctl = new RunControl({
+    command: (s: LaunchSpec) => {
+      argv = defaultCommand(s, {
+        execPath: "/bin/hx",
+        argv1: "/bin/hx",
+        hxRoot: "/x",
+        exists: () => false,
+      });
+      return [process.execPath, FAKE, "--run-id", s.runId, s.task];
+    },
+    env: { ...process.env } as Record<string, string>,
+  });
+  const r = await callControlTool(ctl, "hx_start", {
+    project_dir: dir,
+    task: "com imagem",
+    images: ["shots/a.png", "b.png"],
+  });
+  expect(r.ok).toBe(true);
+  const at = argv.indexOf("--image");
+  expect(argv.slice(at, at + 4)).toEqual([
+    "--image",
+    join(dir, "shots", "a.png"),
+    "--image",
+    join(dir, "b.png"),
+  ]);
+  expect(argv.at(-1)).toBe("com imagem");
+
+  // imagem ausente: recusa sem lançar; tipo errado no argumento: erro de argumento
+  expect(await ctl.start({ project_dir: dir, task: "x", images: ["sumiu.png"] })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("imagem não encontrada"),
+  });
+  await expect(
+    callControlTool(ctl, "hx_start", { project_dir: dir, task: "x", images: "a.png" }),
+  ).rejects.toThrow("images");
 }, 15_000);

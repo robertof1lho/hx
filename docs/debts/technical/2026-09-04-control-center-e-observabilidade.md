@@ -4,7 +4,7 @@
 > "Fechados") ou novos são identificados. Origem: sessão de 2026-09-04 — revisão do
 > Control Center não commitado (`src/tui/control-center.tsx`, `providers.ts`,
 > `widgets.tsx`) e da deliberação de orquestração Claude Code + `hx`
-> (`docs/superpowers/specs/2026-09-04-orquestracao-claude-code-hx-design.md`).
+> (deliberação de 2026-09-04 sobre orquestração Claude Code + hx; removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`).
 
 ## Abertos
 

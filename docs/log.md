@@ -20,3 +20,16 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-06] edit | criada docs/concepts/fila-de-trabalho.md
 ## [2026-10-06] edit | criada docs/concepts/cuidados-nao-obvios.md
 ## [2026-10-06] edit | HANDOFF.md substituído pelas páginas de conceito visao-geral-e-por-onde-comecar, historia-do-hx, estado-atual-do-hx, limitacoes-conhecidas, fila-de-trabalho e cuidados-nao-obvios; referências vivas atualizadas
+## [2026-10-06] edit | criada docs/research/RESEARCH-0004-repositorio-pronto-para-agentes-e-llm-wiki-referencias-e-recomendacoes.md
+## [2026-10-06] edit | criada docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md
+## [2026-10-06] decision | ADR-0026 aceito: piso embutido de perfis e skills, AGENTS.md na raiz como fonte única, hx init monta padrão de repositório com wiki; RESEARCH-0004 registra as referências; planos de docs/superpowers removidos
+## [2026-10-07] spec | criada docs/spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md
+## [2026-10-07] edit | criada docs/adr/ADR-0027-executavel-para-windows-alem-de-linux.md
+## [2026-10-07] edit | criada docs/adr/ADR-0028-teto-de-comandos-e-rede-dos-workers-vem-do-projeto.md
+## [2026-10-07] decision | Payloads de LLM gravados por padrão em todo run, headless inclusive (emenda a Q09 da SPEC-0013, decisão do operador); log_payloads = false ou HX_LOG_PAYLOADS=0 desligam
+## [2026-10-07] spec | criada docs/spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md
+## [2026-10-07] spec | criada docs/spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md
+## [2026-10-07] edit | criada docs/concepts/usar-o-hx-no-github-actions.md
+## [2026-10-07] edit | criada docs/concepts/entregar-pelo-github-com-o-hx.md
+## [2026-10-07] edit | Limpeza do repo (q67-r): baselines em evals/baselines/, gatilhos-q62 em evals/tools/, roadmap vira o conceito lacunas-e-gatilhos, config deste repo em .hx/config.toml e .hx/workers.toml; README sem duplicar o INSTALL
+## [2026-10-07] spec | SPEC-0014, SPEC-0015 e SPEC-0016 implementadas na branch worktree-perfis-padrao-skill-hx (frentes paralelas mescladas, suíte 1584/0)

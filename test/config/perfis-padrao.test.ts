@@ -3,9 +3,17 @@
 // encontrado" (visto ao criar o projeto-alvo observatório). O piso passa a ser o mesmo que a
 // release empacota (`scripts/package-harness.mjs`: `.ai/agents` → `lib/agents`).
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { materializeBuiltin } from "../../src/builtin-floor.ts";
 import { loadConfig } from "../../src/config.ts";
 import { loadProfiles } from "../../src/subagents/profiles.ts";
 
@@ -35,12 +43,20 @@ test("PP.1: projeto sem .hx/lib usa os perfis padrão do checkout do hx (main, r
   expect(cfg.skillsDirs[0]).toBe(join(HX_SRC, ".ai", "skills"));
 });
 
-test("PP.2: projeto com .hx/lib (hx init) mantém o piso da release, sem o do checkout", async () => {
+test("PP.2: com .hx/lib (hx init) a release vence por nome e o piso embutido preenche o que falta", async () => {
   const d = projeto();
-  mkdirSync(join(d, ".hx", "lib", "agents"), { recursive: true });
+  const lib = join(d, ".hx", "lib", "agents");
+  mkdirSync(lib, { recursive: true });
+  // release antiga: só traz `main`, com prompt próprio
+  writeFileSync(
+    join(lib, "main.md"),
+    "---\nname: main\ndescription: pinned\ntools: read_file\n---\npinned",
+  );
   const cfg = await loadConfig(d);
-  expect(cfg.agentsDirs[0]).toBe(join(d, ".hx", "lib", "agents"));
-  expect(cfg.agentsDirs).not.toContain(join(HX_SRC, ".ai", "agents"));
+  expect(cfg.agentsDirs.slice(0, 2)).toEqual([join(HX_SRC, ".ai", "agents"), lib]);
+  const perfis = loadProfiles(cfg.agentsDirs);
+  expect(perfis.main?.description).toBe("pinned");
+  expect(perfis.reader).toBeDefined();
 });
 
 test("PP.3: o próprio repo do hx não duplica os perfis do checkout", async () => {
@@ -55,4 +71,29 @@ test("PP.4: HX_VANILLA_DIR sobrepõe o piso do checkout", async () => {
   const cfg = await loadConfig(projeto());
   expect(cfg.agentsDirs[0]).toBe(join(v, "agents"));
   expect(cfg.skillsDirs[0]).toBe(join(v, "skills"));
+});
+
+test("PP.5: os perfis padrão existem em todo projeto (orquestrador, implementação, leitura, pesquisa, revisão/teste)", async () => {
+  const perfis = loadProfiles((await loadConfig(projeto())).agentsDirs);
+  for (const nome of ["manager", "implementer", "reader", "researcher", "reviewer", "main"])
+    expect(Object.keys(perfis)).toContain(nome);
+});
+
+test("PP.6: as skills padrão existem em todo projeto", async () => {
+  const cfg = await loadConfig(projeto());
+  const skills = cfg.skillsDirs.flatMap((d) => (existsSync(d) ? readdirSync(d) : []));
+  for (const nome of ["hx", "implementacao", "planejamento", "conflitos-de-merge", "tdd", "wiki"])
+    expect(skills).toContain(nome);
+});
+
+test("PP.7: no binário o piso embutido é gravado uma vez em $HX_HOME/builtin/<hash>", () => {
+  const home = mkdtempSync(join(tmpdir(), "hx-home-"));
+  const files = { "agents/reader.md": "r", "skills/hx/SKILL.md": "s", "../fora.md": "x" };
+  const dirs = materializeBuiltin(home, files, "abc");
+  expect(dirs.agents).toBe(join(home, "builtin", "abc", "agents"));
+  expect(readFileSync(join(dirs.skills, "hx", "SKILL.md"), "utf8")).toBe("s");
+  expect(existsSync(join(home, "builtin", "fora.md"))).toBe(false);
+  writeFileSync(join(dirs.agents, "reader.md"), "editado");
+  materializeBuiltin(home, files, "abc");
+  expect(readFileSync(join(dirs.agents, "reader.md"), "utf8")).toBe("editado");
 });

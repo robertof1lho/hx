@@ -31,12 +31,24 @@ export function fnmatchToRegex(glob: string): RegExp {
   return new RegExp(`^(?:${re})$`);
 }
 
+// ADR-0027 / SPEC-0014 W5: as ferramentas devolvem caminho com "/" — no Windows, um shell que
+// escreva "\" (find/grep fora do Git Bash) não muda a forma da saída. Só o caminho, nunca o texto.
+export function slashHitPath(line: string): string {
+  const m = /^([^:\n]*):(\d+):/.exec(line);
+  if (!m) return line;
+  const path = m[1] ?? "";
+  return `${path.replace(/\\/g, "/")}${line.slice(path.length)}`;
+}
+
 async function listAllFiles(sandbox: Sandbox): Promise<string[]> {
   const exclude = EXCLUDE_DIRS.map((d) => `-not -path './${d}/*'`).join(" ");
   const roots = sandbox.searchRoots().map(shQuote).join(" ");
   const cmd = `find ${roots} -type f ${exclude} 2>/dev/null | sed 's|^\\./||'`;
   const r = await sandbox.ops.run(cmd, LIST_TIMEOUT);
-  return r.stdout.split("\n").filter(Boolean);
+  return r.stdout
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((f) => f.replace(/\\/g, "/").replace(/^\.\//, ""));
 }
 
 export function searchTools(sandbox: Sandbox): Tool[] {
@@ -58,7 +70,8 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     // dezenas de KB) e depois capa o total, mesmo que reste poucas linhas.
     const lines = out
       .replace("./", "")
-      .split("\n")
+      .split(/\r?\n/)
+      .map(slashHitPath)
       .map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l));
     let result = lines.join("\n");
     if (result.length > MAX_RESULT_CHARS) {

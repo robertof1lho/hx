@@ -1,6 +1,12 @@
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { type Config, INSTRUCTIONS_MAX_BYTES, memoryActive } from "../config.ts";
+import {
+  type Config,
+  INSTRUCTIONS_MAX_BYTES,
+  globalConfigDir,
+  memoryActive,
+  remapProfileModels,
+} from "../config.ts";
 import {
   DESIGN_PATH,
   type DesignContract,
@@ -13,27 +19,36 @@ import {
   readAllowed,
   uiReviewChecklist,
 } from "../design/contract.ts";
+import { attachDeclarativeHooks } from "../hooks/declarative.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
 import { type Budget, BudgetExceeded, Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventSubscriber } from "../kernel/events.ts";
 import { EventLog } from "../kernel/events.ts";
 import { IDLE_ABORT_REASON, haltOutcome, watchIdle } from "../kernel/idle.ts";
-import { LLMClient, LLMError } from "../kernel/llm.ts";
+import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
+import { LLMClient, LLMError, authHeaders } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { selectExecutorModel } from "../kernel/models.ts";
-import { type PreflightResult, preflight } from "../kernel/preflight.ts";
+import { type PreflightResult, modelChains, preflight } from "../kernel/preflight.ts";
 // paridade: reference/harness/orchestrator/machine.py (só a máquina determinística da Fase 1)
 // A máquina de estados. É código determinístico — nenhum LLM decide o fluxo.
 //   IMPLEMENT → VALIDATE → (falhou? CORRECT ↺) → REVIEW → (reprovou? CORRECT ↺) → REPORT
 import { setLogPayloads } from "../kernel/redact.ts";
 import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
-import { SNAPSHOT_DIR, sealSnapshot, takeSnapshot } from "../kernel/snapshot.ts";
+import {
+  SNAPSHOT_DIR,
+  checkpointSnapshot,
+  sealSnapshot,
+  takeSnapshot,
+} from "../kernel/snapshot.ts";
+import { McpHub } from "../mcp/client.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { MemoryExporter, SESSION_RECORDS_FILE } from "../memory/exporter.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { LangfuseExporter } from "../observability/langfuse.ts";
+import { attachRunIndex } from "../observability/run-index.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
@@ -65,6 +80,8 @@ import {
 import { type AgentProfile, loadProfiles, profileTools } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
+import { inspectTools } from "../tools/inspect.ts";
+import { mcpTools } from "../tools/mcp.ts";
 import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
@@ -72,12 +89,12 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { WebAccessLedger, type WebAccessSummary, proxyPorts, webTools } from "../tools/web.ts";
-import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { type ValidationReport, noGates, runGates } from "../validation/gates.ts";
 import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
-import { type WorkerRunnerDeps, runWorker } from "../workers/runner.ts";
+import { type WorkerRunnerDeps, prepareRunStart, runWorker } from "../workers/runner.ts";
 import { agentOutcome, correctionInstruction, implementWorkflow } from "../workflows/implement.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
@@ -104,7 +121,14 @@ import {
   llmFailureClass,
 } from "../workflows/types.ts";
 import { type AgenticIncomplete, AgenticLedger } from "./agentic-outcome.ts";
-import { formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
+import {
+  type RepoDiff,
+  formatDiff,
+  interruptedToolCall,
+  interruptedToolNote,
+  repoDiff,
+  untrackedFiles,
+} from "./handoff.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
 
 export interface RunSummary {
@@ -134,6 +158,9 @@ export interface RunSummary {
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
+  /** SPEC-0016 L1: spec alvo (`--spec`) e HEAD no início do run — rastreio da feature. */
+  spec?: string;
+  baseCommit?: string;
 }
 
 type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -156,9 +183,13 @@ export interface AgenticSummary {
   failureClass?: FailureClass;
   /** SPEC-0013 Q52: o que não foi entregue (commit que falhou, delegações sem nova tentativa ok). */
   incomplete?: AgenticIncomplete;
+  /** SPEC-0014 R1: avisos do run (ex.: `gates_empty`), como no `RunSummary`. */
+  warnings?: string[];
   resources?: ResourcesReport;
   /** NET (Q50): acessos à internet do run; ausente quando não houve nenhum. */
   webAccess?: WebAccessSummary;
+  /** Mensagem final do manager ao operador (critérios e evidência). */
+  finalMessage?: string;
 }
 
 interface RunState {
@@ -208,8 +239,15 @@ export class Orchestrator {
   private readonly webAccess = new WebAccessLedger();
   private readonly resources?: ResourceGuard;
   private resumedFrom?: string;
+  /** SPEC-0015 I1: imagens da tarefa — vão na 1ª mensagem do `main`/`manager`. */
+  private images: ImageAttachment[] = [];
+  /** SPEC-0016 L1: `--spec` do run e HEAD no início (gravados no report). */
+  private runSpec?: string;
+  private baseCommit?: string;
   /** SPEC-0013 Q25: repositório sombra do snapshot deste run (para o selo final). */
   private snapshotGitDir?: string;
+  /** SPEC-0015 C1: cancela o assinante do `phase_done` que grava o checkpoint de cada fase. */
+  private stopCheckpoints?: () => void;
   /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
   private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
@@ -224,6 +262,8 @@ export class Orchestrator {
   exporter?: { waitForPending(): Promise<void> };
   /** SPEC-0013 Q49: fechamento da sessão do ai-memory em curso ao fim da run. */
   memoryExporter?: { waitForPending(): Promise<void> };
+  /** SPEC-0015 M1: servidores MCP de terceiros que subiram (`[[mcp.servers]]`). */
+  mcpHub?: McpHub;
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
@@ -250,8 +290,8 @@ export class Orchestrator {
     if (opts.runId !== undefined) assertRunId(opts.runId);
     this.cfg = cfg;
     this.resources = opts.resources;
-    // Q09: payload de LLM pelo config do projeto (a variável de ambiente continua valendo).
-    if (cfg.observability.logPayloads) setLogPayloads(true);
+    // Payload de LLM pelo config do projeto (padrão ligado; a variável de ambiente vence).
+    setLogPayloads(cfg.observability.logPayloads);
     this.workerDeps = opts.workerDeps ?? {};
     const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15); // 20260902T123456
     this.runId = opts.runId ?? `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
@@ -259,6 +299,12 @@ export class Orchestrator {
     this.log = new EventLog(this.runDir, {
       echo: opts.echo ?? true,
       subscribers: opts.subscribers ?? [],
+    });
+    // Registro central (observatório): todo run, headless ou não, fica achável fora do projeto.
+    attachRunIndex(this.log, { home: globalConfigDir(), projectRoot: cfg.projectRoot });
+    // SPEC-0015 H1/H2: `[[hooks]]` declarativos observam o EventLog (shell pelas operações do run).
+    attachDeclarativeHooks(this.log, cfg.declarativeHooks ?? [], {
+      operations: () => buildOperations(cfg.projectRoot, cfg.operations),
     });
     this.spend = new Spend();
     this.budget = cfg.budget;
@@ -274,6 +320,8 @@ export class Orchestrator {
         ? ["ai_jail_unvalidated"]
         : []),
     ];
+    // SPEC-0014 R6/R7: partida do run — opt-in de workers sem jail nos avisos, limpeza de órfãos.
+    prepareRunStart(cfg.projectRoot, this.log, this.warnings);
     this.hooks = opts.hooks ?? new HookRegistry();
     this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
     if (this.permissionMode === "auto") {
@@ -291,6 +339,8 @@ export class Orchestrator {
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
+      authHeader: cfg.llm.authHeader,
+      extraHeaders: cfg.llm.extraHeaders,
       defaultModel: selection?.model ?? cfg.models.main ?? "gpt-5.5",
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
@@ -301,7 +351,8 @@ export class Orchestrator {
       onEvent: (type, data) => this.log.emit(type, data),
     });
     this.skills = loadSkills(cfg.skillsDirs);
-    this.profiles = loadProfiles(cfg.agentsDirs);
+    // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
+    this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
@@ -327,7 +378,7 @@ export class Orchestrator {
       | { subscriber: EventSubscriber; waitForPending(): Promise<void> }
       | undefined;
     // Antes do exportador: ele decide na construção se manda prompts e respostas.
-    if (cfg.observability.logPayloads) setLogPayloads(true);
+    setLogPayloads(cfg.observability.logPayloads);
     if (cfg.observability.enabled) {
       langfuseExporter = await LangfuseExporter.fromConfig(cfg);
       subscribers.push(langfuseExporter.subscriber);
@@ -359,7 +410,30 @@ export class Orchestrator {
     if (langfuseExporter) {
       orchestrator.exporter = langfuseExporter;
     }
-    await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
+    try {
+      await loadProjectWorkflows(cfg.workflowsDir, cfg.workflowsEnabled, orchestrator.workflows);
+    } catch (e) {
+      // SPEC-0014 R3: falhou depois de o run existir — o run não fica "em andamento":
+      // `run_end` com `failureClass` (padrão `config`) antes de a exceção subir à CLI.
+      if (existsSync(orchestrator.runDir)) {
+        const own = exceptionClass(e);
+        orchestrator.log.emit("run_end", {
+          runId: orchestrator.runId,
+          outcome: "halted_config",
+          failureClass: own === "agent" ? "config" : own,
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+      throw e;
+    }
+    // SPEC-0015 M1: servidor que não sobe vira `mcp_server_failed` e o run segue sem ele.
+    if (cfg.mcp.servers?.length) {
+      orchestrator.mcpHub = await McpHub.connect(cfg.mcp.servers, {
+        log: orchestrator.log,
+        cwd: cfg.projectRoot,
+      });
+      orchestrator.rebuildRegistry();
+    }
     return orchestrator;
   }
 
@@ -477,10 +551,11 @@ export class Orchestrator {
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const sandbox = new Sandbox(ops);
     const reg = new ToolRegistry();
-    for (const t of fsTools(sandbox)) reg.add(t);
+    for (const t of fsTools(sandbox, { onEdit: this.cfg.onEdit ?? [] })) reg.add(t);
     for (const t of searchTools(sandbox)) reg.add(t);
     for (const t of shellTools(sandbox, this.cfg.allowCommands, { yolo: this.yolo })) reg.add(t);
     for (const t of noteTools(this.runDir)) reg.add(t);
+    for (const t of inspectTools(this.runDir)) reg.add(t);
     if (memoryActive(this.cfg.memory)) {
       const client = new MemoryHttpClient(
         this.cfg.memory.url,
@@ -495,6 +570,9 @@ export class Orchestrator {
       blockedPorts: proxyPorts(this.cfg.llm.baseUrl),
     }))
       reg.add(t);
+    // SPEC-0015 M1: `mcp__<servidor>__<ferramenta>`, fora do jail como o ai-memory; só chegam a
+    // perfil que as lista (`profileTools`). Os filhos stdio morrem no fim do run (`McpHub`).
+    for (const t of mcpTools(this.mcpHub?.servers ?? [])) reg.add(t);
     this.skillsToolsList = skillTools(this.skills, this.cfg.projectRoot);
     for (const t of this.skillsToolsList) reg.add(t);
     for (const t of subagentTools({
@@ -535,7 +613,7 @@ export class Orchestrator {
               toolsFor: (cwd: string) => {
                 const wt = new Sandbox(cwd);
                 const child = new ToolRegistry();
-                for (const t of fsTools(wt)) child.add(t);
+                for (const t of fsTools(wt, { onEdit: this.cfg.onEdit ?? [] })) child.add(t);
                 for (const t of searchTools(wt)) child.add(t);
                 for (const t of shellTools(wt, this.cfg.allowCommands, { yolo: this.yolo }))
                   child.add(t);
@@ -674,6 +752,8 @@ export class Orchestrator {
     if (spec !== undefined && !/^SPEC-\d{4}$/.test(spec)) {
       throw new Error(`--spec inválido '${spec}' (use SPEC-NNNN)`);
     }
+    this.runSpec = spec;
+    this.baseCommit = headCommit(this.cfg.projectRoot);
     const run = this.wikiActive()
       ? startWikiRun(this.cfg.projectRoot, closes ? spec : undefined)
       : null;
@@ -833,6 +913,11 @@ export class Orchestrator {
     return text;
   }
 
+  /** SPEC-0015 I1: metadados das imagens no evento de início (nunca os dados). */
+  private imagesField(): { images?: Record<string, unknown>[] } {
+    return this.images.length ? { images: this.images.map(imageMeta) } : {};
+  }
+
   private mainProfile(): AgentProfile {
     const p = this.profiles.main;
     if (!p) throw new Error(`perfil 'main' não encontrado em ${this.cfg.agentsDir}/main.md`);
@@ -861,6 +946,7 @@ export class Orchestrator {
     const ctx = this.workflowCtx(this.workflows.get(name), state, design, input, ops);
     const untrack = this.registerWorkerStateTracking(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
+    this.noteGatesEmpty(name);
     try {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
@@ -875,6 +961,7 @@ export class Orchestrator {
       untrack();
       this.writeWorkersReport(state);
       this.writeWebAccessReport();
+      this.writeTraceReport();
     }
   }
 
@@ -918,6 +1005,8 @@ export class Orchestrator {
         });
         return runner.run(profile, tools, instruction, {
           extraContext: joinBlocks(opts.extraContext ?? (state.data.context as string), runContext),
+          // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
+          ...(profileName === "main" && this.images.length ? { images: this.images } : {}),
         });
       },
       worker: async (name, task, opts = {}) => {
@@ -937,6 +1026,7 @@ export class Orchestrator {
             runnerFor: (profile) => this.runnerFor(profile, 0, { worker: true }),
             web: { ledger: this.webAccess, blockedPorts: proxyPorts(this.cfg.llm.baseUrl) },
             extraContext: state.data.context as string,
+            gateCommands: this.cfg.gates.filter((g) => g.enabled !== false).map((g) => g.cmd),
             runContext: (profile, capability) =>
               this.runContextFor({
                 workflow: workflow.name,
@@ -963,12 +1053,30 @@ export class Orchestrator {
     };
   }
 
+  /**
+   * SPEC-0014 R1: sem portão habilitado o run segue, mas emite `gates_empty` e o report
+   * grava o aviso. Chamado logo após o `run_start` (o diretório do run só nasce no 1º emit);
+   * o workflow `spec` tem portões próprios e fica de fora.
+   */
+  private noteGatesEmpty(workflow: string): void {
+    if (workflow === "spec" || !noGates(this.cfg.gates)) return;
+    if (!this.warnings.includes("gates_empty")) this.warnings.push("gates_empty");
+    this.log.emit("gates_empty", { workflow, allowNoGates: this.cfg.allowNoGates === true });
+  }
+
   async run(
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string } = {},
+    opts: { ui?: boolean; spec?: string; workflow?: string; images?: ImageAttachment[] } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
-    this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    this.images = opts.images ?? [];
+    this.log.emit("run_start", {
+      runId: this.runId,
+      task,
+      budget: { ...this.budget },
+      ...this.imagesField(),
+    });
+    this.noteGatesEmpty(opts.workflow ?? "implement");
     if (this.eagerPreflight()) {
       const st: RunState = {
         runId: this.runId,
@@ -1020,6 +1128,7 @@ export class Orchestrator {
       budget: { ...this.budget },
       resumedFrom: originRunId,
     });
+    this.noteGatesEmpty(opts.workflow ?? "implement");
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     seedSpend(this.spend, saved.spend);
     const state: WorkflowRunState = {
@@ -1027,7 +1136,7 @@ export class Orchestrator {
       runId: this.runId,
     };
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
-    const handoff = await resumeHandoff(
+    const baseHandoff = await resumeHandoff(
       async (cmd) => {
         const r = await ops.run(cmd, this.cfg.operations.timeout);
         return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
@@ -1035,6 +1144,14 @@ export class Orchestrator {
       originRunId,
       state.phase,
     );
+    // SPEC-0015 R1 (D11): a chamada de ferramenta que ficou sem resultado no run de origem.
+    const originEvents = join(this.cfg.runsDir, originRunId, "events.jsonl");
+    const pending = existsSync(originEvents)
+      ? interruptedToolCall(readFileSync(originEvents, "utf8"))
+      : null;
+    if (pending)
+      this.log.emit("resume_interrupted_tool", { agent: pending.agent, tool: pending.tool });
+    const handoff = pending ? `${baseHandoff}\n\n${interruptedToolNote(pending)}` : baseHandoff;
     this.log.emit("workflow_resume", {
       runId: this.runId,
       resumedFrom: originRunId,
@@ -1148,6 +1265,7 @@ export class Orchestrator {
     let report: ValidationReport | undefined;
 
     this.log.emit("run_start", { runId: this.runId, task, budget: { ...this.budget } });
+    this.noteGatesEmpty("implement");
 
     for (;;) {
       try {
@@ -1242,7 +1360,10 @@ export class Orchestrator {
   // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
   // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
   // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
-  async runAgentic(task: string): Promise<AgenticSummary> {
+  async runAgentic(
+    task: string,
+    opts: { images?: ImageAttachment[] } = {},
+  ): Promise<AgenticSummary> {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
     }
@@ -1255,11 +1376,14 @@ export class Orchestrator {
     const runner = this.runnerFor(manager, 0, { budget: this.budget });
     const tools = this.toolsOf(manager);
 
+    this.images = opts.images ?? [];
     this.log.emit("agentic_run_start", {
       runId: this.runId,
       task,
       safetyNet: { ...this.cfg.budgetAgentic },
+      ...this.imagesField(),
     });
+    this.noteGatesEmpty("agentic");
     if (this.eagerPreflight()) return this.finishAgentic("halted_config", 0);
     if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
       return this.finishAgentic("halted_resources", 0);
@@ -1281,6 +1405,7 @@ export class Orchestrator {
       });
       const result = await runner.run(manager, tools, taskBlock(task), {
         extraContext: joinBlocks(this.contextBlock(undefined, task), runContext),
+        ...(this.images.length ? { images: this.images } : {}),
       });
       // Trilha S1: interrupção externa fecha como no workflow (`halted_user`); o watchdog
       // ocioso (Q51), em `halted_idle`.
@@ -1292,10 +1417,11 @@ export class Orchestrator {
         return this.finishAgentic("halted_resources", result.iterations);
       }
       // Q52: o gerente terminar bem não basta — o commit final e as delegações decidem.
-      if (result.ok) return this.finishAgentic(ledger.verdict(), result.iterations);
+      if (result.ok) return this.finishAgentic(ledger.verdict(), result.iterations, result.output);
       return this.finishAgentic(
         { outcome: result.reason, incomplete: ledger.incomplete() },
         result.iterations,
+        result.output,
       );
     } catch (e) {
       if (this.interruption.signal.aborted) {
@@ -1318,6 +1444,7 @@ export class Orchestrator {
   private finishAgentic(
     end: string | { outcome: string; failureClass?: FailureClass; incomplete?: AgenticIncomplete },
     managerIterations: number,
+    finalMessage?: string,
   ): AgenticSummary {
     const { outcome, failureClass, incomplete } = typeof end === "string" ? { outcome: end } : end;
     const web = this.webAccess.summary();
@@ -1331,8 +1458,12 @@ export class Orchestrator {
       runDir: this.runDir,
       ...(cls ? { failureClass: cls } : {}),
       ...(incomplete ? { incomplete } : {}),
+      ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
+      // A resposta do manager ao operador (critérios e evidência): o headless e o `hx_report`
+      // a mostram, e o observatório a lê do report. Saída para humano, não prompt.
+      ...(finalMessage?.trim() ? { finalMessage } : {}),
     };
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
     this.log.emit("agentic_run_end", { ...summary });
@@ -1431,7 +1562,11 @@ export class Orchestrator {
     const configured = Object.values(this.cfg.models).filter(Boolean);
     try {
       const response = await fetch(`${this.cfg.llm.baseUrl.replace(/\/+$/, "")}/models`, {
-        headers: { Authorization: `Bearer ${process.env[this.cfg.llm.apiKeyEnv] ?? ""}` },
+        headers: authHeaders(
+          process.env[this.cfg.llm.apiKeyEnv] ?? "",
+          this.cfg.llm.authHeader,
+          this.cfg.llm.extraHeaders,
+        ),
         signal: AbortSignal.timeout(5_000),
       });
       if (!response.ok) return [...new Set(configured)];
@@ -1552,6 +1687,57 @@ export class Orchestrator {
   }
 
   /**
+   * SPEC-0015 G5: revisão avulsa (`hx review`) — o perfil `reviewer` sobre um diff já
+   * calculado (de `--diff a..b` ou `gh pr diff`), não o do working tree. Mesmo modelo,
+   * eager skills e prompt da fase REVIEW; mas, ao contrário do `review` do workflow, uma
+   * revisão sem veredito devolve `approved: null` (quem chama decide; a CLI falha fechado).
+   */
+  async reviewDiff(
+    task: string,
+    diff: RepoDiff,
+  ): Promise<{ approved: boolean | null; notes: string; status: string }> {
+    const base = this.profiles.reviewer;
+    if (!base)
+      return { approved: null, notes: "(sem perfil de revisor configurado)", status: "skipped" };
+    const model = this.cfg.models.reviewer || base.model;
+    const profile = this.withEagerSkills({ ...base, model });
+    const budget = this.budgetFor({ fraction: 0.5 });
+    const child: Runner = this.runnerFor(profile, 1, { budget });
+    const subset = this.toolsOf(profile);
+    const runContext = this.runContextFor({
+      workflow: "review",
+      phase: "REVIEW",
+      profile,
+      tools: subset,
+      budget,
+      position: {
+        now: "independently review the diff injected in this message (a commit range or a pull request, not necessarily the working tree) against <task>",
+        next: "your verdict is printed to the operator and may be posted on the pull request; no agent corrects the change in this run.",
+        expects:
+          "the first line is exactly APPROVED or REJECTED; below it, the justification in Brazilian Portuguese. On REJECTED, list each problem with file:line and what must change",
+      },
+    });
+    const res = await child.run(profile, subset, reviewRequest(task, [formatDiff(diff)]), {
+      extraContext: runContext,
+    });
+    const verdict = parseVerdict(res.output);
+    if (!res.ok || INCONCLUSIVE.has(res.reason)) {
+      this.log.emit("review_inconclusive", { reason: res.reason, notes: res.output.slice(0, 300) });
+      return {
+        approved: null,
+        notes: `(revisão inconclusiva: ${res.reason || "not_ok"})\n\n${res.output}`.trim(),
+        status: "inconclusive",
+      };
+    }
+    if (verdict === null) {
+      this.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
+      return { approved: null, notes: res.output, status: "no_verdict" };
+    }
+    this.log.emit("review", { approved: verdict, notes: res.output.slice(0, REVIEW_NOTES_MAX) });
+    return { approved: verdict, notes: res.output, status: verdict ? "approved" : "rejected" };
+  }
+
+  /**
    * SPEC-0013 Q08: preflight do proxy só quando o cliente é o LLMClient real
    * (testes e integrações com LLM falso não têm proxy a checar).
    */
@@ -1561,6 +1747,16 @@ export class Orchestrator {
       baseUrl: this.cfg.llm.baseUrl,
       apiKey: process.env[this.cfg.llm.apiKeyEnv] ?? "",
       apiKeyEnv: this.cfg.llm.apiKeyEnv,
+      authHeader: this.cfg.llm.authHeader,
+      extraHeaders: this.cfg.llm.extraHeaders,
+      // SPEC-0014 G4: cada perfil e papel precisa de ao menos um modelo publicado na cadeia.
+      chains: modelChains({
+        profiles: this.profiles,
+        models: this.cfg.models,
+        fallbackModels: this.cfg.fallbackModels,
+        defaultModel: this.llm.defaultModel ?? "",
+        overrides: this.cfg.models.reviewer ? { reviewer: this.cfg.models.reviewer } : {},
+      }),
     });
   }
 
@@ -1626,6 +1822,16 @@ export class Orchestrator {
       } else return;
       this.checkpointWorkflow(st);
     });
+  }
+
+  /** SPEC-0016 L1: o report de um workflow genérico também leva `spec` e `baseCommit`. */
+  private writeTraceReport(): void {
+    const path = join(this.runDir, "report.json");
+    if ((!this.runSpec && !this.baseCommit) || !existsSync(path)) return;
+    const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    if (this.runSpec) report.spec = this.runSpec;
+    if (this.baseCommit) report.baseCommit = this.baseCommit;
+    writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
   }
 
   /** NET (Q50): o report de um workflow genérico também resume os acessos à internet. */
@@ -1708,6 +1914,8 @@ export class Orchestrator {
     if (this.resources) summary.resources = { ...this.resources.report };
     const web = this.webAccess.summary();
     if (web) summary.webAccess = web;
+    if (this.runSpec) summary.spec = this.runSpec;
+    if (this.baseCommit) summary.baseCommit = this.baseCommit;
   }
 
   /**
@@ -1721,6 +1929,20 @@ export class Orchestrator {
       const snap = takeSnapshot(this.cfg.projectRoot, join(this.runDir, SNAPSHOT_DIR));
       this.snapshotGitDir = snap.gitDir;
       this.log.emit("snapshot", { commit: snap.commit });
+      // SPEC-0015 C1: cada fase concluída grava `refs/hx/cp/<n>-<fase>` no sombra.
+      const gitDir = snap.gitDir;
+      this.stopCheckpoints = this.log.subscribe((rec) => {
+        if (rec.kind !== "phase_done" || typeof rec.phase !== "string") return;
+        try {
+          const cp = checkpointSnapshot(this.cfg.projectRoot, gitDir, rec.phase);
+          this.log.emit("checkpoint", { n: cp.n, phase: cp.phase, changed: cp.changed });
+        } catch (e) {
+          this.log.emit("checkpoint_failed", {
+            phase: rec.phase,
+            message: e instanceof Error ? e.message : String(e),
+          });
+        }
+      });
     } catch (e) {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
@@ -1728,6 +1950,8 @@ export class Orchestrator {
 
   /** SPEC-0013 Q25: sela o estado do fim do run; o revert só desfaz snapshot → selo. */
   private sealSnapshot(): void {
+    this.stopCheckpoints?.();
+    this.stopCheckpoints = undefined;
     if (!this.snapshotGitDir) return;
     try {
       const commit = sealSnapshot(this.cfg.projectRoot, this.snapshotGitDir);
@@ -1735,6 +1959,17 @@ export class Orchestrator {
     } catch (e) {
       this.log.emit("snapshot_failed", { message: e instanceof Error ? e.message : String(e) });
     }
+  }
+}
+
+/** SPEC-0016 L1: HEAD do projeto (sha completo); undefined fora de repositório ou sem commit. */
+function headCommit(root: string): string | undefined {
+  try {
+    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: root });
+    const sha = r.stdout.toString().trim();
+    return r.exitCode === 0 && sha !== "" ? sha : undefined;
+  } catch {
+    return undefined;
   }
 }
 

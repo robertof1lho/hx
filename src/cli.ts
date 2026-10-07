@@ -1,12 +1,8 @@
 #!/usr/bin/env bun
-// paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
-// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
-// hx memory sessions [--json] · hx memory prune [--yes]
-// hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { authorizationsCommand } from "./cli-commands/authorizations.ts";
+import { deliverAfterRun, fixCiCommand, issueSeed, prCommand } from "./cli-commands/github.ts";
 import { initProject } from "./cli-commands/init.ts";
 import { withInterruptTrap } from "./cli-commands/interrupt.ts";
 import { statsCommand } from "./cli-commands/stats.ts";
@@ -19,6 +15,8 @@ import {
   parsePermissionMode,
 } from "./config.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import { waitForDeclarativeHooks } from "./hooks/declarative.ts";
+import { type ImageAttachment, loadImages } from "./kernel/images.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
 import {
   EXIT_RESOURCES,
@@ -28,11 +26,17 @@ import {
   readPressure,
   runLockPath,
 } from "./kernel/resources.ts";
-import { SNAPSHOT_DIR, revertSnapshot } from "./kernel/snapshot.ts";
+import { SNAPSHOT_DIR, listCheckpoints, revertSnapshot } from "./kernel/snapshot.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
+// paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
+// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
+// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx memory sessions [--json] · hx memory prune [--yes]
+// hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
+import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
@@ -44,6 +48,22 @@ import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
 import { assertRunId } from "./workflows/runner.ts";
 
+/**
+ * SPEC-0014 R3: erro não tratado (config inválido, `Orchestrator.create` que falha) sai com
+ * uma linha no stderr e código ≠ 0 — nunca o stack trace cru. `HX_DEBUG=1` mostra o stack.
+ */
+function failLoud(error: unknown): never {
+  const message = error instanceof Error ? error.message : String(error);
+  const line = message.split("\n").find((l) => l.trim() !== "") ?? "erro desconhecido";
+  process.stderr.write(`hx: ${line.trim()}\n`);
+  if (process.env.HX_DEBUG && error instanceof Error && error.stack) {
+    process.stderr.write(`${error.stack}\n`);
+  }
+  process.exit(1);
+}
+process.on("uncaughtException", failLoud);
+process.on("unhandledRejection", failLoud);
+
 const args = process.argv.slice(2);
 const rootIndex = args.indexOf("--root");
 const root = rootIndex >= 0 ? (args[rootIndex + 1] ?? ".") : ".";
@@ -52,17 +72,34 @@ const commandArgs =
 const [cmd, ...rest] = commandArgs;
 
 const VALUE_FLAGS = new Set([
+  "--version",
   "--budget-usd",
   "--spec",
   "--workflow",
   "--revert",
   "--permission-mode",
   "--run-id",
+  "--image",
+  "--to",
+  "--issue",
 ]);
 
 function flag(name: string): string | undefined {
   const i = rest.indexOf(name);
   return i >= 0 ? rest[i + 1] : undefined;
+}
+
+/** Todos os valores de uma flag repetível (`--image a.png --image b.png`). */
+function flagAll(name: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const v = rest[i + 1];
+    if (rest[i] === name && v !== undefined) {
+      out.push(v);
+      i += 1;
+    }
+  }
+  return out;
 }
 
 /** Teto da espera pelo fechamento da sessão do ai-memory: memória lenta não segura a saída. */
@@ -73,6 +110,8 @@ const MEMORY_FLUSH_MS = 15_000;
  * `run_end`; sem esperar, o `process.exit` os cortava. Melhor esforço com teto.
  */
 async function flushMemory(orch: Orchestrator): Promise<void> {
+  // SPEC-0015 H1: hooks declarativos do fim do run (`run_end`) também não podem ser cortados.
+  await waitForDeclarativeHooks(MEMORY_FLUSH_MS);
   const pending = orch.memoryExporter?.waitForPending();
   if (!pending) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -83,6 +122,14 @@ async function flushMemory(orch: Orchestrator): Promise<void> {
     }),
   ]);
   clearTimeout(timer);
+}
+
+/** Shell do backend local para o `hx doctor` (ADR-0027). */
+function shellLine(): string {
+  const sh = selectShell();
+  return sh.kind === "cmd"
+    ? `cmd.exe (${sh.path}); instale o Git for Windows para rodar os comandos por bash`
+    : `${sh.kind} (${sh.path})`;
 }
 
 // primeiro argumento posicional, pulando flags E o valor das flags que têm valor.
@@ -145,6 +192,63 @@ function admitOrExit(guard: ResourceGuard): void {
   }
 }
 
+/** Comandos conhecidos; um token solto fora desta lista é erro de digitação (SPEC-0014 R4). */
+const COMMANDS = [
+  "init",
+  "version",
+  "upgrade",
+  "wiki",
+  "eval",
+  "stats",
+  "memory",
+  "authorizations",
+  "mcp",
+  "check",
+  "doctor",
+  "resume",
+  "run",
+  "pr",
+  "fix-ci",
+  "review",
+  "checkpoints",
+] as const;
+
+/** Distância de edição (Levenshtein) — base da sugestão do comando mais próximo. */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur.push(Math.min((prev[j] ?? 0) + 1, (cur[j - 1] ?? 0) + 1, (prev[j - 1] ?? 0) + cost));
+    }
+    prev = cur;
+  }
+  return prev[b.length] ?? 0;
+}
+
+/** SPEC-0014 R4: o comando conhecido mais próximo de `typed` (só se for parecido o bastante). */
+function closestCommand(typed: string): string | undefined {
+  let best: { name: string; d: number } | undefined;
+  for (const name of COMMANDS) {
+    const d = editDistance(typed.toLowerCase(), name);
+    if (!best || d < best.d) best = { name, d };
+  }
+  return best && best.d <= Math.max(2, Math.floor(typed.length / 2)) ? best.name : undefined;
+}
+
+/** SPEC-0014 R4: `--budget-usd` precisa ser número finito > 0; validado antes de qualquer efeito. */
+function budgetUsdOrExit(): number | undefined {
+  if (!rest.includes("--budget-usd")) return undefined;
+  const raw = flag("--budget-usd");
+  const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  if (!Number.isFinite(value) || value <= 0) {
+    console.error(`hx: --budget-usd espera um número > 0 (recebido: ${raw ?? "nada"})`);
+    process.exit(2);
+  }
+  return value;
+}
+
 /** Desfecho do run → código de saída: recurso esgotado é 75 (tente de novo depois). */
 function outcomeExit(outcome: string): number {
   if (outcome === "completed") return 0;
@@ -152,13 +256,14 @@ function outcomeExit(outcome: string): number {
 }
 
 if (cmd === "init") {
-  // hx init <dir> [--version v1.2.3] [--dry-run] [--force]
+  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force]
   const dir = positional() || ".";
   const versionFlag = flag("--version");
   const opts = {
     version: versionFlag ?? undefined,
     dry: rest.includes("--dry-run"),
     force: rest.includes("--force"),
+    offline: rest.includes("--offline"),
   };
   try {
     await initProject(dir, opts);
@@ -167,6 +272,23 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "pr") {
+  // hx pr <runId> [--base <b>] [--issue <n> [--close]] — SPEC-0015 G2: PR rascunho de um run concluído.
+  process.exit(await prCommand(rest, await loadConfig(root)));
+} else if (cmd === "fix-ci") {
+  // hx fix-ci --pr <n> | --branch <b> [--max-attempts N] — SPEC-0015 G4: laço de correção da CI.
+  const cfg = await loadConfig(root);
+  // O governo de recursos (trava de um run por máquina) só entra quando há o que corrigir.
+  let resources: ResourceGuard | undefined;
+  const implement = async (task: string): Promise<{ outcome: string; runId?: string }> => {
+    resources ??= governOrExit(cfg, "run");
+    const orch = await Orchestrator.create(cfg, { resources });
+    const summary = await orch.run(task, { workflow: "implement" });
+    console.log(JSON.stringify(summary, null, 2));
+    await flushMemory(orch);
+    return { outcome: summary.outcome, runId: summary.runId };
+  };
+  process.exit(await fixCiCommand(rest, cfg, { implement }));
 } else if (cmd === "version" || cmd === "--version" || cmd === "-v") {
   // hx version — versão do BINÁRIO sempre; a do harness do projeto se houver.
   // Os dois eixos são independentes: um executável portátil pode rodar fora de
@@ -198,6 +320,10 @@ if (cmd === "init") {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+} else if (cmd === "review") {
+  // hx review [--diff a..b | --pr <n>] [--comment] [--verdict-as-review] — SPEC-0015 G5.
+  const { runReviewCli } = await import("./cli-commands/review.ts");
+  process.exit(await runReviewCli(rest, root));
 } else if (cmd === "wiki") {
   // hx wiki <init|orient|new|ingest|index|log|lint> — wiki de conhecimento (ADR-0019)
   process.exit(runWikiCommand(rest, root));
@@ -343,27 +469,88 @@ if (cmd === "init") {
 
   // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
   const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
-  const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
-    cwd: cfg.projectRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
-
-  // Coleta de dados compartilhada
-  let proxyReachable = false;
-  let proxyError: string | null = null;
+  // Sem `git` no PATH o spawn lança ENOENT: o doctor segue e só não sabe responder isto.
+  let runsRastreado = false;
   try {
-    const key = process.env[cfg.llm.apiKeyEnv] ?? "";
-    const r = await fetch(`${cfg.llm.baseUrl}/models`, {
-      headers: { Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(2000),
+    const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
+      cwd: cfg.projectRoot,
+      stdout: "pipe",
+      stderr: "pipe",
     });
-    proxyReachable = r.ok;
-    if (!r.ok) proxyError = `HTTP ${r.status}`;
-  } catch (e) {
-    proxyReachable = false;
-    proxyError = String(e);
+    runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
+  } catch {
+    runsRastreado = false;
+  }
+
+  // SPEC-0014 R2: o doctor reprova (saída ≠ 0) a máquina que não está pronta, uma linha
+  // acionável por falha. Import dinâmico: a mudança fica contida neste ramo.
+  const { bunVersionProblem, listModels, missingChains, modelChains } = await import(
+    "./kernel/preflight.ts"
+  );
+  const { HX_SOURCE_ROOT } = await import("./builtin-floor.ts");
+  const { readFileSync } = await import("node:fs");
+  const falhas: string[] = [];
+  const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";
+  // Coleta de dados compartilhada (G5: mesmo cabeçalho de autenticação das chamadas reais)
+  const listing = await listModels({
+    baseUrl: cfg.llm.baseUrl,
+    apiKey: llmKey,
+    apiKeyEnv: cfg.llm.apiKeyEnv,
+    authHeader: cfg.llm.authHeader,
+    extraHeaders: cfg.llm.extraHeaders,
+    timeoutMs: 2000,
+  });
+  const proxyReachable = listing.ok;
+  const proxyError: string | null = listing.ok ? null : listing.message;
+  // `[validation] allow_no_gates` chega por outra frente (SPEC-0014 R1): lido com tolerância.
+  const allowNoGates = (() => {
+    const c = cfg as unknown as {
+      allowNoGates?: unknown;
+      validation?: { allowNoGates?: unknown; allow_no_gates?: unknown };
+    };
+    if (c.allowNoGates === true || c.validation?.allowNoGates === true) return true;
+    for (const file of ["config.toml", join(".hx", "config.toml")]) {
+      try {
+        const text = readFileSync(join(cfg.projectRoot, file), "utf8");
+        const raw = Bun.TOML.parse(text) as { validation?: { allow_no_gates?: unknown } };
+        if (raw.validation?.allow_no_gates === true) return true;
+      } catch {
+        // arquivo ausente ou TOML inválido (o loadConfig já teria reprovado)
+      }
+    }
+    return false;
+  })();
+  if (cfg.gates.length === 0 && !allowNoGates) {
+    falhas.push(
+      "portões: nenhum em [validation].gates — declare [[validation.gates]] (ex.: o comando de teste) ou [validation] allow_no_gates = true",
+    );
+  }
+  if (!llmKey) {
+    falhas.push(
+      `chave do LLM: $${cfg.llm.apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
+    );
+  }
+  if (!listing.ok) falhas.push(`proxy: ${listing.message}`);
+  // G4: cada papel e perfil precisa de ao menos um modelo publicado na cadeia.
+  const modelosAusentes =
+    listing.ok && listing.ids
+      ? missingChains(
+          modelChains({
+            profiles: orch.profiles,
+            models: cfg.models,
+            fallbackModels: cfg.fallbackModels,
+            defaultModel: cfg.models.main || "gpt-5.5",
+            overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
+          }),
+          listing.ids,
+        )
+      : [];
+  for (const m of modelosAusentes) falhas.push(`modelo: ${m}`);
+  // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
+  const bunVersionFile = join(HX_SOURCE_ROOT, ".bun-version");
+  if (existsSync(bunVersionFile)) {
+    const problema = bunVersionProblem(Bun.version, readFileSync(bunVersionFile, "utf8"));
+    if (problema) falhas.push(`bun: ${problema}`);
   }
 
   // SPEC-0013 Q43: o exportador do ai-memory falha em silêncio por desenho (nunca derruba a
@@ -478,6 +665,8 @@ if (cmd === "init") {
         reachable: proxyReachable,
         error: proxyError,
       },
+      modelosAusentes,
+      falhas,
     };
     console.log(JSON.stringify(output));
   } else {
@@ -553,6 +742,10 @@ if (cmd === "init") {
     console.log(
       `mcp:       maxSessionUsd=${cfg.mcp.maxSessionUsd} maxSessionTokens=${cfg.mcp.maxSessionTokens} maxWorkflowCalls=${cfg.mcp.maxWorkflowCalls}`,
     );
+    // SPEC-0015 M1: servidores MCP de terceiros declarados e os que subiram (fora do jail).
+    console.log(
+      `mcp clientes: ${(cfg.mcp.servers ?? []).map((sv) => `${sv.name} (${sv.url ? `http ${sv.url}` : `stdio ${sv.command}`}) ${orchOrNull?.mcpHub?.servers.some((h) => h.config.name === sv.name) ? `ok, ${orch.registry.names().filter((n) => n.startsWith(`mcp__${sv.name}__`)).length} ferramentas` : "FALHOU (mcp_server_failed)"}`).join("; ") || "(nenhum)"} — fora do jail; só para perfis que listam mcp__<servidor>__…`,
+    );
     // SPEC-0013 Q56 (A57): o servidor só controla runs; quem executa ferramentas é o run, pelo
     // backend do projeto (jail por padrão). Registrar: `claude mcp add -s user hx -- bun
     // --env-file=<hx>/.env <hx>/src/cli.ts mcp` (sem ai-jail na frente).
@@ -565,6 +758,8 @@ if (cmd === "init") {
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );
+    // ADR-0027/SPEC-0014 W4: por onde `run_command` e os portões rodam no backend local.
+    console.log(`shell:     ${shellLine()}`);
     // SPEC-0013 Q55
     console.log(
       `permissões: mode=${cfg.permissions.mode}${cfg.permissions.mode === "auto" ? ` · sem aprovação humana: piso rígido + ${cfg.operations.backend === "jail" ? "ai-jail" : `backend ${cfg.operations.backend} SEM jail (auto_without_jail)`}; destrutivo só com autoridade ou autorização do gerente (hx authorizations)` : " · allowlist e hooks negam"}`,
@@ -589,6 +784,9 @@ if (cmd === "init") {
       console.log("aviso:     .ai/runs rastreado pelo git — adicione-o ao .gitignore");
     }
   }
+  // SPEC-0014 R2: uma linha acionável por falha, no stderr (o --json segue legível no stdout).
+  for (const f of falhas) console.error(`hx doctor: ${f}`);
+  if (falhas.length) process.exitCode = 1;
   if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
@@ -621,18 +819,63 @@ if (cmd === "init") {
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
+} else if (cmd === "checkpoints") {
+  // hx checkpoints <runId> [--json] — SPEC-0015 C1: checkpoints por fase do snapshot sombra.
+  const id = positional();
+  if (!id) {
+    console.error("uso: hx checkpoints <runId> [--json]");
+    process.exit(2);
+  }
+  try {
+    assertRunId(id);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  const cfg = await loadConfig(root);
+  const gitDir = join(cfg.runsDir, id, SNAPSHOT_DIR);
+  if (!existsSync(gitDir)) {
+    console.error(`run ${id} sem snapshot (${gitDir})`);
+    process.exit(1);
+  }
+  try {
+    const cps = listCheckpoints(cfg.projectRoot, gitDir);
+    if (rest.includes("--json")) {
+      console.log(
+        JSON.stringify(cps.map(({ n, phase, time, changed }) => ({ n, phase, time, changed }))),
+      );
+    } else if (!cps.length) {
+      console.log("nenhum checkpoint neste run");
+    } else {
+      for (const c of cps) {
+        const when = new Date(c.time * 1000).toISOString();
+        console.log(`${c.n}\t${c.phase}\t${when}\t${c.changed} caminho(s)`);
+      }
+    }
+    process.exit(0);
+  } catch (e) {
+    console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
 } else if (cmd === "run" && rest.includes("--revert")) {
-  // hx run --revert <runId> [--dry-run] — SPEC-0013 Q25: desfaz só o que o run mutou
-  // (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
+  // hx run --revert <runId> [--to <n>] [--dry-run] — SPEC-0013 Q25: desfaz só o que o run
+  // mutou (snapshot → selo do fim do run); o que o usuário mudou depois é preservado.
+  // SPEC-0015 C1: `--to <n>` volta ao checkpoint n (só o que mudou depois dele).
   const id = flag("--revert");
   if (!id) {
-    console.error("uso: hx run --revert <runId> [--dry-run]");
+    console.error("uso: hx run --revert <runId> [--to <n>] [--dry-run]");
     process.exit(2);
   }
   try {
     assertRunId(id); // auditoria R7: o id vira caminho sob .ai/runs/
   } catch (e) {
     console.error((e as Error).message);
+    process.exit(2);
+  }
+  const toRaw = flag("--to");
+  const to = toRaw === undefined ? undefined : Number(toRaw);
+  if (to !== undefined && !(Number.isInteger(to) && to > 0)) {
+    console.error("uso: --to <n> com n inteiro ≥ 1 (veja hx checkpoints <runId>)");
     process.exit(2);
   }
   const dryRun = rest.includes("--dry-run");
@@ -643,7 +886,10 @@ if (cmd === "init") {
     process.exit(1);
   }
   try {
-    const plan = revertSnapshot(cfg.projectRoot, gitDir, { dryRun });
+    const plan = revertSnapshot(cfg.projectRoot, gitDir, {
+      dryRun,
+      ...(to !== undefined ? { to } : {}),
+    });
     const head = dryRun ? "seriam restaurados (--dry-run)" : "restaurados";
     console.log(
       plan.reverted.length ? `${head}:\n${plan.reverted.join("\n")}` : "nada a restaurar",
@@ -659,17 +905,39 @@ if (cmd === "init") {
     process.exit(1);
   }
 } else if (cmd === "run" || cmd === "--headless" || rest.includes("--headless")) {
-  const task = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
+  const typedTask = cmd === "run" || cmd === "--headless" ? positional() : (cmd ?? positional());
+  // SPEC-0015 G3: `--issue <n>` monta a tarefa TAREFA a partir da issue (pelo `gh`), antes de
+  // qualquer efeito; `--pr` abre o PR rascunho depois do run; `--close` põe `Closes #n` no PR.
+  let seed: Awaited<ReturnType<typeof issueSeed>>;
+  try {
+    seed = await issueSeed(rest, root);
+  } catch (e) {
+    console.error(`hx: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+  const task = seed
+    ? typedTask
+      ? `${seed.task}\n\n## Operator note\n${typedTask}`
+      : seed.task
+    : typedTask;
   if (!task) {
     console.error('uso: hx run "<tarefa>"  (ou: hx --headless "<tarefa>")');
     process.exit(2);
   }
   const yolo = yoloOrExit();
   const permissionMode = permissionModeOrExit();
+  const budgetUsd = budgetUsdOrExit();
   const cfg = await loadConfig(root);
-  const budgetFlag = flag("--budget-usd");
-  if (budgetFlag) (cfg.budget as { maxUsd: number }).maxUsd = Number(budgetFlag);
+  if (budgetUsd !== undefined) (cfg.budget as { maxUsd: number }).maxUsd = budgetUsd;
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
+  // SPEC-0015 I1: imagens validadas (formato, existência, teto) antes de qualquer chamada ao modelo.
+  let images: ImageAttachment[] = [];
+  try {
+    images = loadImages(flagAll("--image"), { maxBytes: cfg.llm.maxImageBytes });
+  } catch (e) {
+    console.error(`hx: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(2);
+  }
   const resources = governOrExit(cfg, "run");
   // SPEC-0013 Q56: o `hx_start` do MCP escolhe o runId antes de lançar este processo.
   const runIdFlag = flag("--run-id");
@@ -698,11 +966,12 @@ if (cmd === "init") {
     let summary: Awaited<ReturnType<typeof orch.run>> | Awaited<ReturnType<typeof orch.runAgentic>>;
     try {
       summary = rest.includes("--agentic")
-        ? await orch.runAgentic(task)
+        ? await orch.runAgentic(task, { images })
         : await orch.run(task, {
             ui: rest.includes("--ui"),
             spec: specFlag,
             workflow: workflowFlag,
+            images,
           });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
@@ -716,10 +985,28 @@ if (cmd === "init") {
       await orchWithExporter.exporter.waitForPending();
     }
     await flushMemory(orch);
+    // SPEC-0015 G1: PR só depois do run, com o report dele; recusa (portões, branch) sai ≠ 0.
+    if (rest.includes("--pr")) {
+      const delivered = await deliverAfterRun(summary, {
+        cwd: cfg.projectRoot,
+        task,
+        ...(seed ? { seed } : {}),
+      });
+      if (delivered !== 0) return trap.exitCode(outcomeExit(summary.outcome) || delivered);
+    }
     return trap.exitCode(outcomeExit(summary.outcome));
   });
   process.exit(code);
 } else {
+  // SPEC-0014 R4: palavra solta que não é comando (`hx rnu`) é erro de digitação, não semente
+  // da TUI; texto com espaço (`hx "corrige o bug"`) continua abrindo a TUI com o pedido.
+  if (cmd && !cmd.startsWith("-") && !/\s/.test(cmd)) {
+    const near = closestCommand(cmd);
+    console.error(
+      `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}`,
+    );
+    process.exit(2);
+  }
   const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
   const cfg = await loadConfig(root);
   process.exit(await runTui(cfg, seed));

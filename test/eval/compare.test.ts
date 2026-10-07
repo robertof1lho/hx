@@ -127,7 +127,7 @@ describe("compareRuns", () => {
 
   it("E1.6: o baseline versionado (USD 0 em todas as tentativas) compara por tokens", () => {
     const baseline = readAttempts(
-      join(import.meta.dir, "..", "..", "docs", "evals", "baseline-f05ae73.json"),
+      join(import.meta.dir, "..", "..", "evals", "baselines", "baseline-f05ae73.json"),
     );
     expect(baseline.length).toBeGreaterThan(0);
     const r = compareRuns(baseline, baseline);

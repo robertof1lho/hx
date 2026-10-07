@@ -1,56 +1,47 @@
 #!/usr/bin/env node
 /**
- * Gera matriz de build para CI/CD
- * - Define targets para cada plataforma suportada (só Linux, x64/arm64: ADR-0023)
- * - Exporta como JSON ou GitHub Actions format
+ * Matriz de build da CI (build-portable.yml): um executável compilado por alvo (ADR-0027).
+ *
+ * Cada alvo roda num runner do próprio SO, para o passo de verificação poder executar o binário
+ * (linux-arm64 é compilado em cruz no runner x64 e só conferido com `file`). A versão do Bun
+ * vem de `.bun-version`, a mesma do desenvolvimento e do ci.yml: nunca `latest`.
+ *
+ *   node scripts/ci-build-matrix.mjs                  # JSON completo
+ *   node scripts/ci-build-matrix.mjs --github-actions # {"include":[...]} para `matrix`
+ *   BUILD_TARGET=windows-x64 node scripts/ci-build-matrix.mjs --env
  */
 
-const buildMatrix = {
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const bunVersion = readFileSync(join(root, ".bun-version"), "utf-8").trim();
+
+export const buildMatrix = {
   targets: [
-    {
-      os: "ubuntu-latest",
-      arch: "x64",
-      target: "linux-x64",
-      rust_target: "x86_64-unknown-linux-gnu",
-      artifact: "hx-linux-x64",
-    },
-    {
-      os: "ubuntu-latest",
-      arch: "arm64",
-      target: "linux-arm64",
-      rust_target: "aarch64-unknown-linux-gnu",
-      artifact: "hx-linux-arm64",
-    },
+    { os: "ubuntu-24.04", target: "linux-x64", artifact: "hx-linux-x64", run: true },
+    { os: "ubuntu-24.04", target: "linux-arm64", artifact: "hx-linux-arm64", run: false },
+    { os: "windows-latest", target: "windows-x64", artifact: "hx-windows-x64.exe", run: true },
   ],
-  node_version: "22.x",
-  bun_version: "latest",
+  bun_version: bunVersion,
 };
 
-// Se chamado como script de linha de comando
-if (process.argv[2] === "--github-actions") {
-  // Formato compatível com GitHub Actions matrix
-  const matrix = buildMatrix.targets.map((t) => ({
-    os: t.os,
-    target: t.target,
-    artifact: t.artifact,
-  }));
-
-  console.log(JSON.stringify({ include: matrix }));
-} else if (process.argv[2] === "--env") {
-  // Formato para variáveis de ambiente
+const mode = process.argv[2];
+if (mode === "--github-actions") {
+  const include = buildMatrix.targets.map((t) => ({ ...t, bun_version: bunVersion }));
+  console.log(JSON.stringify({ include }));
+} else if (mode === "--env") {
   const target = process.env.BUILD_TARGET || "linux-x64";
   const config = buildMatrix.targets.find((t) => t.target === target);
-
   if (!config) {
     console.error(`Target desconhecido: ${target}`);
     process.exit(1);
   }
-
   console.log(`BUILD_TARGET=${config.target}`);
   console.log(`BUILD_ARTIFACT=${config.artifact}`);
   console.log(`BUILD_OS=${config.os}`);
-  console.log(`RUST_TARGET=${config.rust_target}`);
+  console.log(`BUN_VERSION=${bunVersion}`);
 } else {
-  // Formato JSON padrão
   console.log(JSON.stringify(buildMatrix, null, 2));
 }

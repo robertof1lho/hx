@@ -1,6 +1,6 @@
 # SPEC-0003 — Modo interativo: TUI de terminal estilo Claude Code
 
-- **Status:** implementada (plano `docs/superpowers/plans/2026-09-01-spec-0003-tui.md`).
+- **Status:** implementada (o plano de execução foi removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`).
 - **Data:** 2026-08-31
 - **Escopo:** um REPL de terminal onde o usuário conversa com o agente `manager` e
   vê o time trabalhando em tempo real (eventos + streaming de token), com steering
@@ -128,7 +128,7 @@ se `[observability].enabled`) e o *bridge* da TUI (empurra `rec` para o `Channel
 | `harness/cli.py` | `hx` sem subcomando e sem `--headless` → `run_tui`. `hx "texto"` → seed. `run`/`check`/`doctor` mantidos. `--headless` no parser raiz. | baixo |
 | `pyproject.toml` | `[project.optional-dependencies] interactive = ["prompt_toolkit>=3", "rich>=13"]`. | — |
 | `docs/adr/ADR-0012-*.md` | **Novo.** | — |
-| `README.md`, `docs/spec/ROADMAP-lacunas-conhecidas.md` | seção "Modo interativo"; Steering → Fechadas; fila SPEC-0004/0005/0006. | — |
+| `README.md`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) | seção "Modo interativo"; Steering → Fechadas; fila SPEC-0004/0005/0006. | — |
 
 ---
 

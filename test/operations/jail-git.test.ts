@@ -215,7 +215,7 @@ test.skipIf(!hasJail)(
     try {
       sh(["git", "init", "-q"], base); // sem user.name/user.email locais
       await Bun.write(join(base, "a.txt"), "a");
-      const cfg = { gates: [], projectRoot: base } as unknown as Config;
+      const cfg = { gates: [], allowNoGates: true, projectRoot: base } as unknown as Config;
       const ops = new JailOperations(base, 60);
       const logDir = mkdtempSync(join(tmpdir(), "hx-ag2-log-"));
       const [, commit] = agenticTools(cfg, new EventLog(logDir, { echo: false }), { ops });

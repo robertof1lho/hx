@@ -7,7 +7,7 @@
   que disso vale adotar, e o acoplamento atual dos módulos do `hx` bloqueia algum item?
 - **Método:** leitura do código em `harness/` (branch `spec-0003-tui`, 152 funções de
   teste em `tests/`), dos ADRs 0002/0006/0007/0008/0009/0012, de `SPEC-0001` §2/§7,
-  `SPEC-0003`, `ROADMAP-lacunas-conhecidas.md` e `.ai/AGENTS.md`. Os pontos do Decode vêm
+  `SPEC-0003`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) e `AGENTS.md` (até 2026-10-06 em .ai/). Os pontos do Decode vêm
   do resumo fornecido no briefing (não foram reverificados na fonte — ver *Fontes*).
   Toda afirmação sobre o `hx` cita `arquivo:linha` ou `arquivo::símbolo`.
 
@@ -38,7 +38,7 @@ Legenda: **✔** tem · **◐** parcial · **✘** não tem.
 | LLM Providers | ✔ | `kernel/llm.py` — porta única; multi-provedor pelo CLIProxy (ADR-0010), não por lib |
 | Sandbox | ✔ | `operations/__init__.py:49-62` (Protocol de 6 ops) + `local`/`ssh`/`container`; ADR-0009 |
 | Permissions | ◐ | allowlist por prefixo (`tools/shell.py::_allowed`) + portão de hook (`hooks/registry.py:67`). Sem modos, sem "ask" interativo. `Tool.dangerous` (`tools/__init__.py:16`) é **campo morto**: grep mostra só a definição e `tools/shell.py::make_tools` setando — ninguém lê |
-| Memory | ◐ | um único `.ai/AGENTS.md` (`config.py:47`, injetado em `machine.py:151-153`). Sem descoberta recursiva, sem `MEMORY.md`. `note_append` (`tools/notes.py`) é scratchpad **por run**, morre com ela |
+| Memory | ◐ | um único `AGENTS.md` (até 2026-10-06 em .ai/) (`config.py:47`, injetado em `machine.py:151-153`). Sem descoberta recursiva, sem `MEMORY.md`. `note_append` (`tools/notes.py`) é scratchpad **por run**, morre com ela |
 | Skills | ◐ | tiers 1 e 2 completos (`skills/loader.py:54-58` catálogo, `:64-71` `skill_open`); tier 3 parcial — ver A.4 |
 | LSP Server | ✘ | grep `lsp\|diagnost` em `harness/` → 0 ocorrências |
 | Evals / observabilidade por cima | ◐ | Langfuse como assinante do `EventLog` (ADR-0011); evals inexistentes, e é lacuna de longo prazo declarada (`ROADMAP:27`) |
@@ -73,7 +73,7 @@ Legenda: **✔** tem · **◐** parcial · **✘** não tem.
 
 | Ponto | `hx` | Evidência |
 |---|---|---|
-| `AGENTS.md` escrito à mão com teto de linhas | ✔ (mais rígido) | `.ai/AGENTS.md:3` declara teto de ~100 linhas; Decode usa 300/600 |
+| `AGENTS.md` escrito à mão com teto de linhas | ✔ (mais rígido) | .ai/AGENTS.md:3 (hoje `AGENTS.md`) declara teto de ~100 linhas; Decode usa 300/600 |
 | Descoberta recursiva por diretório, root-most primeiro, header de proveniência | ✘ | `config.py:47` é um caminho único; `machine.py:151-153` lê um arquivo |
 | `MEMORY.md` auto-extraído no fim da sessão (1 chamada LLM barata, bullet datado, append-only, cap 200 linhas/25 KB) | ✘ | nada equivalente. Gatilho já nomeado em `SPEC-0001:180` ("mesmo erro corrigido em 3 tarefas diferentes") — **não disparou** |
 | Memory compression (reescrita mesclando notas superadas) | ✘ | depende do item acima existir |
@@ -94,7 +94,7 @@ Legenda: **✔** tem · **◐** parcial · **✘** não tem.
 
 ### B.1 — As fronteiras declaradas são respeitadas?
 
-Sim, verificado. `.ai/AGENTS.md:20-22` declara "`kernel/` não importa de `orchestrator/`;
+Sim, verificado. .ai/AGENTS.md:20-22 (hoje `AGENTS.md`) declara "`kernel/` não importa de `orchestrator/`;
 `tools/` não importa de `orchestrator/`". Grep por `orchestrator` em `harness/kernel/` e
 `harness/tools/` retorna **uma** ocorrência, um comentário (`tools/agentic.py:2`). A TUI
 respeita a regra do ADR-0012 ("nunca importa de `kernel/`"): `tui/app.py` importa
@@ -184,10 +184,10 @@ ordem de justificativa:
 | C3 | **Summary sintético re-resumível** | **já tem** | `compaction.py:79,104` — nada a fazer. |
 | C4 | **Tier 3 de skills com caminhos relativos ao cwd** | **ADOTAR** | ~5 linhas em `skills/loader.py:68-70` + 1 teste. Hoje o manifesto existe mas é inutilizável sem o agente adivinhar o prefixo — é um bug de usabilidade do ADR-0002, não uma feature nova. |
 | C5 | **Diagnostics Enricher passivo** | **ADAPTAR** | Adotar a *ideia* sem o LSP: hook `AFTER_TOOL_CALL` em `.ai/hooks/` que, após `write_file`/`edit_file` em `.py`, roda `ruff check --output-format=concise` no arquivo e anexa no máximo N erros; silencioso em arquivo limpo. Zero dependência (ruff já é portão em `config.toml`), zero kernel. Captura a maior parte do "feedback loop mais barato do sistema". |
-| C6 | **LSP tool (4 ops) + servidor `ty`** | **ADIAR — gatilho não disparou** | `ROADMAP:30` já lista "LSP como ferramenta" com o gatilho *"muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar"*. Exige processo de fundo, JSON-RPC e dependência nova (proibida sem ADR por `.ai/AGENTS.md:13-15`). C5 entrega parte do valor por ~1% do custo. |
+| C6 | **LSP tool (4 ops) + servidor `ty`** | **ADIAR — gatilho não disparou** | `ROADMAP:30` já lista "LSP como ferramenta" com o gatilho *"muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar"*. Exige processo de fundo, JSON-RPC e dependência nova (proibida sem ADR por .ai/AGENTS.md:13-15 (hoje `AGENTS.md`)). C5 entrega parte do valor por ~1% do custo. |
 | C7 | **`MEMORY.md` auto-extraído** | **ADIAR — gatilho não disparou** | `SPEC-0001:180` define o gatilho ("mesmo erro corrigido em 3 tarefas diferentes"); o `hx` nunca rodou o modo `--agentic` com modelo real (`HANDOFF:141`), então nem há corpus para o gatilho disparar. Registrar que o Decode **já entrega o formato pronto** (bullet datado, append-only, cap 200 linhas/25 KB, 1 chamada barata) para quando disparar — isso é o valor desta pesquisa aqui. |
 | C8 | **Memory compression** | **RECUSAR por ora** | Depende de C7 existir. |
-| C9 | **Descoberta recursiva de `AGENTS.md`** | **RECUSAR por ora** | O `hx` aponta para um repositório com um `.ai/AGENTS.md` de 26 linhas. Descoberta recursiva resolve monorepo com subprojetos de convenções distintas. Gatilho proposto: *quando o `hx` for apontado para um repositório com mais de um subprojeto de convenções diferentes*. |
+| C9 | **Descoberta recursiva de `AGENTS.md`** | **RECUSAR por ora** | O `hx` aponta para um repositório com um `AGENTS.md` (até 2026-10-06 em .ai/) de 26 linhas. Descoberta recursiva resolve monorepo com subprojetos de convenções distintas. Gatilho proposto: *quando o `hx` for apontado para um repositório com mais de um subprojeto de convenções diferentes*. |
 | C10 | **Skills user-invocable-only** | **RECUSAR por ora** | O catálogo tem 7 skills ≈ 100 tokens (`.ai/skills/`). Otimização sem problema. |
 | C11 | **`/clear`** | **ADAPTAR** | Barato (resetar `session.messages` + reemitir o system prompt), mas sem C7 o `/clear` do Decode perde metade do sentido (ele existe para *forçar a escrita da memória*). Fazer só quando C7 entrar, ou como conveniência isolada de 10 linhas se a TUI ganhar slash commands por outro motivo. |
 | C12 | **Abort limpa as duas filas** | **ADOTAR (correção)** | `session.py:71` não drena `steering`. É defeito observável: texto enfileirado antes de um Ctrl+C reaparece no próximo `send()`. ~3 linhas + 1 teste. |
@@ -250,5 +250,5 @@ de hooks, então não conflita com nada da fila; (iii) é a spec mais barata da 
   (não acessado). Onde a paridade depende de um detalhe fino do Decode (ex.: o
   comportamento exato do abort sobre as duas filas), a comparação vale como *inferência a
   partir do resumo*, não como fato verificado.
-- ADR-0009 já cita a lição 3 do mesmo curso; `ROADMAP-lacunas-conhecidas.md` já cita as
+- ADR-0009 já cita a lição 3 do mesmo curso; [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) já cita as
   lições 4/5, 6, 7 e 8 — esta pesquisa não abre uma fonte nova, aprofunda uma já aceita.

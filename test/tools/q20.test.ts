@@ -14,7 +14,8 @@ import { budgetWithDeadline, subagentTools } from "../../src/tools/subagent.ts";
 import { teamTools } from "../../src/tools/team.ts";
 import { esperarProcesso, esperarSemProcesso, sleepUnico } from "../proc-util.ts";
 
-const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
+// ADR-0027 / SPEC-0014 W6: process groups and pgrep are POSIX-only (the kill-the-group checks use them).
+const hasShell = process.platform !== "win32" && !!(Bun.which("bash") ?? Bun.which("sh"));
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-q20-"));
 
 test("Q20: call repassa o contexto (signal, deadline) à ferramenta", async () => {

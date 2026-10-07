@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: high
 summary: O que é o hx, o princípio que guia cada decisão e o roteiro de uma sessão nova (agente ou humano); substitui o antigo HANDOFF.md como porta de entrada.
-sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/adr/ADR-0014-worktree-dedicado-por-funcionalidade.md, docs/adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md, docs/spec/ROADMAP-lacunas-conhecidas.md, CLAUDE.md, config.toml
+sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/adr/ADR-0014-worktree-dedicado-por-funcionalidade.md, docs/adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md, docs/concepts/lacunas-e-gatilhos.md, CLAUDE.md, .hx/config.toml
 ---
 
 # Visão geral e por onde começar
@@ -26,7 +26,7 @@ congelado no tag `v0-python`). O princípio que guiou cada decisão:
 Na prática: quando uma escolha fica entre "mais robusto, mas com mais componente" e
 "mais simples, mas que exige um gatilho para evoluir depois", o projeto escolhe o segundo
 caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7 e
-`docs/spec/ROADMAP-lacunas-conhecidas.md`). Por isso tantos itens da fila aparecem como
+[Lacunas e gatilhos](lacunas-e-gatilhos.md)). Por isso tantos itens da fila aparecem como
 "só com gatilho".
 
 ## Mapa da wiki
@@ -44,8 +44,8 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 ## Por onde começar (sessão nova)
 
 1. `bun src/cli.ts wiki orient` e `docs/index.md`; abra só as páginas da tarefa.
-2. Leia `.ai/AGENTS.md` (curto de propósito), `CLAUDE.md` (operativo do agente) e
-   `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+2. Leia `AGENTS.md` (instruções do projeto, curto de propósito; o `CLAUDE.md` o importa e só acrescenta regras do operador) e
+   [Lacunas e gatilhos](lacunas-e-gatilhos.md).
 3. `bun install` e `bun run check` antes de mexer em qualquer coisa.
 4. Suba o CLIProxy (`http://127.0.0.1:8317/v1`, chave em `$HX_PROXY_KEY`) e rode
    `bun --env-file=.env run src/cli.ts doctor`. Sem proxy, qualquer `hx run` termina em
@@ -61,4 +61,4 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 - **Contrato e comportamento:** o código e os testes. A wiki diz decisão e porquê.
 - **Estado de uma spec:** a linha `Status:` dela e os itens com critério verificável.
 - **Histórico de entregas:** `git log --first-parent main` (merges por item da spec).
-- **Configuração de referência do repositório:** `config.toml` da raiz.
+- **Configuração de referência do repositório:** `.hx/config.toml` (o mesmo lugar em que `hx init` grava a config de qualquer projeto).

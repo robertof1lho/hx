@@ -36,12 +36,12 @@ const llm = {
   output: "feito",
 };
 
-test("Q09.4: Langfuse funciona sem payload e só recebe payload com opt-in", () => {
+test("Q09.4: Langfuse funciona sem payload e só recebe payload quando ligado", () => {
   const prev = process.env.HX_LOG_PAYLOADS;
   Reflect.deleteProperty(process.env, "HX_LOG_PAYLOADS");
   try {
     const off = fakeClient();
-    const subOff = new LangfuseExporter(off.client).subscriber;
+    const subOff = new LangfuseExporter(off.client, "hx", { logPayloads: false }).subscriber;
     subOff({ kind: "run_start", runId: "r1", task: "faça X" });
     subOff(llm);
     subOff({ kind: "llm_error", runId: "r1", input: llm.input, message: "x" });

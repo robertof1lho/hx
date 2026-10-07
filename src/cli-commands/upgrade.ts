@@ -1,10 +1,25 @@
 // hx upgrade v1.2.3 — atualiza .hx/ para versão especificada
 // Validação de compatibilidade, backup, teste, rollback se falhar
 
-import { execSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { installHarness, normalizeTag } from "./releases.ts";
+import { basename, join } from "node:path";
+import { RELEASES_REPO, installHarness, normalizeTag, platformBinary } from "./releases.ts";
+
+/** `vX.Y.Z` ou `X.Y.Z`, com sufixo semver opcional (`-rc1`, `-beta.2`): as tags que a release publica. */
+export const VERSION_RE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?$/;
+
+/**
+ * Como relançar este mesmo hx: no executável compilado, `process.execPath` já é o hx; rodando
+ * do código-fonte, é o Bun e o script de entrada vai junto. Não depende de `bun` no PATH.
+ */
+export function selfCommand(
+  execPath: string = process.execPath,
+  main: string = Bun.main,
+): string[] {
+  const exe = basename(execPath).toLowerCase();
+  return exe === "bun" || exe === "bun.exe" ? [execPath, main] : [execPath];
+}
 
 export interface UpgradeOptions {
   dry?: boolean; // --dry-run
@@ -20,7 +35,7 @@ export interface UpgradeOptions {
  * 2. Verifica compatibilidade (major version check)
  * 3. Faz backup da versão atual
  * 4. Baixa e descompacta versão nova
- * 5. Testa com bun run check
+ * 5. Testa com `hx check` (os portões do projeto)
  * 6. Se falhar, rollback automático
  * 7. Atualiza .hx.lock
  */
@@ -43,9 +58,10 @@ export async function upgradeHarness(
   console.log(`   Para: ${targetVersion}`);
 
   // 1. Valida versão alvo
-  const versionRegex = /^v?\d+\.\d+\.\d+$/;
-  if (!versionRegex.test(targetVersion)) {
-    throw new Error(`Versão inválida: ${targetVersion} (esperado: v1.2.3 ou 1.2.3)`);
+  if (!VERSION_RE.test(targetVersion)) {
+    throw new Error(
+      `Versão inválida: ${targetVersion} (esperado: v1.2.3, 1.2.3 ou um prerelease como v1.2.3-rc1)`,
+    );
   }
 
   // 2. Verifica compatibilidade
@@ -73,10 +89,13 @@ export async function upgradeHarness(
     // 5. Testa
     if (!opts.noTest) {
       console.log("   Testando novo harness...");
-      try {
-        execSync("bun run check", { cwd: projectRoot, stdio: "pipe" });
+      // Os portões do próprio projeto, pelo mesmo hx: `bun run check` exigiria Bun e um script
+      // `check` no package.json de quem usa o executável.
+      const [cmd = process.execPath, ...args] = selfCommand();
+      const res = spawnSync(cmd, [...args, "check"], { cwd: projectRoot, stdio: "pipe" });
+      if (res.status === 0) {
         console.log("   ✓ Testes passaram");
-      } catch (e) {
+      } else {
         console.error("   ✗ Testes falharam, fazendo rollback...");
         rmSync(hxPath, { recursive: true });
         renameSync(backupPath, hxPath);
@@ -93,6 +112,10 @@ export async function upgradeHarness(
 
     console.log("\n✅ Harness atualizado com sucesso");
     console.log(`   git add .hx.lock && git commit -m "bump harness to ${targetVersion}"`);
+    // `hx upgrade` troca o harness do projeto (.hx/), não o executável que está rodando.
+    console.log(
+      `   O executável hx não muda com este comando: para atualizá-lo, baixe ${platformBinary()} de https://github.com/${RELEASES_REPO}/releases/tag/${normalizeTag(targetVersion)} (ou npm install -g @robertof1lho/hx@latest). Veja INSTALL.md.`,
+    );
   } catch (e) {
     // Rollback automático se algo der errado
     if (existsSync(backupPath)) {

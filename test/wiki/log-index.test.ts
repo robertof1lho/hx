@@ -61,9 +61,31 @@ describe("wiki/index-gen", () => {
   it("lista cada documento por seção com link relativo ao índice", () => {
     const md = renderIndex(loadDocs(fx.root));
     expect(md).toContain("## ADRs");
-    expect(md).toContain("| [ADR-0001](adr/ADR-0001-um-loop.md) | Um loop só | aceito |");
-    expect(md).toContain("| [SPEC-0001](spec/SPEC-0001-fiacao.md) | Fiação | proposta |");
+    expect(md).toContain("| ID | Título | Resumo | Status |");
+    expect(md).toContain("| [ADR-0001](adr/ADR-0001-um-loop.md) | Um loop só | Texto. | aceito |");
+    expect(md).toContain("| [SPEC-0001](spec/SPEC-0001-fiacao.md) | Fiação | Texto. | proposta |");
     expect(md).toContain("| [Loop](concepts/loop.md) | Como o loop funciona | vigente |");
+  });
+
+  it("Q63: o resumo de uma linha vem do summary ou da seção que decide (Decisão, Objetivo, Pergunta)", () => {
+    fx.write(
+      "docs/adr/ADR-0002-wiki.md",
+      "# ADR-0002: Wiki\n\n- **Status:** aceito\n\n## Contexto\nRuído.\n\n## Decisão\n\n`docs/` vira uma **wiki** mantida por agentes. Segunda frase.\n",
+    );
+    fx.write(
+      "docs/spec/SPEC-0002-longa.md",
+      `# SPEC-0002 — Longa\n\n- **Status:** proposta\n\n## 2. Objetivo e não objetivos\n\n- ${"palavra ".repeat(40)}\n`,
+    );
+    fx.write(
+      "docs/research/RESEARCH-0001-x.md",
+      "---\ntitle: X\nsummary: Resumo do frontmatter\n---\n# RESEARCH-0001 — X\n\n- **Status:** concluída\n\n## Pergunta\nOutra.\n",
+    );
+    const md = renderIndex(loadDocs(fx.root));
+    expect(md).toContain("| Wiki | `docs/` vira uma wiki mantida por agentes. | aceito |");
+    expect(md).toContain("| X | Resumo do frontmatter | concluída |");
+    const longa = md.split("\n").find((l) => l.includes("SPEC-0002")) ?? "";
+    expect(longa).toContain("…");
+    expect(longa.length).toBeLessThan(260);
   });
 
   it("é determinístico: mesma entrada, mesmo texto", () => {

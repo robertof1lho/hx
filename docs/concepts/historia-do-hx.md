@@ -5,7 +5,7 @@ status: vigente
 updated: 2026-10-06
 confidence: medium
 summary: Cronologia condensada do hx — da pesquisa inicial à Fase 9 (SPEC-0013, até Q62) — com o ADR ou spec que registra cada virada.
-sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/spec/ROADMAP-lacunas-conhecidas.md
+sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/concepts/lacunas-e-gatilhos.md
 ---
 
 # História do hx
@@ -40,7 +40,7 @@ main`. O detalhe e o "por quê" completo estão nos ADRs citados; esta página s
 Compactação de contexto com gatilho determinístico e corte só em fronteira de turno
 (ADR-0007); hooks interceptivos, filtro e portão, ferramenta vetada nunca executa
 (ADR-0008); `Operations` plugável — local, ssh, container (ADR-0009). O mapeamento do blog
-decodingai.com reforçou o ADR-0009 e virou `docs/spec/ROADMAP-lacunas-conhecidas.md`.
+decodingai.com reforçou o ADR-0009 e virou [Lacunas e gatilhos](lacunas-e-gatilhos.md).
 
 ## 4. Reescrita em TypeScript sobre Bun
 

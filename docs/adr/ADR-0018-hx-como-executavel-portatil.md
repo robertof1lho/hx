@@ -137,7 +137,7 @@ Versionamento semântico:
 > **Implementada (2026-10-01).** Config: `~/.hx/config.toml` < `.hx/config.toml` <
 > `config.toml` da raiz (compatibilidade). Skills: `.hx/lib/skills` (versionadas)
 > < `~/.hx/skills` < `.ai/skills`. Workers: `.hx/workers.toml`, com fallback para
-> `.ai/workers.toml`; `hx init` valida o que gera e `--force` preserva a política
+> o `workers.toml` em `.ai/`; `hx init` valida o que gera e `--force` preserva a política
 > editada. O `.gitignore` ignora só o harness baixado (`.hx/bin/`, `.hx/lib/`,
 > `.hx/VERSION`) e `<projeto>/.ai/runs/` — a política fica versionada e auditável.
 > Perfis de agentes (item 3 de "Integração com projeto"), em camadas onde o

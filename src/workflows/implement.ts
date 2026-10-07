@@ -4,8 +4,18 @@ import type { AgentResult } from "../kernel/loop.ts";
 import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
 import { isStrayFile } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
-import type { Ctx, Phase, PhaseResult, Workflow } from "./types.ts";
-import { prepareWikiValidation, wikiCloseout, wikiReviewNote, withWikiGate } from "./wiki.ts";
+import { parseAgentSections } from "../wiki/feature.ts";
+import type { Ctx, Phase, PhaseResult, RunState, Workflow } from "./types.ts";
+import {
+  closesSpec,
+  featureArchive,
+  featureDocument,
+  featureDraft,
+  prepareWikiValidation,
+  wikiCloseout,
+  wikiReviewNote,
+  withWikiGate,
+} from "./wiki.ts";
 
 const schema = {
   type: "object",
@@ -115,16 +125,31 @@ type Reviewer = (
 ) => Promise<{ approved: boolean; notes: string; status?: string }>;
 
 /**
+ * SPEC-0016 L4: com `--spec`, o caminho aprovado segue para DOCUMENT → ARCHIVE em vez do DONE
+ * (revisão inconclusiva não é aprovação: conclui como antes). O fechamento da wiki passa ao ARCHIVE.
+ */
+function documents(state: RunState): boolean {
+  return closesSpec({ state }) !== null && !UNREVIEWED.has(String(state.data.reviewStatus));
+}
+
+/**
  * Fase REVIEW (compartilhada com o workflow `spec`). `guide` acrescenta orientação ao
  * revisor; a nota de impacto da wiki (ADR-0020) vai junto, sem chamada extra de LLM.
+ * `deferCloseout`: o fechamento da wiki fica para uma fase depois desta (DOCUMENT/ARCHIVE).
  */
-export function reviewPhase(guide?: (ctx: Ctx) => string | undefined): Phase {
+export function reviewPhase(
+  guide?: (ctx: Ctx) => string | undefined,
+  deferCloseout: (state: RunState) => boolean = () => false,
+): Phase {
+  const closeout = (ctx: Ctx) => {
+    if (!deferCloseout(ctx.state)) wikiCloseout(ctx);
+  };
   return {
     async run(ctx) {
       const reviewer = ctx.state.data.reviewer as Reviewer | undefined;
       if (!reviewer) {
         ctx.state.data.reviewStatus = "skipped";
-        wikiCloseout(ctx);
+        closeout(ctx);
         return { ok: true, reason: "skipped" };
       }
       const extra = [guide?.(ctx), wikiReviewNote(ctx)].filter(Boolean).join("\n\n");
@@ -133,8 +158,9 @@ export function reviewPhase(guide?: (ctx: Ctx) => string | undefined): Phase {
       ctx.state.data.reviewStatus = status;
       if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
       // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui,
-      // inclusive na revisão inconclusiva, que também conclui a run.
-      if (verdict.approved) wikiCloseout(ctx);
+      // inclusive na revisão inconclusiva, que também conclui a run. Com `--spec`, o caminho
+      // aprovado segue para DOCUMENT/ARCHIVE e o fechamento fica com o ARCHIVE (SPEC-0016 L4).
+      if (verdict.approved) closeout(ctx);
       // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
       if (verdict.approved && UNREVIEWED.has(status)) {
         return { ok: true, reason: status, outcome: "completed_unreviewed" };
@@ -145,6 +171,31 @@ export function reviewPhase(guide?: (ctx: Ctx) => string | undefined): Phase {
       return result.ok ? "DONE" : "CORRECT_CHECK";
     },
   };
+}
+
+/** Instrução do DOCUMENT (texto para o modelo, PROMPTING.md): as três seções, em pt-BR. */
+export function documentInstruction(original: string, page: { path: string; content: string }) {
+  return [
+    taskBlock(original),
+    "",
+    "You are in the DOCUMENT phase: the change for the task above passed the validation gates and the review. The orchestrator generated the feature page below from the runs and git; its `hx:gerado` blocks are maintained by code.",
+    "",
+    `<feature_page path="${page.path}">`,
+    page.content.trimEnd(),
+    "</feature_page>",
+    "",
+    "Steps:",
+    "1. Read the feature page; open the spec and the changed files with read_file only where the page leaves a question. Done when you can say what the feature delivers to its user and what is still open.",
+    "2. Write the three sections described below. Leave every file as it is: the orchestrator writes your sections into the page. Done when each section has content.",
+    "",
+    "Output: your final message is exactly these three sections, headings verbatim, written in Brazilian Portuguese, with nothing before or after them:",
+    "## Resumo",
+    "Two to five sentences: what the feature delivers and why, citing the spec ID.",
+    "## Entrada de changelog",
+    "One line `<Categoria>: <text>`, where Categoria is one of the Keep a Changelog categories: Adicionado, Modificado, Obsoleto, Removido, Corrigido, Segurança.",
+    "## Pendências",
+    "One bullet per criterion left partial, item left out of scope or follow-up; the single line `Nenhuma.` when there is none.",
+  ].join("\n");
 }
 
 export const implementWorkflow: Workflow = {
@@ -183,14 +234,24 @@ export const implementWorkflow: Workflow = {
         await warnStrayFiles(ctx);
         const report = await withWikiGate(ctx, await ctx.gates());
         ctx.state.data.validation = report;
-        ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        // SPEC-0014 R1: nenhum portão rodou — o implement segue (não bloqueia), mas o evento
+        // diz que "passou" é vazio; o aviso `gates_empty` vai para o report pelo orquestrador.
+        const summary = report.summary();
+        ctx.log.emit("validation", {
+          summary,
+          passed: report.passed,
+          ...(summary === "" ? { reason: "gates_empty" } : {}),
+        });
         // O runner trata "DONE" como terminal e não executa a fase: o fechamento da wiki
         // roda na última fase antes dele (aqui, quando a revisão está desligada).
-        if (report.passed && ctx.state.data.reviewEnabled === false) wikiCloseout(ctx);
+        if (report.passed && ctx.state.data.reviewEnabled === false && !documents(ctx.state))
+          wikiCloseout(ctx);
         return { ok: report.passed, reason: report.passed ? "passed" : "failed" };
       },
       next(result, state) {
-        if (result.ok) return state.data.reviewEnabled === false ? "DONE" : "REVIEW";
+        if (result.ok && state.data.reviewEnabled === false)
+          return documents(state) ? "DOCUMENT" : "DONE";
+        if (result.ok) return "REVIEW";
         return "CORRECT_CHECK";
       },
     },
@@ -236,7 +297,40 @@ export const implementWorkflow: Workflow = {
         return result.ok ? "VALIDATE" : "FAIL";
       },
     },
-    REVIEW: reviewPhase(),
+    REVIEW: {
+      ...reviewPhase(undefined, documents),
+      next(result, state) {
+        if (!result.ok) return "CORRECT_CHECK";
+        return documents(state) ? "DOCUMENT" : "DONE";
+      },
+    },
+    // SPEC-0016 L4: página da feature com as três seções do agente.
+    DOCUMENT: {
+      async run(ctx) {
+        const draft = featureDraft(ctx);
+        const result = await ctx.agent("main", documentInstruction(task(ctx), draft), {
+          extraContext: ctx.state.data.context as string,
+        });
+        if (!result.ok && result.reason === "interrupted") return agentOutcome(result);
+        // O trabalho já foi aprovado: sem as seções, a página fica com os marcadores a preencher.
+        if (!result.ok) ctx.log.emit("feature_document_degraded", { reason: result.reason });
+        featureDocument(ctx, result.ok ? parseAgentSections(result.output) : {});
+        return { ok: true, reason: "documented" };
+      },
+      next(result) {
+        return result.ok ? "ARCHIVE" : "FAIL";
+      },
+    },
+    // SPEC-0016 L4: spec `implementada (feature: …)`, CHANGELOG e log da wiki.
+    ARCHIVE: {
+      async run(ctx) {
+        featureArchive(ctx);
+        return { ok: true, reason: "archived" };
+      },
+      next() {
+        return "DONE";
+      },
+    },
     DONE: {
       async run() {
         return { ok: true, reason: "completed" };

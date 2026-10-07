@@ -1,0 +1,92 @@
+name: E2E (ssh, container)
+
+# SPEC-0014 R9: as integrações REAIS dos backends `ssh` e `container` (ADR-0009) rodam a cada
+# push. Os testes ficam pulados sem a variável de ambiente (HX_SSH_E2E / HX_CONTAINER_E2E);
+# aqui cada job sobe o alvo e liga a variável. O `ci.yml` segue sendo o portão `check`.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    name: e2e container (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Os dois validados: busybox (alpine) e coreutils (debian).
+      - name: Sobe os containers-alvo
+        run: |
+          docker run -d --name hx-e2e-alpine alpine:3 sleep 600
+          docker run -d --name hx-e2e-debian debian:stable-slim sleep 600
+
+      - name: E2E do backend container
+        env:
+          HX_CONTAINER_E2E: "1"
+          HX_CONTAINER_E2E_NAMES: hx-e2e-alpine,hx-e2e-debian
+        run: bun test test/operations/container.e2e.test.ts
+
+      - name: Derruba os containers
+        if: always()
+        run: docker rm -f hx-e2e-alpine hx-e2e-debian || true
+
+  ssh:
+    name: e2e ssh (sshd local)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # sshd do próprio runner numa porta alta, só com chave, para o usuário do job.
+      - name: Sobe o sshd
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q openssh-server
+          sudo mkdir -p /run/sshd
+          ssh-keygen -q -t ed25519 -N "" -f "$RUNNER_TEMP/hx_e2e"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          cat "$RUNNER_TEMP/hx_e2e.pub" >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+          sudo /usr/sbin/sshd -p 2222 -o PasswordAuthentication=no -o StrictModes=no \
+            -o ListenAddress=127.0.0.1
+          for i in $(seq 1 20); do
+            ssh -p 2222 -i "$RUNNER_TEMP/hx_e2e" -o IdentitiesOnly=yes -F /dev/null \
+              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
+              -o LogLevel=ERROR "$USER@127.0.0.1" true && exit 0
+            sleep 1
+          done
+          echo "sshd não respondeu" >&2
+          exit 1
+
+      - name: E2E do backend ssh
+        run: |
+          export HX_SSH_E2E=1
+          export HX_SSH_E2E_HOST="$USER@127.0.0.1"
+          export HX_SSH_E2E_OPTS="-p 2222 -i $RUNNER_TEMP/hx_e2e -o IdentitiesOnly=yes -F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o LogLevel=ERROR"
+          bun test test/operations/ssh.e2e.test.ts

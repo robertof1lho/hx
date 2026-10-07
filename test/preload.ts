@@ -8,7 +8,7 @@
 // removido ao final (afterAll e também exit/SIGINT/SIGTERM/SIGHUP).
 // Caminhos literais "/tmp/..." continuam apontando para o /tmp real.
 // Lixo antigo de execuções anteriores: `bun run clean:tmp`.
-import { afterAll } from "bun:test";
+import { afterAll, beforeEach } from "bun:test";
 import {
   chmodSync,
   lstatSync,
@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setLogPayloads } from "../src/kernel/redact.ts";
 
 const realTmp = process.env.HX_TEST_REAL_TMPDIR ?? tmpdir();
 const base = mkdtempSync(join(realTmp, "hx-bun-test-"));
@@ -28,6 +29,8 @@ process.env.TMPDIR = base;
 // Piso de perfis/skills do checkout (src/config.ts `vanillaFloor`): desligado nos testes —
 // cada teste monta os perfis que usa; sem isto os do hx entrariam em todo projeto temporário.
 process.env.HX_VANILLA_DIR ??= "";
+// Registro central de runs e demais estado em $HX_HOME: nunca no ~/.hx real de quem roda a suíte.
+process.env.HX_HOME ??= join(base, "hx-home");
 // SPEC-0013 Q48: a suíte sobe vários `hx run`/`hx check` em paralelo (e roda enquanto o operador
 // tem um run aberto); a trava de um run por máquina fica para os testes que a exercitam.
 process.env.HX_ALLOW_PARALLEL ??= "1";
@@ -99,6 +102,13 @@ function rerunEach(): boolean {
   }
 }
 const rerun = rerunEach();
+
+// O payload de LLM é estado de módulo (`src/kernel/redact.ts`) e todo Orchestrator o liga por
+// padrão (config): sem este reset, um teste herdaria o que o anterior ligou e o resultado
+// dependeria da ordem (a CI e o `--randomize` pegaram isso). Cada teste parte do padrão do módulo.
+beforeEach(() => {
+  setLogPayloads(false);
+});
 
 afterAll(() => {
   removeBase();

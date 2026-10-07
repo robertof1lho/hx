@@ -21,13 +21,19 @@ const BUN = process.execPath; // o binário bun em execução — não depende d
 // `HX_PROXY_KEY=invalida` sem `base_url` e caíam no proxy real (os `doctor`, com a chave real,
 // somavam dezenas de `GET /models`). O proxy falso responde 401 como o CLIProxy e conta os hits.
 const proxyHits: { path: string; auth: string }[] = [];
+// SPEC-0014 R2: o doctor reprova chave vazia, proxy que rejeita a chave e modelo ausente do
+// `/models`. Com a chave `doctor-ok` o proxy falso publica o modelo `m` dos projetos de teste.
+const DOCTOR_KEY = "doctor-ok";
+const DOCTOR_ENV = { ...process.env, HX_PROXY_KEY: DOCTOR_KEY };
 const fakeProxy = Bun.serve({
   port: 0,
   fetch(req) {
-    proxyHits.push({
-      path: new URL(req.url).pathname,
-      auth: req.headers.get("authorization") ?? "",
-    });
+    const path = new URL(req.url).pathname;
+    const auth = req.headers.get("authorization") ?? "";
+    proxyHits.push({ path, auth });
+    if (auth === `Bearer ${DOCTOR_KEY}` && path.endsWith("/models")) {
+      return Response.json({ data: [{ id: "m" }] });
+    }
     return Response.json({ error: "Invalid API key" }, { status: 401 });
   },
 });
@@ -71,7 +77,10 @@ test("hx check roda os portões e devolve 0 se verdes", async () => {
 
 test("hx doctor imprime a fiação sem lançar", async () => {
   const dir = projeto();
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toContain("modelos:");
@@ -85,11 +94,17 @@ test("hx doctor imprime a fiação sem lançar", async () => {
 
 test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
   const dir = projeto(); // models.main = "m", fora do catálogo e sem [prices]
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toMatch(/preços:.*sem preço: m\b/);
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await pj.exited).toBe(0);
   const json = JSON.parse(await new Response(pj.stdout).text());
   expect(json.precos.semPreco).toContain("m");
@@ -98,17 +113,26 @@ test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
 
 test("Q54.7: hx doctor avisa modelo em uso sem cadeia de fallback", async () => {
   const dir = projeto(); // models.main = "m", sem [fallback_models] para ele
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   expect(await new Response(proc.stdout).text()).toMatch(/fallback:.*sem cadeia: m\b/);
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await pj.exited).toBe(0);
   expect(JSON.parse(await new Response(pj.stdout).text()).fallback.semCadeia).toEqual(["m"]);
 });
 
 test("hx doctor mostra observabilidade e cota", async () => {
   const dir = projeto();
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toContain("observabilidade:");
@@ -211,6 +235,7 @@ test("Q56.1: hx run --run-id <id> grava o run com esse id (o MCP o devolve antes
 test("hx doctor --json imprime JSON estruturado", async () => {
   const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
     stdout: "pipe",
   });
   expect(await proc.exited).toBe(0);
@@ -223,6 +248,7 @@ test("hx doctor --json imprime JSON estruturado", async () => {
 test("hx doctor --json contém todos os campos esperados", async () => {
   const dir = projeto();
   const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
     stdout: "pipe",
   });
   expect(await proc.exited).toBe(0);
@@ -250,7 +276,10 @@ test("hx doctor --json contém todos os campos esperados", async () => {
 // nunca o corpo das seções.
 test("F40: hx doctor sem .ai/design.md informa ausência", async () => {
   const dir = projeto();
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   expect(await new Response(proc.stdout).text()).toContain("design:    (ausente)");
 });
@@ -261,14 +290,20 @@ test("F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o 
     join(dir, ".ai", "design.md"),
     "# Sóbrio\n\n## Direção visual\nfocada\n\n## Inventado\nSEGREDO-DO-CORPO\n",
   );
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toContain("design:    Sóbrio — focada");
   expect(out).toContain("unknown_section");
   expect(out).not.toContain("SEGREDO-DO-CORPO");
 
-  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await json.exited).toBe(0);
   const parsed = JSON.parse(await new Response(json.stdout).text());
   expect(parsed.design.present).toBe(true);
@@ -285,7 +320,10 @@ test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async (
     join(dir, "config.toml"),
     `${readFileSync(join(dir, "config.toml"), "utf8")}[memory]\nenabled = true\nurl = "http://127.0.0.1:9"\ntoken_env = "HX_Q43_TOKEN_AUSENTE"\n`,
   );
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await pj.exited).toBe(0);
   const json = JSON.parse(await new Response(pj.stdout).text());
   expect(json.memoria).toMatchObject({
@@ -295,7 +333,10 @@ test("Q43.3 hx doctor reporta ai-memory inalcançável e token ausente", async (
     tokenEnv: "HX_Q43_TOKEN_AUSENTE",
     tokenPresent: false,
   });
-  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await p.exited).toBe(0);
   expect(await new Response(p.stdout).text()).toMatch(/ai-memory:.*inalcançável/);
 });
@@ -308,10 +349,16 @@ async function doctorMemoria(memoryToml: string) {
     join(dir, "config.toml"),
     `${readFileSync(join(dir, "config.toml"), "utf8")}${memoryToml}`,
   );
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await pj.exited).toBe(0);
   const json = JSON.parse(await new Response(pj.stdout).text());
-  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await p.exited).toBe(0);
   return { memoria: json.memoria, texto: await new Response(p.stdout).text(), dir };
 }
@@ -385,11 +432,17 @@ test("Q10.1: doctor lista eager skills ausentes por perfil, exit ≠ 0", async (
     join(dir, ".ai", "agents", "main.md"),
     "---\nname: main\ndescription: d\neager_skills: inexistente\n---\np\n",
   );
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await proc.exited).not.toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toMatch(/eager ausentes:.*main → inexistente/);
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await pj.exited).not.toBe(0);
   const json = JSON.parse(await new Response(pj.stdout).text());
   expect(json.eagerAusentes).toEqual([{ agent: "main", skill: "inexistente" }]);
@@ -402,12 +455,18 @@ test("Q10.4: doctor avisa se .ai/runs está rastreado pelo git", async () => {
   const git = (...a: string[]) =>
     Bun.spawnSync(["git", "-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd: dir });
   git("init", "-q");
-  const before = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const before = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   await before.exited;
   expect(await new Response(before.stdout).text()).not.toContain(".ai/runs rastreado");
   git("add", ".ai/runs");
   git("commit", "-qm", "runs");
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   await proc.exited;
   expect(await new Response(proc.stdout).text()).toContain(".ai/runs rastreado pelo git");
 }, 15_000);
@@ -448,46 +507,56 @@ test("Q28.1: yolo sem --unsafe-yolo é recusado; com a flag, o report tem warnin
 }, 30_000);
 
 // A2.1: doctor com backend jail e sem ai-jail não lança: avisa e segue listando o diagnóstico.
-test("A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e continua", async () => {
-  const dir = projeto("jail");
-  const bin = mkdtempSync(join(tmpdir(), "hx-nojail-"));
-  const git = Bun.which("git");
-  if (git) symlinkSync(git, join(bin, "git"));
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, PATH: bin },
-  });
-  const code = await proc.exited;
-  const out = await new Response(proc.stdout).text();
-  expect(code).not.toBe(0);
-  expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
-  expect(out).toContain("workflows:");
-  expect(out).toContain("proxy:");
-}, 20_000);
+// ADR-0027 / SPEC-0014 W6: symlinks into a PATH-only bin dir need admin on Windows; ai-jail is Linux-only (ADR-0027).
+test.skipIf(process.platform === "win32")(
+  "A2.1: doctor com jail e sem ai-jail imprime a linha clara, sai != 0 e continua",
+  async () => {
+    const dir = projeto("jail");
+    const bin = mkdtempSync(join(tmpdir(), "hx-nojail-"));
+    const git = Bun.which("git");
+    if (git) symlinkSync(git, join(bin, "git"));
+    const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, PATH: bin },
+    });
+    const code = await proc.exited;
+    const out = await new Response(proc.stdout).text();
+    expect(code).not.toBe(0);
+    expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
+    expect(out).toContain("workflows:");
+    expect(out).toContain("proxy:");
+  },
+  20_000,
+);
 
 // Versão do ai-jail: o doctor mostra e avisa quando não é a validada (1.21.0).
-test("JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada", async () => {
-  const dir = projeto("jail");
-  const bin = mkdtempSync(join(tmpdir(), "hx-jail264-"));
-  writeFileSync(join(bin, "ai-jail"), '#!/bin/sh\necho "ai-jail 2.6.4"\n');
-  chmodSync(join(bin, "ai-jail"), 0o755);
-  for (const tool of ["git", "systemd-run", "busctl"]) {
-    const p = Bun.which(tool);
-    if (p) symlinkSync(p, join(bin, tool));
-  }
-  const env = { ...process.env, PATH: bin };
-  const txt = Bun.spawnSync([BUN, "run", CLI, "doctor", "--root", dir], { env, stdout: "pipe" });
-  const out = txt.stdout.toString();
-  expect(out).toContain("ai-jail:   2.6.4");
-  expect(out).toContain("1.21.0");
-  const js = Bun.spawnSync([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
-    env,
-    stdout: "pipe",
-  });
-  const parsed = JSON.parse(js.stdout.toString());
-  expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
-}, 30_000);
+// ADR-0027 / SPEC-0014 W6: the fake binary is a shebang script, which Windows cannot execute.
+test.skipIf(process.platform === "win32")(
+  "JV.3: doctor mostra a versão do ai-jail e avisa quando difere da validada",
+  async () => {
+    const dir = projeto("jail");
+    const bin = mkdtempSync(join(tmpdir(), "hx-jail264-"));
+    writeFileSync(join(bin, "ai-jail"), '#!/bin/sh\necho "ai-jail 2.6.4"\n');
+    chmodSync(join(bin, "ai-jail"), 0o755);
+    for (const tool of ["git", "systemd-run", "busctl"]) {
+      const p = Bun.which(tool);
+      if (p) symlinkSync(p, join(bin, tool));
+    }
+    const env = { ...process.env, PATH: bin };
+    const txt = Bun.spawnSync([BUN, "run", CLI, "doctor", "--root", dir], { env, stdout: "pipe" });
+    const out = txt.stdout.toString();
+    expect(out).toContain("ai-jail:   2.6.4");
+    expect(out).toContain("1.21.0");
+    const js = Bun.spawnSync([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+      env,
+      stdout: "pipe",
+    });
+    const parsed = JSON.parse(js.stdout.toString());
+    expect(parsed.aiJail).toMatchObject({ presente: true, versao: "2.6.4", validada: false });
+  },
+  30_000,
+);
 
 // NET: a rede é permissão do perfil; o doctor mostra quem tem internet (texto e JSON).
 test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
@@ -500,7 +569,10 @@ test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
     join(dir, ".ai", "workers.toml"),
     '[workers.researcher]\nbase = "researcher"\nnetwork = "open"\nread_paths = ["src/**"]\ntools = ["read_file", "web_search"]\n\n[workers.reader]\nbase = "reader"\nread_paths = ["src/**"]\ntools = ["read_file"]\n',
   );
-  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const json = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await json.exited).toBe(0);
   const data = JSON.parse(await new Response(json.stdout).text());
   expect(data.rede.agentes.web).toBe("open");
@@ -508,7 +580,10 @@ test("NET.2: hx doctor lista os perfis e workers com rede", async () => {
   expect(data.rede.agentes.manager).toBe("none");
   expect(data.rede.workers).toEqual({ researcher: "open", reader: "none" });
   expect(data.rede.shell).toContain("backend local"); // projeto() declara local
-  const text = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const text = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   expect(await text.exited).toBe(0);
   const out = await new Response(text.stdout).text();
   expect(out).toMatch(/rede: +internet \(web_fetch\/web_search\) → agentes: [^\n]*\bweb\b/);
@@ -522,11 +597,17 @@ test("IDLE.1: hx doctor mostra max_wall_seconds e max_idle_seconds (texto e --js
     join(dir, "config.toml"),
     `${readFileSync(join(dir, "config.toml"), "utf8")}[budget]\nmax_wall_seconds = 7200\nmax_idle_seconds = 900\n`,
   );
-  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], { stdout: "pipe" });
+  const proc = Bun.spawn([BUN, "run", CLI, "doctor", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   await proc.exited;
   const out = await new Response(proc.stdout).text();
   expect(out).toContain("max_wall_seconds=7200 max_idle_seconds=900");
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], { stdout: "pipe" });
+  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+  });
   await pj.exited;
   const data = JSON.parse(await new Response(pj.stdout).text());
   expect(data.orcamento.budget).toMatchObject({ maxWallSeconds: 7200, maxIdleSeconds: 900 });
@@ -535,3 +616,76 @@ test("IDLE.1: hx doctor mostra max_wall_seconds e max_idle_seconds (texto e --js
     maxIdleSeconds: 3600,
   });
 });
+
+// ---- SPEC-0014 R3/R4: a CLI falha alto -------------------------------------
+
+async function hx(args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const p = Bun.spawn([BUN, "run", CLI, ...args], { stdout: "pipe", stderr: "pipe" });
+  const [code, out, err] = await Promise.all([
+    p.exited,
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+  ]);
+  return { code, out, err };
+}
+
+test("SPEC-0014 R3: config.toml inválido sai ≠ 0 com uma linha, sem stack trace", async () => {
+  const dir = projeto();
+  writeFileSync(join(dir, "config.toml"), "[models\nmain = \n");
+  for (const args of [["run", "tarefa"], ["check"]]) {
+    const r = await hx([...args, "--root", dir]);
+    expect(r.code).not.toBe(0);
+    const lines = r.err.trim().split("\n");
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toStartWith("hx: ");
+    expect(r.err).not.toMatch(/^\s+at /m);
+  }
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
+
+test("SPEC-0014 R3: Orchestrator.create falha com run criado → run_end com failureClass", async () => {
+  const dir = projeto();
+  // memória ligada sem projeto explícito: `memory_skipped` cria o diretório do run
+  writeFileSync(
+    join(dir, "config.toml"),
+    `${readFileSync(join(dir, "config.toml"), "utf8")}[memory]\nenabled = true\n`,
+  );
+  mkdirSync(join(dir, ".ai", "workflows"), { recursive: true });
+  writeFileSync(join(dir, ".ai", "workflows", "quebrado.ts"), "export const x = 1;\n");
+  const r = await hx(["run", "tarefa", "--root", dir]);
+  expect(r.code).not.toBe(0);
+  expect(r.err.trim().split("\n")).toEqual([expect.stringContaining("workflow inválido")]);
+  const runs = readdirSync(join(dir, ".ai", "runs")).filter((n) => !n.endsWith(".jsonl"));
+  expect(runs.length).toBe(1);
+  const events = readFileSync(join(dir, ".ai", "runs", runs[0] ?? "", "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+  expect(events.at(-1)).toMatchObject({
+    kind: "run_end",
+    outcome: "halted_config",
+    failureClass: "config",
+  });
+}, 30_000);
+
+test("SPEC-0014 R4: --budget-usd inválido sai ≠ 0 antes de qualquer efeito", async () => {
+  const dir = projeto();
+  for (const v of ["abc", "0", "-1"]) {
+    const r = await hx(["run", "tarefa", "--budget-usd", v, "--root", dir]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("--budget-usd");
+  }
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
+
+test("SPEC-0014 R4: comando desconhecido sai ≠ 0 e sugere o mais próximo", async () => {
+  const dir = projeto();
+  const r = await hx(["rnu", "--root", dir]);
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("comando desconhecido 'rnu'");
+  expect(r.err).toContain("hx run");
+  const longe = await hx(["xyzzyplugh", "--root", dir]);
+  expect(longe.code).toBe(2);
+  expect(longe.err).not.toContain("Você quis dizer");
+  expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);

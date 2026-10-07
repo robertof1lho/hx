@@ -209,7 +209,7 @@ test("Q43.5 projectExplicit: string vazia em [memory].project conta como não ex
   expect(cfg.memory.projectExplicit).toBe(false);
 });
 
-test("[observability] ausente → default desligado", async () => {
+test("[observability] ausente → Langfuse desligado, payloads ligados (padrão desde 2026-10-06)", async () => {
   const cfg = await loadConfig(withToml('[models]\nmain = "m"\n'));
   expect(cfg.observability).toEqual({
     enabled: false,
@@ -217,7 +217,7 @@ test("[observability] ausente → default desligado", async () => {
     hostEnv: "LANGFUSE_HOST",
     publicKeyEnv: "LANGFUSE_PUBLIC_KEY",
     secretKeyEnv: "LANGFUSE_SECRET_KEY",
-    logPayloads: false,
+    logPayloads: true,
   });
 });
 

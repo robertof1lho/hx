@@ -58,10 +58,12 @@ export function setLogPayloads(on: boolean): void {
 }
 
 /**
- * Opt-in de payload de LLM em eventos/exportadores (Q09): `HX_LOG_PAYLOADS=1` ou
- * `[observability] log_payloads = true` no config. Única fonte da verdade — loop,
- * compactação e Langfuse perguntam aqui. O conteúdo passa pela redação central.
+ * Payload de LLM em eventos/exportadores. Era opt-in (Q09); desde 2026-10-06 o padrão do config
+ * é ligado (`[observability] log_payloads`, padrão true). `HX_LOG_PAYLOADS=0` desliga e `=1`
+ * liga, vencendo o config. Única fonte da verdade — loop, compactação e Langfuse perguntam
+ * aqui. O conteúdo passa pela redação central.
  */
 export function logPayloadsEnabled(): boolean {
+  if (process.env.HX_LOG_PAYLOADS === "0") return false;
   return payloadsFromConfig || process.env.HX_LOG_PAYLOADS === "1";
 }

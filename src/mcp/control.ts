@@ -1,9 +1,3 @@
-// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O servidor MCP é um plano de controle fino:
-// nunca roda trabalho de modelo no próprio processo. `start` lança `hx run --run-id <id>` como
-// processo DESTACADO (setsid, sessão própria, stdio em arquivo) — o run sobrevive ao servidor e à
-// sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
-// então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
-// recursos e permissões pelo config do projeto (Q31/Q48/Q55).
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +8,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
+// SPEC-0013 Q56: controle assíncrono do hx pelo MCP. O servidor MCP é um plano de controle fino:
+// nunca roda trabalho de modelo no próprio processo. `start` lança `hx run --run-id <id>` como
+// processo DESTACADO (`detached`: sessão própria no POSIX, sem console no Windows; stdio em arquivo) — o run sobrevive ao servidor e à
+// sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
+// então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
+// recursos e permissões pelo config do projeto (Q31/Q48/Q55).
+import {
+  type InspectOptions,
+  type RunInspection,
+  inspectRun,
+} from "../observability/run-inspect.ts";
 import { assertRunId } from "../workflows/runner.ts";
 
 /** O que `start` precisa para montar o comando do run. */
@@ -24,6 +29,8 @@ export interface LaunchSpec {
   mode: "agentic" | "workflow";
   workflow?: string;
   permissionMode?: string;
+  /** SPEC-0015 I2: caminhos absolutos das imagens, repassados como `--image`. */
+  images?: string[];
 }
 
 export interface StartArgs {
@@ -33,6 +40,8 @@ export interface StartArgs {
   mode?: "agentic" | "workflow";
   workflow?: string;
   permission_mode?: string;
+  /** SPEC-0015 I2: imagens (relativas a project_dir) anexadas à tarefa. */
+  images?: string[];
 }
 
 export type StartResult =
@@ -93,20 +102,47 @@ function newRunId(): string {
   return `${stamp}-${crypto.randomUUID().replace(/-/g, "").slice(0, 6)}`;
 }
 
-/** Comando real: o mesmo `hx run` do shell, com o `.env` do hx lido pelo bun (nunca por nós). */
-export function defaultCommand(s: LaunchSpec): string[] {
-  const envFile = join(HX_ROOT, ".env");
+/** De onde o servidor MCP roda: o binário atual e, se for do fonte, o `.ts` de entrada. */
+export interface LaunchHost {
+  execPath: string;
+  argv1: string | undefined;
+  hxRoot: string;
+  exists: (path: string) => boolean;
+}
+
+function currentHost(): LaunchHost {
+  return {
+    execPath: process.execPath,
+    argv1: process.argv[1],
+    hxRoot: HX_ROOT,
+    exists: existsSync,
+  };
+}
+
+/**
+ * Comando real: o mesmo `hx run` do shell. SPEC-0014 P3 / ADR-0027: relança `process.execPath` —
+ * no binário compilado (Linux ou `hx-windows-x64.exe`) ele já é o hx e `src/cli.ts` não existe;
+ * do fonte (`bun src/cli.ts mcp`, `argv[1]` termina em `.ts`) soma o `.ts` de entrada e o `.env`
+ * do hx, lido pelo bun (nunca por nós). Sem `setsid`: o destacamento é o `detached` do spawn.
+ */
+export function defaultCommand(s: LaunchSpec, host: LaunchHost = currentHost()): string[] {
+  const fromSource = (host.argv1 ?? "").endsWith(".ts");
+  const envFile = join(host.hxRoot, ".env");
   return [
-    "setsid",
-    process.execPath,
-    ...(existsSync(envFile) ? [`--env-file=${envFile}`] : []),
-    join(HX_ROOT, "src", "cli.ts"),
+    host.execPath,
+    ...(fromSource
+      ? [
+          ...(host.exists(envFile) ? [`--env-file=${envFile}`] : []),
+          join(host.hxRoot, "src", "cli.ts"),
+        ]
+      : []),
     "run",
     "--run-id",
     s.runId,
     ...(s.mode === "agentic" ? ["--agentic"] : []),
     ...(s.workflow ? ["--workflow", s.workflow] : []),
     ...(s.permissionMode ? ["--permission-mode", s.permissionMode] : []),
+    ...(s.images ?? []).flatMap((p) => ["--image", p]),
     s.task,
   ];
 }
@@ -170,10 +206,15 @@ function alive(pid: number): boolean {
   }
 }
 
-/** O pid ainda é deste run? (pid reciclado pelo sistema não pode receber o sinal). */
-function pidOwnsRun(pid: number, runId: string): boolean {
+/**
+ * O pid ainda é deste run? (pid reciclado pelo sistema não pode receber o sinal). Com `/proc`
+ * (Linux), a linha de comando do pid tem de citar o run. Sem `/proc` (Windows, SPEC-0014 P3), vale
+ * o pid gravado no `process.json` do run — o chamador já confirmou que ele está vivo.
+ */
+export function pidOwnsRun(pid: number, runId: string, procDir = "/proc"): boolean {
+  if (!existsSync(join(procDir, "self"))) return true;
   try {
-    return readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(runId);
+    return readFileSync(join(procDir, String(pid), "cmdline"), "utf8").includes(runId);
   } catch {
     return false;
   }
@@ -258,6 +299,10 @@ export class RunControl {
       args.task ??
       (args.task_file ? readFileSync(resolve(projectDir, args.task_file), "utf8") : undefined);
     if (!task?.trim()) return { ok: false, error: "informe task ou task_file" };
+    // SPEC-0015 I2: relativas a project_dir; formato e teto o `hx run` valida antes do modelo.
+    const images = (args.images ?? []).map((p) => resolve(projectDir, p));
+    const missing = images.find((p) => !existsSync(p));
+    if (missing) return { ok: false, error: `imagem não encontrada: ${missing}` };
 
     const runId = newRunId();
     const runDir = join(projectDir, ".ai", "runs", runId);
@@ -270,6 +315,7 @@ export class RunControl {
       mode: args.mode ?? "agentic",
       ...(args.workflow ? { workflow: args.workflow } : {}),
       ...(args.permission_mode ? { permissionMode: args.permission_mode } : {}),
+      ...(images.length ? { images } : {}),
     };
     // A tarefa vai como argumento (argv), nunca por shell: metacaracteres são texto.
     const proc = Bun.spawn(this.command(spec), {
@@ -278,6 +324,10 @@ export class RunControl {
       stdin: "ignore",
       stdout: Bun.file(logPath),
       stderr: Bun.file(logPath),
+      // SPEC-0014 P3: destacado pelo próprio spawn (POSIX: sessão nova; Windows: sem console),
+      // para o run sobreviver ao servidor MCP e à sessão que o chamou.
+      detached: true,
+      windowsHide: true,
     });
     proc.unref();
     const info: ProcessInfo = {
@@ -366,15 +416,26 @@ export class RunControl {
     const s = this.status(ref);
     const report = readJson(join(s.runDir, "report.json"));
     if (s.state !== "finished" || !report) return { finished: false, state: s.state };
-    const manager = readEvents(s.runDir)
-      .filter((e) => e.kind === "llm_call" && e.agent === "manager" && str(e.output).trim())
-      .at(-1);
+    // A mensagem final vem do report (sempre gravada no modo agêntico); o `output` dos eventos
+    // só existe com captura de payload ligada e fica como reserva para runs antigos.
+    const fromReport = str(report.finalMessage).trim() ? str(report.finalMessage) : "";
+    const manager = fromReport
+      ? null
+      : readEvents(s.runDir)
+          .filter((e) => e.kind === "llm_call" && e.agent === "manager" && str(e.output).trim())
+          .at(-1);
+    const finalMessage = fromReport || (manager ? str(manager.output) : "");
     return {
       finished: true,
       state: s.state,
       report,
-      ...(manager ? { finalMessage: str(manager.output).slice(0, FINAL_MESSAGE_MAX) } : {}),
+      ...(finalMessage ? { finalMessage: finalMessage.slice(0, FINAL_MESSAGE_MAX) } : {}),
     };
+  }
+
+  /** Trace do run resumido por agente, filho e falha (Q63, `src/observability/run-inspect.ts`). */
+  inspect(ref: RunRef, opts: InspectOptions = {}): RunInspection {
+    return inspectRun(this.runDir(ref), opts);
   }
 
   /**

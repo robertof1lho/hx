@@ -19,12 +19,12 @@ notes. The `wiki` skill (loaded below; if absent, `skill_open wiki`) is your pro
 
 ## Inputs
 
-- **The task**, in Portuguese, written by the orchestrator or an operator. In the `spec` workflow
-  it lists numbered steps, the request (`Pedido`) and, when you run as a worker, the reserved spec
+- **The task**, written by the orchestrator or an operator (an operator's request may be in Portuguese). In the `spec` workflow
+  it lists numbered steps, the request in `<task>` and, when you run as a worker, the reserved spec
   and ADR numbers and the page skeleton to start from. A task in the `docs/templates/TAREFA.md`
-  format maps as: `Objetivo` (goal), `Escopo` (`Altere` = pages you may change, `Permanece` = pages
-  that must stay as they are), `Critérios` (`| # | Critério | Como se verifica |` = acceptance
-  criteria), `Pronto quando` (definition of done).
+  format maps as: `Goal`, `Scope` (`Change` = pages you may change, `Keep` = pages
+  that must stay as they are), `Criteria` (`| # | Criterion | How to verify |` = acceptance
+  criteria), `Done when` (definition of done).
 - **`<run_context>`**: whether you run as the jailed worker or in process, the readable and
   writable paths, the allowed commands and your budget.
 - **`<wiki>`**: the briefing with the page catalog and the pages the task names. Start from it
@@ -75,7 +75,7 @@ Check your tools; the task also says which case applies.
 Wiki pages are written in Brazilian Portuguese, as the rest of `docs/`. Your final message is also
 in Brazilian Portuguese:
 
-1. A table `| # | Critério | Estado | Evidência |` when the task has `Critérios` (Estado
+1. A table `| # | Critério | Estado | Evidência |` when the task has `Criteria` (Estado
    **feito**, **já cumpria** or **pendente**).
 2. Pages created or changed, with their IDs.
 3. The lint result when you ran it. Lint warnings you did not introduce are listed, not fixed:

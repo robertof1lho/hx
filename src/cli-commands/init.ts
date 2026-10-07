@@ -1,16 +1,21 @@
-// hx init <dir> — cria novo projeto com harness versionado
-// Baixa .hx/ de GitHub Releases, cria .hx.lock, .hx/config.toml, .hx/workers.toml
+// hx init <dir> — prepara um projeto para implementação guiada por agentes
+// Baixa .hx/ de GitHub Releases (opcional: o piso embutido cobre perfis e skills padrão), cria
+// .hx.lock, .hx/config.toml, .hx/workers.toml e o padrão de repositório (Q63,
+// project-template.ts): AGENTS.md, CLAUDE.md, glossário, LLM-wiki com entrada e modelo de tarefa.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { loadWorkerPolicies } from "../workers/config.ts";
+import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
 export interface InitOptions {
   version?: string | null; // v1.2.3, padrão: latest
+  offline?: boolean; // --offline: não baixa a release; vale o piso embutido
   dry?: boolean; // --dry-run
   force?: boolean; // --force (sobrescreve .hx/ existente)
   hasAiJail?: boolean; // injeção nos testes; padrão: `ai-jail` no PATH
+  platform?: NodeJS.Platform; // injeção nos testes; padrão: process.platform (ADR-0027)
 }
 
 /**
@@ -19,9 +24,13 @@ export interface InitOptions {
  * Fluxo:
  * 1. Valida ou cria diretório
  * 2. Detecta versão (latest ou específica)
- * 3. Baixa .hx/ de GitHub Releases
- * 4. Cria .hx.lock, .hx/config.toml, .hx/workers.toml
- * 5. Cria .gitignore com .hx/ (se repo git)
+ * 3. Baixa .hx/ de GitHub Releases. Sem versão explícita, uma falha (repo privado sem token,
+ *    nenhuma release estável, offline) não aborta: o piso embutido (Q63) já traz os perfis e
+ *    skills padrão, e `hx upgrade <versão>` fixa uma release depois. Versão pedida que falha
+ *    continua sendo erro.
+ * 4. Cria .hx.lock (só com release baixada), .hx/config.toml, .hx/workers.toml
+ * 5. Monta o padrão de repositório (AGENTS.md, CLAUDE.md, .ai/, docs/ wiki, experiments/)
+ * 6. Atualiza o .gitignore
  */
 export async function initProject(dir: string, opts: InitOptions = {}): Promise<void> {
   const projectRoot = resolve(dir);
@@ -32,65 +41,105 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   if (!existsSync(projectRoot)) {
     console.log(`   Criando diretório ${projectRoot}`);
     mkdirSync(projectRoot, { recursive: true });
-  } else if (!opts.force && existsSync(join(projectRoot, ".hx"))) {
+  } else if (!opts.force && existsSync(join(projectRoot, ".hx", "config.toml"))) {
     throw new Error(".hx/ já existe. Use --force para sobrescrever.");
   }
 
-  // 2. Detecta versão
-  let version = opts.version ?? "latest";
-  if (version === "latest") {
-    console.log("   Detectando versão mais recente...");
-    version = await getLatestVersion();
+  // 2–4. Release fixada (opcional)
+  const explicit = Boolean(opts.version && opts.version !== "latest");
+  let version: string | null = null;
+  if (!opts.offline) {
+    try {
+      let v = opts.version ?? "latest";
+      if (v === "latest") {
+        console.log("   Detectando versão mais recente...");
+        v = await getLatestVersion();
+      }
+      v = normalizeTag(v);
+      console.log(`   Usando harness versão ${v}`);
+      if (opts.dry) {
+        console.log("   [DRY RUN] Baixaria de GitHub Releases e montaria o padrão de repositório");
+        return;
+      }
+      console.log("   Baixando harness...");
+      await installHarness(join(projectRoot, ".hx"), v);
+      console.log("   ✓ Harness baixado e verificado (SHA-256) em .hx/");
+      writeFileSync(join(projectRoot, ".hx.lock"), `${v}\n`);
+      console.log(`   ✓ .hx.lock: ${v}`);
+      version = v;
+    } catch (e) {
+      if (explicit) throw e;
+      console.log(
+        `   ⚠ release não baixada (${e instanceof Error ? e.message : String(e)}). Seguindo com os perfis e skills padrão embutidos no hx; fixe uma release depois com \`hx upgrade <versão>\` (repo privado: exporte GITHUB_TOKEN).`,
+      );
+    }
   }
-  version = normalizeTag(version);
-  console.log(`   Usando harness versão ${version}`);
-
   if (opts.dry) {
-    console.log("   [DRY RUN] Baixaria de GitHub Releases");
+    console.log("   [DRY RUN] Montaria .hx/ e o padrão de repositório");
     return;
   }
-
-  // 3. Baixa .hx/
-  console.log("   Baixando harness...");
-  await installHarness(join(projectRoot, ".hx"), version);
-  console.log("   ✓ Harness baixado e verificado (SHA-256) em .hx/");
-
-  // 4. Cria .hx.lock
-  writeFileSync(join(projectRoot, ".hx.lock"), `${version}\n`);
-  console.log(`   ✓ .hx.lock: ${version}`);
+  mkdirSync(join(projectRoot, ".hx"), { recursive: true });
 
   // 5. Cria .hx/config.toml e .hx/workers.toml (templates). Com --force só o
   // harness é atualizado: a política que o projeto já editou é preservada.
   const configPath = join(projectRoot, ".hx", "config.toml");
   const workersPath = join(projectRoot, ".hx", "workers.toml");
-  // Q31: o backend de operações é uma decisão explícita no arquivo gerado.
-  const backend = (opts.hasAiJail ?? Bun.which("ai-jail") !== null) ? "jail" : "local";
+  // Q31: o backend de operações é uma decisão explícita no arquivo gerado. ADR-0027 item 3: no
+  // Windows não há ai-jail, então vale "local" mesmo que algo chamado ai-jail esteja no PATH.
+  const platform = opts.platform ?? process.platform;
+  const jailAvailable = platform !== "win32" && (opts.hasAiJail ?? Bun.which("ai-jail") !== null);
+  const backend = jailAvailable ? "jail" : "local";
+  // SPEC-0014 D4/G1: portões, comandos e caminhos dos workers vêm da pilha detectada.
+  const stack = detectStack(projectRoot);
   if (!existsSync(configPath)) {
-    writeFileSync(configPath, configTemplate(projectRoot, version, backend));
+    writeFileSync(
+      configPath,
+      configTemplate(projectRoot, version ?? "(piso embutido)", backend, stack, platform),
+    );
     if (backend === "local") {
       console.log(
-        '   ⚠ ai-jail não encontrado no PATH: o config declara backend = "local" (execução sem sandbox). Instale o ai-jail e troque para backend = "jail" em .hx/config.toml.',
+        platform === "win32"
+          ? '   ⚠ Windows: sem ai-jail, o config declara backend = "local" e [workers] unsandboxed_shell = true (execução sem sandbox). Use backend = "container" para isolar.'
+          : '   ⚠ ai-jail não encontrado no PATH: o config declara backend = "local" e [workers] unsandboxed_shell = true (execução sem sandbox). Instale o ai-jail, troque para backend = "jail" e apague o unsandboxed_shell em .hx/config.toml.',
       );
     }
+    console.log(
+      stack.gates.length
+        ? `   ✓ pilha detectada (${stack.stacks.join(", ")}): ${stack.gates.length} portão(ões) em .hx/config.toml`
+        : "   ⚠ nenhuma pilha detectada: declare os portões em [[validation.gates]] no .hx/config.toml",
+    );
   }
-  if (!existsSync(workersPath)) writeFileSync(workersPath, WORKERS_TEMPLATE);
+  if (!existsSync(workersPath)) writeFileSync(workersPath, workersTemplate(stack));
 
   // Valida contra os perfis vanilla (ADR-0016): uma política que amplia
   // capacidade falha aqui, no init, e não no primeiro `hx run`.
   await loadWorkerPolicies(projectRoot);
 
+  // 5. Padrão de repositório: instruções, glossário e LLM-wiki própria (nunca sobrescreve)
+  const scaffold = scaffoldProject(projectRoot, { name: basename(projectRoot) });
+  console.log(
+    `   ✓ padrão de repositório: ${scaffold.created.length} arquivo(s) criado(s), ${scaffold.skipped.length} já existia(m)`,
+  );
+
   // 6. Atualiza .gitignore
   updateGitignore(projectRoot);
 
   console.log("\n✅ Projeto inicializado com sucesso");
-  console.log(`   .hx/                 harness versionado (${version})`);
-  console.log("   .hx.lock             registra versão");
-  console.log("   .hx/config.toml      configuração do projeto");
+  console.log(
+    `   .hx/                 harness ${version ? `versionado (${version}, .hx.lock)` : "do piso embutido"}`,
+  );
+  console.log("   .hx/config.toml      configuração do projeto (modelos, portões, backend)");
   console.log("   .hx/workers.toml     políticas de workers");
+  console.log("   AGENTS.md            instruções para todo agente (CLAUDE.md importa)");
+  console.log(
+    "   docs/                LLM-wiki do projeto (entrada: docs/concepts/visao-geral-e-por-onde-comecar.md)",
+  );
+  console.log("   .ai/                 perfis, skills e glossário do projeto");
   console.log("\n   Próximos passos:");
-  console.log("   1. hx doctor                                  # verifica setup");
-  console.log("   2. git add .hx/config.toml .hx/workers.toml .gitignore .hx.lock");
-  console.log(`      git commit -m "hx init"                    # versiona a política`);
+  console.log("   1. Complete os TODO de AGENTS.md e da página de entrada da wiki");
+  console.log("   2. Revise os portões em [[validation.gates]] no .hx/config.toml");
+  console.log("   3. hx doctor                                  # verifica setup");
+  console.log('   4. git add -A && git commit -m "hx init"     # versiona a política e a wiki');
 }
 
 /**
@@ -101,15 +150,33 @@ export function configTemplate(
   projectRoot: string,
   version: string,
   backend: "jail" | "local",
+  stack: ProjectStack = detectStack(projectRoot),
+  platform: NodeJS.Platform = process.platform,
 ): string {
+  const windows = platform === "win32";
   const operations =
     backend === "jail"
       ? `# Decisão explícita (ADR-0009): todas as ferramentas do agente rodam dentro do ai-jail.
 # "local" = sem sandbox.
 backend = "jail"`
-      : `# ai-jail não foi encontrado no PATH quando este arquivo foi gerado, então o backend
+      : windows
+        ? `# Windows (ADR-0027): não há ai-jail, então o backend é "local" (execução SEM sandbox).
+# Para isolar, use backend = "container" (Docker Desktop).
+backend = "local"`
+        : `# ai-jail não foi encontrado no PATH quando este arquivo foi gerado, então o backend
 # é "local" (execução SEM sandbox). Instale o ai-jail e troque para backend = "jail".
 backend = "local"`;
+  // SPEC-0014 D7/W3: sem jail, workers com run_command só rodam com o opt-in explícito.
+  const workers =
+    backend === "jail"
+      ? ""
+      : `
+
+[workers]
+# Sem ai-jail${windows ? " (Windows)" : ""}, um worker com run_command rodaria o shell SEM sandbox:
+# este opt-in o permite, e o report e o hx doctor marcam unsandboxed_workers. Apague a linha
+# para voltar a falhar fechado.
+unsandboxed_shell = true`;
   return `# hx — configuração do projeto
 # Gerado por: hx init ${version}
 # Precedência: ~/.hx/config.toml < .hx/config.toml < config.toml (raiz)
@@ -126,7 +193,7 @@ api_key_env = "HX_PROXY_KEY"
 # reviewer = "claude-sonnet-5"
 
 [operations]
-${operations}
+${operations}${workers}
 
 [budget]
 max_usd = 1.0
@@ -140,35 +207,66 @@ max_usd = 1.0
 [observability]
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.
 enabled = false
+# Payload (o que foi ao modelo e o que voltou, já redigido) no events.jsonl de todo run, headless
+# inclusive; é o que o observatório mostra no detalhe do run. Padrão ligado; false desliga.
+log_payloads = true
 
-# [validation]
-# gates = []
+${gatesSection(stack)}`;
+}
+
+/** Strings TOML básicas: JSON é um subconjunto válido para o que um comando de portão contém. */
+const tomlString = (value: string): string => JSON.stringify(value);
+const tomlList = (values: string[]): string => `[${values.map(tomlString).join(", ")}]`;
+
+function gatesSection(stack: ProjectStack): string {
+  if (!stack.gates.length) {
+    return `# Nenhuma pilha detectada (package.json, pyproject.toml, go.mod, Cargo.toml): declare
+# os portões que definem "pronto". Sem portão, nada é verificado antes da entrega.
+# [[validation.gates]]
+# name = "testes"
+# cmd  = "<comando de teste do projeto>"
 `;
+  }
+  const blocks = stack.gates.map(
+    (g) => `[[validation.gates]]\nname = ${tomlString(g.name)}\ncmd  = ${tomlString(g.cmd)}\n`,
+  );
+  return `# Portões detectados pela pilha (${stack.stacks.join(", ")}), SPEC-0014 G1: rodam antes de
+# qualquer revisão e definem "pronto". Os workers com shell podem rodá-los (ADR-0028).
+${blocks.join("\n")}`;
 }
 
 /**
- * Template de .hx/workers.toml — cada worker só restringe o seu perfil vanilla
- * (ADR-0016: capacidade = vanilla ∩ projeto ∩ grant). `initProject` valida.
+ * Template de .hx/workers.toml — cada worker só restringe o seu perfil vanilla (ADR-0016) e
+ * declara os comandos e a rede que pode usar (ADR-0028). Caminhos e comandos vêm da pilha
+ * detectada (SPEC-0014 G1). `initProject` valida.
  */
-const WORKERS_TEMPLATE = `# hx — política de workers do projeto (ADR-0016)
+export function workersTemplate(stack: ProjectStack): string {
+  const commands = stack.workerCommands;
+  const allow = (cmds: string[]): string =>
+    cmds.length ? `allow_commands = ${tomlList(cmds)}\n` : "";
+  const curatorRead = stack.readPaths.includes(".")
+    ? ["."]
+    : [...new Set(["docs/**", ...stack.writePaths, ".ai/**", "README.md"])];
+  return `# hx — política de workers do projeto (ADR-0016, ADR-0028)
 # Perfis vanilla: reader, researcher, code-writer, test-runner, reviewer.
-# Um worker só pode restringir o perfil base, nunca ampliar.
+# Ferramentas, caminhos e skills só restringem o perfil base. Comandos e rede vêm do projeto:
+# o worker com run_command roda os comandos dos portões mais o seu allow_commands, e só fala
+# com os hosts que declarar em network = ["host.exemplo"] (nunca amplia o jail sem rede).
 
 [workers.code-writer]
 base = "code-writer"
 enabled = true
-read_paths = ["src/**", "test/**"]
-write_paths = ["src/**", "test/**"]
+read_paths = ${tomlList(stack.readPaths)}
+write_paths = ${tomlList(stack.writePaths)}
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "run_command"]
-allow_commands = ["bun test"]
-skills = ["tdd", "implementacao"]
+${allow(commands)}skills = ["tdd", "implementacao"]
 
 [workers.test-runner]
 base = "test-runner"
 enabled = true
 read_paths = ["."]
 tools = ["read_file", "list_dir", "grep", "find_files", "run_command"]
-
+${allow(commands)}
 [workers.reviewer]
 base = "reviewer"
 enabled = true
@@ -183,12 +281,13 @@ skills = ["revisao-dois-eixos"]
 base = "code-writer"
 agent = "curator"
 enabled = true
-read_paths = ["docs/**", "src/**", "test/**", ".ai/**", "README.md"]
+read_paths = ${tomlList(curatorRead)}
 write_paths = ["docs/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open"]
 skills = ["wiki"]
 max_iterations = 25
 `;
+}
 
 /**
  * Atualiza .gitignore do projeto. Ignora só o que é baixado ou gerado — o

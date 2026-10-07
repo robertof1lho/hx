@@ -128,9 +128,13 @@ describe("Q32.3 protected_paths normaliza o caminho antes de casar", () => {
     expect(deny(join(root, "src/a.ts"))).toBe(false);
   });
 
-  test("symlink que aponta para área protegida é resolvido (realpath)", () => {
-    expect(deny("atalho/hooks/pre-commit")).toBe(true);
-  });
+  // ADR-0027 / SPEC-0014 W6: symlinks need admin or developer mode on Windows.
+  test.skipIf(process.platform === "win32")(
+    "symlink que aponta para área protegida é resolvido (realpath)",
+    () => {
+      expect(deny("atalho/hooks/pre-commit")).toBe(true);
+    },
+  );
 });
 
 // R7.5: docs/adr não tem subpastas e `hx wiki new adr` grava no nível de topo pela CLI

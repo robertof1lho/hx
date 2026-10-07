@@ -1,76 +1,47 @@
 #!/usr/bin/env node
 /**
- * Script de pós-instalação para NPM wrapper
- * Baixa o binário apropriado para a plataforma
+ * Pós-instalação do wrapper npm: baixa o executável compilado da plataforma para `bin/`,
+ * onde `bin/hx.js` o procura primeiro. `fetch` nativo (Node >= 18), sem `curl` nem shell:
+ * funciona igual no Linux e no Windows.
  */
 
-import { execSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { binaryName } from "./hx.js";
 
-// Repositório que hospeda os binários das releases. Mantido numa constante
-// porque a mesma URL aparece no download e nas mensagens de erro.
+// Repositório que hospeda os binários das releases.
 const REPO = "robertof1lho/hx";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const rootDir = dirname(__dirname);
+const here = dirname(fileURLToPath(import.meta.url));
+const rootDir = dirname(here);
+const { version } = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf-8"));
 
-const platform = process.platform;
-const arch = process.arch;
-// Este arquivo é ESM (package.json tem "type": "module"), então require()
-// não existe aqui — usar require() fazia o postinstall falhar na máquina
-// de quem instala o pacote.
-const version = JSON.parse(
-  readFileSync(join(rootDir, "package.json"), "utf-8"),
-).version;
-
-// Mapa de plataformas para nomes de binários (só Linux: ADR-0023)
-const binaryMap = {
-  linux: {
-    arm64: "hx-linux-arm64",
-    x64: "hx-linux-x64",
-  },
-};
-
-const binary = binaryMap[platform]?.[arch];
+const binary = binaryName();
 if (!binary) {
-  console.warn(`⚠️  Plataforma não suportada: ${platform} ${arch}`);
-  console.warn("Disponíveis: linux (arm64/x64)");
-  process.exit(0); // Não falha, só avisa
+  console.warn(`hx: plataforma não suportada: ${process.platform} ${process.arch}`);
+  console.warn("Disponíveis: linux (x64/arm64) e windows (x64).");
+  process.exit(0); // não falha a instalação, só avisa
 }
 
+const url = `https://github.com/${REPO}/releases/download/v${version}/${binary}`;
+const dest = join(here, binary);
+
 try {
-  console.log(`📥 Baixando hx ${version} para ${platform} ${arch}...`);
-
-  // URL do release
-  const releaseUrl = `https://github.com/${REPO}/releases/download/v${version}/${binary}`;
-  const binDir = join(rootDir, "bin");
-
-  // Cria diretório bin se não existir
-  if (!existsSync(binDir)) {
-    mkdirSync(binDir, { recursive: true });
-  }
-
-  // Faz download do binário
-  const binPath = join(binDir, binary);
-  console.log(`   Origem: ${releaseUrl}`);
-  console.log(`   Destino: ${binPath}`);
-
-  execSync(`curl -fL -o "${binPath}" "${releaseUrl}"`, { stdio: "inherit" });
-
-  // Torna executável
-  execSync(`chmod +x "${binPath}"`, { stdio: "pipe" });
-
-  // Verifica se download funcionou
-  if (!existsSync(binPath)) {
-    throw new Error(`Arquivo não foi criado: ${binPath}`);
-  }
-
-  console.log(`✓ Binário instalado com sucesso`);
+  console.log(`hx: baixando ${binary} (v${version})`);
+  console.log(`   ${url}`);
+  const res = await fetch(url, { redirect: "follow" });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ao baixar ${url}`);
+  const data = new Uint8Array(await res.arrayBuffer());
+  mkdirSync(here, { recursive: true });
+  // Grava ao lado e renomeia: um download interrompido não deixa binário pela metade.
+  const tmp = `${dest}.download`;
+  writeFileSync(tmp, data);
+  if (process.platform !== "win32") chmodSync(tmp, 0o755);
+  renameSync(tmp, dest);
+  console.log(`hx: instalado em ${dest}`);
 } catch (e) {
-  console.error(`✗ Erro ao instalar: ${e.message}`);
-  console.error("\n💡 Alternativas:");
-  console.error(`  - Baixe manualmente de: https://github.com/${REPO}/releases`);
+  console.error(`hx: erro ao instalar: ${e instanceof Error ? e.message : e}`);
+  console.error(`Baixe manualmente de https://github.com/${REPO}/releases e aponte HX_BINARY para ele.`);
   process.exit(1);
 }

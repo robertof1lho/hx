@@ -19,31 +19,40 @@ test("preload aponta TMPDIR/os.tmpdir() para o diretório base único", () => {
   expect(mkdtempSync(join(tmpdir(), "x-")).startsWith(base)).toBe(true);
 });
 
-test("clean:tmp remove antigos (inclusive modo 000) e preserva recentes/alheios", async () => {
-  const d = mkdtempSync(join(tmpdir(), "clean-"));
-  const velho = join(d, "ai-jail-deny-dir.1.2.0");
-  mkdirSync(join(velho, "x"), { recursive: true });
-  chmodSync(velho, 0o000);
-  const old = new Date(Date.now() - 3 * 3600_000);
-  utimesSync(velho, old, old);
-  mkdirSync(join(d, "hx-recente"));
-  mkdirSync(join(d, "outro"));
-  const p = Bun.spawn(["node", "scripts/clean-tmp.mjs"], {
-    cwd: join(import.meta.dir, ".."),
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env, HX_CLEAN_TMP_DIR: d },
-  });
-  const code = await p.exited;
-  // Falha explica a si mesma (no CI só se via o timeout de 5 s).
-  const saida = `${await new Response(p.stdout).text()}${await new Response(p.stderr).text()}`;
-  expect({ code, removido: !existsSync(velho), saida }).toMatchObject({ code: 0, removido: true });
-  expect(existsSync(join(d, "hx-recente"))).toBe(true);
-  expect(existsSync(join(d, "outro"))).toBe(true);
-}, 30_000);
+// ADR-0027 / SPEC-0014 W6: POSIX file modes (chmod 000) do not exist on Windows.
+test.skipIf(process.platform === "win32")(
+  "clean:tmp remove antigos (inclusive modo 000) e preserva recentes/alheios",
+  async () => {
+    const d = mkdtempSync(join(tmpdir(), "clean-"));
+    const velho = join(d, "ai-jail-deny-dir.1.2.0");
+    mkdirSync(join(velho, "x"), { recursive: true });
+    chmodSync(velho, 0o000);
+    const old = new Date(Date.now() - 3 * 3600_000);
+    utimesSync(velho, old, old);
+    mkdirSync(join(d, "hx-recente"));
+    mkdirSync(join(d, "outro"));
+    const p = Bun.spawn(["node", "scripts/clean-tmp.mjs"], {
+      cwd: join(import.meta.dir, ".."),
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, HX_CLEAN_TMP_DIR: d },
+    });
+    const code = await p.exited;
+    // Falha explica a si mesma (no CI só se via o timeout de 5 s).
+    const saida = `${await new Response(p.stdout).text()}${await new Response(p.stderr).text()}`;
+    expect({ code, removido: !existsSync(velho), saida }).toMatchObject({
+      code: 0,
+      removido: true,
+    });
+    expect(existsSync(join(d, "hx-recente"))).toBe(true);
+    expect(existsSync(join(d, "outro"))).toBe(true);
+  },
+  30_000,
+);
 
-test("subprocesso herda TMPDIR", async () => {
+// ADR-0027 / SPEC-0014 W6: MSYS sh rewrites TMPDIR to a POSIX path on Windows.
+test.skipIf(process.platform === "win32")("subprocesso herda TMPDIR", async () => {
   const p = Bun.spawn(["sh", "-c", "echo $TMPDIR"], { stdout: "pipe" });
   expect((await new Response(p.stdout).text()).trim()).toBe(process.env.HX_TEST_TMP_BASE ?? "");
 });

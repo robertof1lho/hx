@@ -1,0 +1,140 @@
+# SPEC-0015 D6/G6: GitHub Action composta do hx. Instala o executável da release para o SO do
+# runner (Linux x64/ARM64, Windows x64), roda `hx run`, `hx review` ou `hx fix-ci` e expõe o
+# caminho do report.json do run como saída. Segredos só por `secrets.*`, passados por `env:`.
+name: hx
+description: Run the hx agent harness in CI (run a task, review a pull request, or fix a failing CI run).
+author: robertof1lho
+branding:
+  icon: cpu
+  color: gray-dark
+
+inputs:
+  mode:
+    description: "What to run: run (headless task), review (cross-family reviewer on a PR or diff) or fix-ci."
+    required: true
+    default: run
+  task:
+    description: "Task for mode=run (TAREFA format recommended); for mode=review, what the change is meant to do (optional)."
+    required: false
+    default: ""
+  pr:
+    description: "Pull request number for mode=review (reads it with gh pr diff) and mode=fix-ci."
+    required: false
+    default: ""
+  comment:
+    description: "mode=review with pr: post the verdict as a review comment on the PR (true/false)."
+    required: false
+    default: "true"
+  version:
+    description: "hx release tag to install (e.g. v1.2.3), or latest."
+    required: false
+    default: latest
+  proxy-url:
+    description: "OpenAI-compatible endpoint (written as [llm].base_url in the hx global config; a base_url in the project config wins)."
+    required: false
+    default: ""
+  api-key:
+    description: "Key for the endpoint, exposed to hx as HX_PROXY_KEY. Pass it from secrets.*, never inline."
+    required: true
+  github-token:
+    description: "Token for gh (release download, PR diff and review comments)."
+    required: false
+    default: ${{ github.token }}
+  working-directory:
+    description: "Project root where hx runs."
+    required: false
+    default: "."
+
+outputs:
+  report:
+    description: "Path to the report.json of the hx run (empty when the run left none)."
+    value: ${{ steps.hx.outputs.report }}
+  exit-code:
+    description: "Exit code of hx (0 completed/APPROVED, 1 failed/REJECTED, 2 usage, 75 resources)."
+    value: ${{ steps.hx.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install hx
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        HX_VERSION: ${{ inputs.version }}
+        HX_OS: ${{ runner.os }}
+        HX_ARCH: ${{ runner.arch }}
+      run: |
+        set -euo pipefail
+        case "$HX_OS/$HX_ARCH" in
+          Linux/X64) asset=hx-linux-x64; bin=hx ;;
+          Linux/ARM64) asset=hx-linux-arm64; bin=hx ;;
+          Windows/X64) asset=hx-windows-x64.exe; bin=hx.exe ;;
+          *) echo "hx: no release binary for $HX_OS/$HX_ARCH (Linux x64/ARM64, Windows x64)" >&2; exit 1 ;;
+        esac
+        dir="$RUNNER_TEMP/hx-bin"
+        mkdir -p "$dir"
+        tag=()
+        if [ "$HX_VERSION" != "latest" ]; then tag=("$HX_VERSION"); fi
+        gh release download "${tag[@]}" --repo robertof1lho/hx --pattern "$asset" --dir "$dir" --clobber
+        mv "$dir/$asset" "$dir/$bin"
+        chmod +x "$dir/$bin"
+        echo "$dir" >> "$GITHUB_PATH"
+        "$dir/$bin" version
+
+    - name: Configure hx
+      shell: bash
+      env:
+        HX_PROXY_URL: ${{ inputs.proxy-url }}
+      run: |
+        set -euo pipefail
+        home="$RUNNER_TEMP/hx-home"
+        mkdir -p "$home"
+        echo "HX_HOME=$home" >> "$GITHUB_ENV"
+        if [ -n "$HX_PROXY_URL" ]; then
+          if ! [[ "$HX_PROXY_URL" =~ ^https?://[^\"\\[:space:]]+$ ]]; then
+            echo "hx: proxy-url must be an http(s) URL" >&2; exit 2
+          fi
+          printf '[llm]\nbase_url = "%s"\napi_key_env = "HX_PROXY_KEY"\n' "$HX_PROXY_URL" > "$home/config.toml"
+        fi
+
+    - name: Run hx
+      id: hx
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        HX_PROXY_KEY: ${{ inputs.api-key }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        HX_MODE: ${{ inputs.mode }}
+        HX_TASK: ${{ inputs.task }}
+        HX_PR: ${{ inputs.pr }}
+        HX_COMMENT: ${{ inputs.comment }}
+      run: |
+        set -uo pipefail
+        if [ -n "$HX_PR" ] && ! [[ "$HX_PR" =~ ^[0-9]+$ ]]; then
+          echo "hx: pr must be a number" >&2; exit 2
+        fi
+        args=()
+        case "$HX_MODE" in
+          run)
+            if [ -z "$HX_TASK" ]; then echo "hx: mode=run needs task" >&2; exit 2; fi
+            args=(run --headless "$HX_TASK") ;;
+          review)
+            args=(review)
+            if [ -n "$HX_PR" ]; then
+              args+=(--pr "$HX_PR")
+              if [ "$HX_COMMENT" = "true" ]; then args+=(--comment); fi
+            fi
+            if [ -n "$HX_TASK" ]; then args+=(--task "$HX_TASK"); fi ;;
+          fix-ci)
+            args=(fix-ci)
+            if [ -n "$HX_PR" ]; then args+=(--pr "$HX_PR"); fi ;;
+          *) echo "hx: mode must be run, review or fix-ci (got: $HX_MODE)" >&2; exit 2 ;;
+        esac
+        hx "${args[@]}"
+        code=$?
+        report=""
+        latest="$(ls -td .ai/runs/*/ 2>/dev/null | head -n 1 || true)"
+        if [ -n "$latest" ] && [ -f "${latest}report.json" ]; then report="$PWD/${latest}report.json"; fi
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit "$code"

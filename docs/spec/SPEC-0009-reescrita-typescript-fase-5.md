@@ -5,7 +5,7 @@
 - **Depende de:** SPEC-0005..0008 (Fases 1-4, `main` `936bfb5`), ADR-0007 (compactação), ADR-0015 (charter).
 - **Porta:** `reference/harness/kernel/compaction.py` + `reference/tests/test_compaction.py`.
 - **Fecha:** o charter da ADR-0015 (5 fases, SPEC-0005..0009). Depois desta fase: apagar
-  `reference/`, retomar o backlog "Fases 6+" (`docs/spec/ROADMAP-lacunas-conhecidas.md`).
+  `reference/`, retomar o backlog "Fases 6+" ([Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md)).
 
 ---
 
