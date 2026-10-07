@@ -187,6 +187,11 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
       }),
       reply({ content: "spec fechada" }),
       reply({ content: "APROVADO\nok" }),
+      // SPEC-0016 L4: com --spec, o DOCUMENT pede as três seções da página da feature.
+      reply({
+        content:
+          "## Resumo\nFiação.\n## Entrada de changelog\nAdicionado: fiação.\n## Pendências\nNenhuma.",
+      }),
     ]);
     const s = await (await orch(fake)).run("implemente a spec", { spec: "SPEC-0001" });
     expect(s.outcome).toBe("completed");

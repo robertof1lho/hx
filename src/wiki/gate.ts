@@ -3,7 +3,7 @@
 // alheio, mas a wiki não pode piorar. Também fecha a spec alvo (`--spec`).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadDocs } from "./docs.ts";
+import { type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
 import { type Finding, lintWiki } from "./lint.ts";
 
@@ -12,6 +12,8 @@ export interface WikiRun {
   baseline: string[];
   /** Spec alvo (`SPEC-NNNN`) a ser fechada ao implementar; null quando não há. */
   spec: string | null;
+  /** SPEC-0016 L1: HEAD quando a run começou (base do diff da página da feature). */
+  baseCommit?: string | null;
 }
 
 export interface GateOutcome {
@@ -28,6 +30,7 @@ const REGRESSION_WARNINGS = new Set([
   "supersessao",
   "status-desconhecido",
   "pagina-longa",
+  "feature-vinculo",
 ]);
 const OPEN = new Set(["proposta", "rascunho"]);
 
@@ -52,7 +55,17 @@ function key(f: Finding): string {
 
 export function startWikiRun(root: string, spec: string | null | undefined): WikiRun | null {
   if (!existsSync(join(root, INDEX_PATH))) return null;
-  return { baseline: lintWiki({ root }).map(key), spec: spec ?? null };
+  return { baseline: lintWiki({ root }).map(key), spec: spec ?? null, baseCommit: head(root) };
+}
+
+function head(root: string): string | null {
+  try {
+    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: root });
+    const sha = r.stdout.toString().trim();
+    return r.exitCode === 0 && sha !== "" ? sha : null;
+  } catch {
+    return null;
+  }
 }
 
 /** O índice é derivado: o harness o regenera em vez de cobrar do agente. */
@@ -93,6 +106,14 @@ export function checkWikiGate(root: string, run: WikiRun, now: Date = new Date()
         `${run.spec} ainda está '${spec.status}'. Atualize o status no cabeçalho para \`implementada\` (ou \`parcial\`, se algum critério ficou de fora), com a evidência no próprio texto do status, e confira cada critério da tabela.`,
       );
     }
+    const missing = spec ? specEvidenceProblems(root, spec) : [];
+    if (missing.length > 0) {
+      blocks.push(
+        `[spec-evidencia] ${run.spec}: a tabela de critérios precisa de \`Estado\` e \`Evidência\` em toda linha, com evidência que exista:`,
+        ...missing.slice(0, 20).map((m) => `- ${m}`),
+      );
+      if (missing.length > 20) blocks.push(`(+${missing.length - 20} problema(s))`);
+    }
   }
 
   if (blocks.length === 0) return { passed: true, output: "wiki em dia", introduced };
@@ -100,4 +121,118 @@ export function checkWikiGate(root: string, run: WikiRun, now: Date = new Date()
     "\nCorrija as páginas em docs/ (a skill `wiki` descreve o procedimento) e reexecute os portões.",
   );
   return { passed: false, output: blocks.join("\n"), introduced };
+}
+
+// ---------- spec-evidencia (SPEC-0016 L2 / D3) ----------
+
+export interface CriteriaRow {
+  id: string;
+  criterion: string;
+  verify: string;
+  state: string;
+  evidence: string;
+}
+
+export interface CriteriaTable {
+  /** Colunas dobradas (minúsculas, sem acento), na ordem do cabeçalho. */
+  columns: string[];
+  rows: CriteriaRow[];
+}
+
+function foldCell(s: string): string {
+  return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+/** Células de uma linha de tabela Markdown, respeitando `\|` escapado. */
+export function tableCells(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+/** A tabela de critérios da spec: a primeira cujo cabeçalho tem `#` e `Critério`. D1: sem
+ *  tabela, null — o portão só cobra uma seção quando ela existe. */
+export function criteriaTable(body: string): CriteriaTable | null {
+  const lines = body.replace(/^```[\s\S]*?^```/gm, "").split("\n");
+  for (let i = 0; i < lines.length - 1; i++) {
+    const head = lines[i]?.trim() ?? "";
+    if (!head.startsWith("|") || !/^\|[\s:|-]+\|$/.test(lines[i + 1]?.trim() ?? "")) continue;
+    const columns = tableCells(head).map(foldCell);
+    if (columns[0] !== "#" || !columns.includes("criterio")) continue;
+    const at = (name: string) => columns.indexOf(name);
+    const rows: CriteriaRow[] = [];
+    for (let j = i + 2; j < lines.length; j++) {
+      const line = lines[j]?.trim() ?? "";
+      if (!line.startsWith("|")) break;
+      const cells = tableCells(line);
+      const get = (name: string) => (at(name) >= 0 ? (cells[at(name)] ?? "") : "");
+      rows.push({
+        id: cells[0] ?? "",
+        criterion: get("criterio"),
+        verify: get("como se verifica"),
+        state: get("estado"),
+        evidence: get("evidencia"),
+      });
+    }
+    return { columns, rows };
+  }
+  return null;
+}
+
+const EMPTY_CELL = /^(?:|-|—|–|\?|n\/a|tbd|a preencher)$/i;
+const FILE_LINE = /(?:^|[\s`(\[,;])([\w.][\w./-]*\.[A-Za-z0-9]+):(\d+)/g;
+const TEST_PATH = /(?:^|[\s`(\[,;])(test\/[^\s`),;:]+)/g;
+
+function lineCount(path: string): number {
+  return readFileSync(path, "utf-8").split("\n").length;
+}
+
+function pathExists(root: string, rel: string): boolean {
+  if (!rel.includes("*")) return existsSync(join(root, rel));
+  for (const _ of new Bun.Glob(rel).scanSync({ cwd: root })) return true;
+  return false;
+}
+
+/** Problemas de evidência numa célula: `arquivo:linha` e `test/...` precisam existir. */
+export function evidenceProblems(root: string, evidence: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of evidence.matchAll(FILE_LINE)) {
+    const file = (m[1] ?? "").replace(/^\.\//, "");
+    const line = Number(m[2]);
+    seen.add(file);
+    const abs = join(root, file);
+    if (!existsSync(abs)) out.push(`\`${file}:${line}\` não existe`);
+    else if (line < 1 || line > lineCount(abs))
+      out.push(`\`${file}:${line}\` aponta além do fim do arquivo`);
+  }
+  for (const m of evidence.matchAll(TEST_PATH)) {
+    const path = (m[1] ?? "").replace(/[.]+$/, "");
+    if (seen.has(path)) continue;
+    if (!pathExists(root, path)) out.push(`\`${path}\` não existe`);
+  }
+  return out;
+}
+
+/** SPEC-0016 L2: com `--spec`, cada critério tem `Estado` e `Evidência`, e a evidência
+ *  citada como caminho existe. Lista vazia = em dia. */
+export function specEvidenceProblems(root: string, spec: WikiDoc): string[] {
+  const table = criteriaTable(spec.body);
+  if (!table) return [];
+  const missingCols = ["estado", "evidencia"].filter((c) => !table.columns.includes(c));
+  if (missingCols.length > 0) {
+    return [
+      `faltam as colunas ${missingCols.map((c) => (c === "estado" ? "`Estado`" : "`Evidência`")).join(" e ")} na tabela de critérios`,
+    ];
+  }
+  const out: string[] = [];
+  for (const row of table.rows) {
+    const label = row.id || "(sem #)";
+    if (EMPTY_CELL.test(row.state.trim())) out.push(`${label}: \`Estado\` vazio`);
+    if (EMPTY_CELL.test(row.evidence.trim())) {
+      out.push(`${label}: \`Evidência\` vazia`);
+      continue;
+    }
+    for (const p of evidenceProblems(root, row.evidence)) out.push(`${label}: ${p}`);
+  }
+  return out;
 }

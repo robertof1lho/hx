@@ -9,6 +9,7 @@ const SECTIONS: { kind: DocKind; title: string }[] = [
   { kind: "spec", title: "SPECs" },
   { kind: "research", title: "Pesquisas" },
   { kind: "concept", title: "Conceitos" },
+  { kind: "feature", title: "Features" },
   { kind: "raw", title: "Fontes brutas" },
   { kind: "other", title: "Outros" },
 ];
@@ -29,6 +30,7 @@ const SUMMARY_SECTIONS: Partial<Record<DocKind, string[]>> = {
   adr: ["decisao"],
   spec: ["objetivo", "problema", "contexto"],
   research: ["pergunta", "conclusao", "recomendacao", "contexto"],
+  feature: ["resumo"],
 };
 const SUMMARY_MAX = 160;
 
@@ -110,14 +112,15 @@ export function renderIndex(docs: WikiDoc[]): string {
       .filter((d) => d.kind === kind)
       .sort((a, b) => (a.id ?? a.path).localeCompare(b.id ?? b.path));
     if (group.length === 0) continue;
-    const byTitle = kind === "concept" || kind === "raw" || kind === "other";
+    const byTitle = kind === "concept" || kind === "raw" || kind === "other" || kind === "feature";
     out.push(`## ${title}`, "");
     out.push(byTitle ? "| Página | Resumo | Status |" : "| ID | Título | Resumo | Status |");
     out.push(byTitle ? "|---|---|---|" : "|---|---|---|---|");
     for (const d of group) {
       const label = d.id ?? d.meta.title ?? shortTitle(d);
+      // SPEC-0016 L5: a feature resume pela seção Resumo que o agente escreve.
       const middle = byTitle
-        ? cell(d.meta.summary ?? "")
+        ? cell(kind === "feature" ? docSummary(d) : (d.meta.summary ?? ""))
         : `${cell(shortTitle(d))} | ${cell(docSummary(d))}`;
       out.push(`| [${cell(label)}](${rel(d)}) | ${middle} | ${cell(d.status ?? "—")} |`);
     }

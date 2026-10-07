@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadDocs } from "./docs.ts";
+import { checkFeature, writeFeature } from "./feature.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
 import { type Finding, lintWiki } from "./lint.ts";
 import { LOG_OPS, appendLog, readLogTail } from "./log.ts";
@@ -14,6 +15,7 @@ const USAGE = `uso: hx wiki <comando>
   new <tipo> "<título>"     tipo: adr | spec | research | concept
   ingest <arq> [--url U] [--name N]   fonte bruta imutável com sha256
   index [--check]           regenera (ou confere) docs/index.md
+  feature <SPEC-NNNN> [--check]   gera (ou confere) docs/features/SPEC-NNNN-<slug>.md
   log <op> "<mensagem>"     op: ${LOG_OPS.join(" | ")}
   lint [--strict] [--json]  saúde da wiki`;
 
@@ -124,6 +126,23 @@ export function runWikiCommand(
         }
         writeFileSync(path, fresh);
         out(`atualizado ${INDEX_PATH}`);
+        return 0;
+      }
+      case "feature": {
+        // SPEC-0016 L3: blocos gerados dos runs e do histórico; `--check` como o `index --check`.
+        const [spec] = pos;
+        if (!spec) return fail("faltou a spec: hx wiki feature <SPEC-NNNN> [--check]");
+        if (rest.includes("--check")) {
+          const r = checkFeature(root, spec, { now });
+          out(
+            r.ok
+              ? `feature em dia: ${r.path}`
+              : `feature desatualizada (${r.stale.join(", ")}): ${r.path}; rode \`hx wiki feature ${spec}\``,
+          );
+          return r.ok ? 0 : 1;
+        }
+        const r = writeFeature(root, spec, { now });
+        out(`${r.created ? "criado" : "atualizado"} ${r.path}`);
         return 0;
       }
       case "log": {
