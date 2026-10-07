@@ -38,8 +38,8 @@ if (!existsSync(buildDir)) {
 
 console.log(`📦 Gerando manifesto de release para v${version}`);
 
-// Binários esperados (só Linux: ADR-0023)
-const binaries = ["hx-linux-arm64", "hx-linux-x64"];
+// Binários esperados (ADR-0023 emendado pelo ADR-0027: Linux x64/arm64 e Windows x64)
+const binaries = ["hx-linux-arm64", "hx-linux-x64", "hx-windows-x64.exe"];
 
 // git fora de um repositório (ex.: teste com dist/ falso) não derruba o manifesto.
 function git(args) {
@@ -82,7 +82,7 @@ for (const binary of binaries) {
     name: binary,
     size: stats.size,
     sha256,
-    platform: "linux",
+    platform: binary.includes("windows") ? "windows" : "linux",
     arch: binary.includes("arm64") ? "arm64" : "x64",
     url: `https://github.com/${REPO}/releases/download/v${version}/${binary}`,
   });

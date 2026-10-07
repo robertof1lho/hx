@@ -73,7 +73,8 @@ jobs:
 
           ## Instalação
 
-          Suporte só a Linux (Ubuntu); não há binários para macOS (ADR-0023).
+          Executáveis compilados para Linux (x64/ARM64) e Windows (x64), sem precisar de Bun
+          (ADR-0027); não há binários para macOS.
 
           ### NPM
           \`\`\`bash
@@ -87,6 +88,7 @@ jobs:
 
           - **Linux** (x86-64): `hx-linux-x64`
           - **Linux** (ARM64): `hx-linux-arm64`
+          - **Windows** (x86-64): `hx-windows-x64.exe`
           - **Harness** (`hx init`/`hx upgrade`): `hx-harness-v${{ steps.version.outputs.version }}.tar.gz`
 
           ## Verificar integridade

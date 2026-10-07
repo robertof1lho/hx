@@ -4,7 +4,12 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
-import { showHarnessVersion, upgradeHarness } from "../../src/cli-commands/upgrade.ts";
+import {
+  VERSION_RE,
+  selfCommand,
+  showHarnessVersion,
+  upgradeHarness,
+} from "../../src/cli-commands/upgrade.ts";
 import { useFakeReleases } from "./fake-releases.ts";
 
 describe("hx upgrade", () => {
@@ -58,6 +63,36 @@ describe("hx upgrade", () => {
     } catch (e) {
       expect(String(e)).toContain("Versão inválida");
     }
+  });
+
+  it("P5: aceita tag de prerelease (v0.2.0-rc1) e rejeita sufixo malformado", () => {
+    for (const ok of ["v0.2.0-rc1", "0.2.0-rc1", "v1.2.3-beta.2", "v1.2.3", "1.2.3"]) {
+      expect(VERSION_RE.test(ok)).toBe(true);
+    }
+    for (const bad of ["v0.2.0-", "v0.2.0rc1", "v0.2", "v0.2.0-rc 1", "latest"]) {
+      expect(VERSION_RE.test(bad)).toBe(false);
+    }
+  });
+
+  it("P5: hx upgrade v0.2.0-rc1 passa da validação (dry-run, major diferente com --force)", async () => {
+    await upgradeHarness(testDir, "v0.2.0-rc1", { dry: true, force: true });
+  });
+
+  it("P5: upgrade real para um -rc grava a tag no .hx.lock", async () => {
+    await upgradeHarness(testDir, "v1.0.1-rc1", { noTest: true });
+    expect(readFileSync(join(testDir, ".hx.lock"), "utf-8").trim()).toBe("v1.0.1-rc1");
+    expect(readFileSync(join(testDir, ".hx", "VERSION"), "utf-8").trim()).toBe("v1.0.1-rc1");
+  });
+
+  it("o teste pós-upgrade relança o próprio hx, sem depender de `bun` no PATH", () => {
+    expect(selfCommand("/usr/local/bin/hx", "/$bunfs/root/hx")).toEqual(["/usr/local/bin/hx"]);
+    expect(selfCommand("C:\\hx\\hx-windows-x64.exe", "B:/~BUN/root/hx")).toEqual([
+      "C:\\hx\\hx-windows-x64.exe",
+    ]);
+    expect(selfCommand("/home/u/.bun/bin/bun", "/repo/src/cli.ts")).toEqual([
+      "/home/u/.bun/bin/bun",
+      "/repo/src/cli.ts",
+    ]);
   });
 
   it("avisa sobre breaking change (major version mismatch)", async () => {

@@ -11,8 +11,8 @@ yarn global add hx
 ```
 
 Ele automaticamente:
-1. Detecta sua plataforma (Linux, ARM64 ou x64)
-2. Baixa o binário apropriado
+1. Detecta sua plataforma (Linux x64/ARM64 ou Windows x64)
+2. Baixa o executável compilado apropriado para `bin/` (não precisa de Bun; Node >= 18 só para o wrapper)
 3. Torna executável
 
 ## Uso
@@ -28,15 +28,18 @@ hx run "workflow.yml"
 ## Como funciona
 
 1. **npm postinstall** - Executa `bin/install.js` para baixar binário
-2. **bin/hx.js** - Detecta plataforma e executa binário correto
-3. **Fallback** - Se não conseguir encontrar binário local, avisa alternativas
+2. **bin/hx.js** - Detecta a plataforma e executa o binário com `spawnSync(binário, argv)`, sem
+   shell: cada argumento chega intacto e o código de saída é o do binário
+3. **Busca** - `HX_BINARY` (se definido), `bin/` do pacote e o PATH (pelo nome da plataforma,
+   ex.: `hx-linux-x64`, `hx-windows-x64.exe`)
 
 ## Plataformas suportadas
 
-- ✅ Linux (x86-64)
-- ✅ Linux (ARM64)
+- ✅ Linux (x86-64): `hx-linux-x64`
+- ✅ Linux (ARM64): `hx-linux-arm64`
+- ✅ Windows (x86-64): `hx-windows-x64.exe`
 
-Só Linux (Ubuntu): não há binários para macOS (ADR-0023).
+Não há binários para macOS (ADR-0023, ADR-0027).
 
 ## Alternativas de instalação
 
@@ -91,7 +94,7 @@ node -e "console.log(process.platform, process.arch)"
 ```
 
 ### "Unsupported platform"
-Seu sistema não é suportado. Altern ativas:
+Seu sistema não é suportado. Alternativas:
 - Use via Docker
 - Use versão local do repositório
 - Compile seu próprio binário

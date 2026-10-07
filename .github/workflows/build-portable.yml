@@ -4,6 +4,9 @@ name: Build Portable Executable
 # release.yml, que o invoca via workflow_call. Por isso não há gatilho de tag
 # aqui: uma tag v* dispara release.yml, que chama este como etapa de build.
 # Um gatilho de tag próprio faria a matriz inteira rodar duas vezes.
+#
+# Artefatos (SPEC-0014 D2, ADR-0027): executáveis compilados com `bun build --compile`
+# (hx-linux-x64, hx-linux-arm64, hx-windows-x64.exe). Quem baixa não precisa de Bun.
 on:
   push:
     branches:
@@ -23,13 +26,11 @@ permissions:
 jobs:
   build-matrix:
     name: Generate Build Matrix
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Generate matrix
         id: matrix
@@ -48,18 +49,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
+      # Versão fixa, de .bun-version (a mesma do ci.yml e do desenvolvimento): o runtime do Bun
+      # vai DENTRO do binário, então `latest` mudaria o que se publica sem nenhum commit.
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v1
+        uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.x"
+          bun-version-file: .bun-version
 
       - name: Cache dependencies
         uses: actions/cache@v4
@@ -72,19 +68,23 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # O portão completo roda no Linux (é o do ci.yml); no Windows a suíte ainda tem testes
+      # POSIX-only em ajuste (SPEC-0014 W6), e o ci.yml já a roda lá à parte.
       - name: Run checks
+        if: runner.os == 'Linux'
         run: bun run check
 
-      - name: Build portable executable
-        env:
-          BUILD_TARGET: ${{ matrix.target }}
-        run: |
-          bun run build
+      - name: Build executable
+        run: bun scripts/build.mjs --target ${{ matrix.target }}
 
       - name: Verify executable
+        shell: bash
         run: |
-          ./dist/${{ matrix.artifact }} --version
-          file ./dist/${{ matrix.artifact }}
+          # `file` existe no Ubuntu; no Git Bash do Windows pode faltar.
+          if command -v file >/dev/null; then file "dist/${{ matrix.artifact }}"; fi
+          if [ "${{ matrix.run }}" = "true" ]; then
+            "./dist/${{ matrix.artifact }}" version
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -99,4 +99,3 @@ jobs:
           name: checksums-${{ matrix.artifact }}
           path: dist/${{ matrix.artifact }}.sha256
           retention-days: 30
-
