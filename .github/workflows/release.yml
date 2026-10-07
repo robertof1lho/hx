@@ -168,7 +168,7 @@ jobs:
         if: steps.gate.outputs.skip != 'true'
         run: |
           cd npm-wrapper
-          npm version ${{ steps.version.outputs.version }} --no-git-tag-version --no-save
+          npm version ${{ steps.version.outputs.version }} --no-git-tag-version --no-save --allow-same-version
 
       - name: Publish to NPM
         if: steps.gate.outputs.skip != 'true'
