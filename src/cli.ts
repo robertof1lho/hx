@@ -1,9 +1,4 @@
 #!/usr/bin/env bun
-// paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
-// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
-// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
-// hx memory sessions [--json] · hx memory prune [--yes]
-// hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { authorizationsCommand } from "./cli-commands/authorizations.ts";
@@ -33,6 +28,12 @@ import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
 import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
+// paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
+// hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
+// hx run "<task>" [--ui] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
+// hx memory sessions [--json] · hx memory prune [--yes]
+// hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
+import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
@@ -100,6 +101,14 @@ async function flushMemory(orch: Orchestrator): Promise<void> {
     }),
   ]);
   clearTimeout(timer);
+}
+
+/** Shell do backend local para o `hx doctor` (ADR-0027). */
+function shellLine(): string {
+  const sh = selectShell();
+  return sh.kind === "cmd"
+    ? `cmd.exe (${sh.path}); instale o Git for Windows para rodar os comandos por bash`
+    : `${sh.kind} (${sh.path})`;
 }
 
 // primeiro argumento posicional, pulando flags E o valor das flags que têm valor.
@@ -414,12 +423,18 @@ if (cmd === "init") {
 
   // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
   const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
-  const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
-    cwd: cfg.projectRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
+  // Sem `git` no PATH o spawn lança ENOENT: o doctor segue e só não sabe responder isto.
+  let runsRastreado = false;
+  try {
+    const lsRuns = Bun.spawnSync(["git", "ls-files", "--", ".ai/runs"], {
+      cwd: cfg.projectRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
+  } catch {
+    runsRastreado = false;
+  }
 
   // SPEC-0014 R2: o doctor reprova (saída ≠ 0) a máquina que não está pronta, uma linha
   // acionável por falha. Import dinâmico: a mudança fica contida neste ramo.
@@ -693,6 +708,8 @@ if (cmd === "init") {
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
     );
+    // ADR-0027/SPEC-0014 W4: por onde `run_command` e os portões rodam no backend local.
+    console.log(`shell:     ${shellLine()}`);
     // SPEC-0013 Q55
     console.log(
       `permissões: mode=${cfg.permissions.mode}${cfg.permissions.mode === "auto" ? ` · sem aprovação humana: piso rígido + ${cfg.operations.backend === "jail" ? "ai-jail" : `backend ${cfg.operations.backend} SEM jail (auto_without_jail)`}; destrutivo só com autoridade ou autorização do gerente (hx authorizations)` : " · allowlist e hooks negam"}`,

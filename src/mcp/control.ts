@@ -406,14 +406,20 @@ export class RunControl {
     const s = this.status(ref);
     const report = readJson(join(s.runDir, "report.json"));
     if (s.state !== "finished" || !report) return { finished: false, state: s.state };
-    const manager = readEvents(s.runDir)
-      .filter((e) => e.kind === "llm_call" && e.agent === "manager" && str(e.output).trim())
-      .at(-1);
+    // A mensagem final vem do report (sempre gravada no modo agêntico); o `output` dos eventos
+    // só existe com captura de payload ligada e fica como reserva para runs antigos.
+    const fromReport = str(report.finalMessage).trim() ? str(report.finalMessage) : "";
+    const manager = fromReport
+      ? null
+      : readEvents(s.runDir)
+          .filter((e) => e.kind === "llm_call" && e.agent === "manager" && str(e.output).trim())
+          .at(-1);
+    const finalMessage = fromReport || (manager ? str(manager.output) : "");
     return {
       finished: true,
       state: s.state,
       report,
-      ...(manager ? { finalMessage: str(manager.output).slice(0, FINAL_MESSAGE_MAX) } : {}),
+      ...(finalMessage ? { finalMessage: finalMessage.slice(0, FINAL_MESSAGE_MAX) } : {}),
     };
   }
 
