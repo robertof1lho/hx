@@ -1,6 +1,6 @@
 # SPEC-0017 — Navegação de código via LSP (go-to-definition, references, hover, diagnostics)
 
-- **Status:** proposta
+- **Status:** implementada (2026-10-07, branch `feat/spec-lsp`, commit `5999d06`): C1–C7 em `test/lsp/tools.test.ts` (servidor LSP falso), C8 em `test/config/lsp-servers.test.ts`, C9 em `test/cli/doctor.test.ts`, C10 em `test/workers/capabilities.test.ts` e `test/workers/runner.test.ts`; D9 em `test/cli-commands/init-lsp.test.ts`; não validada ainda contra um language server real
 - **Data:** 2026-10-07
 - **Depende de:** ADR-0016 (emendado por ADR-0028), ADR-0019, SPEC-0013 §11 (gatilho
   G2), SPEC-0014 (detecção de pilha pelo `hx init`), SPEC-0015 M1 (cliente MCP, D12)

@@ -35,3 +35,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-07] spec | SPEC-0014, SPEC-0015 e SPEC-0016 implementadas na branch worktree-perfis-padrao-skill-hx (frentes paralelas mescladas, suíte 1584/0)
 ## [2026-10-07] edit | run 20261007T105559-261b5e atualizou docs/spec/SPEC-0017-navegacao-de-codigo-via-lsp.md
 ## [2026-10-07] edit | criada docs/adr/ADR-0029-lsp-como-ferramenta-nativa-fora-do-cliente-mcp-generico.md
+## [2026-10-07] spec | SPEC-0017 implementada
