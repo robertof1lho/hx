@@ -1,4 +1,4 @@
-// Leitor puro dos baselines de evals do hx: `<raiz-do-hx>/docs/evals/baseline-*.json`.
+// Leitor puro dos baselines de evals do hx: `<raiz-do-hx>/evals/baselines/baseline-*.json` (ou `docs/evals/` nas versões antigas; ver `resolveHx`).
 // Só leitura; o diretório chega por parâmetro. Arquivo malformado é ignorado.
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
