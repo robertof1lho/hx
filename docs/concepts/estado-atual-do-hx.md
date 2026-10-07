@@ -116,7 +116,9 @@ envelhece a cada merge.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
 - **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
-  `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache.
+  `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache. Para
+  modelos Claude, o `LLMClient` põe `cache_control` no fim do `<run_context>` (antes do
+  `<handoff>`) (Q41.3, `src/kernel/prompt-cache.ts`): `cacheHitRate` k=3 de 66,98% para 88,32%.
 - **Lint de skills e perfis** no `hx wiki lint` (RESEARCH-0004): `name`, `description` com
   "Use when", corpo < 500 linhas, referências a um nível, sumário acima de 100 linhas; e os
   links `// decisão: ADR-NNNN` no código conferidos contra as ADRs.
