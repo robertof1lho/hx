@@ -3,6 +3,7 @@
 // (workflow, fase, papel, ambiente, allowlist, portões, orçamento, handoff). Os perfis e as
 // skills referem-se a ele pelo nome e não repetem os fatos. Texto para o modelo: inglês.
 import type { Budget } from "../kernel/budget.ts";
+import { HANDOFF_OPEN, RUN_CONTEXT_CLOSE, RUN_CONTEXT_OPEN } from "../kernel/prompt-cache.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
 import { describeShell } from "../operations/local.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
@@ -112,8 +113,9 @@ export function autoPermissionsText(p: { authority: boolean; agentic: boolean })
 }
 
 export function buildRunContext(c: RunContext): string {
+  // As marcas vêm de `prompt-cache.ts`, que acha nelas o fim da parte estável (Q41.3).
   const parts = [
-    "<run_context>",
+    RUN_CONTEXT_OPEN,
     `workflow: ${c.workflow}`,
     `phase: ${c.phase} — ${c.position.now}`,
     `after_this_phase: ${c.position.next}`,
@@ -130,8 +132,8 @@ export function buildRunContext(c: RunContext): string {
     budgetBlock(c.budget),
   ];
   const handoff = c.handoff?.trim();
-  if (handoff) parts.push(`<handoff>\n${handoff}\n</handoff>`);
-  parts.push("</run_context>");
+  if (handoff) parts.push(`${HANDOFF_OPEN}\n${handoff}\n</handoff>`);
+  parts.push(RUN_CONTEXT_CLOSE);
   return parts.join("\n");
 }
 
