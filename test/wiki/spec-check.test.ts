@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { checkSpecComplete } from "../../src/wiki/spec-check.ts";
+import { join } from "node:path";
+import { loadDocs } from "../../src/wiki/docs.ts";
+import { DOMAIN_REQUIRED_FROM, checkSpecComplete } from "../../src/wiki/spec-check.ts";
 import { TEMPLATES } from "../../src/wiki/templates.ts";
 import { type Fixture, makeFixture } from "./fixture.ts";
 
@@ -85,5 +87,70 @@ describe("wiki/spec-check", () => {
     expect(checkSpecComplete(fx.root, "SPEC-0002").join("\n")).toContain(
       "<comportamento observável>",
     );
+  });
+
+  // SPEC-0016 D1: §Domínio obrigatória nas specs novas; §Modelo e §Plano opcionais.
+  const NEW = COMPLETE.replace("2026-10-03", DOMAIN_REQUIRED_FROM);
+  const DOMAIN = "## 2. Domínio\n- **Contexto:** —\n- **Termos:** Revisor\n\n## 2. Decisões";
+
+  it("o template traz §Domínio, §Modelo e §Plano opcionais e a dica EARS", () => {
+    for (const piece of [
+      "## 2. Domínio",
+      "- **Contexto:**",
+      "- **Termos:**",
+      "## 4. Modelo (opcional)",
+      "| Invariante | Comando | Evento | Estados |",
+      "## 6. Plano (opcional)",
+      "| T# | Critérios | Altere | Depende |",
+      "QUANDO <gatilho>, O SISTEMA DEVE <resposta>",
+    ]) {
+      expect(TEMPLATES.SPEC).toContain(piece);
+    }
+  });
+
+  it("spec nova sem §Domínio reprova", () => {
+    put(NEW);
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual(["falta a seção 'Domínio'"]);
+  });
+
+  it("spec nova com §Domínio e sem §Modelo/§Plano passa", () => {
+    put(NEW.replace("## 2. Decisões", DOMAIN));
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual([]);
+  });
+
+  it("spec nova com §Modelo e §Plano preenchidos passa", () => {
+    put(
+      NEW.replace("## 2. Decisões", DOMAIN).replace(
+        "## 4. Fora de escopo",
+        [
+          "## 4. Modelo",
+          "| Invariante | Comando | Evento | Estados |",
+          "|---|---|---|---|",
+          "| Revisão sempre lê a spec (F1) | Revisar | RevisaoFeita | aberta → revisada |",
+          "",
+          "## 6. Plano",
+          "| T# | Critérios | Altere | Depende |",
+          "|---|---|---|---|",
+          "| T1 | F1, F2 | `src/orchestrator/machine.ts` | — |",
+          "",
+          "## 7. Fora de escopo",
+        ].join("\n"),
+      ),
+    );
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual([]);
+  });
+
+  it("spec anterior ao corte não precisa de §Domínio", () => {
+    put(COMPLETE);
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).not.toContain("falta a seção 'Domínio'");
+  });
+
+  it("nenhuma spec existente do repositório passa a reprovar por §Domínio", () => {
+    const root = join(import.meta.dir, "../..");
+    const specs = loadDocs(root).filter((d) => d.kind === "spec" && d.id !== null);
+    expect(specs.length).toBeGreaterThan(0);
+    for (const d of specs) {
+      expect(checkSpecComplete(root, d.id ?? "")).not.toContain("falta a seção 'Domínio'");
+    }
   });
 });

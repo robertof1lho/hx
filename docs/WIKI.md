@@ -9,7 +9,7 @@ Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três ca
 | Camada | Onde | Quem escreve |
 |---|---|---|
 | Fontes brutas | `docs/raw/` | `hx wiki ingest`. **Imutáveis** depois de gravadas. |
-| Wiki | `docs/adr`, `docs/spec`, `docs/research`, `docs/concepts` | Humanos e o agente curador. |
+| Wiki | `docs/adr`, `docs/spec`, `docs/research`, `docs/concepts`, `docs/domain` | Humanos e o agente curador. |
 | Esquema | este arquivo e o `CLAUDE.md` | Humanos, por PR. |
 
 `docs/index.md` (catálogo) e `docs/log.md` (histórico) são gerados por `hx wiki`; não os edite à mão.
@@ -23,6 +23,7 @@ Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três ca
 | Pesquisa | `docs/research/RESEARCH-NNNN-slug.md` | idem | Uma pergunta respondida com fontes; não obriga a nada. |
 | Conceito | `docs/concepts/slug.md` | frontmatter (`title type status updated summary sources`) | Síntese de 2 ou mais fontes, ou central a uma. |
 | Fonte bruta | `docs/raw/slug.md` | frontmatter (`source_url ingested sha256`) | Via `hx wiki ingest`. |
+| Mapa de contextos | `docs/domain/mapa-de-contextos.md` | tabela com as colunas Contexto, Propósito, Glossário e, opcional, `## Relações` | Quando o projeto tem mais de um contexto delimitado; nunca vazio. |
 
 Crie com `hx wiki new <adr|spec|research|concept> "<título>"`: numera, preenche e registra no log.
 
@@ -49,11 +50,13 @@ rode `hx wiki index`.
 pena guardar, ela vira conceito ou pesquisa; consulta trivial não vira página.
 
 **Especificar.** `hx wiki new spec` → preencher problema, decisões e **critérios com "Como
-se verifica"** → status `proposta` → implementar (em worktree) → status `implementada` com o
+se verifica"** (§Domínio obrigatória; §Modelo e §Plano só quando servem) → status `proposta` → implementar (em worktree) → status `implementada` com o
 commit ou PR como evidência → `hx wiki log spec "<ID> implementada"`.
 
 **Linter.** `hx wiki lint` (portão do `hx check`): erros reprovam, avisos orientam
-(`--strict` reprova avisos). Rode após mudar código citado por uma página.
+(`--strict` reprova avisos). Rode após mudar código citado por uma página. A regra
+`dominio-coerente` confere a spec contra o mapa de contextos e o glossário (`.ai/CONTEXT.md`,
+`.ai/contexts/*.md`) e, quando existem, §Modelo (invariante cita critério) e §Plano.
 
 ## Regras de consistência
 

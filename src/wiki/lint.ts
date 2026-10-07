@@ -2,11 +2,12 @@
 // que o padrão "LLM wiki" deixa a cargo da disciplina do agente: referências quebradas,
 // páginas órfãs, fontes brutas alteradas, status que envelhece e índice fora de dia.
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { ENTRY_PAGE, type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
 import { LOG_PATH, parseLog } from "./log.ts";
+import { fold, sections, tableRows } from "./spec-check.ts";
 
 export type Severity = "error" | "warning";
 
@@ -306,6 +307,8 @@ export function lintWiki(opts: LintOptions): Finding[] {
       add("orfa", "warning", d.path, "nenhuma página referencia este documento");
   }
 
+  findings.push(...domainCoherence(root, docs)); // SPEC-0016 D8
+
   // --- índice e log ---
   const indexPath = join(root, INDEX_PATH);
   if (!existsSync(indexPath)) {
@@ -390,4 +393,203 @@ export function featureLinkFindings(docs: WikiDoc[], root: string): FeatureLink[
     }
   }
   return out;
+}
+
+// --- dominio-coerente (SPEC-0016 D8) ---------------------------------------------------------
+// Confere §Domínio, §Modelo e §Plano de cada spec. Seção ausente não gera achado (D1: cerimônia
+// opcional). Contexto fora do mapa, invariante sem critério e plano incoerente são erros: a
+// correção cabe em `docs/`. Termo fora do glossário é aviso: o glossário vive em `.ai/`, fora do
+// perímetro do curador, e entra no glossário quando a spec é implementada.
+
+const CONTEXT_MAP = "docs/domain/mapa-de-contextos.md";
+const GLOSSARY = ".ai/CONTEXT.md";
+const GLOSSARY_DIR = ".ai/contexts";
+const NONE = /^(—|-|–|nenhum|nenhuma|n\/a|unico|único)?$/i;
+
+function readOr(path: string): string {
+  try {
+    return readFileSync(path, "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+function sectionWhere(secs: Map<string, string>, re: RegExp): string | null {
+  for (const [k, v] of secs) if (re.test(k.replace(/^\d+\.\s*/, ""))) return v;
+  return null;
+}
+
+/** Itens de uma lista em prosa: `A, \`b\`; C (nota)` → [A, b, C]; placeholders `<…>` fora. */
+function listItems(text: string): string[] {
+  return text
+    .replace(/<[^>]*>/g, "")
+    .split(/[,;]/)
+    .map((t) =>
+      t
+        .replace(/`/g, "")
+        .replace(/\([^)]*\)/g, "")
+        .replace(/\.$/, "")
+        .trim(),
+    )
+    .filter((t) => !NONE.test(t) && !t.startsWith("<"));
+}
+
+function bulletValue(section: string, label: string): string {
+  const re = new RegExp(`^-\\s*\\*\\*${label}[^:*]*:\\*\\*\\s*(.*)$`, "im");
+  return re.exec(section)?.[1] ?? "";
+}
+
+function hasWord(haystack: string, needle: string): boolean {
+  const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "u").test(haystack);
+}
+
+/** Contextos do mapa: primeira coluna das tabelas cujo cabeçalho começa por "Contexto". */
+function mapContexts(root: string): Set<string> | null {
+  const text = readOr(join(root, CONTEXT_MAP));
+  if (text === "") return null;
+  const out = new Set<string>();
+  let inMap = false;
+  for (const line of text.split("\n")) {
+    if (!line.trim().startsWith("|")) {
+      inMap = false;
+      continue;
+    }
+    const cells = tableRows(line)[0];
+    if (!cells) continue; // separador
+    const first = fold(cells[0] ?? "");
+    if (/^contextos?$/.test(first)) inMap = true;
+    else if (inMap && first !== "") out.add(first.replace(/`/g, ""));
+  }
+  return out;
+}
+
+/** Títulos do glossário (todo nível ≥ 2), dobrados: `.ai/CONTEXT.md` e `.ai/contexts/*.md`. */
+function glossaryHeadings(root: string): string[] {
+  const files = [join(root, GLOSSARY)];
+  try {
+    for (const f of readdirSync(join(root, GLOSSARY_DIR))) {
+      if (f.endsWith(".md")) files.push(join(root, GLOSSARY_DIR, f));
+    }
+  } catch {
+    // sem glossário por contexto: o caso comum (SPEC-0016 D7, criado sob demanda)
+  }
+  const out: string[] = [];
+  for (const f of files) {
+    for (const m of readOr(f).matchAll(/^#{2,6}\s+(.+?)\s*$/gm)) out.push(fold(m[1] ?? ""));
+  }
+  return out;
+}
+
+/** Tabela da seção com cabeçalho; índice da coluna cujo título dobrado começa por `col`. */
+function tableWith(section: string, col: string): { idx: number; rows: string[][] } | null {
+  const rows = tableRows(section);
+  const header = rows[0];
+  if (!header) return null;
+  const idx = header.findIndex((c) => fold(c).startsWith(col));
+  return idx < 0 ? null : { idx, rows: rows.slice(1) };
+}
+
+function domainCoherence(root: string, docs: WikiDoc[]): Finding[] {
+  const out: Finding[] = [];
+  let contexts: Set<string> | null | undefined;
+  let glossary: string[] | undefined;
+  for (const d of docs) {
+    if (d.kind !== "spec" || HISTORICAL.has(d.statusKey ?? "")) continue;
+    const add = (severity: Severity, message: string): void => {
+      out.push({ rule: "dominio-coerente", severity, path: d.path, message });
+    };
+    const secs = sections(stripFences(d.body));
+    const criteriaSec = sectionWhere(secs, /criterios/);
+    const criteria = (criteriaSec ? tableRows(criteriaSec).slice(1) : [])
+      .map((r) => (r[0] ?? "").trim())
+      .filter((id) => /^[A-Za-z]{0,4}\d+[a-z]?$/.test(id));
+
+    const domain = sectionWhere(secs, /^dominio\b/);
+    if (domain !== null) {
+      for (const ctx of listItems(bulletValue(domain, "Contexto"))) {
+        contexts ??= mapContexts(root);
+        if (contexts === null)
+          add("error", `contexto '${ctx}' citado, mas ${CONTEXT_MAP} não existe`);
+        else if (!contexts.has(fold(ctx)))
+          add("error", `contexto '${ctx}' ausente de ${CONTEXT_MAP}`);
+      }
+      for (const term of listItems(bulletValue(domain, "Termos?"))) {
+        glossary ??= glossaryHeadings(root);
+        if (!glossary.some((h) => hasWord(h, fold(term))))
+          add("warning", `termo '${term}' ausente do glossário (${GLOSSARY} ou ${GLOSSARY_DIR}/)`);
+      }
+    }
+
+    const model = sectionWhere(secs, /^modelo\b/);
+    const inv = model === null ? null : tableWith(model, "invariante");
+    for (const row of inv?.rows ?? []) {
+      const cell = row[inv?.idx ?? 0] ?? "";
+      if (cell === "" || cell.startsWith("<")) continue;
+      if (!criteria.some((id) => hasWord(cell, id)))
+        add("error", `invariante '${cell.slice(0, 60)}' não cita um ID de critério`);
+    }
+
+    const plan = sectionWhere(secs, /^plano\b/);
+    if (plan !== null) checkPlan(plan, criteria, add);
+  }
+  return out;
+}
+
+function checkPlan(
+  plan: string,
+  criteria: string[],
+  add: (severity: Severity, message: string) => void,
+): void {
+  const rows = tableRows(plan);
+  const header = (rows[0] ?? []).map(fold);
+  const col = (prefix: string): number => header.findIndex((c) => c.startsWith(prefix));
+  const [cT, cCrit, cFiles, cDeps] = [col("t"), col("criterio"), col("altere"), col("depende")];
+  if (cT < 0 || cCrit < 0) return;
+  const tasks = new Map<string, { crit: string; files: string[]; deps: string[] }>();
+  for (const r of rows.slice(1)) {
+    const id = (r[cT] ?? "").trim();
+    if (id === "") continue;
+    const filesCell = cFiles < 0 ? "" : (r[cFiles] ?? "");
+    const ticks = [...filesCell.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
+    tasks.set(id, {
+      crit: r[cCrit] ?? "",
+      files: (ticks.length > 0 ? ticks : listItems(filesCell)).map((f) => f.trim()),
+      deps: cDeps < 0 ? [] : listItems(r[cDeps] ?? ""),
+    });
+  }
+  for (const id of criteria) {
+    if (![...tasks.values()].some((t) => hasWord(t.crit, id)))
+      add("error", `critério ${id} não é coberto por nenhuma tarefa da §Plano`);
+  }
+  // Onda = 1 + a maior onda das dependências; tarefas da mesma onda podem rodar em paralelo.
+  const wave = new Map<string, number>();
+  const visiting = new Set<string>();
+  const waveOf = (id: string): number => {
+    const known = wave.get(id);
+    if (known !== undefined) return known;
+    if (visiting.has(id)) {
+      add("error", `dependência circular na §Plano envolvendo ${id}`);
+      return 1;
+    }
+    visiting.add(id);
+    let w = 1;
+    for (const dep of tasks.get(id)?.deps ?? []) {
+      if (!tasks.has(dep)) add("error", `tarefa ${id} depende de ${dep}, que não existe`);
+      else w = Math.max(w, waveOf(dep) + 1);
+    }
+    visiting.delete(id);
+    wave.set(id, w);
+    return w;
+  };
+  const owner = new Map<string, string>(); // `onda|arquivo` → tarefa
+  for (const [id, t] of tasks) {
+    const w = waveOf(id);
+    for (const f of t.files) {
+      if (f === "" || f.startsWith("<")) continue;
+      const prev = owner.get(`${w}|${f}`);
+      if (prev !== undefined) add("error", `arquivo '${f}' em ${prev} e ${id}, ambas da onda ${w}`);
+      else owner.set(`${w}|${f}`, id);
+    }
+  }
 }

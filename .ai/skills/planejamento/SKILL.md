@@ -12,7 +12,7 @@ through the `spec` workflow.
 **Tools.** `read_file`, `grep`, `find_files` and the `<wiki>` catalog in your prompt for the
 current state; `delegate` to `researcher` for broad or outside questions and to `reader` for
 cheap listings; `note_append` for the plan, so it survives compaction; `skill_open wiki` when
-the plan must become a spec page.
+the plan must become a spec page; `skill_open modelo-de-dominio` for the context and terms.
 
 ## Procedure
 
@@ -21,22 +21,50 @@ the plan must become a spec page.
    lists for this area before anything else; they are the authority.
    *Done when:* the goal fits in three lines and each line can be checked by a command or an
    inspection.
-2. **Investigate only what removes a relevant assumption.** For each unknown, name the
+2. **Name the domain.** Find the bounded context and the glossary terms the goal touches
+   (`skill_open modelo-de-dominio`). Write the goal and the criteria in those terms only.
+   *Done when:* every domain word in the goal is a glossary heading or a proposed entry, and
+   the context is named (or `—` when the project has one).
+3. **Investigate only what removes a relevant assumption.** For each unknown, name the
    question, the cheapest source that answers it, and stop when it is answered.
    *Done when:* every remaining assumption is either confirmed with a `file:line` or URL, or
    recorded as an explicit assumption.
-3. **Decide.** For each open choice pick the smallest reversible default the evidence
+4. **Decide.** For each open choice pick the smallest reversible default the evidence
    supports. Escalate (final report or `BLOCKED:`) only when the choice changes product
    behaviour, security, relevant cost or is materially irreversible.
    *Done when:* `note_append` holds each decision with its reason.
-4. **Decompose into vertical slices.** Each slice delivers one observable piece end to end
+5. **Write the criteria.** One row per observable behaviour, `| # | Critério | Como se
+   verifica |`. For event-driven behaviour use the EARS form: `QUANDO <trigger>, O SISTEMA DEVE
+   <response>` (also `ENQUANTO <state>` for state-driven and `SE <unwanted condition>, ENTÃO`
+   for error handling). Inherit IDs from the spec when there is one.
+   *Done when:* every row has one trigger and one verifiable response, and its `Como se
+   verifica` names a test, a command with expected output or a `file:line`.
+6. **Decompose into vertical slices.** Each slice delivers one observable piece end to end
    (test → code → wiring) and can be verified alone. Mark which slices are independent (team
    in parallel, `isolation: "worktree"` for parallel writers) and which must run in order.
-   *Done when:* every `Critério` of the goal belongs to exactly one slice.
-5. **Write each assignment in the TAREFA shape.** `Objetivo`, `Contexto` (paths to read
+   *Done when:* every `Critério` of the goal belongs to at least one slice, and slices that
+   run in parallel alter disjoint files.
+7. **Write the plan as §Plano when the work belongs to a spec.** One row per slice:
+
+   ```markdown
+   ## 6. Plano
+   | T# | Critérios | Altere | Depende |
+   |---|---|---|---|
+   | T1 | F1, F2 | `src/billing/invoice.ts`, `test/billing/invoice.test.ts` | — |
+   | T2 | F3 | `src/billing/invoice.ts` | T1 |
+   ```
+
+   The wave of a task is one more than the highest wave among its `Depende`; tasks of one
+   wave run in parallel. `hx wiki lint` (rule `dominio-coerente`) fails a criterion with no
+   task, a file in two tasks of the same wave, an unknown or circular dependency. Skip §Plano
+   for a single-slice change.
+   *Done when:* the spec's §Plano exists (or the change is one slice) and `hx wiki lint`
+   reports no `dominio-coerente` error for it.
+8. **Write each assignment in the TAREFA shape.** `Objetivo`, `Contexto` (paths to read
    first), `Escopo` (`Altere` / `Leia` / `Permanece`), `Critérios`
    (`| # | Critério | Como se verifica |`), `Pronto quando`, `Relatório`. A worker sees only
-   the assignment and the repository.
+   the assignment and the repository. Each §Plano row becomes one assignment: its `Critérios`
+   and `Altere` carry over unchanged.
    *Done when:* a worker could start from the assignment alone, and every `Como se verifica`
    names a command, a test or a `file:line` to inspect.
 
