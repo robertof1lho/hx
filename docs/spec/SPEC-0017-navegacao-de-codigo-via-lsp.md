@@ -101,6 +101,38 @@ existe.
   `windowsHide` do cliente MCP (`src/mcp/client.ts:160-163`), mas não é testado nesta spec além
   do que a suíte já cobre para MCP.
 
+## 9. Medição com servidor real (2026-10-07)
+
+`typescript-language-server` 6.0.1 com TypeScript 5.9.3, sobre o próprio repositório do hx.
+
+- **Correção a quente:** as quatro ferramentas acertam — `lsp_references` de `LLMClient` 78/78
+  (o grep acha 79; o extra é uma string em nome de teste), `parseVerdict` 14/14; hover, definição e
+  diagnóstico iguais ao `tsc`. Erros de entrada (extensão sem servidor, caminho fora da raiz, linha 0,
+  arquivo ausente) devolvem um `ERROR:` de uma linha.
+- **Latência:** partida 1,3–3,6 s; a quente 2–30 ms (`definition`/`hover`/`references`); diagnóstico
+  de arquivo recém-aberto 230–410 ms.
+- **Processos:** nenhum servidor órfão em fechamento normal, `exit`, SIGTERM, SIGINT nem SIGKILL do pai;
+  binário ausente vira `ERROR:` em ~3 ms e evento `lsp_server_failed`.
+- **Defeitos achados:**
+  1. **Respostas erradas nos primeiros ~2–4 s:** o servidor responde pelo modo só-sintaxe enquanto
+     carrega o projeto (hover `any`, referências 1/78) e o resultado parece normal. Visto também num
+     `hx run` real. O cliente não espera o carregamento e `[[lsp.servers]]` não aceita
+     `initialization_options` (`src/lsp/client.ts:436-456`, `src/config/sections.ts:83-139`).
+     Correções possíveis: `initialization_options` com `tsserver.useSyntaxServer = "never"` no template,
+     ou esperar o `$/progress` de carregamento antes da primeira resposta.
+  2. **Cópia velha de arquivo já consultado:** depois do primeiro `lsp_*` sobre um arquivo, o hx não
+     reenvia o conteúdo quando ele muda; o servidor e o cache de diagnóstico ficam com a versão antiga
+     (`src/lsp/client.ts:506`, `:531`, `:547`).
+  3. Menor: linha além do fim do arquivo devolve ~2 KB de stack do servidor (`src/tools/lsp.ts:166-169`).
+  4. Instalação: `typescript@7` não traz `tsserver.js`; o exemplo do `hx init`
+     (`src/cli-commands/init.ts:224`) deve pedir `typescript@5`.
+- **Uso pelo modelo:** com as ferramentas disponíveis e sem instrução, o modelo preferiu `grep`
+  (0 chamadas `lsp_*`); instruído, usou 6 e foi enganado pelo defeito 1 na primeira chamada.
+
+**Decisão:** `lsp_*` fica fora dos perfis padrão até os defeitos 1 e 2 serem corrigidos. Depois disso:
+`lsp_definition`/`lsp_references`/`lsp_hover` no `reader` e no `reviewer`; `lsp_diagnostics` também no
+`main` e no `implementer`, com uma linha no prompt dizendo quando preferir LSP a `grep`.
+
 ## 8. Riscos e perguntas abertas
 
 - **ADR registrada.** D1 virou a [ADR-0029](../adr/ADR-0029-lsp-como-ferramenta-nativa-fora-do-cliente-mcp-generico.md) (aceita em 2026-10-07), com a comparação das alternativas (adaptador MCP→LSP; `StdioConnection` com dois enquadramentos; servidor LSP dentro do jail do worker).
