@@ -1,6 +1,3 @@
-// Tipos compartilhados do orquestrador: os resumos que viram `report.json` (`RunSummary`,
-// `AgenticSummary`), o estado do contrato de design num run, o estado do caminho legado e a
-// posição do agente corrente (pai dos filhos de delegate/spawn_team).
 import type { Config } from "../config/index.ts";
 import type { DesignContract, DesignReport } from "../design/contract.ts";
 import type { HookRegistry } from "../hooks/registry.ts";
@@ -17,6 +14,10 @@ import type { Skill, SkillViewer } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { Tool, ToolRegistry } from "../tools/registry.ts";
 import type { WebAccessLedger, WebAccessSummary } from "../tools/web.ts";
+// Tipos compartilhados do orquestrador: os resumos que viram `report.json` (`RunSummary`,
+// `AgenticSummary`), o estado do contrato de design num run, o estado do caminho legado e a
+// posição do agente corrente (pai dos filhos de delegate/spawn_team).
+import type { EnvSetup } from "../validation/setup.ts";
 import type { WorkerRunnerDeps } from "../workers/runner.ts";
 import type { FailureClass, PhaseHistoryEntry } from "../workflows/types.ts";
 import type { AgenticIncomplete } from "./agentic-outcome.ts";
@@ -181,6 +182,8 @@ export interface OrchestratorWiring {
   readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   readonly context: ProjectContext;
   readonly records: RunRecords;
+  /** ADR-0038: setup das dependências do run; ausente sem `[setup]`. */
+  readonly envSetup?: EnvSetup;
   budget(): Budget;
   llm(): AgentLike;
   registry(): ToolRegistry;

@@ -239,7 +239,9 @@ export const STRICT_HINT =
 export function shellTools(
   sandbox: Sandbox,
   allowPrefixes: string[],
-  opts: { yolo?: boolean; timeoutS?: number } = {},
+  // `beforeRun` (ADR-0038): o setup das dependências do harness; a nota que devolve vai no topo
+  // da saída do comando.
+  opts: { yolo?: boolean; timeoutS?: number; beforeRun?: () => Promise<string | undefined> } = {},
 ): Tool[] {
   const yolo = opts.yolo ?? false;
   const timeoutS = opts.timeoutS ?? 180;
@@ -271,6 +273,7 @@ export function shellTools(
     const effTimeout =
       left === undefined ? timeoutS : Math.max(1, Math.min(timeoutS, Math.ceil(left)));
     const signal = ctx?.signal;
+    const note = opts.beforeRun ? await opts.beforeRun() : undefined;
     const before = await sandbox.ops.run(GIT_STATUS, 10, signal);
     const r = await sandbox.ops.run(command, effTimeout, signal);
     if (r.aborted) {
@@ -297,7 +300,7 @@ export function shellTools(
     const changedLine = changed.length
       ? `\n${RUN_CHANGED_LABEL}${changed.slice(0, MAX_CHANGED_SHOWN).join(", ")}${extra}]`
       : "";
-    return `exit=${r.exitCode}\n${out.trim() || "(no output)"}${changedLine}`;
+    return `exit=${r.exitCode}\n${out.trim() || "(no output)"}${changedLine}${note ? `\n${note}` : ""}`;
   };
 
   return [

@@ -5,6 +5,7 @@ import type { Operations } from "../operations/local.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
 import { type GateSpec, runGates } from "../validation/gates.ts";
+import type { SetupOutcome } from "../validation/setup.ts";
 
 /**
  * Cancelamento do turno. SPEC-0013 Q20.1: apoiado num AbortController para que
@@ -119,6 +120,8 @@ export interface AgentSessionDeps {
   projectRoot: string;
   /** Backend dos portões (SPEC-0004 D11, ADR-0009). Ausente → shell local. */
   ops?: Pick<Operations, "run">;
+  /** ADR-0038: setup das dependências (com rede) antes dos portões. */
+  setup?: { ensure(): Promise<SetupOutcome> };
   channel: Channel;
   profile: AgentProfile;
   tools: ToolRegistry;
@@ -211,7 +214,10 @@ export class AgentSession {
         return this.finish({ outcome: "settled", gateSummary, text: res.output });
       }
 
-      const report = await runGates(this.deps.gates, this.deps.projectRoot, { ops: this.deps.ops });
+      const report = await runGates(this.deps.gates, this.deps.projectRoot, {
+        ops: this.deps.ops,
+        ...(this.deps.setup ? { setup: this.deps.setup } : {}),
+      });
       gateSummary = report.summary();
       if (report.passed) {
         return this.finish({ outcome: "settled", gateSummary, text: res.output });

@@ -8,6 +8,7 @@ import type { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import { noGates, runGates } from "../validation/gates.ts";
+import type { SetupOutcome } from "../validation/setup.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_OUTPUT = 4_000;
@@ -81,7 +82,12 @@ function shQuote(s: string): string {
 export function agenticTools(
   cfg: Config,
   log: EventLog,
-  deps: { ops?: Pick<Operations, "run">; identity?: GitIdentity } = {},
+  deps: {
+    ops?: Pick<Operations, "run">;
+    identity?: GitIdentity;
+    /** ADR-0038: setup das dependências (com rede) antes dos portões. */
+    setup?: { ensure(): Promise<SetupOutcome> };
+  } = {},
 ): Tool[] {
   // SPEC-0004 D11 / ADR-0009: portões e git rodam pelo `Operations` configurado —
   // com backend ssh/container, valida e commita ONDE o trabalho foi editado.
@@ -102,7 +108,11 @@ export function agenticTools(
       log.emit("validation", { summary: "no gates", passed: true, reason: "gates_empty" });
       return "ok: no validation gates are configured — nothing was validated.";
     }
-    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: false, ops });
+    const report = await runGates(cfg.gates, cfg.projectRoot, {
+      stopOnFirstFailure: false,
+      ops,
+      ...(deps.setup ? { setup: deps.setup } : {}),
+    });
     log.emit("validation", { summary: report.summary(), passed: report.passed });
     if (report.passed) return `ok: ${report.summary()}`;
     return `gates failed: ${report.summary()}\n\n${report.feedback()}`;
@@ -126,7 +136,11 @@ export function agenticTools(
       log.emit("commit_attempt", { summary: "no gates", passed: false, reason: "gates_empty" });
       return `BLOCKED: no validation gates are configured, commit refused.\nAdd gates under [validation] in config.toml, or set [validation] allow_no_gates = true to deliver without them. ${NOT_DELIVERED}`;
     }
-    const report = await runGates(cfg.gates, cfg.projectRoot, { stopOnFirstFailure: true, ops });
+    const report = await runGates(cfg.gates, cfg.projectRoot, {
+      stopOnFirstFailure: true,
+      ops,
+      ...(deps.setup ? { setup: deps.setup } : {}),
+    });
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {
       return `BLOCKED: validation failed, commit refused.\n${report.feedback()}\nFix the failures and call commit again. ${NOT_DELIVERED}`;

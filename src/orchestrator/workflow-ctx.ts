@@ -34,6 +34,7 @@ export type WorkflowCtxWiring = Pick<
   | "runnerFor"
   | "budgetFor"
   | "runContextFor"
+  | "envSetup"
 >;
 
 /** Ctx de um workflow: agentes e workers recebem o contexto do projeto e o `<run_context>`. */
@@ -151,7 +152,11 @@ export function workflowCtx(
         },
       );
     },
-    gates: (specs) => runGates(specs ?? w.cfg.gates, w.cfg.projectRoot, { ops }),
+    gates: (specs) =>
+      runGates(specs ?? w.cfg.gates, w.cfg.projectRoot, {
+        ops,
+        ...(w.envSetup ? { setup: w.envSetup } : {}),
+      }),
     sh: async (cmd) => {
       const result = await ops.run(cmd, w.cfg.operations.timeout);
       return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };

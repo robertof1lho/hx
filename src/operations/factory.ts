@@ -57,3 +57,18 @@ export function buildOperations(
   }
   throw new Error(`[operations] backend desconhecido: '${cfg.backend}'`);
 }
+
+/**
+ * ADR-0038: as operações do setup das dependências — o mesmo backend do projeto, com rede. No
+ * jail, `--network` só neste processo; local, ssh e container já têm a rede da própria máquina.
+ */
+export function buildSetupOperations(
+  projectRoot: string,
+  cfg: OperationsConfig,
+  findBinary: FindBinary = Bun.which,
+): { ops: Operations; network: string } {
+  const ops = buildOperations(projectRoot, cfg, findBinary);
+  if (ops instanceof JailOperations)
+    return { ops: ops.withNetwork(), network: "ai-jail --network" };
+  return { ops, network: `backend ${cfg.backend}, rede da própria máquina` };
+}
