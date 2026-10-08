@@ -521,7 +521,12 @@ test("Q54.7: cadeias padrão dos modelos dos perfis vanilla ficam sob as do proj
       '[models]\nmain = "claude-sonnet-5-5"\n[fallback_models]\nclaude-sonnet-5-5 = ["claude-haiku-4-5-20251001"]\n"gpt-oss-120b-medium" = []\n',
     ),
   );
-  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual(["gemini-3.1-pro-low", "gemini-pro-agent"]);
+  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual([
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "gpt-oss-120b-medium",
+    "gemini-3.1-flash-lite",
+  ]);
   expect(cfg.fallbackModels["claude-opus-5-5"]).toEqual(["claude-opus-5"]);
   // o projeto vence chave a chave; lista vazia desliga a cadeia padrão
   expect(cfg.fallbackModels["claude-sonnet-5-5"]).toEqual(["claude-haiku-4-5-20251001"]);
