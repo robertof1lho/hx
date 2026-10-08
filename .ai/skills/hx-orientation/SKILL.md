@@ -42,9 +42,9 @@ When this skill and your tool list or `<run_context>` disagree, the tool list an
    offers init plus onboarding): in a project with code it fills `AGENTS.md`, writes
    `docs/concepts/estado-atual-do-projeto.md` and turns the operator's answers into a backlog
    SPEC; in an empty one it interviews the operator and writes the vision SPEC, the stack ADRs and
-   a scaffold task. Either way the harness runs the candidate check commands and writes the ones
-   that run as gates, checks the model, and offers the first run. `hx onboard --gates` redoes only
-   the gates. Done when `AGENTS.md` has no `TODO` line.
+   a scaffold task. Either way the harness configures the gates and checks the model, then hands
+   off to Claude Code (`.mcp.json`, brief `.ai/onboard/claude-code.md`; `--handoff` redoes it).
+   `hx onboard --gates` redoes only the gates. Done when `AGENTS.md` has no `TODO` line.
 5. **Open the skill for what comes next.** Done when you have opened it or know none applies.
 
 | Next you need to… | Skill |

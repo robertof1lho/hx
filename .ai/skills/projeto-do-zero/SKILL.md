@@ -45,6 +45,6 @@ runs: the first writes questions, the CLI collects answers, the second writes th
    when* an implementer who sees only the task and the repository can finish it without a
    design choice.
 
-The scaffold runs as its own `hx run`, which `hx onboard` offers at the end ("Começo agora?"):
-the ADRs stay `proposta` until the person accepts them, and code built on a rejected stack is
-wasted, so the person decides when it starts.
+The scaffold runs as its own `hx run`, which the end of `hx onboard` hands to Claude Code (or
+prints as a command): the ADRs stay `proposta` until the person accepts them, and code built on a
+rejected stack is wasted, so the person decides when it starts.
