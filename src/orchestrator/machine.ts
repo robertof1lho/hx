@@ -48,9 +48,11 @@ import {
 } from "../prompts/run-context.ts";
 import { type Skill, type SkillViewer, loadSkills, missingEagerSkills } from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles, profileTools } from "../subagents/profiles.ts";
+import { resolveGitIdentity } from "../tools/agentic.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { WebAccessLedger } from "../tools/web.ts";
 import { type ValidationReport, noGates } from "../validation/gates.ts";
+import { type EnvSetup, envSetupFor } from "../validation/setup.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, prepareRunStart } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
@@ -79,6 +81,7 @@ import type {
 import { runManager } from "./agentic-run.ts";
 import { startExporters } from "./exporters.ts";
 import { type RepoDiff, interruptedToolCall, interruptedToolNote } from "./handoff.ts";
+import { ensureInitialCommit } from "./initial-commit.ts";
 import { type ManagerSession, openManagerSession } from "./interactive.ts";
 import { runLegacy } from "./legacy.ts";
 import { ProjectContext } from "./project-context.ts";
@@ -133,6 +136,8 @@ export class Orchestrator {
   private readonly records: RunRecords;
   /** SPEC-0013 Q25: repositório sombra do run (snapshot, checkpoints, selo). */
   private readonly snapshot: RunSnapshot;
+  /** ADR-0038: setup das dependências do run (`[setup]`), com rede, antes dos portões. */
+  private readonly envSetup?: EnvSetup;
   /** Trilha R8: interrupção externa do run (SIGINT/SIGTERM do `hx run` headless). */
   private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
@@ -211,6 +216,7 @@ export class Orchestrator {
     prepareRunStart(cfg.projectRoot, this.log, this.warnings);
     this.context = new ProjectContext(cfg, this.log);
     this.snapshot = new RunSnapshot(cfg, this.runDir, this.log);
+    this.envSetup = envSetupFor(cfg, (kind, fields) => this.log.emit(kind, fields));
     this.records = new RunRecords(
       this.runId,
       this.runDir,
@@ -346,6 +352,7 @@ export class Orchestrator {
       workerDeps: this.workerDeps,
       context: this.context,
       records: this.records,
+      ...(this.envSetup ? { envSetup: this.envSetup } : {}),
       budget: () => this.budget,
       llm: () => this.llm,
       registry: () => this.registry,
@@ -481,6 +488,7 @@ export class Orchestrator {
       webAccess: this.webAccess,
       mcpServers: this.mcpHub?.servers ?? [],
       ...(this.lspHub ? { lspHub: this.lspHub } : {}),
+      ...(this.envSetup ? { envSetup: this.envSetup } : {}),
       runnerFor: (p, depth, opts) => this.runnerFor(p, depth, opts),
       withEagerSkills: (p) => this.withEagerSkills(p),
       childRunContext: (p, tools, kind, isolation) =>
@@ -665,6 +673,22 @@ export class Orchestrator {
     this.log.emit("gates_empty", { workflow, allowNoGates: this.cfg.allowNoGates === true });
   }
 
+  /**
+   * ADR-0038: repositório sem nenhum commit → os arquivos do hx entram no commit "hx init" antes do
+   * trabalho, para o commit do run levar só o trabalho. `spec` e `onboard` não commitam: ficam de
+   * fora (a fundação do onboarding entra no "hx init" do primeiro run que trabalha). Só com a raiz
+   * no host (local, jail).
+   */
+  private ensureInitialCommit(workflow: string): void {
+    if (workflow === "spec" || workflow === "onboard") return;
+    if (this.cfg.operations.backend === "ssh" || this.cfg.operations.backend === "container")
+      return;
+    const root = this.cfg.projectRoot;
+    const r = ensureInitialCommit(root, resolveGitIdentity(root, this.cfg.git));
+    if (r.status === "committed") this.log.emit("hx_init_commit", { sha: r.sha, paths: r.paths });
+    else if (r.status === "failed") this.log.emit("hx_init_commit_failed", { error: r.error });
+  }
+
   async run(
     task: string,
     opts: {
@@ -687,6 +711,7 @@ export class Orchestrator {
       ...this.imagesField(),
     });
     this.noteGatesEmpty(opts.workflow ?? "implement");
+    this.ensureInitialCommit(opts.workflow ?? "implement");
     if (this.eagerPreflight()) {
       const st: RunState = {
         runId: this.runId,
@@ -914,6 +939,7 @@ export class Orchestrator {
       ...this.imagesField(),
     });
     this.noteGatesEmpty("agentic");
+    this.ensureInitialCommit("agentic");
     if (this.eagerPreflight()) return this.records.finishAgentic("halted_config", 0);
     if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
       return this.records.finishAgentic("halted_resources", 0);

@@ -463,15 +463,22 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     expect(existsSync(join(root, "docs/spec/SPEC-0001-faturas.md"))).toBe(true);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).not.toContain("TODO");
     expect(readFileSync(join(root, ".ai/onboard/scaffold-task.md"), "utf8")).toContain("## Goal");
-    // antes do esqueleto nada roda: o hx segue sem portões e avisa em uma linha
-    expect(out).toContain("deixei o hx seguir sem eles por enquanto");
-    expect(readFileSync(join(root, ".hx/config.toml"), "utf8")).toContain("allow_no_gates = true");
-    // o fim entrega ao Claude Code: brief com a visão, o ADR, o esqueleto e o --gates pendente
+    // ADR-0038: a pilha do ADR (Bun) dá portões, allowlist e setup ANTES do esqueleto
+    expect(out).toContain("Pilha: TypeScript com Bun (reconhecida pelas decisões de tecnologia)");
+    expect(out).not.toContain("deixei o hx seguir sem eles");
+    const cfgText = readFileSync(join(root, ".hx/config.toml"), "utf8");
+    expect(cfgText).toContain('cmd  = "bun x tsc --noEmit"');
+    expect(cfgText).toContain('cmd  = "bun test"');
+    expect(cfgText).toMatch(/allow_commands = \[.*"bun test"/);
+    expect(cfgText).toContain('stack     = "bun"');
+    expect(cfgText).not.toContain("allow_no_gates");
+    expect(cfgText.match(/cmd {2}= "bun test"/g)).toHaveLength(1);
+    // o fim entrega ao Claude Code: brief com a visão, o ADR e o esqueleto; portões já prontos
     const brief = readFileSync(join(root, BRIEF), "utf8");
     expect(brief).toContain("docs/spec/SPEC-0001-faturas.md");
     expect(brief).toContain("docs/adr/ADR-0001-typescript-com-bun.md");
     expect(brief).toContain(".ai/onboard/scaffold-task.md");
-    expect(brief).toContain("/opt/hx/hx-exe onboard --gates");
+    expect(brief).not.toContain("onboard --gates");
     expect(launched).toEqual([{ bin: "/usr/bin/claude", args: [CLAUDE_PROMPT], cwd: root }]);
     // modo novo não começa o esqueleto sozinho: nenhum run além de questions e foundation
     expect(out).not.toContain("Começando");

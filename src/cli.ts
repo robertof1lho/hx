@@ -457,9 +457,16 @@ if (cmd === "init") {
   const cfg = await loadConfig(root);
   const guard = governOrExit(cfg, "check");
   admitOrExit(guard);
+  // ADR-0038: com `[setup]`, as dependências entram (com rede) antes dos portões.
+  const { describeSetupEvent, envSetupFor } = await import("./validation/setup.ts");
+  const setup = envSetupFor(cfg, (kind, fields) => {
+    const line = describeSetupEvent(kind, fields);
+    if (line) console.log(line);
+  });
   const rep = await runGates(cfg.gates, cfg.projectRoot, {
     stopOnFirstFailure: false,
     ops: buildOperations(cfg.projectRoot, cfg.operations),
+    ...(setup ? { setup } : {}),
   });
   console.log(rep.summary());
   if (guard.oomKilled()) {
@@ -646,6 +653,9 @@ if (cmd === "init") {
     return false;
   })();
   if (cfg.gates.length === 0 && !allowNoGates) problemas.push(dm.gatesProblem());
+  // ADR-0038: pilha, setup das dependências e ambiente pronto.
+  const ambiente = (await import("./cli-commands/doctor-env.ts")).environmentReport(cfg);
+  problemas.push(...ambiente.problems);
   if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv));
   if (!listing.ok) {
     problemas.push(dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv));
@@ -858,6 +868,7 @@ if (cmd === "init") {
         error: proxyError,
       },
       modelosAusentes,
+      ambiente: { pilha: ambiente.stack, setup: ambiente.setup, pronto: ambiente.ready },
       sondagem,
       falhas,
       problemas: problemas.map((p) => p.simples),
@@ -907,6 +918,7 @@ if (cmd === "init") {
     console.log(`skills:    ${formatOrigins(origens.skills) || "(nenhuma)"}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
     console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
+    for (const l of ambiente.lines) console.log(l);
     console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
     console.log(
       `workers:   ${workerSummary.configured ? workerSummary.profiles.map((worker) => worker.name).join(", ") || "(nenhum habilitado)" : "(não configurados)"}`,

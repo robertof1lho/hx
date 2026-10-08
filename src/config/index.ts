@@ -19,6 +19,7 @@ import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing
 import { builtinFloor } from "./builtin-floor.ts";
 import { modelLists, modelsTable, withDefaultChains } from "./models.ts";
 import {
+  type SetupConfig,
   type WorkflowSteps,
   authHeaderName,
   budgetFromToml,
@@ -28,6 +29,7 @@ import {
   parseDeclarativeHooks,
   parseOnEdit,
   parsePermissionMode,
+  setupFromToml,
   workflowStepsFromToml,
 } from "./sections.ts";
 import { mergeRaw, readToml, stringMap } from "./toml.ts";
@@ -43,7 +45,7 @@ const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
 const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
 // SPEC-0014 G3 / ADR-0028: nenhum comando de pilha fixo. Sem `[tools].allow_commands`, o agente
 // principal roda estes mais os comandos dos portões do projeto (`defaultAllow`).
-const DEFAULT_ALLOW = ["git status", "git diff", "git add", "git commit", "ls", "cat"];
+export const DEFAULT_ALLOW = ["git status", "git diff", "git add", "git commit", "ls", "cat"];
 
 function defaultAllow(gates: GateSpec[]): string[] {
   const fromGates = gates.filter((g) => g.enabled !== false).map((g) => g.cmd.trim());
@@ -246,6 +248,11 @@ export interface Config {
   resources: ResourcesConfig;
   /** ADR-0032: `[workflow]` — passos opcionais do `implement` (todos desligados por padrão). */
   workflow: WorkflowSteps;
+  /**
+   * ADR-0038: `[setup]` — instalação das dependências que o harness roda, com rede, antes dos
+   * portões e de novo quando um manifesto muda. Ausente ou sem comandos = nenhum setup.
+   */
+  setup?: SetupConfig;
 }
 
 interface RawConfig {
@@ -312,6 +319,7 @@ interface RawConfig {
   hooks?: { enabled?: boolean } | unknown[];
   workflows?: { enabled?: boolean };
   workflow?: unknown;
+  setup?: unknown;
   skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
@@ -542,5 +550,6 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
     resources: resourcesFromToml(raw.resources ?? {}),
     workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
+    setup: setupFromToml(raw.setup),
   };
 }

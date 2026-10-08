@@ -45,3 +45,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-08] edit | criada docs/adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0036-perfis-e-skills-como-arquivos-editaveis-do-projeto-com-manifesto-de-hashes.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0037-onboarding-guiado-com-hx-onboard.md
+## [2026-10-08] edit | criada docs/adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md

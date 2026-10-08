@@ -23,6 +23,7 @@ export type LegacyWiring = Pick<
   | "log"
   | "runId"
   | "records"
+  | "envSetup"
   | "budget"
   | "profiles"
   | "withEagerSkills"
@@ -87,6 +88,7 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
       } else if (st.phase === "VALIDATE") {
         report = await runGates(w.cfg.gates, w.cfg.projectRoot, {
           ops: buildOperations(w.cfg.projectRoot, w.cfg.operations),
+          ...(w.envSetup ? { setup: w.envSetup } : {}),
         });
         w.log.emit("validation", { summary: report.summary(), passed: report.passed });
         if (report.passed) {

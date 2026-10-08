@@ -11,6 +11,7 @@ import { type CompactionConfig, DEFAULT_COMPACTION } from "../kernel/compaction.
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import { PERMISSION_MODES, type PermissionMode } from "../permissions/mode.ts";
+import { STACK_IDS, STACK_PRESETS, type StackId, parseStackId } from "./stack-presets.ts";
 import { isPlainObject, snakeToCamel, stringMap } from "./toml.ts";
 
 const BUDGET_KEYS: (keyof Budget)[] = [
@@ -360,6 +361,70 @@ export function workflowStepsFromToml(raw: unknown, maxCorrectionLoops: number):
         `[workflow].test_paths ${JSON.stringify(paths)}: esperado lista não vazia de globs relativos à raiz (ex.: ["test/**"])`,
       );
     out.testPaths = paths as string[];
+  }
+  return out;
+}
+
+// ---------- ADR-0038: instalação das dependências pelo harness ----------
+
+/** `[setup]`: o que o harness roda, com rede, antes dos portões (nunca o modelo). */
+export interface SetupConfig {
+  /** Pilha declarada (`stack = "python-uv"`); preenche `commands` e `manifests` que faltarem. */
+  stack?: StackId;
+  /** Comandos de instalação, em ordem; vazio = sem setup. */
+  commands: string[];
+  /** Arquivos cujo conteúdo, ao mudar, faz o setup rodar de novo. */
+  manifests: string[];
+  /** Teto de cada comando (baixar dependências demora mais que um portão). */
+  timeoutS: number;
+}
+
+export const DEFAULT_SETUP_TIMEOUT_S = 900;
+const SETUP_KEYS = ["stack", "commands", "manifests", "timeout_s"];
+
+function stringList(v: unknown, where: string): string[] {
+  if (Array.isArray(v) && v.every((c) => typeof c === "string" && c.trim() !== ""))
+    return (v as string[]).map((c) => c.trim());
+  throw new Error(`${where} ${JSON.stringify(v)}: esperado lista de textos não vazios`);
+}
+
+/**
+ * ADR-0038: `[setup]` — `stack` (um de STACK_IDS), `commands`, `manifests` e `timeout_s`. Sem a
+ * tabela, nenhum setup. Com `stack`, os comandos e manifestos do preset valem para o que não foi
+ * declarado. Chave desconhecida ou valor fora do tipo falha fechado.
+ */
+export function setupFromToml(raw: unknown): SetupConfig {
+  const out: SetupConfig = { commands: [], manifests: [], timeoutS: DEFAULT_SETUP_TIMEOUT_S };
+  if (raw === undefined) return out;
+  if (!isPlainObject(raw)) throw new Error("[setup]: esperado uma tabela");
+  for (const key of Object.keys(raw)) {
+    if (!SETUP_KEYS.includes(key))
+      throw new Error(`[setup].${key}: chave desconhecida (use ${SETUP_KEYS.join(", ")})`);
+  }
+  if (raw.stack !== undefined) {
+    const stack = parseStackId(raw.stack);
+    if (!stack)
+      throw new Error(
+        `[setup].stack ${JSON.stringify(raw.stack)}: pilha desconhecida (use ${STACK_IDS.map((s) => `"${s}"`).join(", ")})`,
+      );
+    out.stack = stack;
+    out.commands = [...STACK_PRESETS[stack].setup];
+    out.manifests = [...STACK_PRESETS[stack].manifests];
+  }
+  if (raw.commands !== undefined) out.commands = stringList(raw.commands, "[setup].commands");
+  if (raw.manifests !== undefined) {
+    const m = stringList(raw.manifests, "[setup].manifests");
+    if (m.some((p) => p.startsWith("/") || p.split("/").includes("..")))
+      throw new Error(
+        `[setup].manifests ${JSON.stringify(m)}: caminhos relativos à raiz, sem '..'`,
+      );
+    out.manifests = m;
+  }
+  const t = raw.timeout_s;
+  if (t !== undefined) {
+    if (typeof t !== "number" || !(t > 0))
+      throw new Error(`[setup].timeout_s ${JSON.stringify(t)}: esperado número positivo`);
+    out.timeoutS = t;
   }
   return out;
 }

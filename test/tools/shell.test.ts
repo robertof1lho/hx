@@ -20,6 +20,25 @@ test.skipIf(!hasShell)("comando na allowlist executa e reporta exit", async () =
   expect(await run!.fn({ command: "echo oi" })).toContain("exit=0");
 });
 
+test.skipIf(!hasShell)(
+  "ADR-0038: beforeRun (setup) roda antes do comando liberado e a nota vai no fim",
+  async () => {
+    const sb = new Sandbox(mkdtempSync(join(tmpdir(), "hx-sh-")));
+    const order: string[] = [];
+    const [run] = shellTools(sb, ["echo"], {
+      beforeRun: async () => {
+        order.push("setup");
+        return "NOTE: deps installed";
+      },
+    });
+    expect(await run!.fn({ command: "rm -rf x" })).toMatch(/^BLOCKED:/);
+    expect(order).toEqual([]); // bloqueado não dispara o setup
+    const out = await run!.fn({ command: "echo oi" });
+    expect(order).toEqual(["setup"]);
+    expect(out).toMatch(/^exit=0\noi[\s\S]*NOTE: deps installed$/);
+  },
+);
+
 test.skipIf(!hasShell)("yolo desativa a allowlist", async () => {
   const sb = new Sandbox(mkdtempSync(join(tmpdir(), "hx-sh-")));
   const [run] = shellTools(sb, [], { yolo: true });
