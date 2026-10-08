@@ -1,6 +1,6 @@
 # ADR-0002: Skills como arquivos com divulgação progressiva
 
-- **Status:** aceito
+- **Status:** aceito; emendado por ADR-0032 (no run, a skill chega eager ou nomeada na tarefa; catálogo por perfil)
 - **Data:** 2026-08-30
 
 ## Contexto

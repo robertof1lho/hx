@@ -13,7 +13,7 @@ import type { Runner } from "../kernel/runners.ts";
 import type { LspHub } from "../lsp/client.ts";
 import type { AutoPolicy } from "../permissions/auto.ts";
 import type { RunContext, RunEnvironment } from "../prompts/run-context.ts";
-import type { Skill } from "../skills/loader.ts";
+import type { Skill, SkillViewer } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { Tool, ToolRegistry } from "../tools/registry.ts";
 import type { WebAccessLedger, WebAccessSummary } from "../tools/web.ts";
@@ -196,7 +196,13 @@ export interface OrchestratorWiring {
   runnerFor(profile: AgentProfile, depth?: number, opts?: RunnerOptions): Runner;
   budgetFor(opts: { fraction?: number; budget?: Budget }): Budget;
   runContextFor(request: RunContextRequest): string;
-  contextBlock(design?: DesignRun, task?: string, spec?: string): ContextBlocks;
+  /** ADR-0032: `viewer` = o perfil que vai ler; o catálogo de skills sai filtrado para ele. */
+  contextBlock(
+    design?: DesignRun,
+    task?: string,
+    spec?: string,
+    viewer?: SkillViewer,
+  ): ContextBlocks;
   review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict>;
   noteGatesEmpty(workflow: string): void;
 }

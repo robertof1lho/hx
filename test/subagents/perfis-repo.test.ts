@@ -98,11 +98,13 @@ test("toda skill que um perfil nomeia existe em .ai/skills (as condicionais só 
   const workers = Object.keys(await loadWorkerPolicies(REPO));
   // tokens com hífen que não são skill: portões dos workflows, classe de achado, workers
   const naoSkill = new Set(["escopo-docs", "wiki-regressao", "prompt-injection", ...workers]);
-  // nomeadas pelo planner só "when available" (pesquisa/skills/novas, ainda fora do repo)
-  const condicionais = new Set(["navegacao-de-codigo", "refatoracao-ampla"]);
+  // ADR-0032: as skills novas estão no repo; nenhuma nomeada fica condicional ao catálogo
+  const condicionais = new Set<string>();
 
   for (const [nome, perfil] of Object.entries(perfis)) {
     for (const s of perfil.eagerSkills) expect(skills.has(s), `${nome}: eager ${s}`).toBe(true);
+    // ADR-0032: o catálogo filtrado (`skills:`) só nomeia skills que existem
+    for (const s of perfil.skills ?? []) expect(skills.has(s), `${nome}: skills ${s}`).toBe(true);
     const corpo = perfil.systemPrompt.replace(/\s+/g, " ");
     for (const m of corpo.matchAll(/skill_open ([a-z][a-z-]*)/g)) {
       const s = m[1] ?? "";

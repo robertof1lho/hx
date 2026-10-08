@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { JailOperations } from "../../src/operations/jail.ts";
 import { LocalOperations } from "../../src/operations/local.ts";
-import type { Skill } from "../../src/skills/loader.ts";
+import { type Skill, catalogBlock } from "../../src/skills/loader.ts";
 import { loadProfiles } from "../../src/subagents/profiles.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import type { ToolRegistry } from "../../src/tools/registry.ts";
@@ -183,6 +183,42 @@ test("Q44.4 eager_skills do perfil entram no prompt do worker, limitadas às ski
   );
   expect(seen).toContain("PROCEDIMENTO-WIKI");
   expect(seen).not.toContain("PROCEDIMENTO-TDD"); // `tdd` não foi concedida ao worker
+});
+
+test("ADR-0032: o catálogo do worker é o do perfil, limitado às skills concedidas", async () => {
+  const { root, log } = project(CURATOR_POLICY);
+  const skills: Record<string, Skill> = {
+    wiki: { name: "wiki", description: "dw", body: "" } as Skill,
+    tdd: { name: "tdd", description: "dt", body: "" } as Skill,
+  };
+  let context = "";
+  await runWorker(
+    "wiki-curator",
+    { task: "x" },
+    {
+      root,
+      ops: new LocalOperations(root),
+      log,
+      profiles: { curator: { ...baseProfile, systemPrompt: "base" } },
+      skills,
+      skillsTools: [],
+      sandboxFor: (ops) => ops,
+      extraContext: `<project_instructions>\nr\n</project_instructions>\n\n${catalogBlock(skills)}`,
+      runnerFor: () => ({
+        run: async (
+          _p: AgentProfile,
+          _t: ToolRegistry,
+          _task: string,
+          opts?: { extraContext?: string },
+        ) => {
+          context = opts?.extraContext ?? "";
+          return { ok: true, output: "", iterations: 1, reason: "completed" };
+        },
+      }),
+    },
+  );
+  expect(context).toContain("<available_skills>\n- wiki: dw\n</available_skills>");
+  expect(context).not.toContain("- tdd:");
 });
 
 test("Q44.5 workerDeclared: só há worker quando a política o declara e o habilita", async () => {

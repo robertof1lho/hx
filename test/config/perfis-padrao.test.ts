@@ -90,7 +90,15 @@ test("PP.5: os perfis padrão existem em todo projeto (orquestrador, implementa�
 test("PP.6: as skills padrão existem em todo projeto", async () => {
   const cfg = await loadConfig(projeto());
   const skills = cfg.skillsDirs.flatMap((d) => (existsSync(d) ? readdirSync(d) : []));
-  for (const nome of ["hx", "implementacao", "planejamento", "conflitos-de-merge", "tdd", "wiki"])
+  // X11 (ADR-0032): a skill `hx` virou as hx-* de operador; `hx-orientation` é a porta de entrada
+  for (const nome of [
+    "hx-orientation",
+    "implementacao",
+    "planejamento",
+    "conflitos-de-merge",
+    "tdd",
+    "wiki",
+  ])
     expect(skills).toContain(nome);
 });
 

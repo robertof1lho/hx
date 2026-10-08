@@ -14,7 +14,7 @@ import {
 } from "../operations/jail.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
 import { sweepOrphanWorktrees } from "../operations/worktree.ts";
-import type { Skill } from "../skills/loader.ts";
+import { type Skill, scopeCatalog } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
@@ -492,7 +492,18 @@ export async function runWorker(
     grantSummary: Object.keys(options.grant ?? {}),
   });
   const runContext = deps.runContext?.(profile, capability);
-  const extraContext = [deps.extraContext, runContext].filter(Boolean).join("\n\n");
+  // ADR-0032: o catálogo do worker é o do perfil, limitado às skills que a capacidade concede.
+  const granted = Object.fromEntries(
+    Object.entries(deps.skills).filter(([n]) => capability.skills.includes(n)),
+  );
+  const scoped = deps.extraContext
+    ? scopeCatalog(deps.extraContext, granted, {
+        tools: capability.tools,
+        runtime: profile.runtime,
+        ...(profile.skills ? { skills: profile.skills } : {}),
+      })
+    : deps.extraContext;
+  const extraContext = [scoped, runContext].filter(Boolean).join("\n\n");
   const maxAttempts = Math.min(policy.maxRetries + 1, 2);
   const delayMs = Math.min(Math.max(deps.retryDelayMs ?? 1000, 0), 5000);
   let lastError: Error | null = null;

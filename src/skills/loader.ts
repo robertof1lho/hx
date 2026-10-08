@@ -1,5 +1,6 @@
 // paridade: reference/harness/skills/loader.py
 // decisão: ADR-0002 (skills com divulgação progressiva)
+// decisão: ADR-0032 (catálogo por perfil: `skills:`, `audience: operator`, sem `skill_open` = sem catálogo)
 // Skills = pastas com SKILL.md. Divulgação progressiva: só nome + descrição
 // entram no system prompt; o corpo é carregado sob demanda por skill_open.
 import { readFileSync, statSync } from "node:fs";
@@ -14,6 +15,11 @@ export interface Skill {
   description: string;
   path: string;
   body: string;
+  /**
+   * ADR-0032: `audience: operator` no frontmatter — skill do operador (Claude Code, Codex, `hx`
+   * CLI), fora do `<available_skills>` dos agentes do run, salvo perfil que a liste em `skills:`.
+   */
+  audience?: "operator";
 }
 
 export function loadSkills(roots: string[]): Record<string, Skill> {
@@ -34,7 +40,13 @@ export function loadSkills(roots: string[]): Record<string, Skill> {
       const name = meta.name || basename(dirname(path));
       const firstLine = body.trim().split("\n")[0] ?? "";
       const description = (meta.description || firstLine).slice(0, MAX_DESCRIPTION);
-      skills[name] = { name, description, path, body };
+      skills[name] = {
+        name,
+        description,
+        path,
+        body,
+        ...(meta.audience === "operator" ? { audience: "operator" as const } : {}),
+      };
     }
   }
   return skills;
@@ -44,6 +56,69 @@ export function catalog(skills: Record<string, Skill>): string {
   const entries = Object.values(skills);
   if (!entries.length) return "(no skills available)";
   return entries.map((s) => `- ${s.name}: ${s.description}`).join("\n");
+}
+
+/**
+ * ADR-0032: o que do perfil decide o catálogo que ele vê. `skills` ausente = todas as skills do
+ * run (menos as `audience: operator`); presente = só as listadas (vazia = nenhuma).
+ */
+export interface SkillViewer {
+  tools: readonly string[];
+  runtime: string;
+  skills?: readonly string[];
+}
+
+/**
+ * ADR-0032 (X4): perfil do loop do hx com lista explícita de ferramentas sem `skill_open` não
+ * abre skill nenhuma, então não recebe catálogo. Lista vazia (o registry inteiro) e runtimes
+ * externos seguem como antes.
+ */
+export function canOpenSkills(viewer: SkillViewer): boolean {
+  return viewer.runtime !== "model" || !viewer.tools.length || viewer.tools.includes("skill_open");
+}
+
+/** ADR-0032 (X2): as skills que entram no `<available_skills>` de quem vê; sem perfil, o padrão. */
+export function visibleSkills(
+  skills: Record<string, Skill>,
+  viewer?: SkillViewer,
+): Record<string, Skill> {
+  if (viewer && !canOpenSkills(viewer)) return {};
+  const listed = viewer?.skills;
+  const out: Record<string, Skill> = {};
+  for (const s of Object.values(skills)) {
+    if (listed ? listed.includes(s.name) : s.audience !== "operator") out[s.name] = s;
+  }
+  return out;
+}
+
+/** O bloco `<available_skills>` de quem vê; vazio quando o perfil não abre skills. */
+export function catalogBlock(skills: Record<string, Skill>, viewer?: SkillViewer): string {
+  if (viewer && !canOpenSkills(viewer)) return "";
+  return `<available_skills>\n${catalog(visibleSkills(skills, viewer))}\n</available_skills>`;
+}
+
+const CATALOG_RE = /(^|\n)<available_skills>\n[\s\S]*?\n<\/available_skills>(?=\n|$)/;
+
+/**
+ * ADR-0032: o contexto estável do run é montado uma vez, com o catálogo padrão; cada agente
+ * recebe o seu. Troca o primeiro bloco `<available_skills>` em começo de linha (o que
+ * `ProjectContext.block` emite, depois das instruções e do CONTEXT.md) pelo de `viewer`, ou o
+ * tira junto com o separador quando o perfil não abre skills. Sem bloco, devolve o texto igual.
+ */
+export function scopeCatalog(
+  context: string,
+  skills: Record<string, Skill>,
+  viewer: SkillViewer,
+): string {
+  const m = CATALOG_RE.exec(context);
+  if (!m) return context;
+  const start = m.index + (m[1] ?? "").length;
+  const end = m.index + m[0].length;
+  const block = catalogBlock(skills, viewer);
+  if (block) return context.slice(0, start) + block + context.slice(end);
+  const before = context.slice(0, start).replace(/\n+$/, "");
+  const after = context.slice(end).replace(/^\n+/, "");
+  return before && after ? `${before}\n\n${after}` : before + after;
 }
 
 // SPEC-0004 D7: o manifesto lista caminhos que o agente consegue abrir a partir do

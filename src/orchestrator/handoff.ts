@@ -103,6 +103,26 @@ export async function diffBlock(sh: Shell, maxChars = DIFF_MAX_CHARS): Promise<s
   return formatDiff(await repoDiff(sh), maxChars);
 }
 
+/**
+ * ADR-0032 (X13): o feedback do portão que falhou e, quando o MESMO portão já falhou antes neste
+ * run, a ordem de seguir `diagnostico-de-bugs` — a skill só chega pela tarefa (catálogo e corpo
+ * do perfil não a abrem: `skill_open` 1 vez em 25 runs). Conta por nome em `data.gateFailures`,
+ * que vai no state.json e sobrevive à retomada.
+ */
+export function gateFailureFeedback(
+  data: Record<string, unknown>,
+  report: { feedback(): string; firstFailure?: { name: string } } | undefined,
+): string {
+  const text = report?.feedback() ?? "";
+  const gate = report?.firstFailure?.name;
+  if (!gate) return text;
+  const counts = { ...((data.gateFailures as Record<string, number> | undefined) ?? {}) };
+  counts[gate] = (counts[gate] ?? 0) + 1;
+  data.gateFailures = counts;
+  if (counts[gate] < 2) return text;
+  return `${text}\n\n## Same gate, failure ${counts[gate]}\nGate '${gate}' has failed ${counts[gate]} times in this run, so the earlier fix missed the cause. Before editing, call skill_open("diagnostico-de-bugs") and follow it: reproduce this failure with the gate's command, name the root cause with file:line, then fix that cause.`;
+}
+
 /** Handoff do CORRECT: feedback + diff + resumo do NOTES.md. */
 export async function correctionHandoff(
   sh: Shell,

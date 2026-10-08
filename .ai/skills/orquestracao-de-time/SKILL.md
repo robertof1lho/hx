@@ -42,7 +42,12 @@ your history. Where this skill and your profile differ, your profile wins.
    to the same function or file are sequential.
 2. When unsure, treat it as sequential: the cost is time, while a wrong parallel split makes
    two workers edit the same file.
-3. `note_append` the split and the reason for it.
+3. Shared surfaces get one owner: an interface, type or schema several subtasks need is written
+   in an earlier subtask and read-only after it; barrel/index files, shared config, lockfiles
+   and fixtures belong to exactly one subtask.
+4. Each child costs a fresh context and a budget slice (`delegate` gets about 30% of what
+   remains): fit the subtasks plus one correction round to `<run_context>`.
+5. `note_append` the split and the reason for it.
 
 **Done when:** every criterion belongs to exactly one subtask, and each subtask is marked
 parallel or sequential.
@@ -80,6 +85,11 @@ files; checks run; assumptions.
 
 State the *what* and how it is verified; leave the *how* to the worker unless you have read the
 exact code. Keep criterion IDs identical to your task's so the reports merge row by row.
+
+A worker opens a skill only when its task names it, so name the one that fits in `Context`:
+"follow `refatoracao-ampla`" when the subtask renames, moves or deletes a name used across
+files; "follow `diagnostico-de-bugs`" when it chases a failure whose cause is unknown. For a
+research question, `skill_open("pesquisa-com-evidencias", file="delegating.md")` first.
 
 **Done when:** each child task names its `Change` files, carries its criteria with `How to verify`, and reads correctly without your history.
 

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
 import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
+import { gateFailureFeedback } from "../orchestrator/handoff.ts";
 import { isStrayFile } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
@@ -78,7 +79,7 @@ export function correctionFeedback(ctx: Ctx, what: "change" | "SPEC"): string {
   if (reviewNotes) {
     return `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`;
   }
-  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${report?.feedback() ?? ""}`;
+  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${gateFailureFeedback(ctx.state.data, report)}`;
 }
 
 /** Instrução do CORRECT: a tarefa original e o passo a passo da correção. */
