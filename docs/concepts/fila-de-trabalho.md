@@ -40,6 +40,8 @@ Feitos em 2026-10-07 (onda `feat/onda-2026-10-07`, por decisão do operador): Q3
 
 **Entregues em 2026-10-08:** passos opcionais do `implement` — `oracle`, REPRODUCE, SIMPLIFY e passes de revisão, desligados por padrão em `[workflow]` (ADR-0032); kit de skills e catálogo por perfil (ADR-0033); `completion-judge` e best-of-N no agêntico, `commit` com sha (ADR-0034); ADR do curador entregue no relatório e gravado pelo harness como `proposta` (ADR-0035). Ligar os passos opcionais por padrão depende da medição dos perfis novos.
 
+**Entregues em 2026-10-08 (onboarding):** `hx init` grava perfis e skills em `.ai/` (ADR-0036); `hx onboard` guiado, com saída limpa e passagem ao Claude Code (ADR-0037); projeto novo com ambiente pronto antes do 1º run — preset da pilha, setup das dependências com rede pelo harness e commit `hx init` ([ADR-0038](../adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md)).
+
 ## Só com gatilho
 
 Q36, Q41, Q35, Q46 e o LSP (G2) saíram desta lista em 2026-10-07: o operador decidiu implementá-los antes dos gatilhos (SPEC-0013 A81–A85). Os gatilhos seguem como medição a posteriori.
