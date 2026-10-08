@@ -1,4 +1,4 @@
-// ADR-0032: o curador worker não grava em docs/adr/ (protegido); devolve o texto do ADR no
+// ADR-0035: o curador worker não grava em docs/adr/ (protegido); devolve o texto do ADR no
 // relatório e o harness o grava no número reservado, sempre `proposta`, nunca sobre ADR alheio.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";

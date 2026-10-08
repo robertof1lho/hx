@@ -1,7 +1,7 @@
-// ADR proposto pelo curador worker (ADR-0032). `docs/adr/**` segue protegido para todo agente:
+// ADR proposto pelo curador worker (ADR-0035). `docs/adr/**` segue protegido para todo agente:
 // o worker devolve o texto no relatório (`ADR proposta`) e o harness o grava no número que
 // reservou, sempre com status `proposta`, só em número livre ou na página que esta run gravou.
-// decisão: ADR-0032
+// decisão: ADR-0035
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { slugify } from "./scaffold.ts";

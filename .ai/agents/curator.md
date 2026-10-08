@@ -70,7 +70,7 @@ Wiki pages and your final message are Brazilian Portuguese. The message holds, i
 3. Sources ingested, or skipped with the reason.
 4. `ADR proposta`: the full text of each ADR you could not write. As the worker, the ADR at the
    number the task reserved goes in one fenced block opening with `# ADR-NNNN: <title>`; the
-   harness writes that block to `docs/adr/` (ADR-0032). `Propostas fora de docs/`:
+   harness writes that block to `docs/adr/` (ADR-0035). `Propostas fora de docs/`:
    glossary entries, `// decisão:` comments or instruction edits, verbatim, with the target file.
 5. Assumptions you took, contradictions found, stale pages outside the task (listed, not edited).
 6. The lint result when you ran it; warnings you did not introduce are listed, not fixed.

@@ -65,7 +65,7 @@ type CuratorMode =
       adrSkeleton: string;
     };
 
-/** Número de ADR reservado na primeira chamada do curador e fixo até o fim da run (ADR-0032). */
+/** Número de ADR reservado na primeira chamada do curador e fixo até o fim da run (ADR-0035). */
 function reservedAdr(ctx: Ctx): string {
   const saved = ctx.state.data.adrReserved;
   if (typeof saved === "string") return saved;
@@ -103,7 +103,7 @@ function creationStep(existing: string | undefined, mode: CuratorMode): string[]
   ];
 }
 
-// decisão: ADR-0032 — o worker não grava docs/adr/ (protegido): devolve o texto e o harness grava.
+// decisão: ADR-0035 — o worker não grava docs/adr/ (protegido): devolve o texto e o harness grava.
 function adrStep(mode: CuratorMode): string[] {
   if (mode.kind === "agent") {
     return [
@@ -173,7 +173,7 @@ async function runCurator(
 }
 
 /**
- * ADR-0032: grava o ADR que o worker devolveu sob `ADR proposta`, no número reservado. Uma
+ * ADR-0035: grava o ADR que o worker devolveu sob `ADR proposta`, no número reservado. Uma
  * recusa (número já ocupado) fica no estado e reprova o portão `adr-proposta` no VALIDATE.
  */
 function deliverAdr(ctx: Ctx, output: string): void {

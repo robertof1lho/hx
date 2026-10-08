@@ -1,4 +1,4 @@
-# ADR-0032: Curador worker entrega o ADR no relatório e o harness o grava
+# ADR-0035: Curador worker entrega o ADR no relatório e o harness o grava
 
 - **Status:** proposta
 - **Data:** 2026-10-08

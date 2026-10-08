@@ -239,7 +239,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(fake.of("fake/coder")[0]).toContain("hx wiki new spec");
   });
 
-  // ADR-0032: docs/adr/ segue protegido; o curador devolve o ADR no relatório e o harness o grava.
+  // ADR-0035: docs/adr/ segue protegido; o curador devolve o ADR no relatório e o harness o grava.
   const ADR_BLOCK = (n: string, status = "aceito") =>
     `Spec escrita.\n\n## ADR proposta\n\n\`\`\`markdown\n# ADR-${n}: Revisor lê a spec\n\n- **Status:** ${status}\n- **Data:** 2026-10-08\n- **Relacionados:** ADR-0001\n\n## Contexto\nO revisor aprova sem a spec.\n\n## Decisão\nO harness passa a spec ao revisor.\n\n## Alternativas consideradas\n| Alternativa | Por que não |\n|---|---|\n| Nada | o critério some |\n\n## Consequências\nRevisões mais caras.\n\`\`\`\n`;
   const SPEC_CITA = SPEC_OK.replace(
@@ -248,7 +248,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
   );
   const ADR_PATH = "docs/adr/ADR-0002-revisor-le-a-spec.md";
 
-  test("ADR-0032 C1: o ADR do relatório vira docs/adr/ no número reservado, status proposta", async () => {
+  test("ADR-0035 C1: o ADR do relatório vira docs/adr/ no número reservado, status proposta", async () => {
     const fake = new FakeLLM([
       reply({ toolCalls: [write("1", SPEC_PATH, SPEC_CITA)] }),
       reply({ content: ADR_BLOCK("0002") }),
@@ -269,7 +269,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(readFileSync(join(fx.root, "docs/index.md"), "utf-8")).toContain("ADR-0002");
   });
 
-  test("ADR-0032 C2: o worker não grava em docs/adr/ e não troca ADR existente pelo relatório", async () => {
+  test("ADR-0035 C2: o worker não grava em docs/adr/ e não troca ADR existente pelo relatório", async () => {
     // o hook de caminhos protegidos do repositório, como num projeto real (`.ai/hooks/`)
     const hook = join(import.meta.dir, "../../.ai/hooks/protected_paths.ts");
     fx.write(".ai/hooks/protected_paths.ts", `export { register } from ${JSON.stringify(hook)};\n`);
@@ -293,7 +293,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(events(o, "tool_call_blocked").length).toBeGreaterThanOrEqual(2);
   });
 
-  test("ADR-0032 C3: spec que cita o ADR reservado sem entregá-lo é reprovada (ref-corpo)", async () => {
+  test("ADR-0035 C3: spec que cita o ADR reservado sem entregá-lo é reprovada (ref-corpo)", async () => {
     fx.write("config.toml", CONFIG("max_correction_loops = 1\nmax_model_escalations = 0"));
     const fake = new FakeLLM([
       reply({ toolCalls: [write("1", SPEC_PATH, SPEC_CITA)] }),
