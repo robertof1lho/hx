@@ -204,8 +204,8 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     expect(brief).toContain("hx_interrupt");
     expect(brief).toContain("proposta");
     expect(brief).toContain("Brazilian Portuguese");
-    // portões pendentes: o brief manda rodar o --gates com o executável absoluto
-    expect(brief).toContain("/opt/hx/hx-exe onboard --gates");
+    // ADR-0038: a pilha (Bun) já dá os portões no --handoff; nada fica para o --gates
+    expect(brief).not.toContain("onboard --gates");
     // antes do primeiro run, o doctor confirma o ambiente
     expect(brief).toContain("/opt/hx/hx-exe doctor");
     expect(brief.split("\n").length).toBeLessThanOrEqual(80);
@@ -240,6 +240,50 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     expect(out).toContain("Abrir o Claude Code para seguir com o projeto? [S/n]");
     expect(out).toContain(`claude '${CLAUDE_PROMPT}'`);
     expect(out).toContain('hx run "$(cat .ai/onboard/scaffold-task.md)"');
+  });
+
+  test("ADR-0038: projeto onboardado antes dos presets ganha allowlist, [setup] e portões da pilha (com sim)", async () => {
+    const root = onboarded();
+    put(root, "docs/adr/ADR-0001-typescript-com-bun.md", "");
+    put(
+      root,
+      "docs/adr/ADR-0001-python-3-12-com-uv.md",
+      "# ADR-0001: Python 3.12 com uv\n\n- **Status:** proposta\n\nUsar Python 3.12 gerenciado pelo uv.\n",
+    );
+    put(root, "pyproject.toml", '[project]\nname = "app"\nrequires-python = ">=3.12"\n');
+    put(root, "uv.lock", "version = 1\n");
+    const cfgPath = join(root, ".hx/config.toml");
+    put(
+      root,
+      ".hx/config.toml",
+      '[[validation.gates]]\nname = "testes"\ncmd  = "python -m pytest -q"\n',
+    );
+    const { code, out } = await handoff(root, '{"confirm": {"gates": true}}');
+    expect(code).toBe(0);
+    expect(out).toContain("não usam o ambiente da pilha");
+    const cfg = readFileSync(cfgPath, "utf8");
+    expect(cfg).not.toContain("python -m pytest -q");
+    expect(cfg).toContain('cmd  = "uv run pytest -q"');
+    expect(cfg).toContain('stack     = "python-uv"');
+    expect(cfg).toMatch(/allow_commands = \[[^\]]*"uv run"/);
+  });
+
+  test("ADR-0038: com não, os portões atuais ficam; allowlist e [setup] entram mesmo assim", async () => {
+    const root = onboarded();
+    put(root, "pyproject.toml", '[project]\nname = "app"\n');
+    put(root, "uv.lock", "version = 1\n");
+    const cfgPath = join(root, ".hx/config.toml");
+    put(
+      root,
+      ".hx/config.toml",
+      '[[validation.gates]]\nname = "testes"\ncmd  = "python -m pytest -q"\n',
+    );
+    const { code } = await handoff(root, '{"confirm": {"gates": false}}');
+    expect(code).toBe(0);
+    const cfg = readFileSync(cfgPath, "utf8");
+    expect(cfg).toContain("python -m pytest -q");
+    expect(cfg).not.toContain('cmd  = "uv run pytest -q"');
+    expect(cfg).toContain('stack     = "python-uv"');
   });
 
   test("--handoff num projeto sem hx init falha com a orientação", async () => {
