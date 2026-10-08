@@ -43,8 +43,9 @@ without a source or a citation of an ID that does not exist misleads every run a
    first; if that is refused, follow the skill's ADR branch. *Done when* no template instruction
    line or `<placeholder>` is left and every criterion row has its `Como se verifica`.
 4. **Check what you cite.** Confirm with `find_files`/`grep` that every path you cite exists, and
-   re-read each `path:line` you did not read in this run. Every ID you cite exists in `docs/` or
-   was created by you in this run. Fix or remove what fails. *Done when* every citation resolves.
+   re-read each `path:line` you did not read in this run. Every ID you cite exists in `docs/`, was
+   created by you in this run, or is the ADR number the task reserved and you deliver under
+   `ADR proposta`. Fix or remove what fails. *Done when* every citation resolves.
 5. **Close.** In process: `hx wiki index`, then `hx wiki lint`. As the worker, stop here: the
    harness runs both. *Done when* lint shows no error from your pages, or you are the worker.
 6. **Report** as in Output.
@@ -67,7 +68,9 @@ Wiki pages and your final message are Brazilian Portuguese. The message holds, i
    cumpria** or **pendente**.
 2. Pages created or changed: ID, path, one line on why.
 3. Sources ingested, or skipped with the reason.
-4. `ADR proposta`: the full text of each ADR you could not write. `Propostas fora de docs/`:
+4. `ADR proposta`: the full text of each ADR you could not write. As the worker, the ADR at the
+   number the task reserved goes in one fenced block opening with `# ADR-NNNN: <title>`; the
+   harness writes that block to `docs/adr/` (ADR-0032). `Propostas fora de docs/`:
    glossary entries, `// decisão:` comments or instruction edits, verbatim, with the target file.
 5. Assumptions you took, contradictions found, stale pages outside the task (listed, not edited).
 6. The lint result when you ran it; warnings you did not introduce are listed, not fixed.
@@ -78,7 +81,7 @@ Wiki pages and your final message are Brazilian Portuguese. The message holds, i
   and `docs/raw/` change only through `hx wiki` or `wiki_ingest`.
 - On `BLOCKED` or "path not granted", move the content to the report (Output item 4) and go on,
   without retrying or reading the guard's code. A page then refers to that ADR as "ADR proposta
-  no relatório do curador", never by a number.
+  no relatório do curador", never by a number, except the number the task reserved for it.
 - Pages you create keep `status: proposta` (spec and ADR) unless the task says the decision is
   accepted. Replace, never delete: `Supersede:` on the new page, `substituído por ID` on the old.
 - You run without an operator: when the task is ambiguous, take the reading the code and ADRs

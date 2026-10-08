@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
+import { loadHooks } from "../../src/hooks/loader.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import { type Fixture, healthy, makeFixture } from "../wiki/fixture.ts";
@@ -108,8 +109,10 @@ describe("workflow spec com o curador como worker (Q44)", () => {
   afterEach(() => fx.cleanup());
 
   async function orch(fake: FakeLLM, injectSandbox = true): Promise<Orchestrator> {
-    const o = new Orchestrator(await loadConfig(fx.root), {
+    const cfg = await loadConfig(fx.root);
+    const o = new Orchestrator(cfg, {
       echo: false,
+      hooks: await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled),
       workerDeps: injectSandbox ? { sandboxFor: (ops) => ops, retryDelayMs: 0 } : {},
     });
     o.llm = fake as never;
@@ -234,6 +237,75 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(events(o, "worker_spawned")).toHaveLength(0);
     expect(events(o, "wiki_curator_fallback")).toHaveLength(1);
     expect(fake.of("fake/coder")[0]).toContain("hx wiki new spec");
+  });
+
+  // ADR-0032: docs/adr/ segue protegido; o curador devolve o ADR no relatório e o harness o grava.
+  const ADR_BLOCK = (n: string, status = "aceito") =>
+    `Spec escrita.\n\n## ADR proposta\n\n\`\`\`markdown\n# ADR-${n}: Revisor lê a spec\n\n- **Status:** ${status}\n- **Data:** 2026-10-08\n- **Relacionados:** ADR-0001\n\n## Contexto\nO revisor aprova sem a spec.\n\n## Decisão\nO harness passa a spec ao revisor.\n\n## Alternativas consideradas\n| Alternativa | Por que não |\n|---|---|\n| Nada | o critério some |\n\n## Consequências\nRevisões mais caras.\n\`\`\`\n`;
+  const SPEC_CITA = SPEC_OK.replace(
+    "D1. O harness passa a spec ao revisor, porque sem ela o critério não existe.",
+    "D1. O harness passa a spec ao revisor (ADR-0002), porque sem ela o critério não existe.",
+  );
+  const ADR_PATH = "docs/adr/ADR-0002-revisor-le-a-spec.md";
+
+  test("ADR-0032 C1: o ADR do relatório vira docs/adr/ no número reservado, status proposta", async () => {
+    const fake = new FakeLLM([
+      reply({ toolCalls: [write("1", SPEC_PATH, SPEC_CITA)] }),
+      reply({ content: ADR_BLOCK("0002") }),
+      reply({ content: "APROVADO\nsólida" }),
+    ]);
+    const o = await orch(fake);
+    const s = await run(o);
+    expect(s.outcome).toBe("completed");
+    const first = fake.of("fake/coder")[0] ?? "";
+    expect(first).toContain("ADR-0002"); // número reservado
+    expect(first).toContain("ADR proposta");
+    const adr = readFileSync(join(fx.root, ADR_PATH), "utf-8");
+    expect(adr).toContain("- **Status:** proposta");
+    expect(adr).not.toContain("aceito");
+    expect(events(o, "adr_proposta")).toEqual([
+      expect.objectContaining({ outcome: "written", path: ADR_PATH }),
+    ]);
+    expect(readFileSync(join(fx.root, "docs/index.md"), "utf-8")).toContain("ADR-0002");
+  });
+
+  test("ADR-0032 C2: o worker não grava em docs/adr/ e não troca ADR existente pelo relatório", async () => {
+    // o hook de caminhos protegidos do repositório, como num projeto real (`.ai/hooks/`)
+    const hook = join(import.meta.dir, "../../.ai/hooks/protected_paths.ts");
+    fx.write(".ai/hooks/protected_paths.ts", `export { register } from ${JSON.stringify(hook)};\n`);
+    const before = readFileSync(join(fx.root, "docs/adr/ADR-0001-um-loop.md"), "utf-8");
+    const fake = new FakeLLM([
+      reply({
+        toolCalls: [
+          write("1", SPEC_PATH, SPEC_OK),
+          write("2", "docs/adr/ADR-0002-direto.md", "# ADR-0002: Direto\n"),
+          write("3", "docs/adr/ADR-0001-um-loop.md", "# ADR-0001: reescrito\n"),
+        ],
+      }),
+      reply({ content: ADR_BLOCK("0001") }), // número não reservado: ignorado
+      reply({ content: "APROVADO\nok" }),
+    ]);
+    const o = await orch(fake);
+    const s = await run(o);
+    expect(s.outcome).toBe("completed");
+    expect(existsSync(join(fx.root, "docs/adr/ADR-0002-direto.md"))).toBe(false);
+    expect(readFileSync(join(fx.root, "docs/adr/ADR-0001-um-loop.md"), "utf-8")).toBe(before);
+    expect(events(o, "tool_call_blocked").length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("ADR-0032 C3: spec que cita o ADR reservado sem entregá-lo é reprovada (ref-corpo)", async () => {
+    fx.write("config.toml", CONFIG("max_correction_loops = 1\nmax_model_escalations = 0"));
+    const fake = new FakeLLM([
+      reply({ toolCalls: [write("1", SPEC_PATH, SPEC_CITA)] }),
+      reply({ content: "spec escrita, ADR fica para depois" }),
+      reply({ content: "não mudei nada" }),
+    ]);
+    const o = await orch(fake);
+    const s = await run(o);
+    expect(s.outcome).toBe("halted_max_corrections");
+    expect(existsSync(join(fx.root, ADR_PATH))).toBe(false);
+    const feedback = fake.of("fake/coder").find((t) => t.includes("ref-corpo")) ?? "";
+    expect(feedback).toContain("ADR-0002");
   });
 
   test("Q44.12 sem ai-jail o worker falha ANTES do modelo, com mensagem explícita e classe env (não 'sem_spec')", async () => {

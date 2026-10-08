@@ -6,6 +6,7 @@ import type { AgentResult } from "../kernel/loop.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { type GateResult, ValidationReport } from "../validation/gates.ts";
 import { loadDocs } from "../wiki/docs.ts";
+import { deliverProposedAdr } from "../wiki/proposed-adr.ts";
 import { loadTemplate, nextNumber } from "../wiki/scaffold.ts";
 import { checkSpecComplete } from "../wiki/spec-check.ts";
 import { workerDeclared } from "../workers/config.ts";
@@ -56,18 +57,34 @@ export const CURATOR_WORKER = "wiki-curator";
  */
 type CuratorMode =
   | { kind: "agent" }
-  | { kind: "worker"; specNumber: string; adrNumber: string; skeleton: string };
+  | {
+      kind: "worker";
+      specNumber: string;
+      adrNumber: string;
+      skeleton: string;
+      adrSkeleton: string;
+    };
 
-function workerMode(root: string): CuratorMode {
+/** Número de ADR reservado na primeira chamada do curador e fixo até o fim da run (ADR-0032). */
+function reservedAdr(ctx: Ctx): string {
+  const saved = ctx.state.data.adrReserved;
+  if (typeof saved === "string") return saved;
+  const number = nextNumber(ctx.cfg.projectRoot, "adr");
+  ctx.state.data.adrReserved = number;
+  return number;
+}
+
+function workerMode(root: string, adrNumber: string): CuratorMode {
   const today = new Date().toISOString().slice(0, 10);
   const specNumber = nextNumber(root, "spec");
+  const fill = (text: string, number: string) =>
+    text.replaceAll("{{NUMBER}}", number).replaceAll("{{DATE}}", today);
   return {
     kind: "worker",
     specNumber,
-    adrNumber: nextNumber(root, "adr"),
-    skeleton: loadTemplate(root, "SPEC")
-      .replaceAll("{{NUMBER}}", specNumber)
-      .replaceAll("{{DATE}}", today),
+    adrNumber,
+    skeleton: fill(loadTemplate(root, "SPEC"), specNumber),
+    adrSkeleton: fill(loadTemplate(root, "ADR"), adrNumber),
   };
 }
 
@@ -86,10 +103,19 @@ function creationStep(existing: string | undefined, mode: CuratorMode): string[]
   ];
 }
 
-function adrStep(mode: CuratorMode): string {
-  return mode.kind === "agent"
-    ? '4. A decision that is expensive to reverse becomes an ADR (`hx wiki new adr "<title>"`) and the SPEC cites it. Done when every such decision has an ADR, or there is none.'
-    : `4. A decision that is expensive to reverse becomes an ADR at \`docs/adr/ADR-${mode.adrNumber}-<slug>.md\` (number reserved; copy the format of an existing ADR) and the SPEC cites it. Done when every such decision has an ADR, or there is none.`;
+// decisão: ADR-0032 — o worker não grava docs/adr/ (protegido): devolve o texto e o harness grava.
+function adrStep(mode: CuratorMode): string[] {
+  if (mode.kind === "agent") {
+    return [
+      '4. A decision that is expensive to reverse becomes an ADR (`hx wiki new adr "<title>"`) and the SPEC cites it. Done when every such decision has an ADR, or there is none.',
+    ];
+  }
+  return [
+    `4. A decision that is expensive to reverse becomes ADR-${mode.adrNumber} (number reserved; one ADR per run). docs/adr/ is protected, so do not write it: put the full ADR text in your final message under \`ADR proposta\`, as one fenced markdown block starting with \`# ADR-${mode.adrNumber}: <title>\` and filled from this skeleton, with Status \`proposta\`. The harness writes it to docs/adr/ when you finish, so the SPEC cites ADR-${mode.adrNumber}. Done when the decision is in that block and the SPEC cites it, or there is no such decision.`,
+    "```markdown",
+    mode.adrSkeleton.trimEnd(),
+    "```",
+  ];
 }
 
 function draftInstruction(
@@ -111,7 +137,7 @@ function draftInstruction(
     "1. Investigate the code with the read tools and collect evidence (file:line) for the Problem section. Done when each claim in the Problem has a file:line.",
     ...creationStep(existing, mode),
     "3. Fill EVERY section: Problem, Domain (bounded context and glossary terms; follow the `modelo-de-dominio` skill in your context), Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Critério | Como se verifica |`, each criterion verifiable), Out of scope and Risks. Done when no template text is left and every criterion has a `Como se verifica` cell.",
-    adrStep(mode),
+    ...adrStep(mode),
     limits,
   ].join("\n");
 }
@@ -128,11 +154,13 @@ async function runCurator(
 ): Promise<AgentResult> {
   const root = ctx.cfg.projectRoot;
   if (await workerDeclared(root, CURATOR_WORKER)) {
-    return ctx.worker(
+    const result = await ctx.worker(
       CURATOR_WORKER,
-      instruction(workerMode(root)),
+      instruction(workerMode(root, reservedAdr(ctx))),
       opts.handoff ? { handoff: opts.handoff } : {},
     );
+    if (result.reason === "completed") deliverAdr(ctx, result.output);
+    return result;
   }
   ctx.log.emit("wiki_curator_fallback", {
     reason: `worker '${CURATOR_WORKER}' ausente ou desabilitado na política de workers`,
@@ -142,6 +170,42 @@ async function runCurator(
     ...(opts.model !== undefined ? { model: opts.model } : {}),
     ...(opts.handoff ? { handoff: opts.handoff } : {}),
   });
+}
+
+/**
+ * ADR-0032: grava o ADR que o worker devolveu sob `ADR proposta`, no número reservado. Uma
+ * recusa (número já ocupado) fica no estado e reprova o portão `adr-proposta` no VALIDATE.
+ */
+function deliverAdr(ctx: Ctx, output: string): void {
+  const number = reservedAdr(ctx);
+  const owned = ctx.state.data.adrWritten as string | undefined;
+  const delivery = deliverProposedAdr(ctx.cfg.projectRoot, number, output, owned);
+  if (delivery.kind === "absent") return;
+  ctx.log.emit("adr_proposta", {
+    number,
+    outcome: delivery.kind,
+    ...(delivery.kind === "written" ? { path: delivery.path } : { reason: delivery.reason }),
+  });
+  if (delivery.kind === "written") {
+    ctx.state.data.adrWritten = delivery.path;
+    ctx.state.data.adrRefused = undefined;
+  } else {
+    ctx.state.data.adrRefused = delivery.reason;
+  }
+}
+
+function adrGate(ctx: Ctx): GateResult[] {
+  const reason = ctx.state.data.adrRefused;
+  if (typeof reason !== "string") return [];
+  return [
+    {
+      name: "adr-proposta",
+      passed: false,
+      exitCode: 1,
+      output: `The harness did not write your proposed ADR: ${reason}. Existing ADRs are immutable; drop the citation from the SPEC or propose the ADR again at the reserved number.`,
+      skipped: false,
+    },
+  ];
 }
 
 /** Portão `escopo-docs`: só docs/ mudou desde o início da run. SPEC-0013 Q40: sem git
@@ -224,6 +288,7 @@ export const specWorkflow: Workflow = {
             output: `${target} is incomplete:\n- ${issues.join("\n- ")}`,
             skipped: false,
           },
+          ...adrGate(ctx),
           ...wiki.results,
         ];
         const report = new ValidationReport(results);
@@ -242,9 +307,13 @@ export const specWorkflow: Workflow = {
         const handoff = correctionFeedback(ctx, "SPEC");
         ctx.state.data.reviewNotes = undefined;
         const target = ctx.state.data.specTarget as string | undefined;
+        const adr = ctx.state.data.adrReserved as string | undefined;
+        const adrNote = adr
+          ? `; to change ADR-${adr}, put its full new text under \`ADR proposta\` again, since only the harness writes docs/adr/`
+          : "";
         const instruction = correctionInstruction(
           task(ctx),
-          ` (the SPEC is ${target ?? "the one you drafted"}; stay under docs/)`,
+          ` (the SPEC is ${target ?? "the one you drafted"}; stay under docs/${adrNote})`,
         );
         const result = await runCurator(ctx, () => instruction, {
           model: (ctx.state.data.model as string | null | undefined) ?? null,
