@@ -1065,7 +1065,7 @@ por caminho (A18), em `1ee4127`. Q45 vive nos critérios de Q24. Q41 e Q46 segue
 | Q61.2 | Teste vermelho do agente reprova o portão mesmo com verdes acima do mínimo | `test/eval/observatorio.test.ts` "Q61: teste vermelho…" |
 | Q61.3 | No limite de iterações o revisor recebe um turno final sem ferramentas e devolve o veredito; perfil sem a marca segue saindo por `max_iterations` | `test/kernel/loop.test.ts` "Q61" |
 | Q61.4 | Caso com `reference/` não roda com backend `local`; com o jail roda | `test/eval/oracle-failures.test.ts` "Q61" |
-| Q61.5 | Baseline novo da suíte com k=3 gravado (**pendente**: aguarda `claude-sonnet-5-5` no proxy) | `evals/baselines/baseline-observatorio-<sha>.json` (§8.2) |
+| Q61.5 | Baseline novo da suíte com k=3 gravado (**feito**: Baseline k=3 gravado (2026-10-08): `evals/baselines/baseline-observatorio-ff451f3.json` — 6 casos × 3 = 18 tentativas válidas, pass@1 55,6% (10 passes, 9 limpos), passK 2/6, **6 falsas aprovações** do revisor, US$ 9,70 (US$ 0,97 por resolvido), cache 86,4%, 3 falhas de classe `agent`. Referência "antes" dos perfis novos (`4f87aef`)) | `evals/baselines/baseline-observatorio-<sha>.json` (§8.2) |
 | Q61.6 | `bun run check` verde; CI verde no GitHub | `gh run list --branch worktree-evals-ampliar` |
 
 #### Q62 · Pendências condicionadas medidas com dado real
