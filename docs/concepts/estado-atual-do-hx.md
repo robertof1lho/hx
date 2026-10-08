@@ -2,7 +2,7 @@
 title: Estado atual do hx
 type: concept
 status: vigente
-updated: 2026-10-07
+updated: 2026-10-08
 confidence: high
 summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
 sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
@@ -94,7 +94,7 @@ envelhece a cada merge.
 - **Navegação via LSP** (SPEC-0017, ADR-0029): ferramentas nativas só leitura `lsp_definition`,
   `lsp_references`, `lsp_hover`, `lsp_diagnostics`, com cliente LSP próprio (`src/lsp/client.ts`)
   e servidor declarado em `[[lsp.servers]]` (opt-in; o hx não instala language server).
-  Os perfis padrão listam `lsp_*` (`reader`/`reviewer`: definição, referências, hover; `main`/`implementer`: também diagnósticos; SPEC-0017 §9) e as perdem caladas sem `[[lsp.servers]]`; o `hx init` escreve o exemplo comentado por pilha.
+  Os perfis padrão listam `lsp_*` (`reader`/`reviewer`/`planner`, juízes e passes de revisão: leitura; `main`/`implementer`/`simplifier`: também diagnósticos; SPEC-0017 §9; lista em `test/lsp/profiles.test.ts`) e as perdem caladas sem `[[lsp.servers]]`; o `hx init` escreve o exemplo comentado por pilha.
 - **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
   (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49). Uma
   exportação vira fonte bruta com `hx wiki ingest <arquivo> --from-ai-memory` (Q46), que o
@@ -103,9 +103,31 @@ envelhece a cada merge.
 ## Perfis, skills e projeto novo (ADR-0026)
 
 - **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
-  `researcher`, `reviewer` (também o tester) e `curator`, mais as skills de `.ai/skills/`
+  `researcher`, `reviewer` (também o tester), `planner` e `curator`, mais as skills de `.ai/skills/`
   (`hx`, `implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki` e as demais), em
   todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/config/builtin-floor.ts`; testes PP.5–PP.7).
+- **Perfis de 2026-10-08** (pesquisa em `pesquisas/agentes/`, um `JULGAMENTO.md` por papel):
+  os oito acima reescritos, mais três juízes (`completion-judge`, `selection-judge`,
+  `proposal-arbiter`) e cinco papéis opcionais (`security-reviewer`, `oracle`, `test-engineer`,
+  `simplifier`, `silent-failure-hunter`), todos em `.ai/agents/`. Juízes e papéis opcionais
+  devolvem JSON validado por `output_schema` com `summary_pt`; os que julgam rodam em
+  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Nenhum é chamado
+  automaticamente: o `manager` e o `main` os alcançam por `delegate`/`spawn_team`, que listam
+  todo perfil carregado (menos `main`). Como o piso embutido é o diretório `.ai/agents` inteiro
+  (ADR-0026), os opcionais também chegam a todo projeto. Guardas em
+  `test/subagents/perfis-repo.test.ts` (carregam, lint limpo, ferramentas e skills existem).
+- **Contrato do `implementer`:** relatório em inglês; a 1ª linha é `DONE`,
+  `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` ou `BLOCKED`, e cada critério fica `done`,
+  `already met` ou `pending`. O `manager` lê o token (o `ok` do filho reflete só o loop) e
+  traduz os estados para **feito/já cumpria/pendente** no relatório final. O `manager` julga
+  sempre antes do `commit` (juiz de conclusão quando listado, senão `reviewer`) e corrige no
+  máximo duas vezes por critério; a skill `orquestracao-de-time` segue a mesma regra.
+- **Skills que os perfis novos exigem:** `revisao-dois-eixos` (o `reviewer` delega o
+  procedimento a ela) e `pesquisa-com-evidencias` com `delegating.md` (passo de verificação,
+  regra de parada, tags) adotadas da versão consolidada; o worker `wiki-curator` recebe
+  `wiki`, `adr` e `modelo-de-dominio` (`.hx/workers.toml`, vanilla `curator`, `hx init`), sem
+  o que a eager `modelo-de-dominio` do `curator` caía calada no worker
+  (`test/workers/wiki-curator.test.ts`, R4).
 - **Skill `hx`:** fluxos de desenvolvimento, criar agente, escrever skills e prompts, observar
   runs (`.ai/skills/hx/`).
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,

@@ -332,13 +332,13 @@ skills = ["revisao-dois-eixos"]
 # regenera índice e log) e sem rede além do loop do modelo, que roda fora do jail. O portão
 # \`escopo-docs\` do workflow continua como defesa em profundidade.
 [workers.wiki-curator]
-base = "code-writer"
+base = "curator"
 agent = "curator"
 enabled = true
 read_paths = ${tomlList(curatorRead)}
 write_paths = ["docs/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open"]
-skills = ["wiki"]
+skills = ["wiki", "adr", "modelo-de-dominio"]
 max_iterations = 25
 `;
 }

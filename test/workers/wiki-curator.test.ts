@@ -66,7 +66,7 @@ test("Q44.1 catálogo do repo: wiki-curator escreve só em docs/, sem rede, sem 
   expect(cap.network).toEqual([]);
   expect(cap.mounts).toEqual([]);
   expect(cap.envAllowlist).toEqual([]);
-  expect(cap.skills).toEqual(["wiki"]);
+  expect(cap.skills).toEqual(["wiki", "adr", "modelo-de-dominio"]);
   expect(cap.tools).not.toContain("run_command");
   expect(cap.allowCommands).toEqual([]);
   expect(cap.readPaths).toContain("src/**");
@@ -339,3 +339,37 @@ test.skipIf(!aiJail)(
   },
   30_000,
 );
+
+// curator/JULGAMENTO R4 (2026-10-08): o único run real do curador abriu 0 skills — o texto do
+// workflow `spec` mandava `skill_open modelo-de-dominio`, mas o worker só tinha `wiki`, e a eager
+// do perfil caía calada (`runner.ts` limita as eager às skills concedidas). Toda skill que o
+// workflow nomeia ao worker, e toda eager do perfil curator, precisa estar na capacidade efetiva.
+test("R4: skills nomeadas pelo workflow spec e eager do curator são concedidas ao wiki-curator", async () => {
+  const existentes = new Set(
+    [...new Bun.Glob("*/SKILL.md").scanSync(join(REPO, ".ai", "skills"))].map((p) =>
+      p.slice(0, p.indexOf("/")),
+    ),
+  );
+  const fonte = readFileSync(join(REPO, "src", "workflows", "spec.ts"), "utf8");
+  // "the `x` skill" ou "skill_open x" no texto que o workflow manda ao curador
+  const nomeadas = [
+    ...fonte.matchAll(/`([a-z][a-z-]*)\\?` skill/g),
+    ...fonte.matchAll(/skill_open ([a-z][a-z-]*)/g),
+  ]
+    .map((m) => m[1] ?? "")
+    .filter((n) => existentes.has(n));
+  expect(nomeadas).toContain("wiki");
+  expect(nomeadas).toContain("modelo-de-dominio");
+  // a skill eager já está no contexto do worker: o texto não manda abri-la de novo
+  expect(fonte).not.toMatch(/skill_open modelo-de-dominio/);
+
+  const perfil = loadProfiles(join(REPO, ".ai", "agents")).curator;
+  // `adr`: o perfil manda `skill_open adr` antes de um ADR
+  const exigidas = [...new Set([...nomeadas, ...(perfil?.eagerSkills ?? []), "adr"])];
+  for (const n of exigidas) expect(existentes.has(n), n).toBe(true);
+
+  const policy = (await loadWorkerPolicies(REPO))["wiki-curator"];
+  if (!policy) throw new Error("wiki-curator ausente em .hx/workers.toml");
+  const concedidas = resolveWorkerCapabilities(policy).skills;
+  for (const n of exigidas) expect(concedidas, n).toContain(n);
+});

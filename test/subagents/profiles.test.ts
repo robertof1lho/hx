@@ -121,20 +121,28 @@ test("NET.3: profileTools só entrega web_fetch/web_search a perfil com network 
 // SPEC-0013 Q57.3/Q57.4: perfis padrão pedem escrita cedo e proíbem arquivos de rascunho.
 const AGENTS = join(import.meta.dir, "..", "..", ".ai", "agents");
 const perfil = (nome: string) => readFileSync(join(AGENTS, `${nome}.md`), "utf8");
+// texto corrido: a quebra de linha do perfil não decide o teste
+const corrido = (nome: string) => perfil(nome).replace(/\s+/g, " ");
 
 test("Q57.3: revisor recusa arquivos novos desnecessários; implementadores não os deixam", () => {
   const rev = perfil("reviewer");
   expect(rev).toContain("New untracked files");
   expect(rev).toContain("a new file the task does not need");
-  for (const nome of ["main", "implementer"]) {
-    expect([nome, perfil(nome).includes("Delete every scratch test")]).toEqual([nome, true]);
-  }
+  expect(corrido("main")).toContain(
+    "delete the scratch tests, debug scripts and dumps you created",
+  );
+  expect(corrido("implementer")).toContain(
+    "delete scratch tests, debug scripts and dumps you created",
+  );
 });
 
 test("Q57.4: main e implementer pedem a primeira edição depois de ler só o que a tarefa aponta", () => {
-  for (const nome of ["main", "implementer"]) {
-    expect([nome, perfil(nome).includes("Make your first edit")]).toEqual([nome, true]);
-  }
+  expect(corrido("main")).toContain(
+    "make your first edit (usually a failing test) right after the files the task points to",
+  );
+  expect(corrido("implementer")).toContain(
+    "make the first edit (usually a failing test) as soon as one criterion is mapped",
+  );
 });
 
 // ADR-0030: `avoid_family: implementer` — o perfil nunca recebe modelo da família do implementador.

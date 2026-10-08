@@ -146,7 +146,7 @@ export const VANILLA_WORKER_PROFILES: Record<string, VanillaWorkerProfile> = {
     name: "curator",
     capabilities: {
       tools: CURATOR_TOOLS,
-      skills: ["wiki"],
+      skills: ["wiki", "adr", "modelo-de-dominio"],
       allowCommands: [],
       allowReadPaths: true,
       allowWritePaths: true,
