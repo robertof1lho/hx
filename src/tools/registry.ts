@@ -35,6 +35,17 @@ export interface Tool {
   readonly parameters: Record<string, unknown>;
   readonly fn: (args: Record<string, unknown>, ctx?: ToolContext) => string | Promise<string>;
   readonly mutates?: boolean;
+  /**
+   * Escreve arquivo do projeto por caminho (`write_file`/`edit_file`). Só quem tem uma destas
+   * entra no limite de exploração: `run_command` é `mutates` (permissão), mas um revisor ou um
+   * test-runner que só tem o shell não tem "a edição" para fazer.
+   */
+  readonly writesFiles?: boolean;
+  /**
+   * Caminhos exatos a que a escrita está confinada nesta fase (SPEC-0013 Q36, `confineWrites`).
+   * Ausente = sem confinamento. O aviso de exploração pede o arquivo de plano em vez da edição.
+   */
+  readonly writeScope?: readonly string[];
   readonly dangerous?: boolean;
   /**
    * Efeito de uma chamada que executou, para o limite de exploração (SPEC-0013

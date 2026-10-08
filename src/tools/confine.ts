@@ -46,6 +46,8 @@ export function confineWrites(registry: ToolRegistry, writePaths: readonly strin
     } else if (FILE_WRITERS.has(name)) {
       out.add({
         ...tool,
+        // o loop lê o escopo para o aviso de exploração pedir o arquivo da fase, não "a edição"
+        writeScope: [...allowed],
         fn: (args, ctx) => {
           const raw = String(args.path ?? "");
           const path = normalize(raw);

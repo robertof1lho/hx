@@ -28,7 +28,8 @@ pelo CLI `gh` já autenticado na máquina (SPEC-0015 D1), por um executor injet�
 
 Toda recusa acontece antes de qualquer push ou `gh pr create` (`src/github/deliver.ts`):
 
-- o report não terminou em `completed`/`completed_unreviewed`, ou algum portão aparece como
+- o report não terminou em `completed` (ou `completed_unreviewed`, de report anterior ao
+  ADR-0030; revisão sem veredito hoje sai `halted_unreviewed` e é recusada), ou algum portão aparece como
   `FALHOU` no resumo de validação;
 - HEAD está em `main`/`master` ou destacado: o hx nunca empurra para essas branches;
 - não há commit à frente da base (`origin/main`, `origin/master`, `main` ou `master`, nessa

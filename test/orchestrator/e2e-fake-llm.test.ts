@@ -158,18 +158,38 @@ test("Q01.5: runLegacy tem o mesmo desfecho de Q01.1–Q01.4", async () => {
   }
 });
 
-test("revisão inconclusiva (max_iterations) não reprova — lição SPEC-0003; Q02: completed_unreviewed", async () => {
+test("ADR-0030: revisor em max_iterations sem veredito no turno final não aprova — halted_unreviewed", async () => {
   const dir = projeto({ gateCmd: "true", reviewerMaxIter: 1 });
   const fake = new FakeLLM([
     reply({ content: "implementei" }),
     reply({ toolCalls: [tc("r", "read_file", { path: "config.toml" })] }),
+    // turno final sem ferramentas (forçado na fase REVIEW): ainda sem APPROVED/REJECTED
+    reply({ content: "não consegui concluir" }),
   ]);
   const orch = await orchWith(dir, fake);
   const s = await orch.run("x");
-  expect(s.outcome).toBe("completed_unreviewed");
+  expect(s.outcome).toBe("halted_unreviewed");
   expect(s.correctionLoops).toBe(0);
   const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
-  expect(events).toContain('"review_inconclusive"');
+  expect(events).toContain('"agent_final_verdict"');
+  expect(events).toContain('"review_sem_veredito"');
+  expect(events).not.toMatch(/"kind":"review","approved":true/);
+});
+
+test("ADR-0030: runLegacy com revisão sem veredito também termina halted_unreviewed, sem CORRECT", async () => {
+  const dir = projeto({ gateCmd: "true", reviewerMaxIter: 1 });
+  const fake = new FakeLLM([
+    reply({ content: "implementei" }),
+    reply({ toolCalls: [tc("r", "read_file", { path: "config.toml" })] }),
+    reply({ content: "talvez" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const legacy = orch as unknown as {
+    runLegacy(task: string): Promise<{ outcome: string; correctionLoops: number }>;
+  };
+  const s = await legacy.runLegacy("x");
+  expect(s.outcome).toBe("halted_unreviewed");
+  expect(s.correctionLoops).toBe(0);
 });
 
 test("Orchestrator.create com observability desligada roda igual ao construtor (B3, B4)", async () => {

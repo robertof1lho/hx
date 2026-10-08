@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { checkStructuredOutput, validateAgainstSchema } from "../../src/subagents/structured.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
+import { EventLog } from "../../src/kernel/events.ts";
+import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { AgentLoop } from "../../src/kernel/loop.ts";
+import {
+  checkStructuredOutput,
+  runStructured,
+  validateAgainstSchema,
+} from "../../src/subagents/structured.ts";
+import { ToolRegistry } from "../../src/tools/registry.ts";
 
 const schema = {
   type: "object",
@@ -38,4 +50,50 @@ test("Q34.1: checkStructuredOutput normaliza JSON e rejeita não-JSON", () => {
     output: '{"name":"a"}',
   });
   expect(checkStructuredOutput(schema, "texto livre").ok).toBe(false);
+});
+
+test("C4: juiz com output_schema que esgota as iterações não vira sucesso, mesmo com JSON válido", async () => {
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "read_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "conteúdo",
+  });
+  let n = 0;
+  const llm = {
+    async complete(_m: Message[], tools: unknown): Promise<LLMReply> {
+      n += 1;
+      return {
+        content: tools === null ? '{"name": "parcial"}' : null,
+        toolCalls:
+          tools === null ? [] : [{ id: `r${n}`, name: "read_file", arguments: `{"n":${n}}` }],
+        raw: null,
+        usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+        provider: null,
+      };
+    },
+  };
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(mkdtempSync(join(tmpdir(), "hx-st-")), { echo: false }),
+    new Spend(),
+    defaultBudget(),
+  );
+  const profile = {
+    name: "judge",
+    description: "d",
+    model: null,
+    tools: [],
+    systemPrompt: "s",
+    maxIterations: 2,
+    runtime: "model",
+    eagerSkills: [],
+    finalReport: true,
+    outputSchema: schema,
+  };
+  const r = await runStructured(loop, profile, reg, "julgue");
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("max_iterations");
+  expect(r.output).toBe('{"name": "parcial"}');
 });

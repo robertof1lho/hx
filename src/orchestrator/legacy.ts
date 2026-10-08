@@ -118,9 +118,9 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
         }
       } else if (st.phase === "REVIEW") {
         const verdict = await w.review(task);
-        if (verdict.approved && verdict.status !== "approved") {
-          st.phase = "DONE";
-          return w.records.finishLegacy(st, "completed_unreviewed", report);
+        // ADR-0030: revisão sem veredito não aprova nem manda corrigir — o run para.
+        if (verdict.status === "inconclusive" || verdict.status === "no_verdict") {
+          return w.records.finishLegacy(st, "halted_unreviewed", report);
         }
         if (verdict.approved) {
           st.phase = "DONE";

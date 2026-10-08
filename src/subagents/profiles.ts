@@ -87,10 +87,17 @@ export interface AgentProfile {
    */
   authority?: boolean;
   /**
-   * SPEC-0013 Q61: `final_verdict: true` — no limite de iterações, um último turno sem ferramentas
-   * pede o veredito do que já foi lido, em vez de sair sem veredito. Hoje só o `reviewer`.
+   * SPEC-0013 Q61: `final_verdict: true` — no limite de iterações ou de exploração, um último
+   * turno sem ferramentas pede o veredito do que já foi lido, em vez de sair sem veredito. Hoje
+   * só o `reviewer` (e a fase REVIEW o liga sempre, ADR-0030).
    */
   finalVerdict?: boolean;
+  /**
+   * ADR-0030: `final_report: true` — no limite de iterações ou de exploração, um último turno sem
+   * ferramentas pede o relatório normal do agente com o que ficou por fazer marcado. O resultado
+   * continua `ok: false` com o motivo do limite: o relatório não vira conclusão.
+   */
+  finalReport?: boolean;
   /** SPEC-0013 Q16: limiares do detector de repetição (default em repetition.ts). */
   repetition?: { warnAfter: number; stopAfter: number };
   /** SPEC-0013 Q34: JSON Schema da saída; o filho entrega JSON validado via `complete_task`. */
@@ -151,6 +158,7 @@ function fromFile(path: string): AgentProfile {
     requireCompletion: meta.require_completion === "true",
     authority: meta.authority === "true",
     ...(meta.final_verdict === "true" ? { finalVerdict: true } : {}),
+    ...(meta.final_report === "true" ? { finalReport: true } : {}),
     network,
     ...(outputSchema ? { outputSchema } : {}),
     ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined

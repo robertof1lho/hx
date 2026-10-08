@@ -58,7 +58,8 @@ export interface CompactionConfig {
   // SPEC-0004 §4: teto da microcompactação (elisão sem LLM). 0 = desligada.
   microThresholdTokens: number;
   microPlaceholder: string;
-  // Limite de exploração (emenda ADR-0007): leituras seguidas sem escrita.
+  // Limite de exploração (emenda ADR-0007): leituras seguidas sem escrita. Vale só para agente
+  // com ferramenta que escreve arquivo (`Tool.writesFiles`: write_file/edit_file).
   // Mora aqui porque é lido do mesmo `[context]` e já chega ao AgentLoop pelo
   // mesmo caminho (`cfg.compaction`). 0 desliga cada limite.
   explorationNudgeAfter: number;

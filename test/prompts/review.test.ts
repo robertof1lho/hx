@@ -35,6 +35,20 @@ test("pedido ao revisor: tarefa em <task>, blocos extras e formato do veredito",
   expect(text).toContain("Brazilian Portuguese");
 });
 
+test("ADR-0030: passos do pedido não criam terceiro estado nem restringem a leitura que o perfil pede", () => {
+  const text = reviewRequest("faça X", []);
+  // só met / not met, como o contrato do revisor (atendido / não atendido)
+  expect(text).not.toContain("broken");
+  expect(text).toContain("met (file:line evidence) or not met");
+  // a regra de leitura não pode proibir ler o teste que um critério manda verificar
+  expect(text).not.toContain("only where the diff lacks");
+  expect(text).toContain("no file:line evidence is not met");
+  // contrato do veredito intacto
+  expect(text).toContain(
+    "Answer format: the first line is exactly APPROVED or REJECTED, with nothing else on it.",
+  );
+});
+
 test("Q57.3: pedido ao revisor lista os arquivos novos e manda recusar os desnecessários", () => {
   const block = newFilesBlock(["src/a.ts", "test/scratch.test.ts"]);
   expect(block).toContain("## New untracked files");

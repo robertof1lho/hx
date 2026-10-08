@@ -1,6 +1,7 @@
 // Revisão independente (perfil `reviewer`): a fase REVIEW do workflow (`reviewChange`, diff do
 // working tree) e a revisão avulsa do `hx review` (`reviewDiff`, diff já calculado). O veredito
-// sai do texto (`parseVerdict`); revisão que não concluiu não vira reprovação.
+// sai do texto (`parseVerdict`); revisão que não concluiu não vira reprovação NEM aprovação.
+// decisão: ADR-0030 (revisão inconclusiva não aprova; turno final de veredito sempre ligado)
 import { DESIGN_PATH, designContext, uiReviewChecklist } from "../design/contract.ts";
 import type { Runner } from "../kernel/runners.ts";
 import { buildOperations } from "../operations/factory.ts";
@@ -30,8 +31,10 @@ export type ReviewHost = Pick<
 
 /**
  * Fase REVIEW do workflow: o perfil `reviewer` sobre o diff do working tree (com arquivos novos
- * listados à parte e, em tarefa de UI, contrato de design e checklist). Revisão inconclusiva ou
- * sem veredito não reprova: os portões determinísticos já passaram.
+ * listados à parte e, em tarefa de UI, contrato de design e checklist). ADR-0030: todo fim por
+ * limite passa pelo turno final de veredito (`finalVerdict` forçado aqui, qualquer que seja o
+ * perfil); revisão inconclusiva ou sem veredito devolve `approved: false` com status
+ * `inconclusive`/`no_verdict` — quem chama para o run (`halted_unreviewed`), não corrige.
  */
 export async function reviewChange(
   host: ReviewHost,
@@ -51,7 +54,7 @@ export async function reviewChange(
   const maxIterations = ui
     ? Math.max(base.maxIterations, host.cfg.uiReviewMaxIterations)
     : base.maxIterations;
-  const profile = host.withEagerSkills({ ...base, model, maxIterations });
+  const profile = host.withEagerSkills({ ...base, model, maxIterations, finalVerdict: true });
   const report = ui ? design?.report : undefined;
   const budget = host.budgetFor({ fraction: 0.5 });
   const child: Runner = host.runnerFor(profile, 1, { budget });
@@ -93,8 +96,7 @@ export async function reviewChange(
   // SPEC-0013 Q02 / .ai/PROMPTING.md: APPROVED/REJECTED (e o legado APROVADO/REPROVADO).
   const verdict = parseVerdict(res.output);
 
-  // Revisão que não terminou de forma limpa NÃO reprovou — não concluiu.
-  // Os portões determinísticos já passaram: revisão inconclusiva não barra.
+  // Revisão que não terminou de forma limpa não reprovou nem aprovou — não concluiu (ADR-0030).
   if (!res.ok || INCONCLUSIVE.has(res.reason)) {
     host.log.emit("review_inconclusive", { reason: res.reason, notes: res.output.slice(0, 300) });
     if (report) {
@@ -106,8 +108,8 @@ export async function reviewChange(
       };
     }
     return {
-      approved: true,
-      notes: `(revisão inconclusiva: ${res.reason}; portões determinísticos passaram)`,
+      approved: false,
+      notes: `(revisão inconclusiva: ${res.reason || "not_ok"}; sem veredito, a mudança não foi aprovada)`,
       status: "inconclusive",
     };
   }
@@ -115,8 +117,10 @@ export async function reviewChange(
     host.log.emit("review_sem_veredito", { notes: res.output.slice(0, 300) });
     if (report) report.review = { checklist: true, approved: null, status: "no_verdict" };
     return {
-      approved: true,
-      notes: "(revisor não emitiu APPROVED/REJECTED; portões passaram)",
+      approved: false,
+      notes: `(revisor não emitiu APPROVED/REJECTED na 1ª linha; a mudança não foi aprovada)
+
+${res.output}`.trim(),
       status: "no_verdict",
     };
   }
@@ -147,7 +151,7 @@ export async function reviewDiff(
   if (!base)
     return { approved: null, notes: "(sem perfil de revisor configurado)", status: "skipped" };
   const model = host.cfg.models.reviewer || base.model;
-  const profile = host.withEagerSkills({ ...base, model });
+  const profile = host.withEagerSkills({ ...base, model, finalVerdict: true });
   const budget = host.budgetFor({ fraction: 0.5 });
   const child: Runner = host.runnerFor(profile, 1, { budget });
   const subset = host.toolsOf(profile);

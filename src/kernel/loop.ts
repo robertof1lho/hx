@@ -1,3 +1,4 @@
+// decisão: ADR-0030 (limite de exploração só para quem escreve arquivo; turno final no limite)
 import { createHash } from "node:crypto";
 import {
   AFTER_LLM_REPLY,
@@ -55,9 +56,45 @@ const COMPLETE_TASK_SCHEMA = {
 const COMPLETION_NUDGE =
   "[completion] A reply without tool calls does not end your run; only complete_task{summary} does. If the work is done, call complete_task now with the summary; otherwise continue with the next tool call.";
 
-/** Q61: último turno do revisor no limite de iterações (sem ferramentas). */
-const FINAL_VERDICT_PROMPT =
-  "[final verdict] You have used all your iterations; tools are no longer available. Give your verdict now from what you have already read: the first line is exactly APPROVED or REJECTED, then the reasons in Brazilian Portuguese. If you could not verify something, say which criterion and reject only when what you saw contradicts it.";
+/** Limite que abriu o turno final, como o modelo o lê. */
+function limitLabel(reason: string): string {
+  return reason === "exploration_limit"
+    ? "the exploration limit (too many reads in a row without a write)"
+    : "your iteration limit";
+}
+
+/**
+ * Q61 / ADR-0030: último turno do revisor no limite (sem ferramentas). Sem evidência vista = não
+ * atendido, como no perfil do revisor: o turno final não pode virar aprovação por falta de leitura.
+ */
+function finalVerdictPrompt(reason: string): string {
+  return [
+    `[final verdict] You have reached ${limitLabel(reason)}; tools are no longer available.`,
+    "Give your verdict now from what you have already seen in this run.",
+    "A criterion is met only when you already saw the file:line that delivers it in this run;",
+    "a criterion with no file:line evidence seen in this run is not met, and the verdict is then REJECTED.",
+    "The first line is exactly APPROVED or REJECTED, with nothing else on it; below it, the reasons in Brazilian Portuguese, naming each criterion you could not verify.",
+  ].join(" ");
+}
+
+/**
+ * ADR-0030: último turno de um perfil com `final_report: true` no limite. O pai recebe o relatório
+ * (com o inacabado marcado) em vez de só "iteration limit reached"; perfil com `output_schema`
+ * entrega o JSON do schema dizendo que não terminou, nunca um sucesso.
+ */
+function finalReportPrompt(reason: string, schema: boolean): string {
+  const lines = [
+    `[final report] You have reached ${limitLabel(reason)}; tools are no longer available and this reply ends your run.`,
+    "Write your final report now, in the format your instructions ask for, from what you have already done and seen in this run.",
+    "Mark every unfinished item as unfinished, with what remains and the next step; a step you did not verify counts as unfinished.",
+  ];
+  if (schema) {
+    lines.push(
+      "Reply with ONLY the JSON object your output_schema asks for (plain text, no code fences), filled to say the work is not done: never report success, a pass or an approval for work you did not finish or verify.",
+    );
+  }
+  return lines.join(" ");
+}
 
 /** Desfecho de um turno de tools que encerra o agente (Q16/Q17/Q20). */
 interface TurnStop {
@@ -110,11 +147,22 @@ function capToolResult(result: string): string {
 // Limite de exploração: ferramenta que não conta nem como leitura nem como escrita.
 const NEUTRAL_TOOL = "note_append";
 
-function explorationNudge(reads: number, stopAt: number): string {
+/**
+ * Aviso de exploração. `scope` = caminhos da fase confinada (PLAN, SPEC-0013 Q36): lá não há
+ * "edição" a fazer, o que se cobra é o arquivo de plano.
+ */
+function explorationNudge(reads: number, stopAt: number, scope: readonly string[] | null): string {
   const ending =
     stopAt > 0
       ? `If you keep reading, your run ends with exploration_limit at ${stopAt} reads without a write.`
       : "If you keep reading without writing, your run may be ended.";
+  if (scope) {
+    return [
+      `[exploration] You made ${reads} read calls in a row without a write.`,
+      `Stop exploring: write the plan file (${scope.join(", ") || "nothing"}) now with write_file/edit_file using what you already know.`,
+      ending,
+    ].join(" ");
+  }
   return [
     `[exploration] You made ${reads} read calls in a row without a write.`,
     "Stop exploring: make the edit now with write_file/edit_file using what you already know,",
@@ -122,6 +170,21 @@ function explorationNudge(reads: number, stopAt: number): string {
     '"already satisfied" with file:line evidence.',
     ending,
   ].join(" ");
+}
+
+/**
+ * Ferramentas que escrevem arquivo (`writesFiles`) e, quando TODAS estão confinadas, a união dos
+ * seus escopos. `null` em `writers` = agente sem escrita de arquivo: fora do limite de exploração.
+ */
+function fileWriters(tools: ToolRegistry): { writers: boolean; scope: readonly string[] | null } {
+  const writers = tools
+    .names()
+    .map((n) => tools.get(n))
+    .filter((t) => t?.writesFiles === true);
+  if (writers.length === 0) return { writers: false, scope: null };
+  const confined = writers.every((t) => t?.writeScope !== undefined);
+  const scope = confined ? [...new Set(writers.flatMap((t) => t?.writeScope ?? []))] : null;
+  return { writers: true, scope };
 }
 
 /**
@@ -265,9 +328,9 @@ export class AgentLoop {
     this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
     let truncations = 0;
     const requireCompletion = profile.requireCompletion === true;
-    // Agente sem nenhuma ferramenta de escrita (reviewer, researcher) só lê por
-    // definição — o limite de exploração não se aplica a ele.
-    const canWrite = tools.names().some((n) => tools.get(n)?.mutates === true);
+    // Agente sem ferramenta que escreve arquivo (reviewer, reader, test-runner) não tem "a edição"
+    // a fazer — o limite de exploração não se aplica a ele, mesmo com `run_command` (ADR-0030).
+    const { writers: canWrite, scope: writeScope } = fileWriters(tools);
     let lastInputTokens = 0;
     const schemas: unknown[] = tools.schemas();
     if (requireCompletion && !tools.get(COMPLETE_TASK)) schemas.push(COMPLETE_TASK_SCHEMA);
@@ -555,42 +618,65 @@ export class AgentLoop {
             iterations: i,
             reason: "exploration_limit",
           };
-          this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
-          return res;
+          return this.endAtLimit(profile, messages, res);
         }
         if (nudgeAt > 0 && this.readStreak >= nudgeAt && !this.nudged) {
           this.nudged = true;
-          messages.push({ role: "user", content: explorationNudge(this.readStreak, stopAt) });
+          messages.push({
+            role: "user",
+            content: explorationNudge(this.readStreak, stopAt, writeScope),
+          });
           this.log.emit("exploration_nudge", { agent: profile.name, reads: this.readStreak });
         }
       }
     }
     this.log.emit("agent_max_iterations", { agent: profile.name });
-    if (profile.finalVerdict && !this.cancel?.aborted && !this.signal?.aborted) {
-      return this.finalVerdictTurn(profile, messages, profile.maxIterations);
-    }
-    const res: AgentResult = {
+    return this.endAtLimit(profile, messages, {
       ok: false,
       output: "iteration limit reached",
       iterations: profile.maxIterations,
       reason: "max_iterations",
-    };
-    this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
-    return res;
+    });
   }
 
   /**
-   * Q61: no limite de iterações, um perfil com `final_verdict: true` (o revisor) recebe um último
-   * turno SEM ferramentas pedindo o veredito do que já leu. Antes, o revisor que gastava as
-   * iterações lendo saía sem veredito e o run virava `completed_unreviewed` (caso 03 da suíte
-   * observatorio). Uma chamada a mais; o veredito ainda passa pelo `parseVerdict` de quem chamou.
+   * Fim por limite (iterações ou exploração). Perfil com `final_verdict`/`final_report` ganha um
+   * último turno sem ferramentas; os demais (e um run cancelado) saem com `limit` como está.
    */
-  private async finalVerdictTurn(
+  private async endAtLimit(
     profile: AgentProfile,
     messages: Message[],
-    iterations: number,
+    limit: AgentResult,
   ): Promise<AgentResult> {
-    messages.push({ role: "user", content: FINAL_VERDICT_PROMPT });
+    const wantsTurn = profile.finalVerdict === true || profile.finalReport === true;
+    if (wantsTurn && !this.cancel?.aborted && !this.signal?.aborted) {
+      return this.finalTurn(profile, messages, limit);
+    }
+    this.hooks.notify(AGENT_SETTLED, limit, { agent: profile.name });
+    return limit;
+  }
+
+  /**
+   * Q61 / ADR-0030: último turno SEM ferramentas no limite. Com `final_verdict` (o revisor) pede o
+   * veredito do que já viu e sai `ok` com `final_verdict` — antes, o revisor que gastava as
+   * iterações lendo saía sem veredito; o veredito ainda passa pelo `parseVerdict` de quem chamou.
+   * Com `final_report` pede o relatório com o inacabado marcado e sai `ok: false` com o motivo do
+   * limite: o pai recebe o trabalho, e quem trata o motivo (NO_PROGRESS, SALVAGEABLE, o schema do
+   * `runStructured`) continua vendo um agente que não concluiu.
+   */
+  private async finalTurn(
+    profile: AgentProfile,
+    messages: Message[],
+    limit: AgentResult,
+  ): Promise<AgentResult> {
+    const verdict = profile.finalVerdict === true;
+    messages.push({
+      role: "user",
+      content: verdict
+        ? finalVerdictPrompt(limit.reason)
+        : finalReportPrompt(limit.reason, profile.outputSchema !== undefined),
+    });
+    const iterations = limit.iterations + 1;
     const rep = await this.llm.complete(
       messages,
       null,
@@ -600,20 +686,22 @@ export class AgentLoop {
         runId: this.log.runId,
         ...(this.sessionId ? { sessionId: this.sessionId } : {}),
         agent: profile.name,
-        iteration: iterations + 1,
+        iteration: iterations,
       },
       this.signal,
     );
     this.spend.addLlm(rep.usage);
     if (rep.provider) this.spend.bumpSubscription(rep.provider);
-    messages.push({ role: "assistant", content: rep.content ?? "" });
-    this.log.emit("agent_final_verdict", { agent: profile.name });
-    const res: AgentResult = {
-      ok: true,
-      output: rep.content ?? "",
-      iterations: iterations + 1,
-      reason: "final_verdict",
-    };
+    const text = rep.content ?? "";
+    messages.push({ role: "assistant", content: text });
+    let res: AgentResult;
+    if (verdict) {
+      this.log.emit("agent_final_verdict", { agent: profile.name, limit: limit.reason });
+      res = { ok: true, output: text, iterations, reason: "final_verdict" };
+    } else {
+      this.log.emit("agent_final_report", { agent: profile.name, limit: limit.reason });
+      res = { ...limit, output: text.trim() ? text : limit.output, iterations };
+    }
     this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
     return res;
   }

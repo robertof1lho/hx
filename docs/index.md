@@ -38,6 +38,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0027](adr/ADR-0027-executavel-para-windows-alem-de-linux.md) | Executável para Windows além de Linux | Plataformas: Linux x64/arm64 (primária, ADR-0023) e Windows x64. | aceito |
 | [ADR-0028](adr/ADR-0028-teto-de-comandos-e-rede-dos-workers-vem-do-projeto.md) | Teto de comandos e rede dos workers vem do projeto | Os perfis vanilla deixam de fixar comandos e rede. | aceito |
 | [ADR-0029](adr/ADR-0029-lsp-como-ferramenta-nativa-fora-do-cliente-mcp-generico.md) | LSP como ferramenta nativa, fora do cliente MCP genérico | LSP entra como ferramenta nativa (`lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`), com um cliente LSP próprio e declaração opt-in em `[[lsp… | aceito |
+| [ADR-0030](adr/ADR-0030-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md) | Revisão inconclusiva não aprova e turno final sem ferramentas no limite | O limite de exploração vale só para quem escreve arquivo. | aceito |
 
 ## SPECs
 
