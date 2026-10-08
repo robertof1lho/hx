@@ -135,6 +135,13 @@ export function selectExecutorModel(cfg: ModelRoutingConfig): ModelSelection | n
 }
 
 /**
+ * Modelo do `main` (implementador) quando nenhum config o define. Claude: a cota Codex do
+ * `gpt-5.5` esgotou em 2026-10-08 e derrubava todo projeto novo; a cadeia padrão dele fica na
+ * mesma família (`[fallback_models]`, ADR-0030), para não invadir a família dos juízes.
+ */
+export const DEFAULT_MAIN_MODEL = "claude-sonnet-5-5";
+
+/**
  * Preço por 1M tokens, em USD. `cachedInput` é o preço do token de entrada
  * servido do cache do provedor; ausente, o cache cobra como entrada normal.
  */
@@ -152,7 +159,7 @@ export interface ModelPrice {
  * chamada custaria pela API pública. Tabela desatualizada → `[prices]` do
  * config sobrescreve por modelo.
  */
-export const PRICE_CATALOG_DATE = "2026-10-04";
+export const PRICE_CATALOG_DATE = "2026-10-08";
 
 /**
  * Modelos vistos nos runs e no config.toml do hx. Leitura de cache = 10% da entrada;
@@ -161,10 +168,12 @@ export const PRICE_CATALOG_DATE = "2026-10-04";
 export const PRICE_CATALOG: Readonly<Record<string, ModelPrice>> = {
   "gpt-5.5": { input: 1.25, output: 10.0, cachedInput: 0.125 },
   "gpt-5.6-terra": { input: 2.5, output: 20.0, cachedInput: 0.25 },
-  // Claude: tabela oficial de preços (cache de 2026-09-25). Leitura de cache e escrita
-  // (1,25× a entrada) explícitas.
+  // Claude: https://platform.claude.com/docs/en/about-claude/pricing (conferida 2026-10-08).
+  // Leitura de cache e escrita de 5 min (1,25× a entrada) explícitas; Opus 5.5 e Sonnet 5.5 leem
+  // cache a 0,05× a entrada, os demais a 0,1×.
   "claude-opus-5-5": { input: 4.0, output: 20.0, cachedInput: 0.2, cacheCreationInput: 5.0 },
-  "claude-sonnet-5-5": { input: 2.0, output: 10.0, cachedInput: 0.2, cacheCreationInput: 2.5 },
+  "claude-opus-5": { input: 5.0, output: 25.0, cachedInput: 0.5, cacheCreationInput: 6.25 },
+  "claude-sonnet-5-5": { input: 2.0, output: 10.0, cachedInput: 0.1, cacheCreationInput: 2.5 },
   "claude-sonnet-5": { input: 2.0, output: 10.0, cachedInput: 0.2, cacheCreationInput: 2.5 },
   "claude-haiku-4-5-20251001": {
     input: 1.0,
@@ -178,6 +187,11 @@ export const PRICE_CATALOG: Readonly<Record<string, ModelPrice>> = {
     cachedInput: 0.08,
     cacheCreationInput: 1.0,
   },
+  // Gemini: https://ai.google.dev/gemini-api/docs/pricing (camada paga, texto; conferida
+  // 2026-10-08). Os aliases do CLIProxy gemini-3.1-pro-low, gemini-pro-agent e gemini-3-flash
+  // não aparecem com esse id na página (ela lista gemini-3.1-pro-preview e gemini-3-flash-preview):
+  // ficam sem preço até o operador declarar em [prices]. gpt-oss-120b-medium idem (sem página).
+  "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
 };
 
 /** Preço do modelo: `[prices]` do config vence o catálogo; `undefined` = desconhecido. */

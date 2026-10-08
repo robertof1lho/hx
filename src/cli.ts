@@ -504,7 +504,13 @@ if (cmd === "init") {
   );
   const { HX_SOURCE_ROOT } = await import("./config/builtin-floor.ts");
   const { readFileSync } = await import("node:fs");
-  const falhas: string[] = [];
+  const dm = await import("./cli-commands/doctor-models.ts");
+  const { chainAdvice, probeModels } = await import("./kernel/model-probe.ts");
+  const { familyOf } = await import("./kernel/model-family.ts");
+  const { DEFAULT_MAIN_MODEL } = await import("./kernel/models.ts");
+  // Linha simples (stderr) e técnica (--json, --verbose) de cada falha.
+  const problemas: import("./cli-commands/doctor-models.ts").DoctorProblem[] = [];
+  const verbose = rest.includes("--verbose");
   const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";
   // Coleta de dados compartilhada (G5: mesmo cabeçalho de autenticação das chamadas reais)
   const listing = await listModels({
@@ -535,38 +541,93 @@ if (cmd === "init") {
     }
     return false;
   })();
-  if (cfg.gates.length === 0 && !allowNoGates) {
-    falhas.push(
-      "portões: nenhum em [validation].gates — declare [[validation.gates]] (ex.: o comando de teste) ou [validation] allow_no_gates = true",
-    );
+  if (cfg.gates.length === 0 && !allowNoGates) problemas.push(dm.gatesProblem());
+  if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv));
+  if (!listing.ok) {
+    problemas.push(dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv));
   }
-  if (!llmKey) {
-    falhas.push(
-      `chave do LLM: $${cfg.llm.apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
-    );
-  }
-  if (!listing.ok) falhas.push(`proxy: ${listing.message}`);
   // G4: cada papel e perfil precisa de ao menos um modelo publicado na cadeia.
-  const modelosAusentes =
+  const mainModel = cfg.models.main || DEFAULT_MAIN_MODEL;
+  const cadeias = modelChains({
+    profiles: orch.profiles,
+    models: cfg.models,
+    fallbackModels: cfg.fallbackModels,
+    defaultModel: mainModel,
+    overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
+  });
+  const cadeiasAusentes =
     listing.ok && listing.ids
-      ? missingChains(
-          modelChains({
-            profiles: orch.profiles,
-            models: cfg.models,
-            fallbackModels: cfg.fallbackModels,
-            defaultModel: cfg.models.main || "gpt-5.5",
-            overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
-          }),
-          listing.ids,
+      ? cadeias.filter((c) => missingChains([c], listing.ids ?? []).length > 0)
+      : [];
+  const modelosAusentes = missingChains(cadeiasAusentes, listing.ok ? (listing.ids ?? []) : []);
+  for (const c of cadeiasAusentes) {
+    const tecnico = missingChains([c], listing.ok ? (listing.ids ?? []) : [])[0] ?? "";
+    const p = dm.missingChainProblem(c.owner, c.models, tecnico);
+    if (!problemas.some((x) => x.simples === p.simples)) problemas.push(p);
+  }
+
+  // Sondagem: uma chamada mínima por modelo em uso (papéis, perfis e reservas na ordem do
+  // fallback), em paralelo. Diz quem está sem cota agora e qual reserva vai responder.
+  // `--no-probe`/`--offline` pulam; sem chave ou proxy fora não há o que sondar.
+  const probeSkip = rest.includes("--no-probe")
+    ? "--no-probe"
+    : rest.includes("--offline")
+      ? "--offline"
+      : !llmKey
+        ? "sem chave do proxy"
+        : !listing.ok
+          ? "proxy inacessível"
+          : null;
+  const probeStarted = performance.now();
+  const probes =
+    probeSkip === null
+      ? await probeModels(
+          {
+            baseUrl: cfg.llm.baseUrl,
+            apiKey: llmKey,
+            authHeader: cfg.llm.authHeader,
+            extraHeaders: cfg.llm.extraHeaders,
+          },
+          cadeias.flatMap((c) => c.models),
         )
       : [];
-  for (const m of modelosAusentes) falhas.push(`modelo: ${m}`);
+  const probeMs = Math.round(performance.now() - probeStarted);
+  const probeMap = new Map(probes.map((p) => [p.model, p]));
+  // ADR-0030: juiz só usa reserva de família conhecida e diferente da do main.
+  const mainFamily = familyOf(mainModel, cfg.modelFamilies);
+  const conselhos = chainAdvice(
+    cadeias.filter((c) => !cadeiasAusentes.includes(c)),
+    probeMap,
+    (m) => {
+      const f = familyOf(m, cfg.modelFamilies);
+      return f !== null && f !== mainFamily;
+    },
+  );
+  for (const a of conselhos) if (a.fallback === null) problemas.push(dm.adviceProblem(a));
   // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
   const bunVersionFile = join(HX_SOURCE_ROOT, ".bun-version");
   if (existsSync(bunVersionFile)) {
-    const problema = bunVersionProblem(Bun.version, readFileSync(bunVersionFile, "utf8"));
-    if (problema) falhas.push(`bun: ${problema}`);
+    const minimo = readFileSync(bunVersionFile, "utf8");
+    const problema = bunVersionProblem(Bun.version, minimo);
+    if (problema) problemas.push(dm.bunProblem(problema, Bun.version, minimo.trim()));
   }
+
+  const falhas = problemas.map((p) => p.tecnico);
+  const sondagem = {
+    feita: probeSkip === null,
+    motivo: probeSkip,
+    ms: probeMs,
+    modelos: probes.map((p) => ({
+      ...p,
+      ...(p.resetAt !== undefined ? { resetAt: new Date(p.resetAt).toISOString() } : {}),
+    })),
+    avisos: conselhos.map((a) => ({
+      modelo: a.model,
+      donos: a.owners,
+      status: a.probe.status,
+      usa: a.fallback,
+    })),
+  };
 
   // SPEC-0013 Q43: o exportador do ai-memory falha em silêncio por desenho (nunca derruba a
   // run); o doctor é onde se vê, antes da run, se o servidor responde e se o token existe.
@@ -693,7 +754,9 @@ if (cmd === "init") {
         error: proxyError,
       },
       modelosAusentes,
+      sondagem,
       falhas,
+      problemas: problemas.map((p) => p.simples),
     };
     console.log(JSON.stringify(output));
   } else {
@@ -706,6 +769,19 @@ if (cmd === "init") {
     console.log(
       `fallback:  ${semFallback.length ? `sem cadeia: ${semFallback.join(", ")} (um 429/5xx nesses modelos não tem reserva; [fallback_models])` : "todos os modelos em uso têm cadeia"}`,
     );
+    if (probeSkip !== null) {
+      console.log(`sondagem:  pulada (${probeSkip})`);
+    } else {
+      console.log(
+        `sondagem:  ${probes.length} modelos em ${(probeMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s (pule com --no-probe)`,
+      );
+      const largura = Math.max(...probes.map((p) => p.model.length));
+      for (const p of probes)
+        console.log(`  ${p.model.padEnd(largura)}  ${dm.probeText(p, verbose)}`);
+      for (const a of conselhos) {
+        if (a.fallback !== null) console.log(`  aviso: ${dm.adviceText(a)}`);
+      }
+    }
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
     // SPEC-0013 Q51: parede (total) e ociosidade (sem evento), em segundos; 0 = desligado.
     const tempo = (b: typeof cfg.budget) =>
@@ -817,8 +893,11 @@ if (cmd === "init") {
     }
   }
   // SPEC-0014 R2: uma linha acionável por falha, no stderr (o --json segue legível no stdout).
-  for (const f of falhas) console.error(`hx doctor: ${f}`);
-  if (falhas.length) process.exitCode = 1;
+  for (const p of problemas) {
+    console.error(`hx doctor: ${p.simples}`);
+    if (verbose) console.error(`  detalhe: ${p.tecnico}`);
+  }
+  if (problemas.length) process.exitCode = 1;
   if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.

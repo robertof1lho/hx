@@ -1,8 +1,9 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
+import { nextFallback } from "./fallback.ts";
 import { FamilyGuard } from "./model-family.ts";
-import { type ModelPrice, costFor, priceFor } from "./models.ts";
+import { DEFAULT_MAIN_MODEL, type ModelPrice, costFor, priceFor } from "./models.ts";
 import { wireMessages } from "./prompt-cache.ts";
 import { providerFor } from "./quota.ts";
 import { TapeMismatch, type Transport, transportFromEnv } from "./tape.ts";
@@ -193,7 +194,7 @@ interface RawPayload {
 const RETRY_STATUSES = new Set([502, 503, 504]);
 
 /** 400/404 de "modelo não encontrado" (OpenAI `model_not_found`; CLIProxy "unknown provider for model"). */
-function modelUnavailable(status: number, detail: string): boolean {
+export function modelUnavailable(status: number, detail: string): boolean {
   if (status !== 400 && status !== 404) return false;
   return /model_not_found|unknown provider for model|model .* (?:not found|does not exist)/i.test(
     detail,
@@ -298,7 +299,7 @@ export class LLMClient {
     this.apiKey = opts.apiKey ?? "";
     this.authHeader = opts.authHeader ?? "bearer";
     this.extraHeaders = opts.extraHeaders ?? {};
-    this.defaultModel = opts.defaultModel ?? "gpt-5.5";
+    this.defaultModel = opts.defaultModel ?? DEFAULT_MAIN_MODEL;
     this.prices = opts.prices ?? {};
     this.quotaMap = opts.quotaMap ?? {};
     this.fallbackModels = Array.isArray(opts.fallbackModels)
@@ -378,7 +379,7 @@ export class LLMClient {
       } catch (e) {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
         if (e.unavailable) this.#unavailableUntil.set(m, this.#now() + UNAVAILABLE_TTL_MS);
-        const next = pick(this.fallbackModels[m] ?? []);
+        const next = nextFallback(requested, m, this.fallbackModels, pick);
         if (!next) {
           if (blocked.length) throw this.#familyExhausted(agent, requested, blocked, e);
           throw e;

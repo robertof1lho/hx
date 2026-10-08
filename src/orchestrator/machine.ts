@@ -19,7 +19,7 @@ import { IDLE_ABORT_REASON, watchIdle } from "../kernel/idle.ts";
 import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
-import { selectExecutorModel } from "../kernel/models.ts";
+import { DEFAULT_MAIN_MODEL, selectExecutorModel } from "../kernel/models.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
 import { setLogPayloads } from "../kernel/redact.ts";
 import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
@@ -239,7 +239,7 @@ export class Orchestrator {
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
       authHeader: cfg.llm.authHeader,
       extraHeaders: cfg.llm.extraHeaders,
-      defaultModel: selection?.model ?? cfg.models.main ?? "gpt-5.5",
+      defaultModel: selection?.model ?? cfg.models.main ?? DEFAULT_MAIN_MODEL,
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
       quotaMap: cfg.quota,
