@@ -48,6 +48,13 @@ envelhece a cada merge.
   passa a identidade git resolvida no host (projeto → `[git]` → `hx <hx@localhost>`,
   `src/tools/agentic.ts`); commit ou delegação falhos viram `halted_commit_failed` /
   `halted_delegation_failed` (`src/orchestrator/agentic-outcome.ts`).
+- **Juízes ligados no agêntico** (ADR-0032): antes de `completed`, o orquestrador roda o
+  `completion-judge` no workspace final (tarefa original, `Base:`, diff e checagem de
+  adulteração em código, sem relato de agente); `INCOMPLETE` volta ao gerente uma vez
+  (`[agentic] completion_followups`), e o que não termina `COMPLETE` vira `halted_incomplete`.
+  Veredito negativo de juiz delegado também impede `completed`. `spawn_team` com
+  `select: "best"` roda N candidatos na mesma tarefa e aplica só o vencedor consistente do
+  `selection-judge` nas duas ordens. O `commit` devolve o sha.
 - **Filtro de comandos fiel ao bash** (Q53): barras invertidas tratadas como no bash.
 - **Lições do observatório** (Q57): IMPLEMENT que bate o limite depois de escrever roda os
   portões (`implement_limit_salvaged`); `exploration_nudge_after` caiu de 12 para 8
@@ -111,8 +118,9 @@ envelhece a cada merge.
   `proposal-arbiter`) e cinco papéis opcionais (`security-reviewer`, `oracle`, `test-engineer`,
   `simplifier`, `silent-failure-hunter`), todos em `.ai/agents/`. Juízes e papéis opcionais
   devolvem JSON validado por `output_schema` com `summary_pt`; os que julgam rodam em
-  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Nenhum é chamado
-  automaticamente: o `manager` e o `main` os alcançam por `delegate`/`spawn_team`, que listam
+  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Fora o `completion-judge` e o
+  `selection-judge` no agêntico (ADR-0032), nenhum é chamado automaticamente: o `manager` e o
+  `main` os alcançam por `delegate`/`spawn_team`, que listam
   todo perfil carregado (menos `main`). Como o piso embutido é o diretório `.ai/agents` inteiro
   (ADR-0026), os opcionais também chegam a todo projeto. Guardas em
   `test/subagents/perfis-repo.test.ts` (carregam, lint limpo, ferramentas e skills existem).

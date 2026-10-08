@@ -5,6 +5,7 @@ import { type Budget, type Spend, childBudgetFrom } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { LLMError, type Message } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop, type AgentResult } from "../kernel/loop.ts";
+import { parseVerdict } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
@@ -92,6 +93,26 @@ export function withReportStatus(result: AgentResult): AgentResult & { status?: 
   return { ...result, status };
 }
 
+const JSON_VERDICTS = new Set(["COMPLETE", "INCOMPLETE", "BLOCKED"]);
+
+/**
+ * ADR-0032: veredito de um juiz no relatório do filho, para o desfecho do `--agentic`. JSON com
+ * `verdict` (`completion-judge`: `COMPLETE`/`INCOMPLETE`/`BLOCKED`) vale para qualquer perfil;
+ * a 1ª linha `APPROVED`/`REJECTED` só para perfis de juiz (`avoid_family: implementer`, como o
+ * `reviewer`), para o relatório de um implementer nunca virar veredito por acaso.
+ */
+export function judgeVerdict(profile: AgentProfile, output: string): string | undefined {
+  try {
+    const v = (JSON.parse(output) as { verdict?: unknown }).verdict;
+    if (typeof v === "string" && JSON_VERDICTS.has(v)) return v;
+  } catch {
+    // não é JSON: segue para o veredito em texto
+  }
+  if (profile.avoidFamily !== "implementer") return undefined;
+  const approved = parseVerdict(output);
+  return approved === null ? undefined : approved ? "APPROVED" : "REJECTED";
+}
+
 /**
  * Motivo de uma delegação cujo filho lançou em vez de devolver resultado (SPEC-0013 Q54.6): o
  * desfecho do `--agentic` precisa ver a falha, e não só os `ok=false` que o filho relata.
@@ -147,12 +168,15 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
     // tentativa ok do mesmo agente não termina `completed`).
     const status = result.status;
+    // ADR-0032: veredito negativo de um juiz não é coberto por um commit posterior.
+    const verdict = result.ok ? judgeVerdict(profile, result.output) : undefined;
     log.emit("delegate_done", {
       parentDepth: depth,
       agent,
       ok: result.ok,
       reason: result.reason,
       ...(status ? { status } : {}),
+      ...(verdict ? { verdict } : {}),
     });
     const statusTag = status ? ` | status=${status}` : "";
     const head = `[report from ${agent} | ok=${result.ok}${statusTag} | iterations=${result.iterations}]\n${result.output}`;

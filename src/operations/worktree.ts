@@ -331,6 +331,49 @@ export async function sweepOrphanWorktrees(
   return result;
 }
 
+/** ADR-0032 (best-of-N): diretório onde o juiz de seleção vê os candidatos lado a lado. */
+export interface JudgingDir {
+  path: string;
+  /** Move o worktree do candidato para `<path>/<id>` e devolve o novo caminho. */
+  adopt(wt: ChildWorktree, id: string): Promise<string>;
+  /** Remove os worktrees adotados e o diretório (idempotente; nunca lança). */
+  remove(): Promise<void>;
+}
+
+/**
+ * ADR-0032: cria o diretório de juízo no scratch dos worktrees (com dono, para a limpeza na
+ * partida). Os candidatos entram por `git worktree move`: mesmo sistema de arquivos, então o
+ * `node_modules` copiado vai junto sem nova cópia, e o nome do diretório vira o id neutro.
+ */
+export async function addJudgingDir(repoRoot: string): Promise<JudgingDir> {
+  const path = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
+  const owner: ScratchOwner = {
+    pid: process.pid,
+    host: hostname(),
+    createdAt: new Date().toISOString(),
+  };
+  writeFileSync(join(path, OWNER_FILE), JSON.stringify(owner), "utf8");
+  const adopted: string[] = [];
+  let removed = false;
+  return {
+    path,
+    async adopt(wt, id) {
+      const dest = join(path, id.replace(/[^A-Za-z0-9_.-]/g, "_"));
+      const r = await git(repoRoot, ["worktree", "move", wt.path, dest]);
+      if (r.code !== 0) throw new Error(`git worktree move falhou: ${r.stderr.trim()}`);
+      adopted.push(dest);
+      return dest;
+    },
+    async remove() {
+      if (removed) return;
+      removed = true;
+      for (const dest of adopted) await git(repoRoot, ["worktree", "remove", "--force", dest]);
+      rmSync(path, { recursive: true, force: true });
+      await git(repoRoot, ["worktree", "prune"]);
+    },
+  };
+}
+
 /**
  * Cria um worktree destacado a partir do working tree atual de `repoRoot` (o filho
  * vê o que o pai vê, inclusive sujo); `node_modules` por cópia (`copyNodeModules`).

@@ -39,3 +39,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-07] edit | onda 2026-10-07: Q35 (guarda), Q36, Q41, Q46, M3, SPEC-0017/ADR-0029, lint de skills e links de ADR, evals por skill; SPEC-0012 8a.4 finalizado
 ## [2026-10-08] edit | criada docs/adr/ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md
+## [2026-10-08] edit | criada docs/adr/ADR-0032-juizes-no-modo-agentico-fase-de-conclusao-e-best-of-n.md
