@@ -325,6 +325,9 @@ export function shellTools(
       fn: runCommand,
       effect: () => lastEffect,
       mutates: true,
+      // `mutates` vale para permissão; não é "a edição" que o limite de exploração cobra (só
+      // write_file/edit_file declaram `writesFiles`), então revisor e test-runner ficam fora dele.
+      writesFiles: false,
       dangerous: true,
     },
   ];

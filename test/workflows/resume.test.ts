@@ -287,6 +287,21 @@ test("Q24 auditoria: desfecho não retomável (halted_max_corrections) recusa co
   expect(() => loadResumeState(root)).toThrow(/halted_max_corrections.*não é retomável/);
 });
 
+test("ADR-0031: run em FAIL por halted_unreviewed é retomável e volta ao REVIEW", () => {
+  const root = mkdtempSync(join(tmpdir(), "hx-resume-unrev-"));
+  const state = {
+    ...createRunState("r1", "IMPLEMENT"),
+    phase: "FAIL",
+    history: [
+      { phase: "VALIDATE", ok: true, reason: "completed" },
+      { phase: "REVIEW", ok: false, reason: "halted_unreviewed" },
+    ],
+  };
+  writeFileSync(join(root, "state.json"), JSON.stringify(state));
+  writeFileSync(join(root, "report.json"), JSON.stringify({ outcome: "halted_unreviewed" }));
+  expect(loadResumeState(root).state.phase).toBe("REVIEW");
+});
+
 test("IDLE.2: run em FAIL por halted_idle é retomável (volta à última fase)", () => {
   const root = mkdtempSync(join(tmpdir(), "hx-resume-idle-"));
   const state = {

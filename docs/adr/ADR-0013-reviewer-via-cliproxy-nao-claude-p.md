@@ -7,6 +7,9 @@
   assinatura não expõe completions") deixou de valer.
 - **Emenda:** ADR-0010 — a ressalva de que "para julgamento, `claude -p` ganha". O
   ADR-0010 segue vigente quanto à escolha do CLIProxy.
+- **Nota (2026-10-08):** o invariante cross-family passa a valer também no fallback de modelo:
+  ver [ADR-0030](ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md)
+  (`avoid_family: implementer`).
 
 ## Contexto
 

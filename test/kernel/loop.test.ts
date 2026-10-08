@@ -781,6 +781,7 @@ function explorationReg(withWrite = true): ToolRegistry {
       description: "d",
       parameters: { type: "object", properties: {} },
       mutates: true,
+      writesFiles: true,
       fn: () => "ok: escrito",
     });
   }
@@ -909,6 +910,7 @@ function effectReg(): ToolRegistry {
     description: "d",
     parameters: { type: "object", properties: {} },
     mutates: true,
+    writesFiles: true,
     fn: () => "ERRO: trecho não encontrado",
   });
   return reg;
@@ -1412,4 +1414,176 @@ test("Q61: perfil com finalVerdict faz um turno final sem ferramentas no limite 
   const semFinal = await loop.run(profile(2), reg, "revise");
   expect(semFinal.reason).toBe("max_iterations");
   expect(calls).toHaveLength(2);
+});
+
+// --- Limite de exploração só para quem escreve arquivo; turno final generalizado ---
+function shellOnlyReg(): ToolRegistry {
+  const reg = explorationReg(false);
+  reg.add({
+    name: "run_command",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: () => "exit=0\nsaída",
+  });
+  return reg;
+}
+
+test("C1: agente com run_command mas sem write_file/edit_file não recebe aviso nem corte", async () => {
+  const llm = new FakeLLM([
+    ...reads(4),
+    ...Array.from({ length: 4 }, (_, k) => call("run_command", `c${k}`)),
+    reply({ content: "relatório" }),
+  ]);
+  const { loop, events } = explorationLoop(llm, 2, 3);
+  const r = await loop.run(profile(20), shellOnlyReg(), "teste");
+  expect(r.reason).toBe("completed");
+  expect(nudges(loop.messages)).toHaveLength(0);
+  expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});
+
+test("fase confinada (PLAN): o aviso pede o arquivo de plano, não a edição", async () => {
+  const reg = explorationReg(false);
+  reg.add({
+    name: "write_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    writesFiles: true,
+    writeScope: [".ai/runs/x/PLAN.md"],
+    fn: () => "ok: escrito",
+  });
+  const llm = new FakeLLM([...reads(3), reply({ content: "fim" })]);
+  const { loop } = explorationLoop(llm, 2, 0);
+  await loop.run(profile(20), reg, "planeje");
+  const text = String(nudges(loop.messages)[0]?.content);
+  expect(text).toContain("write the plan file");
+  expect(text).toContain(".ai/runs/x/PLAN.md");
+  expect(text).not.toContain("make the edit");
+});
+
+/** LLM que pede `read_file` enquanto há ferramentas e responde `final` no turno sem elas. */
+function readingLLM(final: string) {
+  const calls: { tools: unknown; last: string }[] = [];
+  let n = 0;
+  return {
+    calls,
+    async complete(messages: Message[], tools: unknown) {
+      calls.push({ tools, last: String(messages.at(-1)?.content ?? "") });
+      n += 1;
+      return tools === null
+        ? reply({ content: final })
+        : reply({
+            toolCalls: [{ id: `r${n}`, name: "read_file", arguments: JSON.stringify({ n }) }],
+          });
+    },
+  };
+}
+function limitLoop(llm: AgentLike, stop = 0) {
+  const events: string[] = [];
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(e) => events.push(String(e.kind))] }),
+    new Spend(),
+    defaultBudget(),
+    {
+      compaction: { ...DEFAULT_COMPACTION, explorationNudgeAfter: 0, explorationStopAfter: stop },
+    },
+  );
+  return { loop, events };
+}
+
+test("C2: finalVerdict também vale no limite de exploração (turno sem ferramentas)", async () => {
+  const llm = readingLLM("REJECTED\nsem evidência");
+  const { loop, events } = limitLoop(llm, 3);
+  const r = await loop.run({ ...profile(20), finalVerdict: true }, explorationReg(), "revise");
+  expect(r.reason).toBe("final_verdict");
+  expect(r.ok).toBe(true);
+  expect(r.output).toBe("REJECTED\nsem evidência");
+  expect(llm.calls).toHaveLength(4);
+  expect(llm.calls[3]?.tools).toBeNull();
+  expect(events).toContain("exploration_limit");
+  expect(events).toContain("agent_final_verdict");
+});
+
+test("C3: o prompt do turno final diz que critério sem evidência file:line vista é não atendido", async () => {
+  const llm = readingLLM("REJECTED");
+  const { loop } = limitLoop(llm);
+  await loop.run({ ...profile(2), finalVerdict: true }, explorationReg(), "revise");
+  const prompt = llm.calls[2]?.last ?? "";
+  expect(prompt).toContain("no file:line evidence");
+  expect(prompt).toContain("is not met");
+  expect(prompt).toContain("APPROVED or REJECTED");
+  // o prompt antigo mandava reprovar só o que contradiz — o contrário de "sem evidência = não atendido"
+  expect(prompt).not.toContain("reject only when");
+});
+
+test("C4: finalReport dá um turno final sem ferramentas e devolve o relatório, ainda como não concluído", async () => {
+  const llm = readingLLM("## Relatório\n- feito: X\n- pendente: Y");
+  const { loop, events } = limitLoop(llm);
+  const r = await loop.run({ ...profile(2), finalReport: true }, explorationReg(), "faça");
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("max_iterations");
+  expect(r.output).toBe("## Relatório\n- feito: X\n- pendente: Y");
+  expect(r.iterations).toBe(3);
+  expect(llm.calls).toHaveLength(3);
+  expect(llm.calls[2]?.tools).toBeNull();
+  expect(llm.calls[2]?.last).toContain("[final report]");
+  expect(llm.calls[2]?.last).toMatch(/unfinished/i);
+  expect(events).toContain("agent_final_report");
+  // histórico fecha com a resposta do turno final
+  expect(loop.messages.at(-1)).toMatchObject({ role: "assistant" });
+});
+
+test("C4: finalReport no limite de exploração mantém o motivo exploration_limit", async () => {
+  const llm = readingLLM("relatório parcial");
+  const { loop } = limitLoop(llm, 2);
+  const r = await loop.run({ ...profile(20), finalReport: true }, explorationReg(), "faça");
+  expect(r).toMatchObject({ ok: false, reason: "exploration_limit", output: "relatório parcial" });
+  expect(llm.calls.at(-1)?.tools).toBeNull();
+});
+
+test("C4: finalReport com resposta vazia cai na mensagem do limite", async () => {
+  const llm = readingLLM("");
+  const { loop } = limitLoop(llm);
+  const r = await loop.run({ ...profile(2), finalReport: true }, explorationReg(), "faça");
+  expect(r).toMatchObject({
+    ok: false,
+    reason: "max_iterations",
+    output: "iteration limit reached",
+  });
+});
+
+test("C4: perfil com output_schema pede o JSON do schema no turno final e nunca sai ok", async () => {
+  const llm = readingLLM('{"done": false, "notes": "faltou Y"}');
+  const { loop } = limitLoop(llm);
+  const r = await loop.run(
+    {
+      ...profile(2),
+      finalReport: true,
+      requireCompletion: true,
+      outputSchema: { type: "object", properties: { done: { type: "boolean" } } },
+    },
+    explorationReg(),
+    "julgue",
+  );
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("max_iterations");
+  expect(r.output).toBe('{"done": false, "notes": "faltou Y"}');
+  const prompt = llm.calls[2]?.last ?? "";
+  expect(prompt).toContain("output_schema");
+  expect(prompt).toMatch(/never report success/i);
+});
+
+test("C4: sem finalReport/finalVerdict o limite segue sem turno extra", async () => {
+  const llm = readingLLM("x");
+  const { loop, events } = limitLoop(llm);
+  const r = await loop.run(profile(2), explorationReg(), "faça");
+  expect(r).toMatchObject({
+    ok: false,
+    reason: "max_iterations",
+    output: "iteration limit reached",
+  });
+  expect(llm.calls).toHaveLength(2);
+  expect(events).not.toContain("agent_final_report");
 });

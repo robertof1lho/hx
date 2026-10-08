@@ -20,6 +20,16 @@ const EXPECTED: Record<string, string[]> = {
   reviewer: READ_LSP,
   main: ALL_LSP,
   implementer: ALL_LSP,
+  // perfis de 2026-10-08 (planner reescrito, juízes e papéis opcionais)
+  planner: READ_LSP,
+  "completion-judge": READ_LSP,
+  "proposal-arbiter": READ_LSP,
+  "selection-judge": ["lsp_definition", "lsp_hover"],
+  oracle: READ_LSP,
+  "security-reviewer": READ_LSP,
+  "silent-failure-hunter": READ_LSP,
+  "test-engineer": READ_LSP,
+  simplifier: ALL_LSP,
 };
 const hubs: LspHub[] = [];
 
@@ -36,7 +46,7 @@ test("P1: os perfis padrão listam as lsp_* decididas, com uma linha de quando p
     const profile = profiles[name];
     expect(profile, name).toBeDefined();
     expect(lspOf(profile?.tools ?? []), name).toEqual([...tools].sort());
-    expect(profile?.systemPrompt, name).toMatch(/lsp_references/);
+    expect(profile?.systemPrompt, name).toMatch(/lsp_(references|definition)/);
     expect(profile?.systemPrompt, name).toMatch(/grep/);
   }
   // os outros perfis padrão não ganham lsp_*

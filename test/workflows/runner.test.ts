@@ -224,16 +224,24 @@ test("Q02.3: completed só com review.status approved/skipped ou revisão deslig
       outcome: "completed",
       status: "approved",
     },
+    // ADR-0031: revisão sem veredito nunca é aprovação — nem quando o revisor (falso) diz
+    // `approved: true` com status inconclusivo; o run para em `halted_unreviewed`, sem CORRECT.
     {
       reviewEnabled: true,
-      reviewer: async () => ({ approved: true, notes: "", status: "inconclusive" }),
-      outcome: "completed_unreviewed",
+      reviewer: async () => ({ approved: false, notes: "", status: "inconclusive" }),
+      outcome: "halted_unreviewed",
       status: "inconclusive",
     },
     {
       reviewEnabled: true,
+      reviewer: async () => ({ approved: false, notes: "", status: "no_verdict" }),
+      outcome: "halted_unreviewed",
+      status: "no_verdict",
+    },
+    {
+      reviewEnabled: true,
       reviewer: async () => ({ approved: true, notes: "", status: "no_verdict" }),
-      outcome: "completed_unreviewed",
+      outcome: "halted_unreviewed",
       status: "no_verdict",
     },
   ];

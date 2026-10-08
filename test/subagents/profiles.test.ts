@@ -56,6 +56,19 @@ test("Q17.3/Q16: require_completion e limiares de repetição vêm do frontmatte
   expect(p.plain!.repetition).toBeUndefined();
 });
 
+test("C4: final_report e final_verdict vêm do frontmatter; ausentes não aparecem no perfil", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-final-"));
+  writeFileSync(join(d, "reader.md"), "---\nname: reader\nfinal_report: true\n---\nx\n");
+  writeFileSync(join(d, "rev.md"), "---\nname: rev\nfinal_verdict: true\n---\nx\n");
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.reader!.finalReport).toBe(true);
+  expect(p.reader!.finalVerdict).toBeUndefined();
+  expect(p.rev!.finalVerdict).toBe(true);
+  expect(p.rev!.finalReport).toBeUndefined();
+  expect(p.plain!.finalReport).toBeUndefined();
+});
+
 test("Q34.1: output_schema do frontmatter vira outputSchema; JSON inválido falha alto", () => {
   const d = mkdtempSync(join(tmpdir(), "hx-ag-"));
   writeFileSync(
@@ -121,18 +134,40 @@ test("NET.3: profileTools só entrega web_fetch/web_search a perfil com network 
 // SPEC-0013 Q57.3/Q57.4: perfis padrão pedem escrita cedo e proíbem arquivos de rascunho.
 const AGENTS = join(import.meta.dir, "..", "..", ".ai", "agents");
 const perfil = (nome: string) => readFileSync(join(AGENTS, `${nome}.md`), "utf8");
+// texto corrido: a quebra de linha do perfil não decide o teste
+const corrido = (nome: string) => perfil(nome).replace(/\s+/g, " ");
 
 test("Q57.3: revisor recusa arquivos novos desnecessários; implementadores não os deixam", () => {
   const rev = perfil("reviewer");
   expect(rev).toContain("New untracked files");
   expect(rev).toContain("a new file the task does not need");
-  for (const nome of ["main", "implementer"]) {
-    expect([nome, perfil(nome).includes("Delete every scratch test")]).toEqual([nome, true]);
-  }
+  expect(corrido("main")).toContain(
+    "delete the scratch tests, debug scripts and dumps you created",
+  );
+  expect(corrido("implementer")).toContain(
+    "delete scratch tests, debug scripts and dumps you created",
+  );
 });
 
 test("Q57.4: main e implementer pedem a primeira edição depois de ler só o que a tarefa aponta", () => {
-  for (const nome of ["main", "implementer"]) {
-    expect([nome, perfil(nome).includes("Make your first edit")]).toEqual([nome, true]);
-  }
+  expect(corrido("main")).toContain(
+    "make your first edit (usually a failing test) right after the files the task points to",
+  );
+  expect(corrido("implementer")).toContain(
+    "make the first edit (usually a failing test) as soon as one criterion is mapped",
+  );
+});
+
+// ADR-0030: `avoid_family: implementer` — o perfil nunca recebe modelo da família do implementador.
+test("avoid_family: implementer vira avoidFamily; ausente fica fora; valor desconhecido falha alto", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-family-"));
+  writeFileSync(join(d, "judge.md"), "---\nname: judge\navoid_family: implementer\n---\nx\n");
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.judge!.avoidFamily).toBe("implementer");
+  expect(p.plain!.avoidFamily).toBeUndefined();
+
+  const bad = mkdtempSync(join(tmpdir(), "hx-ag-family-bad-"));
+  writeFileSync(join(bad, "judge.md"), "---\nname: judge\navoid_family: openai\n---\nx\n");
+  expect(() => loadProfiles(bad)).toThrow(/avoid_family/);
 });

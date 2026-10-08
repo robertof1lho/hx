@@ -175,7 +175,7 @@ describe("ciclo de vida da feature (SPEC-0016 L1/L4)", () => {
     expect(report.baseCommit).toMatch(/^[0-9a-f]{40}$/);
   });
 
-  test("revisão inconclusiva conclui como antes, sem DOCUMENT, e a wiki fecha no REVIEW", async () => {
+  test("ADR-0031: revisão sem veredito para em halted_unreviewed, sem DOCUMENT e sem fechar a wiki", async () => {
     const fake = new FakeLLM([
       reply({
         toolCalls: [
@@ -187,9 +187,9 @@ describe("ciclo de vida da feature (SPEC-0016 L1/L4)", () => {
       reply({ content: "talvez" }),
     ]);
     const s = await (await orch(fake)).run("implemente a spec", { spec: "SPEC-0001" });
-    expect(s.outcome).toBe("completed_unreviewed");
+    expect(s.outcome).toBe("halted_unreviewed");
     expect(s.phases).not.toContain("DOCUMENT");
-    expect(read("docs/spec/SPEC-0001-fiacao.md")).toContain("- **Status:** implementada\n");
-    expect(read("docs/log.md")).toMatch(/spec \| SPEC-0001 implementada \(run /);
+    // o fechamento da wiki só vem com aprovação: nada registrado no log
+    expect(read("docs/log.md")).not.toMatch(/spec \| SPEC-0001 implementada \(run /);
   });
 });

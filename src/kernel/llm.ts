@@ -1,6 +1,7 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
+import { FamilyGuard } from "./model-family.ts";
 import { type ModelPrice, costFor, priceFor } from "./models.ts";
 import { wireMessages } from "./prompt-cache.ts";
 import { providerFor } from "./quota.ts";
@@ -142,6 +143,10 @@ export interface LLMClientOpts {
   transport?: Transport;
   /** Relógio (ms) — injetável para a memória de modelo indisponível nos testes. */
   now?: () => number;
+  /** ADR-0030: agentes (nome do perfil, `trace.agent`) que evitam a família do implementador. */
+  avoidFamilyAgents?: Iterable<string>;
+  /** ADR-0030: `[model_families]` — glob no id → família; vence o prefixo do id. */
+  modelFamilies?: Record<string, string>;
 }
 
 interface RawChoice {
@@ -285,6 +290,8 @@ export class LLMClient {
   readonly #unavailableUntil = new Map<string, number>();
   /** Modelos cujo caminho no proxy recusou streaming (400 stream_options): vão sem stream daqui em diante. */
   readonly #noStream = new Set<string>();
+  /** ADR-0030: guarda de diversidade de família dos juízes. */
+  readonly #family: FamilyGuard;
 
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
@@ -304,6 +311,7 @@ export class LLMClient {
     this.#sleep = opts.sleep ?? abortableSleep;
     this.#transport = opts.transport ?? transportFromEnv() ?? fetch;
     this.#now = opts.now ?? Date.now;
+    this.#family = new FamilyGuard(opts.avoidFamilyAgents ?? [], opts.modelFamilies ?? {});
   }
 
   /**
@@ -311,6 +319,10 @@ export class LLMClient {
    * (429, 5xx esgotado, conexão/timeout) segue para o próximo fallback ainda
    * não tentado — `attempted` impede ciclo (a → b → a). Qualquer outro erro, ou
    * cadeia esgotada, propaga.
+   *
+   * ADR-0030: agente com `avoid_family: implementer` (`trace.agent` na guarda) só recebe modelo
+   * de família conhecida e diferente da do implementador — o pedido inclusive. Cada modelo
+   * recusado sai em `model_family_blocked`; sem alternativa permitida, falha fechado.
    */
   async complete(
     messages: Message[],
@@ -323,11 +335,41 @@ export class LLMClient {
     const requested = model || this.defaultModel; // '' cai no default, como o `or` do Python
     const started = performance.now();
     const attempted = new Set<string>();
-    let m = this.#skipUnavailable(requested, attempted);
+    const agent = trace?.agent;
+    const guarded = this.#family.guards(agent);
+    const blocked: string[] = [];
+    /** Primeiro candidato não tentado e permitido pela guarda; os recusados ficam marcados. */
+    const pick = (candidates: readonly string[]): string | undefined => {
+      for (const c of candidates) {
+        if (attempted.has(c)) continue;
+        if (guarded) {
+          const v = this.#family.verdict(c, this.defaultModel);
+          if (!v.allowed) {
+            attempted.add(c);
+            blocked.push(c);
+            this.onEvent?.("model_family_blocked", {
+              agent,
+              requested,
+              model: c,
+              family: v.family,
+              implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
+              reason: v.reason,
+            });
+            continue;
+          }
+        }
+        return c;
+      }
+      return undefined;
+    };
+    const first = pick([requested]) ?? pick(this.fallbackModels[requested] ?? []);
+    if (first === undefined) throw this.#familyExhausted(agent, requested, blocked, null);
+    let m = this.#skipUnavailable(first, attempted, pick);
     for (;;) {
       attempted.add(m);
       try {
         const reply = await this.#callModel(messages, tools, m, onChunk, trace, signal);
+        this.#family.recordServed(agent, reply.model ?? m);
         return {
           ...reply,
           requestedModel: requested,
@@ -336,24 +378,64 @@ export class LLMClient {
       } catch (e) {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
         if (e.unavailable) this.#unavailableUntil.set(m, this.#now() + UNAVAILABLE_TTL_MS);
-        const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f));
-        if (!next) throw e;
+        const next = pick(this.fallbackModels[m] ?? []);
+        if (!next) {
+          if (blocked.length) throw this.#familyExhausted(agent, requested, blocked, e);
+          throw e;
+        }
         this.onEvent?.("model_fallback", {
           from: m,
           to: next,
           status: e.status,
           detail: e.message.slice(0, 300),
+          ...(agent !== undefined ? { agent } : {}),
+          fromFamily: this.#family.family(m),
+          toFamily: this.#family.family(next),
         });
-        m = this.#skipUnavailable(next, attempted);
+        m = this.#skipUnavailable(next, attempted, pick);
       }
     }
   }
 
+  /** Troca os agentes que evitam a família do implementador (perfis com `avoid_family`). */
+  guardAgents(agents: Iterable<string>): void {
+    this.#family.setGuarded(agents);
+  }
+
+  /** ADR-0030: falha fechado — nunca um modelo da família do implementador em silêncio. */
+  #familyExhausted(
+    agent: string | undefined,
+    requested: string,
+    blocked: readonly string[],
+    cause: LLMError | null,
+  ): LLMError {
+    const implementer = this.#family.implementerFamilies(this.defaultModel);
+    this.onEvent?.("model_family_exhausted", {
+      agent,
+      requested,
+      blocked: [...blocked],
+      implementerFamilies: implementer,
+      status: cause?.status ?? null,
+    });
+    const fams = implementer.map((f) => f ?? "desconhecida").join(", ");
+    const tail = cause ? `; último erro: ${cause.message}` : "";
+    return new LLMError(
+      `BLOCKED: agente '${agent}' (avoid_family: implementer) sem modelo permitido fora da família do implementador (${fams}); pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
+      cause?.status ?? null,
+      false,
+    );
+  }
+
   /**
    * Pula, pela cadeia de fallback, modelos que o proxy disse não conhecer há pouco (Q54.2).
-   * Sem alternativa, devolve o próprio modelo: o proxy dá o veredito de novo.
+   * Sem alternativa, devolve o próprio modelo: o proxy dá o veredito de novo. `pick` escolhe a
+   * alternativa (não tentada e permitida pela guarda de família).
    */
-  #skipUnavailable(model: string, attempted: Set<string>): string {
+  #skipUnavailable(
+    model: string,
+    attempted: Set<string>,
+    pick: (candidates: readonly string[]) => string | undefined,
+  ): string {
     let m = model;
     for (;;) {
       const until = this.#unavailableUntil.get(m);
@@ -362,7 +444,7 @@ export class LLMClient {
         this.#unavailableUntil.delete(m);
         return m;
       }
-      const next = (this.fallbackModels[m] ?? []).find((f) => !attempted.has(f) && f !== model);
+      const next = pick((this.fallbackModels[m] ?? []).filter((f) => f !== model));
       if (!next) return m;
       attempted.add(m);
       m = next;

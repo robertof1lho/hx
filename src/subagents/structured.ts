@@ -1,9 +1,11 @@
 // SPEC-0013 Q34: saída estruturada de subagente.
 // Um perfil com `output_schema` só encerra com `complete_task{summary}` cujo
 // `summary` é um JSON conforme o schema. O loop (`kernel/loop.ts`) continua
-// dono do `complete_task`; a validação mora aqui, na borda do `delegate` /
-// `spawn_team`, com no máximo UM nudge na mesma conversa.
+// dono do `complete_task`; a validação mora aqui, na borda de todo caminho que roda
+// um perfil (`delegate`, `spawn_team`, `ctx.agent` dos workflows e `runWorker`), com
+// no máximo UM nudge na mesma conversa.
 import type { EventLog } from "../kernel/events.ts";
+import type { ImageAttachment } from "../kernel/images.ts";
 import type { Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -98,6 +100,12 @@ export function withOutputSchema(profile: AgentProfile): AgentProfile {
   };
 }
 
+/** Opções repassadas a cada `run` do filho (contexto do projeto, imagens da tarefa). */
+export interface StructuredRunOpts {
+  extraContext?: string;
+  images?: ImageAttachment[];
+}
+
 /** Runner mínimo; `AgentLoop` o satisfaz (expõe `messages` e aceita `continueFrom`). */
 export interface StructuredRunner {
   readonly messages?: Message[];
@@ -105,7 +113,7 @@ export interface StructuredRunner {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts?: { extraContext?: string; continueFrom?: Message[] },
+    opts?: StructuredRunOpts & { continueFrom?: Message[] },
   ): Promise<AgentResult>;
 }
 
@@ -121,11 +129,12 @@ export async function runStructured(
   tools: ToolRegistry,
   task: string,
   log?: EventLog,
+  opts?: StructuredRunOpts,
 ): Promise<AgentResult> {
   const schema = profile.outputSchema;
-  if (!schema) return runner.run(profile, tools, task);
+  if (!schema) return runner.run(profile, tools, task, opts);
   const effective = withOutputSchema(profile);
-  const first = await runner.run(effective, tools, task);
+  const first = await runner.run(effective, tools, task, opts);
   if (!first.ok) return first;
   const c1 = checkStructuredOutput(schema, first.output);
   if (c1.ok) return { ...first, output: c1.output };
@@ -135,12 +144,14 @@ export async function runStructured(
   const prior = runner.messages;
   const second = prior
     ? await runner.run(effective, tools, task, {
+        ...opts,
         continueFrom: [...prior, { role: "user", content: nudge }],
       })
     : await runner.run(
         effective,
         tools,
         `${task}\n\n[previous_output]\n${first.output}\n\n${nudge}`,
+        opts,
       );
   const iterations = first.iterations + second.iterations;
   if (!second.ok) return { ...second, iterations };

@@ -116,7 +116,7 @@ describe("hx init", () => {
     expect(curator).toBeDefined();
     expect(curator?.writePaths).toEqual(["docs/**"]);
     expect(curator?.network).toEqual([]);
-    expect(curator?.skills).toEqual(["wiki"]);
+    expect(curator?.skills).toEqual(["wiki", "adr", "modelo-de-dominio"]);
     expect(curator?.tools).not.toContain("run_command");
   });
 

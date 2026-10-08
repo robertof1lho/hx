@@ -87,16 +87,35 @@ export interface AgentProfile {
    */
   authority?: boolean;
   /**
-   * SPEC-0013 Q61: `final_verdict: true` — no limite de iterações, um último turno sem ferramentas
-   * pede o veredito do que já foi lido, em vez de sair sem veredito. Hoje só o `reviewer`.
+   * SPEC-0013 Q61: `final_verdict: true` — no limite de iterações ou de exploração, um último
+   * turno sem ferramentas pede o veredito do que já foi lido, em vez de sair sem veredito. Hoje
+   * só o `reviewer` (e a fase REVIEW o liga sempre, ADR-0031).
    */
   finalVerdict?: boolean;
+  /**
+   * ADR-0031: `final_report: true` — no limite de iterações ou de exploração, um último turno sem
+   * ferramentas pede o relatório normal do agente com o que ficou por fazer marcado. O resultado
+   * continua `ok: false` com o motivo do limite: o relatório não vira conclusão.
+   */
+  finalReport?: boolean;
   /** SPEC-0013 Q16: limiares do detector de repetição (default em repetition.ts). */
   repetition?: { warnAfter: number; stopAfter: number };
   /** SPEC-0013 Q34: JSON Schema da saída; o filho entrega JSON validado via `complete_task`. */
   outputSchema?: Record<string, unknown>;
   /** NET: rede do perfil; ausente = `none`. */
   network?: NetworkAccess;
+  /**
+   * ADR-0030: `avoid_family: implementer` — o modelo (pedido ou fallback) nunca é da família do
+   * implementador; sem alternativa, a chamada falha fechado. Para revisor, juízes e oráculos.
+   */
+  avoidFamily?: "implementer";
+}
+
+/** ADR-0030: valida `avoid_family`; ausente ou vazio = sem restrição. */
+function parseAvoidFamily(raw: string | undefined, path: string): "implementer" | undefined {
+  if (raw === undefined || raw === "") return undefined;
+  if (raw === "implementer") return raw;
+  throw new Error(`perfil ${path}: avoid_family inválido '${raw}' (esperado implementer)`);
 }
 
 function intOr(value: string | undefined, fallback: number): number {
@@ -134,6 +153,7 @@ function fromFile(path: string): AgentProfile {
   const outputSchema = parseOutputSchema(meta.output_schema, path);
   const maxIterations = Number.parseInt(meta.max_iterations ?? "25", 10);
   const network = parseNetworkAccess(meta.network, `perfil ${path}`);
+  const avoidFamily = parseAvoidFamily(meta.avoid_family, path);
   const tools = splitList(meta.tools);
   const web = tools.filter((t) => NETWORK_TOOLS.includes(t));
   if (web.length && network !== "open") {
@@ -151,8 +171,10 @@ function fromFile(path: string): AgentProfile {
     requireCompletion: meta.require_completion === "true",
     authority: meta.authority === "true",
     ...(meta.final_verdict === "true" ? { finalVerdict: true } : {}),
+    ...(meta.final_report === "true" ? { finalReport: true } : {}),
     network,
     ...(outputSchema ? { outputSchema } : {}),
+    ...(avoidFamily ? { avoidFamily } : {}),
     ...(meta.repetition_warn !== undefined || meta.repetition_stop !== undefined
       ? {
           repetition: {

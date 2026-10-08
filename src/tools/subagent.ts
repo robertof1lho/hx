@@ -60,6 +60,39 @@ export const FAILED_NOTE =
   "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pendente.";
 
 /**
+ * Linha de status do relatório (perfil `implementer`): a 1ª linha é exatamente um destes tokens.
+ * `NEEDS_CONTEXT` e `BLOCKED` são trabalho não feito, e viram `ok=false` mesmo com o loop do
+ * filho terminado bem. Tabela de tokens em `.ai/PROMPTING.md`.
+ */
+export const REPORT_STATUSES = ["DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED"] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+const FAILING_STATUS: Partial<Record<ReportStatus, string>> = {
+  NEEDS_CONTEXT: "status_needs_context",
+  BLOCKED: "status_blocked",
+};
+
+/** Status da 1ª linha não vazia, exata (sem markdown nem pontuação); ausente → `undefined`. */
+export function parseReportStatus(output: string): ReportStatus | undefined {
+  const first = output.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? "";
+  return (REPORT_STATUSES as readonly string[]).includes(first)
+    ? (first as ReportStatus)
+    : undefined;
+}
+
+/**
+ * Aplica a linha de status ao resultado de um filho: `NEEDS_CONTEXT`/`BLOCKED` num filho que
+ * terminou `ok` viram `ok=false` com `reason` `status_*` (o `AgenticLedger` os conta como
+ * delegação que falhou). Relatório sem linha de status passa inalterado.
+ */
+export function withReportStatus(result: AgentResult): AgentResult & { status?: ReportStatus } {
+  const status = parseReportStatus(result.output);
+  if (!status) return result;
+  const failing = FAILING_STATUS[status];
+  if (result.ok && failing) return { ...result, ok: false, reason: failing, status };
+  return { ...result, status };
+}
+
+/**
  * Motivo de uma delegação cujo filho lançou em vez de devolver resultado (SPEC-0013 Q54.6): o
  * desfecho do `--agentic` precisa ver a falha, e não só os `ok=false` que o filho relata.
  */
@@ -103,9 +136,9 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     const message = deps.runContext
       ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
       : task;
-    let result: AgentResult;
+    let result: AgentResult & { status?: ReportStatus };
     try {
-      result = await runStructured(child, profile, subset, message, log);
+      result = withReportStatus(await runStructured(child, profile, subset, message, log));
     } catch (e) {
       // Q54.6: filho que lança também é delegação que falhou; o erro segue para a ferramenta.
       log.emit("delegate_done", { parentDepth: depth, agent, ok: false, reason: thrownReason(e) });
@@ -113,8 +146,16 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     }
     // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
     // tentativa ok do mesmo agente não termina `completed`).
-    log.emit("delegate_done", { parentDepth: depth, agent, ok: result.ok, reason: result.reason });
-    const head = `[report from ${agent} | ok=${result.ok} | iterations=${result.iterations}]\n${result.output}`;
+    const status = result.status;
+    log.emit("delegate_done", {
+      parentDepth: depth,
+      agent,
+      ok: result.ok,
+      reason: result.reason,
+      ...(status ? { status } : {}),
+    });
+    const statusTag = status ? ` | status=${status}` : "";
+    const head = `[report from ${agent} | ok=${result.ok}${statusTag} | iterations=${result.iterations}]\n${result.output}`;
     return result.ok ? head : `${head}\n\n${FAILED_NOTE}`;
   };
 

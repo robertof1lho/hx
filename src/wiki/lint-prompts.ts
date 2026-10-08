@@ -3,10 +3,12 @@
 // Anthropic): `name` ≤ 64 caracteres em minúsculas/dígitos/hífen e sem palavra reservada,
 // `description` não vazia, ≤ 1024 caracteres, sem tag XML e com a cláusula "Use when", corpo
 // abaixo de 500 linhas, referências a um nível só (arquivo de apoio não aponta para outro) e
-// sumário no topo de arquivo com mais de 100 linhas. Roda dentro do `hx wiki lint`.
+// sumário no topo de arquivo com mais de 100 linhas. Perfis têm ainda o `tools:` conferido contra
+// a lista estática de `src/tools/catalog.ts`. Roda dentro do `hx wiki lint`.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseFrontmatter } from "../skills/frontmatter.ts";
+import { isKnownProfileTool } from "../tools/catalog.ts";
 import type { Finding } from "./lint.ts";
 
 /** Corte da descrição no catálogo de skills (`MAX_DESCRIPTION` em `src/skills/loader.ts`). */
@@ -140,6 +142,23 @@ export function lintPrompts(root: string): Finding[] {
     }
   };
 
+  /** Ferramenta fora do registro derruba o run ao montar o subconjunto do perfil (`subset`). */
+  const checkProfileTools = (path: string, text: string): void => {
+    const tools = (parseFrontmatter(text).meta.tools ?? "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const unknown = tools.filter((t) => !isKnownProfileTool(t));
+    if (unknown.length > 0) {
+      add(
+        "ferramenta-desconhecida",
+        "error",
+        path,
+        `tools: lista ferramenta que o hx não registra: ${unknown.join(", ")} (veja src/tools/catalog.ts)`,
+      );
+    }
+  };
+
   const skillsDir = join(root, ".ai", "skills");
   if (existsSync(skillsDir)) {
     for (const dirName of readdirSync(skillsDir).sort()) {
@@ -170,6 +189,7 @@ export function lintPrompts(root: string): Finding[] {
       if (!file.endsWith(".md")) continue;
       const text = readFileSync(join(agentsDir, file), "utf-8");
       checkPromptFile(`.ai/agents/${file}`, text, basename(file, ".md"));
+      checkProfileTools(`.ai/agents/${file}`, text);
     }
   }
   return findings;

@@ -30,8 +30,11 @@ planner  = ""
 claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 # Orquestração (perfil manager): Opus 5.5, com o Opus 5 de reserva em 429/5xx/timeout.
 claude-opus-5-5 = ["claude-opus-5"]
-# Revisão (perfil reviewer): família diferente da implementação (ADR-0013).
-"gpt-5.6-terra" = ["claude-sonnet-5"]
+# Revisão (perfil reviewer): família diferente da implementação (ADR-0013, ADR-0030). O
+# fallback também fica fora da família Claude do implementador: Gemini. O gpt-5.5 não entra,
+# divide a cota Codex com o terra. Perfil com `avoid_family: implementer` nunca recebe um
+# claude-* daqui, mesmo que a cadeia o liste: sem alternativa, a chamada falha fechado.
+"gpt-5.6-terra" = ["gemini-3.1-pro-low"]
 claude-haiku-4-5-20251001 = ["gemini-3.1-flash-lite"]
 # Papéis de leitura (reader/researcher). O gpt-oss estava instável no provedor em 2026-10-04
 # (timeouts e 400 intermitente): timeout/5xx caem para o haiku.
@@ -61,6 +64,12 @@ gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
 "gpt-*"    = "codex"
 "claude-*" = "claude"
 "gemini-*" = "gemini"
+
+# Família de cada modelo (ADR-0030), para a guarda `avoid_family: implementer` dos juízes. Sem
+# entrada, vem do prefixo do id: claude-* anthropic; gpt-*/codex-*/o<N>* openai; gemini-* google.
+# Glob no id → família, primeiro que casa vence. Família desconhecida é bloqueada para os juízes.
+# [model_families]
+# "claude-gateway-gemini-*" = "google"
 
 [budget]
 # TETOS RÍGIDOS DE GASTO (abortam o run) — DESLIGADOS por escolha: 0 = off.

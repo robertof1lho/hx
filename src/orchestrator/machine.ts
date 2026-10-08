@@ -231,6 +231,8 @@ export class Orchestrator {
     // Roteamento opt-in: sem [model_pools].executor vale models.main, como antes.
     const selection = selectExecutorModel(cfg);
     if (selection) this.log.emit("model_selected", { ...selection });
+    // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
+    this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
@@ -244,10 +246,13 @@ export class Orchestrator {
       // Q54: llm_retry, model_fallback e cost_unknown chegam ao events.jsonl (antes, sem sink,
       // nenhum desses eventos saía do cliente).
       onEvent: (type, data) => this.log.emit(type, data),
+      // ADR-0030: perfis com `avoid_family: implementer` nunca caem na família do implementador.
+      avoidFamilyAgents: Object.values(this.profiles)
+        .filter((p) => p.avoidFamily === "implementer")
+        .map((p) => p.name),
+      modelFamilies: cfg.modelFamilies,
     });
     this.skills = loadSkills(cfg.skillsDirs);
-    // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
-    this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
     this.registry = new ToolRegistry();
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
