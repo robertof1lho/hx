@@ -87,3 +87,59 @@ test("Q36.1: leitura segue livre; outra ferramenta que escreve é BLOCKED", asyn
     ].sort(),
   );
 });
+
+// ---------- ADR-0032: globs (REPRODUCE) e comandos permitidos (REPRODUCE/SIMPLIFY) ----------
+
+function setupWith(writePaths: string[], commands?: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "hx-confine-"));
+  mkdirSync(join(root, "src"));
+  mkdirSync(join(root, "test"));
+  writeFileSync(join(root, "src", "app.ts"), "export const x = 1;\n");
+  const sandbox = new Sandbox(root);
+  const reg = new ToolRegistry([...fsTools(sandbox), ...searchTools(sandbox)]);
+  const ran: string[] = [];
+  reg.add({
+    name: "run_command",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    fn: (args) => {
+      ran.push(String(args.command));
+      return "exit=0";
+    },
+  });
+  return { root, ran, tools: confineWrites(reg, writePaths, commands ? { commands } : {}) };
+}
+
+test("ADR-0032: glob confina a escrita aos caminhos de teste", async () => {
+  const { root, tools } = setupWith(["test/**", "**/*.test.*"]);
+  expect(await tools.call("write_file", { path: "test/a.test.ts", content: "a" })).toStartWith(
+    "ok:",
+  );
+  expect(await tools.call("write_file", { path: "src/b.test.ts", content: "b" })).toStartWith(
+    "ok:",
+  );
+  expect(await tools.call("write_file", { path: "c.test.ts", content: "c" })).toStartWith("ok:");
+  for (const path of ["src/app.ts", "src/novo.ts", "../test/x.ts", "/test/x.ts"]) {
+    expect(await tools.call("write_file", { path, content: "x" }), path).toStartWith("BLOCKED:");
+  }
+  expect(readFileSync(join(root, "src", "app.ts"), "utf8")).toBe("export const x = 1;\n");
+});
+
+test("ADR-0032: com `commands`, run_command roda só os comandos dados, sem encadear", async () => {
+  const { ran, tools } = setupWith(["test/**"], ["bun test", "git status"]);
+  expect(await tools.call("run_command", { command: "bun test test/a.test.ts" })).toBe("exit=0");
+  expect(await tools.call("run_command", { command: "bun test 2>&1 | tail -n 40" })).toBe("exit=0");
+  for (const command of [
+    "rm -rf src",
+    "bun testx",
+    "bun test; rm -rf src",
+    "bun test && git commit -am x",
+    "bun test > src/app.ts",
+    "bun test $(rm x)",
+    "bun test | sh",
+  ]) {
+    expect(await tools.call("run_command", { command }), command).toStartWith("BLOCKED:");
+  }
+  expect(ran).toEqual(["bun test test/a.test.ts", "bun test 2>&1 | tail -n 40"]);
+});

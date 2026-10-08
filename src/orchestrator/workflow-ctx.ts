@@ -66,7 +66,11 @@ export function workflowCtx(
       // SPEC-0013 Q36: fase confinada (PLAN) — escrita só nos `writePaths`, e o <run_context>
       // diz isso no lugar de "o projeto inteiro".
       const confined = opts.writePaths;
-      const tools = confined ? confineWrites(w.toolsOf(profile), confined) : w.toolsOf(profile);
+      // ADR-0032: REPRODUCE/SIMPLIFY mantêm o `run_command` para os comandos de teste.
+      const commands = confined ? opts.commands : undefined;
+      const tools = confined
+        ? confineWrites(w.toolsOf(profile), confined, commands ? { commands } : {})
+        : w.toolsOf(profile);
       const runContext = w.runContextFor({
         workflow: workflow.name,
         phase: state.phase,
@@ -79,6 +83,7 @@ export function workflowCtx(
                 ...withNetworkAccess(environmentOf(w.cfg.operations), profile.network ?? "none"),
                 writable: `${confined.join(", ") || "nothing"} (file tools refuse any other write with BLOCKED)`,
               },
+              ...(commands ? { commands } : {}),
             }
           : {}),
         history: state.history,
@@ -140,7 +145,7 @@ export function workflowCtx(
         },
       );
     },
-    gates: () => runGates(w.cfg.gates, w.cfg.projectRoot, { ops }),
+    gates: (specs) => runGates(specs ?? w.cfg.gates, w.cfg.projectRoot, { ops }),
     sh: async (cmd) => {
       const result = await ops.run(cmd, w.cfg.operations.timeout);
       return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };

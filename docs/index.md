@@ -40,6 +40,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0029](adr/ADR-0029-lsp-como-ferramenta-nativa-fora-do-cliente-mcp-generico.md) | LSP como ferramenta nativa, fora do cliente MCP genérico | LSP entra como ferramenta nativa (`lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`), com um cliente LSP próprio e declaração opt-in em `[[lsp… | aceito |
 | [ADR-0030](adr/ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md) | Juízes nunca caem na família do implementador | O perfil declara a restrição no frontmatter, `avoid_family: implementer`, e o `LLMClient` a aplica em toda chamada desse agente (`trace.agent`). | aceito |
 | [ADR-0031](adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md) | Revisão inconclusiva não aprova e turno final sem ferramentas no limite | O limite de exploração vale só para quem escreve arquivo. | aceito |
+| [ADR-0032](adr/ADR-0032-passos-opcionais-do-implement-oracle-reproduce-simplify-e-passes-de-revisao.md) | Passos opcionais do implement: oracle, REPRODUCE, SIMPLIFY e passes de revisão | Quatro passos opcionais no `implement`, todos desligados por padrão e ligados em `[workflow]` do `.hx/config.toml` (validado em `src/config/sections.ts`, chave… | aceito |
 
 ## SPECs
 
