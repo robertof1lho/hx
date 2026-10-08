@@ -237,6 +237,34 @@ test("Q54.6 delegação cujo filho lança → delegate_done ok=false e halted_de
   });
 });
 
+// Linha de status do implementer: `BLOCKED`/`NEEDS_CONTEXT` é trabalho não feito; o desfecho do
+// run vê a falha (classe `agent`) até uma nova delegação ok do mesmo agente.
+test("STATUS implementer BLOCKED sem nova tentativa ok → halted_delegation_failed (agent)", async () => {
+  const dir = projeto("");
+  const { summary, report } = await rodar(dir, [
+    delegate(),
+    done("BLOCKED\n## Notes\nfile outside Change"),
+    done("parei"),
+  ]);
+  expect(summary.outcome).toBe("halted_delegation_failed");
+  expect(summary.failureClass).toBe("agent");
+  expect(report.incomplete.delegations).toEqual([
+    { agent: "implementer", reason: "status_blocked" },
+  ]);
+});
+
+test("STATUS NEEDS_CONTEXT respondido e nova delegação DONE → completed", async () => {
+  const dir = projeto("");
+  const { summary } = await rodar(dir, [
+    delegate(),
+    done("NEEDS_CONTEXT\nwhich table?"),
+    delegate("a tabela é users"),
+    done("DONE\n## Criteria\n| 1 | x | done | a.txt:1 |"),
+    done(),
+  ]);
+  expect(summary.outcome).toBe("completed");
+});
+
 test("Q54.6 filho que lança e nova delegação ok do mesmo agente → completed", async () => {
   const dir = projeto("");
   const { summary } = await rodar(dir, [

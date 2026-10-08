@@ -13,7 +13,7 @@ import { JailOperations } from "../operations/jail.ts";
 import type { LocalOperations, Operations, RunResult } from "../operations/local.ts";
 import type { Sandbox } from "../tools/fs.ts";
 import type { Tool } from "../tools/registry.ts";
-import { fnmatchToRegex } from "../tools/search.ts";
+import { findCapNotice, fnmatchToRegex, grepCapNotice } from "../tools/search.ts";
 
 /**
  * Leitura no processo do hx; escrita no `writer` (o jail do worker). Depois de uma escrita em
@@ -187,14 +187,17 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
         if (!rx.test(line)) continue;
         const shown = line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}…` : line;
         hits.push(`${file.rel}:${i + 1}:${shown}`);
-        if (hits.length >= MAX_HITS) break scan;
+        // um hit além do teto só prova que a lista foi cortada (o aviso vai no fim)
+        if (hits.length > MAX_HITS) break scan;
       }
     }
     if (hits.length === 0) return "(no matches)";
-    const result = hits.join("\n");
-    return result.length > MAX_RESULT_CHARS
-      ? `${result.slice(0, MAX_RESULT_CHARS)}\n…(result truncated, ${result.length} chars in total)`
-      : result;
+    const capped = hits.length > MAX_HITS;
+    let result = hits.slice(0, MAX_HITS).join("\n");
+    if (result.length > MAX_RESULT_CHARS) {
+      result = `${result.slice(0, MAX_RESULT_CHARS)}\n…(result truncated, ${result.length} chars in total)`;
+    }
+    return capped ? `${result}\n${grepCapNotice(MAX_HITS)}` : result;
   };
 
   const findFiles = (args: Record<string, unknown>): string => {
@@ -207,9 +210,10 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
     const found = walkReadable(sandbox)
       .map((f) => f.rel)
       .filter((rel) => rx.test(rel))
-      .sort()
-      .slice(0, MAX_FOUND);
-    return found.join("\n") || "(no files)";
+      .sort();
+    if (found.length === 0) return "(no files)";
+    const out = found.slice(0, MAX_FOUND).join("\n");
+    return found.length > MAX_FOUND ? `${out}\n${findCapNotice(found.length, MAX_FOUND)}` : out;
   };
 
   return [
@@ -217,7 +221,8 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
       name: "grep",
       description:
         "Search the contents of the files you may read with a POSIX extended regex (grep -E); " +
-        "returns `path:line:text` hits. At most 60 hits, each line cut at 500 chars; skips " +
+        "returns `path:line:text` hits. At most 60 hits (a final line says when the list was " +
+        "cut), each line cut at 500 chars; skips " +
         ".git, node_modules, .venv, __pycache__, binary files and .ai. Use it to locate code " +
         "before read_file; to find files by name, use find_files.",
       parameters: {
@@ -239,7 +244,8 @@ export function scopedSearchTools(sandbox: Sandbox): Tool[] {
     {
       name: "find_files",
       description:
-        "List the files you may read whose relative path matches a glob, sorted, at most 200. " +
+        "List the files you may read whose relative path matches a glob, sorted, at most 200 " +
+        "(a final line says when the list was cut). " +
         "To search file contents, use grep.",
       parameters: {
         type: "object",

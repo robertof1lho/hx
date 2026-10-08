@@ -17,6 +17,7 @@ const PROMPT_RULES = new Set([
   "corpo-longo",
   "sumario-ausente",
   "referencia-aninhada",
+  "ferramenta-desconhecida",
   "decisao-sem-adr",
   "decisao-quebrada",
   "decisao-substituida",
@@ -144,6 +145,19 @@ describe("wiki/lint — skills e perfis", () => {
     fx.write(".ai/skills/r/a.md", "# A\n\nThen open `b.md` for the rest.\n");
     fx.write(".ai/skills/r/b.md", "# B\n\nBack to SKILL.md is fine.\n");
     expect(found()).toEqual(["error:referencia-aninhada:.ai/skills/r/a.md"]);
+  });
+
+  it("perfil cujo tools: lista ferramenta desconhecida (o run quebraria ao montar o registro)", () => {
+    const profile = (name: string, tools: string) =>
+      `---\nname: ${name}\ndescription: ${GOOD_DESC}\ntools: ${tools}\n---\n# Body\n`;
+    fx.write(".ai/agents/ok.md", profile("ok", "read_file, grep, lsp_hover, mcp__github__*"));
+    fx.write(".ai/agents/bad.md", profile("bad", "read_file, bash, complete_task"));
+    expect(found()).toEqual(["error:ferramenta-desconhecida:.ai/agents/bad.md"]);
+    const msg = lintWiki({ root: fx.root, now: NOW }).find(
+      (f) => f.rule === "ferramenta-desconhecida",
+    )?.message;
+    expect(msg).toContain("bash");
+    expect(msg).toContain("complete_task");
   });
 });
 

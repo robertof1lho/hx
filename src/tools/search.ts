@@ -14,6 +14,16 @@ const MAX_LINE_CHARS = 500;
 const MAX_RESULT_CHARS = 20_000;
 const LIST_TIMEOUT = 30;
 const EXCLUDE_DIRS = [".git", "__pycache__", ".venv", "node_modules", ".ai"];
+export const MAX_FOUND = 200;
+
+// Lista cortada no teto sem aviso parece completa ao agente; o aviso diz que cortou e como estreitar.
+export function grepCapNotice(max: number = MAX_HITS): string {
+  return `…(stopped at ${max} hits; more matches exist and were not shown. Narrow the search with a more specific pattern or a \`glob\` such as \`*.ts\`.)`;
+}
+
+export function findCapNotice(total: number, max: number = MAX_FOUND): string {
+  return `…(showing ${max} of ${total} files; narrow the glob to a directory or extension, e.g. \`src/tools/**/*.ts\`.)`;
+}
 
 function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
@@ -59,7 +69,7 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     const roots = sandbox.searchRoots().map(shQuote).join(" ");
     const cmd =
       `grep -rnE ${exclude} --include=${shQuote(glob)} ` +
-      `-e ${shQuote(pattern)} ${roots} 2>/dev/null | head -n ${MAX_HITS}`;
+      `-e ${shQuote(pattern)} ${roots} 2>/dev/null | head -n ${MAX_HITS + 1}`;
     const r = await sandbox.ops.run(cmd, LIST_TIMEOUT);
     if (r.exitCode !== 0 && r.exitCode !== 1) {
       return `ERROR: ${r.stderr.trim() || "grep failed"}`;
@@ -68,16 +78,18 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     if (!out) return "(no matches)";
     // Corta cada linha individualmente (uma linha de log/JSON pode ter
     // dezenas de KB) e depois capa o total, mesmo que reste poucas linhas.
-    const lines = out
-      .replace("./", "")
-      .split(/\r?\n/)
+    // `head` pede um hit a mais que o teto: o excedente só prova que a lista foi cortada.
+    const all = out.replace("./", "").split(/\r?\n/);
+    const capped = all.length > MAX_HITS;
+    const lines = all
+      .slice(0, MAX_HITS)
       .map(slashHitPath)
       .map((l) => (l.length > MAX_LINE_CHARS ? `${l.slice(0, MAX_LINE_CHARS)}…` : l));
     let result = lines.join("\n");
     if (result.length > MAX_RESULT_CHARS) {
       result = `${result.slice(0, MAX_RESULT_CHARS)}\n…(result truncated, ${result.length} chars in total)`;
     }
-    return result;
+    return capped ? `${result}\n${grepCapNotice()}` : result;
   };
 
   const findFiles = async (args: Record<string, unknown>): Promise<string> => {
@@ -89,11 +101,10 @@ export function searchTools(sandbox: Sandbox): Tool[] {
       return `ERROR: invalid glob: ${String(e)}`;
     }
     const all = await listAllFiles(sandbox);
-    const out = all
-      .filter((f) => rx.test(f))
-      .sort()
-      .slice(0, 200);
-    return out.join("\n") || "(no files)";
+    const matched = all.filter((f) => rx.test(f)).sort();
+    if (matched.length === 0) return "(no files)";
+    const out = matched.slice(0, MAX_FOUND).join("\n");
+    return matched.length > MAX_FOUND ? `${out}\n${findCapNotice(matched.length)}` : out;
   };
 
   return [
@@ -101,7 +112,8 @@ export function searchTools(sandbox: Sandbox): Tool[] {
       name: "grep",
       description:
         "Search project file contents with a POSIX extended regex (grep -E); returns " +
-        "`path:line:text` hits. At most 60 hits, each line cut at 500 chars; skips .git, " +
+        "`path:line:text` hits. At most 60 hits (a final line says when the list was cut), each " +
+        "line cut at 500 chars; skips .git, " +
         "node_modules, .venv, __pycache__ and .ai. Use it to locate code before read_file; " +
         "to find files by name, use find_files.",
       parameters: {
@@ -123,7 +135,8 @@ export function searchTools(sandbox: Sandbox): Tool[] {
     {
       name: "find_files",
       description:
-        "List project files whose relative path matches a glob, sorted, at most 200. Skips " +
+        "List project files whose relative path matches a glob, sorted, at most 200 (a final " +
+        "line says when the list was cut). Skips " +
         ".git, node_modules, .venv, __pycache__ and .ai. To search file contents, use grep.",
       parameters: {
         type: "object",

@@ -3,6 +3,7 @@
 // design), `gates` e `sh` pelas operações do run.
 import type { buildOperations } from "../operations/factory.ts";
 import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
+import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
 import { runGates } from "../validation/gates.ts";
@@ -84,7 +85,9 @@ export function workflowCtx(
         correctionLoops: state.correctionLoops,
         ...(opts.handoff ? { handoff: opts.handoff } : {}),
       });
-      return runner.run(profile, tools, instruction, {
+      // SPEC-0013 Q34: perfil com `output_schema` é validado aqui também (mesmo nudge e falha
+      // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
+      return runStructured(runner, profile, tools, instruction, w.log, {
         // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
         extraContext: joinBlocks(
           opts.extraContext ?? (state.data.context as string),
