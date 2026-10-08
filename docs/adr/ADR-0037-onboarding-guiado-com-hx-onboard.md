@@ -67,7 +67,8 @@ como os testes)").
   segue. `hx` sem argumentos numa pasta sem hx oferece init + onboarding; numa pasta com hx abre a
   TUI como antes. O fim do onboarding mostra a primeira tarefa numa linha e pergunta "Começo agora?
   [S/n]": sim começa o run (fluxo simples `implement`, com `--spec` no projeto existente; o gerente
-  `--agentic` quando a tarefa tem 6 critérios ou mais), não imprime o comando exato.
+  `--agentic` quando a tarefa tem 6 critérios ou mais), não imprime o comando exato. (Substituído
+  pelo adendo de 2026-10-08: o fim entrega o projeto ao Claude Code.)
 - **Arquivo de respostas e confirmações.** `--answers` responde também as confirmações
   (`confirm.onboard`, `confirm.model`, `confirm.start`, `confirm.setup`). Confirmação ausente do
   arquivo vale "não": um script nunca começa um run pago por acaso. No terminal, Enter vazio é
@@ -92,3 +93,49 @@ custa dois runs além do primeiro; rodar os comandos candidatos leva o tempo da 
 Revisar se a pessoa precisar de mais de uma rodada de perguntas, se a detecção errar em monorepos
 com só documentação, ou quando o probe de modelo do `hx doctor` existir (o onboarding passa a
 reusá-lo).
+
+## Adendo (2026-10-08): o fim do onboarding entrega o projeto ao Claude Code
+
+**Contexto.** No uso real (`~/finance-plan`) o operador quis seguir pelo Claude Code: ele conversa
+e planeja, o hx executa. O "Começo agora?" prendia a pessoa no terminal do hx, e a saída de cada
+etapa trazia o fluxo cru de eventos (`  · run_start: {…}`, `  · llm_call: {…}`).
+
+**Decisão.**
+
+- **Saída limpa.** As etapas do onboarding criam o orquestrador com `echo: false`
+  (`runOnboard` em `src/cli.ts`): só as linhas de progresso (`▶ … ✓ pronto`) e as perguntas.
+  `--verbose` devolve os eventos crus. A falha continua numa linha, com a pasta do run e o
+  `hx resume`.
+- **Entrega ao Claude Code** (`src/cli-commands/onboard-handoff.ts`), no lugar do "Começo agora?":
+  1. O `.mcp.json` do projeto registra o servidor MCP do hx: o executável absoluto em uso
+     (`process.execPath`; do código-fonte, `bun <hx>/src/cli.ts`) com `mcp --root <projeto>`, e a
+     chave só por referência (`"env": {"HX_PROXY_KEY": "${HX_PROXY_KEY}"}`, com a variável de
+     `[llm] api_key_env`), que o Claude Code expande. O valor nunca é gravado. Um `.mcp.json`
+     existente é mesclado (só `mcpServers.hx` muda); um inválido fica intocado, com aviso.
+  2. O brief do orquestrador, em inglês, em `.ai/onboard/claude-code.md`, importado pelo
+     `CLAUDE.md` (`@.ai/onboard/claude-code.md`): as páginas criadas (SPECs e ADRs com o status,
+     página de estado), o backlog, a primeira tarefa com o `hx_start` pronto, como acompanhar o
+     run (`hx_wait`, `hx_status`, `hx_report`, `hx_runs`, `hx_interrupt`), o `hx doctor` mostrando
+     o ambiente pronto antes do primeiro run, e as regras. O modo novo não começa o esqueleto
+     sozinho: ele é a primeira tarefa que o Claude Code propõe pelo `hx_start`. O Claude
+     Code não escreve código sem a pessoa pedir; página `proposta` precisa de aprovação antes de
+     virar base de trabalho; run só com o ok da pessoa; conversa em pt-BR.
+  3. Uma pergunta: "Abrir o Claude Code para seguir com o projeto? [S/n]". Com sim e `claude` no
+     PATH, o hx solta a sua trava de recursos (os runs do `hx_start` precisam dela), passa o
+     terminal e abre `claude "<prompt>"` na pasta. O prompt pede o resumo do plano em pt-BR e a
+     proposta de começar a primeira tarefa pelo `hx_start`, esperando o ok. Sem `claude`:
+     instruções, o prompt para colar e o `hx run` da primeira tarefa. Com não: as duas
+     alternativas. No `--answers` a chave é `confirm.claude`; ausente vale "não"
+     (`confirm.start` ainda é aceito e não faz nada).
+- **`hx onboard --handoff`** refaz só a entrega num projeto já onboardado; a primeira tarefa vem
+  de `.ai/onboard/first-task.md` ou de `.ai/onboard/scaffold-task.md`. No projeto novo os portões
+  pendentes entram no brief: depois do esqueleto o Claude Code roda `hx onboard --gates`.
+
+**Alternativas.** Manter o "Começo agora?" e só imprimir como abrir o Claude Code (a pessoa
+perderia o contexto que o onboarding acabou de criar). Registrar o MCP no escopo do usuário com
+`claude mcp add -s user` (escreve fora do projeto e depende do `claude` instalado). Gravar a chave
+no `.mcp.json` (vazaria no repositório).
+
+**Consequências.** O `.mcp.json` tem caminhos absolutos desta máquina: mudar o hx de lugar pede
+`hx onboard --handoff` de novo. Sem `HX_PROXY_KEY` no ambiente em que o Claude Code roda, o
+servidor MCP sobe sem chave e os runs falham na primeira chamada ao modelo (`hx doctor` mostra).

@@ -4,7 +4,7 @@
 import { createInterface } from "node:readline";
 
 /** Chaves das confirmações [S/n] que um arquivo de respostas pode responder. */
-export type ConfirmKey = "setup" | "onboard" | "model" | "start";
+export type ConfirmKey = "setup" | "onboard" | "model" | "start" | "claude";
 
 export interface Asker {
   /** Uma resposta de texto livre (vazia = aceita o padrão). */
@@ -34,8 +34,9 @@ function asBool(v: unknown): boolean | undefined {
 
 /**
  * Formatos de `--answers`: JSON `{"description": "...", "answers": ["..."], "confirm": {"onboard":
- * true, "model": true, "start": false}}`, um array JSON de strings, ou texto com uma resposta por
- * linha. No modo novo a descrição vem de `description` (ou é a primeira entrada).
+ * true, "model": true, "claude": false}}`, um array JSON de strings, ou texto com uma resposta por
+ * linha. No modo novo a descrição vem de `description` (ou é a primeira entrada). `start` (o antigo
+ * "Começo agora?") ainda é aceito e não faz nada.
  */
 export function parseAnswers(text: string): ParsedAnswers {
   const trimmed = text.trim();
@@ -47,7 +48,7 @@ export function parseAnswers(text: string): ParsedAnswers {
     if (obj.confirm && typeof obj.confirm === "object") {
       for (const [k, v] of Object.entries(obj.confirm as Record<string, unknown>)) {
         const b = asBool(v);
-        if (b !== undefined && ["setup", "onboard", "model", "start"].includes(k))
+        if (b !== undefined && ["setup", "onboard", "model", "start", "claude"].includes(k))
           confirm[k as ConfirmKey] = b;
       }
     }

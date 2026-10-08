@@ -147,7 +147,10 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     "   1. hx onboard                                 # projeto em andamento: documenta o estado atual e pergunta o que você quer fazer; vazio: entrevista e funda o projeto do zero",
   );
   console.log(
-    "   2. hx doctor                                  # confere se o hx fala com o serviço de IA",
+    "                                                 # no fim, abre o Claude Code com o projeto já explicado: você conversa com ele e o hx executa as tarefas",
+  );
+  console.log(
+    "   2. hx doctor                                # confere se o hx fala com o serviço de IA",
   );
   console.log('   3. git add -A && git commit -m "hx init"     # guarda a configuração no git');
 }

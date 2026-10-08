@@ -1,4 +1,5 @@
-// hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0037. Roda logo depois
+// hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] [--handoff] [--verbose] —
+// ADR-0037. Roda logo depois
 // do `hx init`: detecta se o hx entrou num projeto em andamento ou num diretório vazio e conduz a
 // pessoa. A entrevista mora aqui (perguntas no terminal, respostas do stdin ou de --answers);
 // cada etapa autônoma é um run comum do workflow `onboard` (ou `spec`), com trace e revert. O
@@ -7,8 +8,10 @@
 //   existente: modelo → survey → portões → entrevista → `spec` com o backlog → primeira tarefa
 //   novo:      modelo → descrição → questions → entrevista → foundation (visão, ADRs, AGENTS.md)
 //              → esqueleto como primeira tarefa → portões depois do esqueleto
-// O fim oferece o primeiro run ("Começo agora?"); não, ou sem TTY e sem confirmação, imprime o
-// comando exato.
+// O fim entrega o projeto ao Claude Code (onboard-handoff.ts): `.mcp.json` com o servidor MCP do
+// hx, o brief do orquestrador no CLAUDE.md e "Abrir o Claude Code…?"; não, sem `claude` ou sem
+// confirmação, imprime as duas alternativas (Claude Code e `hx run`). `--handoff` faz só isso.
+// As etapas mostram só o progresso; os eventos crus do run voltam com `--verbose`.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Config } from "../config/index.ts";
@@ -23,6 +26,18 @@ import {
   STATE_PAGE,
 } from "../workflows/onboard.ts";
 import { type Asker, fileAsker, stdinAsker } from "./asker.ts";
+import {
+  CLAUDE_PROMPT,
+  type ClaudeLauncher,
+  type HandoffTask,
+  type HxHost,
+  currentHxHost,
+  ensureMcpJson,
+  hxCommand,
+  hxMcpEntry,
+  shellQuote,
+  writeBrief,
+} from "./onboard-handoff.ts";
 import {
   type CommandRunner,
   type GateCandidate,
@@ -191,15 +206,11 @@ export const PENDING_GATES = ".ai/onboard/gates.json";
 /** Acima disto, a primeira tarefa vai para o modo com gerente (`--agentic`). */
 export const AGENTIC_FROM_CRITERIA = 6;
 
-export interface FirstTask {
-  /** Uma linha em pt-BR. */
-  summary: string;
-  /** Caminho da tarefa completa (TAREFA). */
-  path: string;
-  spec?: string;
-  agentic: boolean;
-  criteria: number;
-}
+/** Tarefa do esqueleto do projeto novo (o onboarder a escreve). */
+export const SCAFFOLD_TASK = ".ai/onboard/scaffold-task.md";
+const SCAFFOLD_SUMMARY = "criar o esqueleto do projeto (estrutura mínima com um teste passando)";
+
+export type FirstTask = HandoffTask;
 
 /** Linhas da tabela de critérios (sem cabeçalho) de um texto markdown. */
 function criteriaRows(markdown: string): string[][] {
@@ -267,6 +278,29 @@ function flowLine(t: FirstTask): string {
 
 // ---------- comando ----------
 
+/**
+ * A primeira tarefa que o onboarding deixou no disco (para o `--handoff`): a do backlog do projeto
+ * existente, senão a do esqueleto do projeto novo.
+ */
+export function firstTaskOnDisk(root: string): FirstTask | null {
+  for (const path of [FIRST_TASK, SCAFFOLD_TASK]) {
+    if (!existsSync(join(root, path))) continue;
+    const text = readFileSync(join(root, path), "utf8");
+    const criteria = criteriaRows(text).length;
+    const agentic = criteria >= AGENTIC_FROM_CRITERIA;
+    const goal = /specified in (SPEC-\d+): (.+?)\.?$/m.exec(text);
+    const spec = /^\| W1 \| (SPEC-\d+) /m.exec(text)?.[1];
+    return {
+      summary: path === SCAFFOLD_TASK ? SCAFFOLD_SUMMARY : (goal?.[2] ?? "a primeira tarefa"),
+      path,
+      agentic,
+      criteria,
+      ...(spec && !agentic ? { spec } : {}),
+    };
+  }
+  return null;
+}
+
 /** O que o `hx onboard` precisa do orquestrador; nos testes, um com LLM falso. */
 export interface OnboardRunner {
   run(
@@ -275,15 +309,12 @@ export interface OnboardRunner {
   ): Promise<RunSummary>;
 }
 
-export interface StartRequest {
-  task: string;
-  agentic: boolean;
-  spec?: string;
-}
-
 export interface OnboardDeps {
-  /** Um orquestrador novo por run (cada um tem o seu runId). */
-  runner(): Promise<OnboardRunner>;
+  /**
+   * Um orquestrador novo por run (cada um tem o seu runId). `echo` = imprimir os eventos crus
+   * no terminal (só com `--verbose`).
+   */
+  runner(opts: { echo: boolean }): Promise<OnboardRunner>;
   asker?: Asker;
   print?: (s: string) => void;
   /** Depois de cada run (ex.: esperar a memória e os exporters). */
@@ -294,8 +325,10 @@ export interface OnboardDeps {
   probeModel?: (model: string) => Promise<ModelProbe>;
   /** Modelos publicados pelo serviço de IA. */
   listModels?: () => Promise<string[]>;
-  /** Começa o primeiro run de verdade ("Começo agora?"). */
-  startRun?: (req: StartRequest) => Promise<{ outcome: string; runId?: string }>;
+  /** Acha e abre o `claude`; ausente = como se não estivesse instalado. */
+  claude?: ClaudeLauncher;
+  /** Executável deste hx (para o `.mcp.json` e o brief); padrão: o processo atual. */
+  hxHost?: HxHost;
 }
 
 export interface OnboardOptions {
@@ -303,6 +336,10 @@ export interface OnboardOptions {
   answersFile?: string;
   /** `--gates`: só (re)configura os portões. */
   gatesOnly?: boolean;
+  /** `--handoff`: só entrega ao Claude Code (projeto já onboardado). */
+  handoff?: boolean;
+  /** `--verbose`: mostra os eventos crus de cada run. */
+  verbose?: boolean;
 }
 
 export function parseOnboardArgs(rest: string[]): OnboardOptions | string {
@@ -319,6 +356,10 @@ export function parseOnboardArgs(rest: string[]): OnboardOptions | string {
       opts.answersFile = v;
     } else if (a === "--gates") {
       opts.gatesOnly = true;
+    } else if (a === "--handoff") {
+      opts.handoff = true;
+    } else if (a === "--verbose") {
+      opts.verbose = true;
     } else if (a !== undefined) {
       return `argumento desconhecido: ${a}`;
     }
@@ -338,6 +379,7 @@ interface Ctx {
   deps: OnboardDeps;
   asker: Asker;
   print: (s: string) => void;
+  verbose: boolean;
 }
 
 async function stage(
@@ -348,7 +390,7 @@ async function stage(
   stageName?: OnboardStage,
 ): Promise<{ summary: RunSummary; rec: OnboardRecord | null } | null> {
   c.print(`\n▶ ${label}…`);
-  const orch = await c.deps.runner();
+  const orch = await c.deps.runner({ echo: c.verbose });
   const summary = await orch.run(task, {
     workflow,
     ...(stageName ? { input: { stage: stageName } } : {}),
@@ -356,12 +398,18 @@ async function stage(
   await c.deps.afterRun?.();
   if (summary.outcome !== "completed") {
     c.print(
-      `✗ ${label}: não terminou (${summary.outcome}${summary.error ? `: ${summary.error}` : ""}). O registro está em .ai/runs/${summary.runId}/; para continuar de onde parou: hx resume ${summary.runId}`,
+      `✗ ${label}: não terminou (${summary.outcome}${summary.error ? `: ${oneLine(summary.error)}` : ""}). O registro está em .ai/runs/${summary.runId}/; para continuar de onde parou: hx resume ${summary.runId}`,
     );
     return null;
   }
   c.print("  ✓ pronto");
   return { summary, rec: readRecord(summary) };
+}
+
+/** O motivo de uma falha numa linha só (o resto está no registro do run). */
+function oneLine(s: string): string {
+  const first = s.split("\n").find((l) => l.trim()) ?? s;
+  return first.length <= 200 ? first.trim() : `${first.slice(0, 199).trim()}…`;
 }
 
 const specIds = (root: string): string[] =>
@@ -455,11 +503,17 @@ export async function onboardCommand(
   let asker = deps.asker;
   if (!asker && opts.answersFile) asker = fileAsker(readFileSync(opts.answersFile, "utf8"));
   asker ??= stdinAsker();
-  const c: Ctx = { cfg, root, deps, asker, print };
+  const c: Ctx = { cfg, root, deps, asker, print, verbose: opts.verbose === true };
   try {
     if (opts.gatesOnly) {
       await setupGates(c, [...detectStack(root).gates, ...savedGates(root)]);
       return 0;
+    }
+    if (opts.handoff) {
+      const first = firstTaskOnDisk(root);
+      const pending = existsSync(join(root, PENDING_GATES)) && configured(c).length === 0;
+      if (first) printFirstTask(c, first);
+      return await handoff(c, first, pending);
     }
     const label = (m: OnboardMode) =>
       m === "existing" ? "projeto em andamento" : "projeto novo (começando do zero)";
@@ -476,34 +530,62 @@ export async function onboardCommand(
   }
 }
 
-/** "Começo agora?": sim começa o run; não imprime o comando exato. */
-async function offerFirstRun(c: Ctx, t: FirstTask): Promise<{ code: number; started: boolean }> {
+function printFirstTask(c: Ctx, t: FirstTask): void {
   c.print(`\n🎯 Primeira tarefa: ${t.summary}`);
   c.print(`   Tarefa completa em ${t.path}. ${flowLine(t)}`);
-  const cmd = runCommandLine(t);
-  const yes = c.deps.startRun
-    ? await c.asker.confirm("start", "   Começo agora? [S/n]", true)
-    : false;
-  if (!yes || !c.deps.startRun) {
-    c.print("\n   Quando quiser começar, rode:");
-    c.print(`   ${cmd}`);
-    return { code: 0, started: false };
-  }
-  const task = readFileSync(join(c.root, t.path), "utf8");
-  c.print(`\n▶ Começando: ${cmd}`);
-  const r = await c.deps.startRun({
-    task,
-    agentic: t.agentic,
-    ...(t.spec ? { spec: t.spec } : {}),
-  });
-  if (r.outcome !== "completed") {
+}
+
+/**
+ * Fim do onboarding: registra o hx no Claude Code (`.mcp.json`), escreve o brief do orquestrador
+ * e pergunta se abre o Claude Code. Sim com o `claude` no PATH passa o terminal a ele.
+ */
+async function handoff(c: Ctx, first: FirstTask | null, gatesPending: boolean): Promise<number> {
+  const host = c.deps.hxHost ?? currentHxHost();
+  const mcp = ensureMcpJson(c.root, hxMcpEntry(c.root, c.cfg.llm.apiKeyEnv, host));
+  writeBrief({ root: c.root, first, gatesPending, hx: hxCommand(host) });
+  c.print("\n🤝 Deixei tudo pronto para seguir pelo Claude Code:");
+  if (mcp === "invalid")
     c.print(
-      `✗ A tarefa não terminou (${r.outcome}).${r.runId ? ` Para continuar de onde parou: hx resume ${r.runId}` : ""}`,
+      "   ⚠ O .mcp.json desta pasta não é um JSON que eu consiga ler; não mexi nele. Rode `hx onboard --handoff` depois de corrigir.",
     );
-    return { code: 1, started: true };
+  else
+    c.print(
+      "   .mcp.json: liga o hx ao Claude Code (ele passa a começar e acompanhar as tarefas do hx)",
+    );
+  c.print("   CLAUDE.md: o resumo do projeto e de como trabalhar com o hx");
+  const yes = await c.asker.confirm(
+    "claude",
+    "\n   Abrir o Claude Code para seguir com o projeto? [S/n]",
+    true,
+  );
+  const bin = yes ? (c.deps.claude?.find() ?? null) : null;
+  if (yes && bin && c.deps.claude) {
+    c.print("\n▶ Abrindo o Claude Code nesta pasta…");
+    c.asker.close?.();
+    return await c.deps.claude.launch(bin, [CLAUDE_PROMPT], c.root);
   }
-  c.print("  ✓ Tarefa concluída.");
-  return { code: 0, started: true };
+  if (yes) {
+    c.print("\n   Não encontrei o Claude Code (o comando `claude`) neste computador.");
+    c.print(
+      "   Para seguir com ele: instale (https://claude.com/claude-code), abra-o nesta pasta e mande esta primeira mensagem:",
+    );
+    c.print(`   ${CLAUDE_PROMPT}`);
+  } else {
+    c.print("\n   Quando quiser seguir, escolha um caminho:");
+    c.print("   • Pelo Claude Code (ele conversa com você e passa as tarefas ao hx), nesta pasta:");
+    c.print(`     claude ${shellQuote(CLAUDE_PROMPT)}`);
+  }
+  if (first) {
+    c.print(
+      `   ${yes ? "Ou comece" : "• Ou comece"} a primeira tarefa direto pelo hx, sem o Claude Code:`,
+    );
+    c.print(`     ${runCommandLine(first)}`);
+  } else {
+    c.print(`   ${yes ? "Ou use" : "• Ou use"} o hx direto: hx run "<o que você quer fazer>"`);
+  }
+  if (gatesPending)
+    c.print("   Depois do esqueleto, rode `hx onboard --gates` para o hx configurar os portões.");
+  return 0;
 }
 
 async function existingFlow(c: Ctx): Promise<number> {
@@ -539,11 +621,8 @@ async function existingFlow(c: Ctx): Promise<number> {
     `\n✅ Pronto: o plano está em ${created.join(", ") || "(nenhuma especificação nova)"} (docs/spec/), como proposta para você revisar.`,
   );
   const first = created[0] ? firstTaskFromSpec(root, created[0], qa) : null;
-  if (!first) {
-    print('   Próximo passo: hx run "<o que você quer fazer>"');
-    return 0;
-  }
-  return (await offerFirstRun(c, first)).code;
+  if (first) printFirstTask(c, first);
+  return await handoff(c, first, false);
 }
 
 async function newFlow(c: Ctx): Promise<number> {
@@ -587,21 +666,14 @@ async function newFlow(c: Ctx): Promise<number> {
     print(
       "   Os portões entram assim que o esqueleto do projeto existir (o hx configura sozinho).",
     );
-  const taskPath = rec.scaffoldTask ?? ".ai/onboard/scaffold-task.md";
+  const taskPath = rec.scaffoldTask ?? SCAFFOLD_TASK;
   const rows = criteriaRows(readFileSync(join(root, taskPath), "utf8")).length;
   const first: FirstTask = {
-    summary: "criar o esqueleto do projeto (estrutura mínima com um teste passando)",
+    summary: SCAFFOLD_SUMMARY,
     path: taskPath,
     agentic: rows >= AGENTIC_FROM_CRITERIA,
     criteria: rows,
   };
-  const run = await offerFirstRun(c, first);
-  if (!gates.written.length) {
-    // O esqueleto rodou agora: os comandos candidatos já podem rodar.
-    if (run.started && run.code === 0)
-      await setupGates(c, [...detectStack(root).gates, ...savedGates(root)]);
-    else
-      print("   Depois do esqueleto, rode `hx onboard --gates` para o hx configurar os portões.");
-  }
-  return run.code;
+  printFirstTask(c, first);
+  return await handoff(c, first, gates.written.length === 0);
 }

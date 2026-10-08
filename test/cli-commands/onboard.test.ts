@@ -13,6 +13,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileAsker, parseAnswers } from "../../src/cli-commands/asker.ts";
 import { initProject } from "../../src/cli-commands/init.ts";
+import {
+  BRIEF,
+  CLAUDE_PROMPT,
+  type ClaudeLauncher,
+} from "../../src/cli-commands/onboard-handoff.ts";
 import type { CommandRunner } from "../../src/cli-commands/onboard-setup.ts";
 import {
   detectOnboardMode,
@@ -278,9 +283,8 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     mode?: "new",
     extra: {
       runCommand?: CommandRunner;
-      startRun?: (r: { task: string; agentic: boolean; spec?: string }) => Promise<{
-        outcome: string;
-      }>;
+      claude?: ClaudeLauncher;
+      verbose?: boolean;
     } = {},
   ) {
     put(
@@ -290,9 +294,10 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     );
     const cfg = await loadConfig(root);
     const lines: string[] = [];
-    const code = await onboardCommand(cfg, mode ? { mode } : {}, {
-      runner: async () => {
-        const o = new Orchestrator(cfg, { echo: false });
+    const opts = { ...(mode ? { mode } : {}), ...(extra.verbose ? { verbose: true } : {}) };
+    const code = await onboardCommand(cfg, opts, {
+      runner: async ({ echo }) => {
+        const o = new Orchestrator(cfg, { echo });
         o.llm = fake as never;
         o.rebuildRegistry();
         return o;
@@ -300,12 +305,14 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
       asker: fileAsker(answers),
       print: (s) => lines.push(s),
       runCommand: extra.runCommand ?? (async () => ({ exitCode: 127, stdout: "", stderr: "" })),
-      ...(extra.startRun ? { startRun: extra.startRun } : {}),
+      hxHost: { execPath: "/opt/hx/hx-exe", argv1: "/$bunfs/root/hx-exe" },
+      ...(extra.claude ? { claude: extra.claude } : {}),
     });
     return { code, out: lines.join("\n") };
   }
 
-  test("C2: projeto existente → AGENTS.md, página de estado e backlog a partir das respostas", async () => {
+  /** Projeto em andamento com git e o roteiro survey → backlog do LLM falso. */
+  function existingProject(): { root: string; fake: FakeLLM } {
     const root = initialized();
     put(root, "src/app.ts", "export const main = () => 1;\n");
     git(root, "init", "-q");
@@ -327,6 +334,39 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
       write("docs/spec/SPEC-0001-exportar-faturas.md", spec("0001", "Exportar faturas")),
       reply({ content: "SPEC-0001 escrita" }),
     ]);
+    return { root, fake };
+  }
+
+  /** O que o processo escreveu no stdout durante `fn` (fora o `print` do onboard). */
+  async function stdoutOf<T>(fn: () => Promise<T>): Promise<{ value: T; stdout: string }> {
+    const chunks: string[] = [];
+    const spy = spyOn(process.stdout, "write").mockImplementation(((c: unknown) => {
+      chunks.push(String(c));
+      return true;
+    }) as never);
+    try {
+      return { value: await fn(), stdout: chunks.join("") };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  test("C1: as etapas não imprimem os eventos crus; --verbose os traz de volta", async () => {
+    const quiet = existingProject();
+    const a = await stdoutOf(() => onboard(quiet.root, quiet.fake, '["x", "", ""]'));
+    expect(a.value.code).toBe(0);
+    expect(a.stdout).not.toMatch(/^ {2}· /m);
+    expect(a.value.out).toContain("✓ pronto");
+    const loud = existingProject();
+    const b = await stdoutOf(() =>
+      onboard(loud.root, loud.fake, '["x", "", ""]', undefined, { verbose: true }),
+    );
+    expect(b.value.code).toBe(0);
+    expect(b.stdout).toMatch(/^ {2}· llm_call/m);
+  });
+
+  test("C2: projeto existente → AGENTS.md, página de estado e backlog a partir das respostas", async () => {
+    const { root, fake } = existingProject();
     // só `bun test` roda neste projeto; o resto "não existe"
     const ran: string[] = [];
     const runCommand: CommandRunner = async (cmd) => {
@@ -351,9 +391,19 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     expect(out).toContain("configurados: testes (`bun test`)");
     expect(readFileSync(join(root, ".hx/config.toml"), "utf8")).toContain('cmd  = "bun test"');
     expect(out).toContain("SPEC-0001");
-    // sem confirmação no arquivo, o fim imprime o comando exato com a primeira tarefa
+    // sem confirmação no arquivo, o fim não abre o Claude Code e imprime as duas alternativas
     expect(out).toContain("Primeira tarefa: exportar faturas em CSV");
     expect(out).toContain('hx run --spec SPEC-0001 "$(cat .ai/onboard/first-task.md)"');
+    // C3: o brief do orquestrador no CLAUDE.md aponta as páginas criadas e a primeira tarefa
+    expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toContain(`@${BRIEF}`);
+    const brief = readFileSync(join(root, BRIEF), "utf8");
+    expect(brief).toContain(STATE_PAGE);
+    expect(brief).toContain("docs/spec/SPEC-0001-exportar-faturas.md");
+    expect(brief).toContain(".ai/onboard/first-task.md");
+    expect(brief).toContain('mode: "workflow"');
+    expect(JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8")).mcpServers.hx.command).toBe(
+      "/opt/hx/hx-exe",
+    );
     const first = readFileSync(join(root, ".ai/onboard/first-task.md"), "utf8");
     expect(first).toContain("## Criteria");
     expect(first).toContain("| F1 | O CLI exporta CSV |");
@@ -383,24 +433,20 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
         scaffold_task: SCAFFOLD,
       }),
     ]);
-    // nada roda antes do esqueleto; o "run" do esqueleto cria o projeto e aí `bun test` roda
-    let scaffolded = false;
-    const started: { task: string; agentic: boolean; spec?: string }[] = [];
+    // nada roda antes do esqueleto; o fim entrega ao Claude Code (sim, e o claude existe)
+    const launched: { bin: string; args: string[]; cwd: string }[] = [];
     const { code, out } = await onboard(
       root,
       fake,
-      '{"description": "um CLI que exporta faturas", "answers": ["", "TypeScript"], "confirm": {"start": true}}',
+      '{"description": "um CLI que exporta faturas", "answers": ["", "TypeScript"], "confirm": {"claude": true}}',
       "new",
       {
-        runCommand: async (cmd) =>
-          scaffolded && cmd === "bun test"
-            ? { exitCode: 0, stdout: "", stderr: "" }
-            : { exitCode: 127, stdout: "", stderr: "" },
-        startRun: async (req) => {
-          started.push(req);
-          put(root, "package.json", '{"scripts":{}}\n');
-          scaffolded = true;
-          return { outcome: "completed" };
+        claude: {
+          find: () => "/usr/bin/claude",
+          launch: async (bin, args, cwd) => {
+            launched.push({ bin, args, cwd });
+            return 0;
+          },
         },
       },
     );
@@ -419,14 +465,17 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     expect(readFileSync(join(root, ".ai/onboard/scaffold-task.md"), "utf8")).toContain("## Goal");
     // antes do esqueleto nada roda: o hx segue sem portões e avisa em uma linha
     expect(out).toContain("deixei o hx seguir sem eles por enquanto");
-    // "Começo agora?" com sim: o run do esqueleto começa (implement: 1 critério)
-    expect(started).toHaveLength(1);
-    expect(started[0]?.agentic).toBe(false);
-    expect(started[0]?.task).toContain("## Goal");
-    // depois do esqueleto, o portão entra sozinho
-    const cfgText = readFileSync(join(root, ".hx/config.toml"), "utf8");
-    expect(cfgText).toContain("allow_no_gates = true");
-    expect(cfgText).toContain('cmd  = "bun test"');
+    expect(readFileSync(join(root, ".hx/config.toml"), "utf8")).toContain("allow_no_gates = true");
+    // o fim entrega ao Claude Code: brief com a visão, o ADR, o esqueleto e o --gates pendente
+    const brief = readFileSync(join(root, BRIEF), "utf8");
+    expect(brief).toContain("docs/spec/SPEC-0001-faturas.md");
+    expect(brief).toContain("docs/adr/ADR-0001-typescript-com-bun.md");
+    expect(brief).toContain(".ai/onboard/scaffold-task.md");
+    expect(brief).toContain("/opt/hx/hx-exe onboard --gates");
+    expect(launched).toEqual([{ bin: "/usr/bin/claude", args: [CLAUDE_PROMPT], cwd: root }]);
+    // modo novo não começa o esqueleto sozinho: nenhum run além de questions e foundation
+    expect(out).not.toContain("Começando");
+    expect(fake.calls).toHaveLength(4);
   });
 
   test("checagem reprova AGENTS.md com TODO e devolve a lista ao onboarder", async () => {
@@ -485,4 +534,5 @@ test("C4: os próximos passos do hx init começam pelo hx onboard e explicam os 
   expect(steps[0]).toMatch(/^\s+1\. hx onboard\s+#/);
   expect(steps[0]).toContain("projeto em andamento");
   expect(steps[0]).toContain("do zero");
+  expect(steps[1]).toContain("abre o Claude Code");
 });

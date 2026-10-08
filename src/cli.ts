@@ -174,13 +174,27 @@ function permissionModeOrExit(): PermissionMode | undefined {
 // SPEC-0013 Q48: comandos pesados (run, resume, check, eval) passam pelo governo de recursos —
 // trava de um por máquina e scope com teto. doctor, wiki, version e os demais não passam.
 function governOrExit(cfg: Config, command: string): ResourceGuard {
+  return governWithRelease(cfg, command).guard;
+}
+
+/** Como `governOrExit`, devolvendo também como soltar a trava antes do fim do processo. */
+function governWithRelease(
+  cfg: Config,
+  command: string,
+): { guard: ResourceGuard; release: () => void } {
   const governed = govern(cfg.resources, command, cfg.projectRoot);
   if (!governed.ok) {
     console.error(`hx: ${governed.message}`);
     process.exit(governed.exitCode);
   }
-  process.on("exit", () => governed.release());
-  return governed.guard;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    governed.release();
+  };
+  process.on("exit", release);
+  return { guard: governed.guard, release };
 }
 
 // check/eval não têm diretório de run: a admissão e a falta de teto vão ao stderr.
@@ -261,7 +275,8 @@ function outcomeExit(outcome: string): number {
 
 /**
  * ADR-0037: `hx onboard` no diretório `dir`, no mesmo processo (comando, fim do `hx init` e `hx`
- * sem argumentos). Um orquestrador por run; a trava de recursos só no primeiro run.
+ * sem argumentos). Um orquestrador por run; a trava de recursos só no primeiro run, solta antes de
+ * abrir o Claude Code (os runs que ele começa pelo `hx_start` precisam dela).
  */
 async function runOnboard(
   dir: string,
@@ -271,14 +286,15 @@ async function runOnboard(
   const { onboardCommand } = await import("./cli-commands/onboard.ts");
   const setup = await import("./cli-commands/onboard-setup.ts");
   const cfg = await loadConfig(dir);
-  let resources: ResourceGuard | undefined;
+  let resources: { guard: ResourceGuard; release: () => void } | undefined;
   let last: Orchestrator | undefined;
-  const orchestrator = async (): Promise<Orchestrator> => {
-    resources ??= governOrExit(cfg, "run");
-    last = await Orchestrator.create(cfg, { resources });
+  const orchestrator = async ({ echo }: { echo: boolean }): Promise<Orchestrator> => {
+    resources ??= governWithRelease(cfg, "run");
+    last = await Orchestrator.create(cfg, { resources: resources.guard, echo });
     return last;
   };
-  const probe = process.env.HX_NO_PREFLIGHT === "1" ? undefined : setup.httpModelProbe(cfg);
+  const probe =
+    process.env.HX_NO_PREFLIGHT === "1" || opts.handoff ? undefined : setup.httpModelProbe(cfg);
   return onboardCommand(cfg, opts, {
     runner: orchestrator,
     afterRun: async () => {
@@ -286,15 +302,27 @@ async function runOnboard(
     },
     ...(asker ? { asker } : {}),
     ...(probe ? { probeModel: probe, listModels: () => setup.availableModels(cfg) } : {}),
-    // "Começo agora?": o primeiro run de verdade (implement, ou o gerente quando é grande).
-    startRun: async (req) => {
-      const orch = await orchestrator();
-      const summary = req.agentic
-        ? await orch.runAgentic(req.task)
-        : await orch.run(req.task, req.spec ? { spec: req.spec } : {});
-      console.log(`\n${JSON.stringify(summary, null, 2)}`);
-      await flushMemory(orch);
-      return { outcome: summary.outcome, runId: summary.runId };
+    // Fim do onboarding: o terminal passa ao Claude Code (`claude "<prompt>"` na pasta).
+    claude: {
+      find: () => Bun.which("claude"),
+      launch: async (bin, args, cwd) => {
+        resources?.release();
+        process.stdin.pause();
+        // Ctrl+C é do Claude Code enquanto ele roda; o hx só espera ele sair.
+        const ignore = () => undefined;
+        process.on("SIGINT", ignore);
+        try {
+          const child = Bun.spawn([bin, ...args], {
+            cwd,
+            stdin: "inherit",
+            stdout: "inherit",
+            stderr: "inherit",
+          });
+          return await child.exited;
+        } finally {
+          process.off("SIGINT", ignore);
+        }
+      },
     },
   });
 }
@@ -337,12 +365,15 @@ if (cmd === "init") {
   asker.close?.();
   process.exit(code);
 } else if (cmd === "onboard") {
-  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0037.
+  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] [--handoff] [--verbose] —
+  // ADR-0037.
   const { parseOnboardArgs } = await import("./cli-commands/onboard.ts");
   const opts = parseOnboardArgs(rest);
   if (typeof opts === "string") {
     console.error(`hx onboard: ${opts}`);
-    console.error("uso: hx onboard [--mode existing|new] [--answers <arquivo>] [--gates]");
+    console.error(
+      "uso: hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] [--handoff] [--verbose]",
+    );
     process.exit(2);
   }
   process.exit(await runOnboard(root, opts));
