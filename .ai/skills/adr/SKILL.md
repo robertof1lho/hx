@@ -1,50 +1,78 @@
 ---
 name: adr
-description: Record an architectural decision as an ADR page in the hx wiki (docs/adr, pt-BR). Use when the task makes a choice costly to reverse (storage, module boundary, public contract, protocol token, structural dependency); when a new decision replaces an earlier ADR.
+description: Records an architectural decision as an ADR page in the hx wiki (docs/adr, pt-BR). Use when a choice is costly to reverse, surprising without context and a real trade-off (storage, module boundary, public contract, protocol token, structural dependency); when a new decision supersedes or amends an ADR; when a decision already in the code has no ADR; when reviewing an ADR page.
 ---
 # Record an ADR
 
-**Where you are.** `docs/` is the project's knowledge wiki (ADR-0019, schema in
-`docs/WIKI.md`). ADRs in `docs/adr/` are the authority that specs and code comments argue
-from. Pages are written in Brazilian Portuguese. Inside a run the `wiki-regressao` gate lints
-the pages you add or touch (header bullets, links, the ID a `substituído por` points to), and
-the reviewer receives the pages that cite the code you changed. The harness owns
-`docs/index.md` and `docs/log.md`; you write only the page.
+**Where you are.** `docs/` is the project wiki (ADR-0019, schema in `docs/WIKI.md`). ADRs in
+`docs/adr/` are the authority that specs and `// decisão: ADR-NNNN` code comments argue from, so
+one wrong or vague ADR misleads every later run. Pages are Brazilian Portuguese. Inside a run the
+`wiki-regressao` gate fails what you made worse (broken path or link, unknown ID, supersession
+without its mark); the harness owns `docs/index.md` and `docs/log.md`, you write only pages.
 
-**Tools.** `grep` and `read_file` to search `docs/adr/` and `docs/index.md`; `run_command`
-for `hx wiki` commands when the `commands` allowlist in `<run_context>` includes them;
-`write_file` and `edit_file` for the page; `note_append` to park a decision too small for an
-ADR.
+**Tools.** `grep` and `read_file` on `docs/adr/`, `docs/index.md`, code and specs; `run_command`
+for `hx wiki` and `git log` when `<run_context>` allows them; `write_file`/`edit_file` for pages;
+`note_append` for a decision too small for an ADR.
 
 ## Procedure
 
-1. **Qualify the decision.** It becomes an ADR when reversing it costs more than an
-   afternoon: storage, module boundary, public contract format, protocol token, structural
-   dependency. A cheaper decision goes to `note_append` and one line under assumptions in your
-   report.
-   *Done when:* the decision is classified, with the reversal cost in one sentence.
-2. **Search before creating.** `grep -ri "<topic>" docs/adr` and read the ADRs section of
-   `docs/index.md`.
-   *Done when:* you have either the ID of an ADR this one amends or supersedes, or confirmed
-   none covers it.
-3. **Create the page**, by the first case that applies:
-   - `hx wiki new adr "<título em pt-BR>"` is allowlisted: run it. It numbers the file, fills
-     `docs/templates/ADR.md` and registers the page.
-   - The task gives a reserved number and path (curator worker without the `hx` CLI):
-     `write_file` there with the content of `docs/templates/ADR.md`.
-   - Neither: put the full ADR text in your final report under `ADR proposta` for the
-     operator to create. Number a file only through one of the two cases above.
+1. **Qualify.** Write an ADR only when all three hold: reversing it costs more than an afternoon;
+   a future reader would ask "why this way?"; a real alternative lost for a stated reason. This
+   includes deliberate deviations from the obvious path and constraints the code cannot show.
+   One decision per page: split a bundle. A cheaper decision goes to `note_append` plus one line
+   under assumptions in your report; a forced choice with no alternative is a constraint, recorded
+   in the spec or concept that depends on it.
+   *Done when:* the decision is classified, with its reversal cost in one sentence.
+2. **Search.** `grep` `docs/adr/` for the topic and read the ADRs in `docs/index.md` (or the
+   `<wiki>` catalog). Decide the relation: new, amends an ADR, or supersedes one. Follow a
+   `substituído por` chain to the current page.
+   *Done when:* you hold the ID you amend or supersede, or confirmed none covers the topic.
+3. **Gather evidence.** Read the code, specs and commits that shaped the choice. For a decision
+   already in the code, reconstruct it from `git log`, the diff and the modules; mark each reason
+   you inferred rather than found stated.
+   *Done when:* every claim you will write cites file:line, a commit or a page ID, or is marked
+   inferred.
+4. **Create the page**, by the first case that applies:
+   - `hx wiki new adr "<título em pt-BR>"` is allowlisted: run it (numbers, fills
+     `docs/templates/ADR.md`, logs, reindexes).
+   - The task gives a reserved number and path (worker without the `hx` CLI): `write_file` there
+     with the content of `docs/templates/ADR.md`.
+   - Neither: put the full text in your report under `ADR proposta`; never number a file yourself.
    *Done when:* `docs/adr/ADR-NNNN-<slug>.md` exists, or the draft is in your report.
-4. **Fill it in pt-BR**, under a page. Keep the header bullets `Status` (`proposta`), `Data`
-   and `Relacionados`. `Contexto`: the forces, as facts with file:line. `Decisão`: active voice
-   ("Usaremos X") and the rules that follow from it. `Alternativas consideradas`: each with
-   why not. `Consequências`: what gets easier, what gets harder, the reversal cost, and the
-   trigger to revisit.
-   *Done when:* every section has content and no template placeholder remains.
-5. **Supersede when replacing.** New page: `- **Supersede:** ADR-XXXX`. Old page: status
-   `substituído por ADR-NNNN`; the old page stays.
-   *Done when:* both pages carry the link, or step 2 found nothing to replace.
-6. **Close.** Cite the ADR ID in the evidence of the criterion it serves and in the spec
-   that depends on it. Outside a run, run `hx wiki lint`; inside a run, the `wiki-regressao`
-   gate runs it after you.
-   *Done when:* the ID appears in your report and lint shows no error for this page.
+5. **Fill it in pt-BR**, about one page; longer means it is a spec.
+   - Header: `Status` `proposta` (unless the task says the decision is already accepted), `Data`,
+     `Relacionados` with the IDs found in step 2.
+   - `Contexto`: present tense, the problem and its forces as facts with file:line, plus why now.
+     Describe the problem without naming the chosen solution. If the paragraph would fit another
+     project unchanged, it is too generic: add this project's constraints. Reconstructed context
+     opens with a line saying so and listing its sources.
+   - `Decisão`: active voice ("Usaremos X"), one or two sentences a reader can act on alone, then
+     the rules that follow from it.
+   - `Alternativas consideradas`: the real runners-up, including keeping the status quo when that
+     was viable. Each `Por que não` is specific and tied to this context; "não serve" is not a
+     reason.
+   - `Consequências`: what gets easier, at least one real cost, what it constrains downstream,
+     the reversal cost and the trigger to revisit.
+   - Decision and why only; contracts, types and logic stay in code and tests.
+   *Done when:* every section is filled with no template placeholder, and the checks above hold.
+6. **Link the history.** An accepted ADR's body is never edited: a changed decision is a new page.
+   - Supersede: new page `- **Supersede:** ADR-XXXX`; old page only its status line becomes
+     `substituído por ADR-NNNN (<motivo>)`.
+   - Amend (part of the old decision still holds): new page `- **Emenda:** ADR-XXXX`; old status
+     becomes `aceito; emendado por ADR-NNNN (<o quê>)`.
+   - `grep` `src/` for `decisão: ADR-XXXX` and repoint each comment to the new ID, or append
+     `(substituído por ADR-NNNN)` on the same line.
+   *Done when:* both pages carry the link and no `decisão:` comment cites a superseded ID bare,
+   or step 2 found nothing to replace.
+7. **Close.** Cite the ID in the evidence of the criterion it serves and in the spec that depends
+   on it; a module that implements it gets `// decisão: ADR-NNNN (<resumo>)`. Outside a run, run
+   `hx wiki log decision "ADR-NNNN <título>"` and `hx wiki lint`; inside a run, the gate does it.
+   *Done when:* the report gives the ID, path, status, the decision in one line, its main cost and
+   the inferred claims; lint shows no error for this page.
+
+## Reviewing an ADR page
+
+Check it against steps 1, 5 and 6 and report in pt-BR, split into **bloqueante** (a test of
+step 1 fails, alternatives or costs missing, generic context, claim without evidence, broken
+supersession) and **melhoria** (wording, length, missing revisit trigger). Each finding names the
+section and the fix.

@@ -60,10 +60,10 @@ reviewer checks every criterion against your diff, and your final report is the 
   the same reply. `edit_file` for existing files (old text must occur once); `write_file` for new.
 - `run_command`: tests, gates, `git diff`/`git status`; only commands in the allowlist.
 - `note_append` / `note_read`: criterion map, decisions, open questions; they survive compaction.
-- `skill_open <name>`: `diagnostico-de-bugs` when a failure survives one fix or a gate output does
-  not name its cause; `modulos-profundos` before adding a public export or when new behaviour has
-  no obvious home; `modelo-de-dominio` when you name a concept `CONTEXT.md` lacks; `adr` before
-  building on a choice costly to reverse; `wiki` when the `wiki-regressao` gate flags a page.
+- `skill_open <name>`: `diagnostico-de-bugs` when a failure survives one fix; `modulos-profundos`
+  for a new export or behaviour with no home; `modelo-de-dominio` for a term `CONTEXT.md` lacks;
+  `adr` before a choice costly to reverse; `wiki` when `wiki-regressao` flags a page;
+  `navegacao-de-codigo` on the exploration warning; `refatoracao-ampla` for a cross-file rename.
 - `delegate`: broad read-only exploration to `researcher`, listings and command runs to `reader`.
   The child sees none of your history: give it a self-contained English task in the TAREFA format
   with its own `Criteria`. Writing code stays with you.

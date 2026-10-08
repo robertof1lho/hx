@@ -1,76 +1,93 @@
 ---
 name: planejamento
-description: Plan a task that needs investigation, choices or decomposition before any edit, and turn it into executable assignments in the TAREFA format. Use when a request is underspecified or has several plausible implementations; when an agreed direction must become a spec or a set of assignments for workers.
+description: Planning before the first edit - settle every decision the implementer cannot make alone and write it as a PLAN-phase plan, a spec's §Plano or TAREFA tasks. Use when a request is underspecified or has several plausible implementations; when an agreed direction must become a plan, a §Plano or tasks for workers.
 ---
-# Planning: from request to executable assignments
+# Planning: decide once, so the implementer does not have to
 
-**Where you are.** Usually the `manager` of an agentic run or the `main` agent at the start
-of IMPLEMENT, before the first edit. The plan is not a deliverable by itself: it ends in
-assignments (`delegate`/`spawn_team`), in your own implementation, or in a spec drafted
-through the `spec` workflow.
+A plan is the set of decisions the implementer cannot make alone, grounded in code you read. It
+is done when an agent that sees only the plan and the repository can run every step without a
+design choice and can tell when each step is done. A line that decides nothing ("handle errors",
+"update as needed") is a gap; a function body the signature and the test already determine is
+code written in the wrong place. Scale the plan to the change: a one-file fix is a few lines.
 
-**Tools.** `read_file`, `grep`, `find_files` and the `<wiki>` catalog in your prompt for the
-current state; `delegate` to `researcher` for broad or outside questions and to `reader` for
-cheap listings; `note_append` for the plan, so it survives compaction; `skill_open wiki` when
-the plan must become a spec page; `skill_open modelo-de-dominio` for the context and terms.
+| Where you are | What the plan becomes |
+|---|---|
+| `planner`, PLAN phase (`hx run --plan`) | the plan file the instruction names, in the format it gives |
+| `manager` or `main`, before delegating | one task per slice, in `docs/templates/TAREFA.md` shape |
+| writing a spec (`spec` workflow, `wiki` skill) | its `## 6. Plano` table, only when the work splits into tasks |
+
+**Tools.** `read_file`, `grep`, `find_files` and the `<wiki>` catalog for facts; when your profile
+has them, `delegate` to `researcher` (outside knowledge) or `reader` (cheap listings) with one
+precise question each, and `note_append` for decisions so they survive compaction;
+`skill_open modelo-de-dominio` for glossary terms and contexts, `skill_open modulos-profundos`
+when new behaviour has no obvious home.
 
 ## Procedure
 
-1. **Restate the outcome.** Write the goal as observable results: files that exist,
-   commands that pass, behaviour a user sees. Read the ADRs and specs the `<wiki>` catalog
-   lists for this area before anything else; they are the authority.
-   *Done when:* the goal fits in three lines and each line can be checked by a command or an
-   inspection.
-2. **Name the domain.** Find the bounded context and the glossary terms the goal touches
-   (`skill_open modelo-de-dominio`). Write the goal and the criteria in those terms only.
-   *Done when:* every domain word in the goal is a glossary heading or a proposed entry, and
-   the context is named (or `—` when the project has one).
-3. **Investigate only what removes a relevant assumption.** For each unknown, name the
-   question, the cheapest source that answers it, and stop when it is answered.
-   *Done when:* every remaining assumption is either confirmed with a `file:line` or URL, or
-   recorded as an explicit assumption.
-4. **Decide.** For each open choice pick the smallest reversible default the evidence
-   supports. Escalate (final report or `BLOCKED:`) only when the choice changes product
-   behaviour, security, relevant cost or is materially irreversible.
-   *Done when:* `note_append` holds each decision with its reason.
-5. **Write the criteria.** One row per observable behaviour: `| # | Criterion | How to verify |`
-   in a task, `| # | Critério | Como se verifica |` in a spec page (pt-BR wiki). For
-   event-driven behaviour use the EARS form: `QUANDO <trigger>, O SISTEMA DEVE <response>`
-   (also `ENQUANTO <state>` for state-driven and `SE <unwanted condition>, ENTÃO` for error
-   handling). Inherit IDs from the spec when there is one.
-   *Done when:* every row has one trigger and one verifiable response, and its verification cell
-   names a test, a command with expected output or a `file:line`.
-6. **Decompose into vertical slices.** Each slice delivers one observable piece end to end
-   (test → code → wiring) and can be verified alone. Mark which slices are independent (team
-   in parallel, `isolation: "worktree"` for parallel writers) and which must run in order.
-   *Done when:* every criterion of the goal belongs to at least one slice, and slices that
-   run in parallel alter disjoint files.
-7. **Write the plan as §Plano when the work belongs to a spec.** One row per slice:
+1. **State the goal as evidence.** Rewrite the request as results that will be true: files that
+   exist, commands with their expected output, behaviour someone sees, a threshold when the domain
+   has one (`p95 < 250 ms over 3 runs`). Turn an activity ("investigate", "improve") into the
+   result it should produce. Read the ADRs and specs `<wiki>` lists for the area first; they win.
+   *Done when:* the goal fits in three lines, each checkable by a command or an inspection, in
+   glossary terms.
+2. **Settle facts by reading.** Locations, signatures, configs and current behaviour are found in
+   the repository, never asked. Every path, symbol and signature the plan names was read in this
+   session and is cited as `file:line`; mark anything unconfirmed `unverified`. Prefer existing
+   code to reuse over new code.
+   *Done when:* every criterion maps to a `file:line` that will change or already satisfies it.
+3. **Decide the rest with defaults.** For each choice the code does not settle (scope edge,
+   trade-off, behaviour the request is silent on), take the smallest reversible option the
+   evidence supports and write it with its reason. For an assumption that may fail during
+   execution, pre-decide the fallback: `if X turns out false, do Y`. Nobody answers mid-run, so a
+   choice stays open only when it changes product behaviour, security or relevant cost, or cannot
+   be undone: record it as an open question with options and your recommendation (at most three,
+   ordered scope > security > user-visible behaviour > technical). Plan up to an irreversible
+   step and stop there; past any other open question, continue on the recommendation.
+   *Done when:* every decision has a reason and every open question names a recommended option.
+4. **Write the criteria.** One row per observable behaviour: `| # | Criterion | How to verify |` in
+   a task, `| # | Critério | Como se verifica |` in a spec (pt-BR; event rows may use EARS,
+   `QUANDO <gatilho>, O SISTEMA DEVE <resposta>`). Inherit the spec's IDs. At least one row checks
+   the new behaviour with a concrete input and expected output, not only "the suite passes"; the
+   failure inputs the goal implies (empty, missing, conflicting) get rows when they are likely.
+   *Done when:* every verification cell names a test, a command with expected output or a
+   `file:line`.
+5. **Slice vertically.** Each slice delivers one observable piece end to end (failing test →
+   code → wiring) and is verifiable alone. Fold setup, config and docs into the slice that needs
+   them; split only where a reviewer could reject one slice and approve its neighbour. A prefactor
+   that makes the change easy goes first. A mechanical change that breaks every caller at once
+   (rename, retype) goes expand → migrate callers in batches → contract; write "follow
+   `refatoracao-ampla`" into that slice's step or task, since the implementer opens a skill only
+   when its task names it. When one slice produces
+   a name, type or signature that another consumes, write it identically in both.
+   *Done when:* every criterion is in a slice, parallel slices change disjoint files, and each
+   slice names what it depends on.
+6. **Write the output** for where you are (table above).
+   - **§Plano**: skip it for a single slice. Otherwise one row per slice:
 
-   ```markdown
-   ## 6. Plano
-   | T# | Critérios | Altere | Depende |
-   |---|---|---|---|
-   | T1 | F1, F2 | `src/billing/invoice.ts`, `test/billing/invoice.test.ts` | — |
-   | T2 | F3 | `src/billing/invoice.ts` | T1 |
-   ```
+     ```markdown
+     | T# | Critérios | Altere | Depende |
+     |---|---|---|---|
+     | T1 | F1, F2 | `src/billing/invoice.ts`, `test/billing/invoice.test.ts` | — |
+     | T2 | F3 | `src/billing/invoice.ts` | T1 |
+     ```
 
-   The wave of a task is one more than the highest wave among its `Depende`; tasks of one
-   wave run in parallel. `hx wiki lint` (rule `dominio-coerente`) fails a criterion with no
-   task, a file in two tasks of the same wave, an unknown or circular dependency. Skip §Plano
-   for a single-slice change.
-   *Done when:* the spec's §Plano exists (or the change is one slice) and `hx wiki lint`
-   reports no `dominio-coerente` error for it.
-8. **Write each assignment in the TAREFA shape.** `Goal`, `Context` (paths to read
-   first), `Scope` (`Change` / `Read` / `Keep`), `Criteria`
-   (`| # | Criterion | How to verify |`), `Done when`, `Report`. A worker sees only
-   the assignment and the repository. Each §Plano row becomes one assignment: its `Critérios`
-   IDs become the `Criteria` rows and its `Altere` files the `Change:` bullet, unchanged.
-   *Done when:* a worker could start from the assignment alone, and every `How to verify`
-   names a command, a test or a `file:line` to inspect.
+     A task's wave is one more than the highest wave in its `Depende`; one wave runs in parallel.
+     `hx wiki lint` (`dominio-coerente`) fails a criterion with no task, a file in two tasks of
+     one wave, and an unknown or circular dependency.
+   - **TAREFA task**: `Goal`, `Context` (paths and known deviations with `file:line`, pointed to,
+     not copied), `Scope` (`Change:` / `Read:` / `Keep:`), `Criteria`, `Done when`, `Report`. A
+     §Plano row becomes one task: its `Critérios` rows are copied under the English header and its
+     `Altere` files become `Change:`, unchanged. A task closing a spec adds the `W1` criterion and
+     runs with `--spec SPEC-NNNN`.
+   *Done when:* a worker could start from each task alone, and a §Plano gets no
+   `dominio-coerente` error from `hx wiki lint`.
+7. **Review against the goal.** Re-read the plan as its implementer: every criterion covered;
+   every step decides something and states how it is verified; names and signatures match across
+   slices; no "as discussed" (the reader has only the plan); no section that decides nothing
+   (alternatives, future work). In the PLAN phase and in a spec, a change you would make becomes
+   a step. *Done when:* the review finds nothing left to fix.
 
 ## Output
 
-The plan as notes plus the assignments (or the spec page). When you report it to the
-operator, use Brazilian Portuguese: goal, decisions with reasons, slices with their order,
-and the assumptions still open.
+Plan and tasks in English (an agent reads them); spec pages in pt-BR. Report to the operator in
+pt-BR: goal, decisions with reasons, slices in order, open questions (or `Nenhuma.`).

@@ -104,7 +104,7 @@ envelhece a cada merge.
 
 - **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
   `researcher`, `reviewer` (também o tester), `planner` e `curator`, mais as skills de `.ai/skills/`
-  (`hx`, `implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki` e as demais), em
+  (`implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki`, as `hx-*` e as demais), em
   todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/config/builtin-floor.ts`; testes PP.5–PP.7).
 - **Perfis de 2026-10-08** (pesquisa em `pesquisas/agentes/`, um `JULGAMENTO.md` por papel):
   os oito acima reescritos, mais três juízes (`completion-judge`, `selection-judge`,
@@ -128,8 +128,21 @@ envelhece a cada merge.
   `wiki`, `adr` e `modelo-de-dominio` (`.hx/workers.toml`, vanilla `curator`, `hx init`), sem
   o que a eager `modelo-de-dominio` do `curator` caía calada no worker
   (`test/workers/wiki-curator.test.ts`, R4).
-- **Skill `hx`:** fluxos de desenvolvimento, criar agente, escrever skills e prompts, observar
-  runs (`.ai/skills/hx/`).
+- **Kit de skills de 2026-10-08** (pesquisa em `pesquisas/skills/`, `KIT.md` e um
+  `JULGAMENTO.md` por skill): 24 skills em `.ai/skills/`. Desenvolvimento: `implementacao`,
+  `tdd` (texto medido mantido; a consolidada espera eval k=3), `diagnostico-de-bugs`,
+  `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos` e as novas
+  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`. Planejamento e conhecimento:
+  `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
+  `wiki`, `adr`. Operador (`audience: operator`, fora do catálogo do run): `hx-orientation`
+  (porta de entrada; substituiu a skill `hx`), `hx-choosing-flows`, `hx-writing-prompts`,
+  `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
+  `hx-configuring-projects`, `hx-measuring-changes`.
+- **Como a skill chega ao agente** (ADR-0033): eager (`eager_skills`), nomeada na tarefa
+  (o CORRECT nomeia `diagnostico-de-bugs` na 2ª falha do mesmo portão; o `hx fix-ci` nomeia
+  `ci-vermelho`) ou, com menos garantia, no corpo do perfil e no catálogo. O
+  `<available_skills>` é por perfil: `skills:` no frontmatter (hoje `planner`, `researcher`,
+  `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
 - **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release

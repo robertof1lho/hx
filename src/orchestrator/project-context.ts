@@ -15,7 +15,7 @@ import {
   readAllowed,
 } from "../design/contract.ts";
 import type { EventLog } from "../kernel/events.ts";
-import { type Skill, catalog } from "../skills/loader.ts";
+import { type Skill, type SkillViewer, catalogBlock } from "../skills/loader.ts";
 import { buildBriefing } from "../wiki/briefing.ts";
 import { startWikiRun } from "../wiki/gate.ts";
 import { type WorkerGrant, resolveWorkerCapabilities } from "../workers/capabilities.ts";
@@ -175,13 +175,15 @@ export class ProjectContext {
   /**
    * Contexto do projeto (a mensagem inicial do agente), partido pela volatilidade (SPEC-0013
    * Q41): instruções → CONTEXT.md → skills ficam em `stable`, antes do `<run_context>`;
-   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele.
+   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele. ADR-0033: com
+   * `viewer`, o catálogo é o daquele perfil; sem, o padrão (o workflow troca por agente).
    */
   block(
     skills: Record<string, Skill>,
     design: DesignRun = this.designRun(false),
     task?: string,
     spec?: string,
+    viewer?: SkillViewer,
   ): ContextBlocks {
     const stable: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
@@ -191,7 +193,8 @@ export class ProjectContext {
     const ctx = this.optionalDoc(this.cfg.projectContext, "project_context");
     if (ctx) stable.push(ctx);
     // Portões, allowlist e orçamento ficam no `<run_context>` (um fato, um lugar).
-    stable.push(`<available_skills>\n${catalog(skills)}\n</available_skills>`);
+    const skillsBlock = catalogBlock(skills, viewer);
+    if (skillsBlock) stable.push(skillsBlock);
 
     const volatile: string[] = [];
     // ADR-0020: catálogo da wiki (barato) + páginas nomeadas por ID na tarefa.

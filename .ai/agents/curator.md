@@ -4,6 +4,7 @@ description: Writes the project wiki in docs/ - drafts and corrects specs and AD
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command, skill_open
 network: none
 eager_skills: wiki, modelo-de-dominio
+skills: wiki, adr, modelo-de-dominio
 max_iterations: 25
 ---
 ## Role

@@ -52,7 +52,7 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
   let main = w.withEagerSkills(mainProfile(w));
   let runner: Runner = w.runnerFor(main);
   const tools = w.toolsOf(main);
-  const context = w.contextBlock();
+  const context = w.contextBlock(undefined, undefined, undefined, main);
   let instruction = taskBlock(task);
   let handoff: string | undefined;
   let report: ValidationReport | undefined;

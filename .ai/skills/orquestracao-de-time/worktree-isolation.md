@@ -15,7 +15,7 @@
 
 1. Read the conflicting child's report to learn what it changed.
 2. `delegate` that subtask again (no isolation), with the same task plus: "the files already
-   contain the other subtasks' changes; integrate with them".
+   contain the other subtasks' changes; integrate with them; follow `conflitos-de-merge`".
 3. `run_validation` before moving on.
 
 **Done when:** every `patch` line reads `applied` or `no changes`, or its subtask was re-delegated and

@@ -3,6 +3,7 @@
 // design), `gates` e `sh` pelas operações do run.
 import type { buildOperations } from "../operations/factory.ts";
 import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
+import { scopeCatalog } from "../skills/loader.ts";
 import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
@@ -94,8 +95,13 @@ export function workflowCtx(
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
       return runStructured(runner, profile, tools, instruction, w.log, {
         // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
+        // ADR-0033: o contexto do run traz o catálogo padrão; este agente vê o do seu perfil.
         extraContext: joinBlocks(
-          opts.extraContext ?? (state.data.context as string),
+          scopeCatalog(
+            opts.extraContext ?? (state.data.context as string | undefined) ?? "",
+            w.skills(),
+            profile,
+          ),
           runContext,
           state.data.contextTail as string | undefined,
         ),

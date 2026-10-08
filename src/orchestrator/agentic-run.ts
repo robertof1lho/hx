@@ -45,7 +45,10 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
     });
     const images = w.images();
     const result = await runner.run(manager, tools, taskBlock(m.task), {
-      extraContext: withRunContext(w.contextBlock(undefined, m.task), runContext),
+      extraContext: withRunContext(
+        w.contextBlock(undefined, m.task, undefined, manager),
+        runContext,
+      ),
       ...(images.length ? { images } : {}),
     });
     // Trilha S1: interrupção externa fecha como no workflow (`halted_user`); o watchdog
