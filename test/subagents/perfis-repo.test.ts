@@ -70,6 +70,10 @@ test("os 16 perfis carregam; juízes e papéis opcionais trazem output_schema", 
   }
   expect(p.reviewer?.avoidFamily).toBe("implementer");
   for (const n of ["main", "implementer", "planner"]) expect(p[n]?.avoidFamily, n).toBeUndefined();
+  // quem perderia o trabalho no limite entrega o relatório num turno final sem ferramentas (ADR-0031)
+  for (const n of ["researcher", "implementer", "reader", ...JUIZES])
+    expect(p[n]?.finalReport, n).toBe(true);
+  expect(p.reviewer?.finalVerdict).toBe(true);
   // papéis que escrevem código no estilo do projeto usam o modelo padrão
   for (const n of ["test-engineer", "simplifier"]) expect(p[n]?.model, n).toBeNull();
   // só o selection-judge, entre os juízes, escreve (sondas) e nenhum julgador tem edit_file

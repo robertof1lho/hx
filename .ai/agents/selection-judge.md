@@ -7,6 +7,7 @@ tools: read_file, write_file, grep, find_files, list_dir, run_command, note_appe
 network: none
 max_iterations: 30
 output_schema: {"type":"object","additionalProperties":false,"required":["winner","ranking","candidates","probes","decided_by","confidence","summary_pt"],"properties":{"winner":{"type":"string"},"ranking":{"type":"array","items":{"type":"string"}},"candidates":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","status","evidence"],"properties":{"id":{"type":"string"},"status":{"enum":["viable","disqualified"]},"evidence":{"type":"string"}}}},"probes":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","checks","outcomes"],"properties":{"path":{"type":"string"},"checks":{"type":"string"},"outcomes":{"type":"string"}}}},"decided_by":{"enum":["execution","inspection"]},"confidence":{"enum":["high","medium","low"]},"summary_pt":{"type":"string"}}}
+final_report: true
 ---
 ## Role
 

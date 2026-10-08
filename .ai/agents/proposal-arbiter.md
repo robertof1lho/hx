@@ -7,6 +7,7 @@ tools: read_file, grep, find_files, list_dir, note_append, lsp_definition, lsp_r
 network: none
 max_iterations: 15
 output_schema: {"type":"object","additionalProperties":false,"required":["winner","decisions","claim_checks","grafts","confidence","summary_pt"],"properties":{"winner":{"type":"string"},"decisions":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["question","chosen","why"],"properties":{"question":{"type":"string"},"chosen":{"type":"string"},"why":{"type":"string"}}}},"claim_checks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["proposal","claim","status","evidence"],"properties":{"proposal":{"type":"string"},"claim":{"type":"string"},"status":{"enum":["confirmed","false","unverified"]},"evidence":{"type":"string"}}}},"grafts":{"type":"array","items":{"type":"string"}},"confidence":{"enum":["high","medium","low"]},"summary_pt":{"type":"string"}}}
+final_report: true
 ---
 ## Role
 

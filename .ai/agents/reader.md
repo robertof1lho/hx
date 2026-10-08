@@ -5,6 +5,7 @@ model: gpt-oss-120b-medium
 tools: read_file, list_dir, grep, find_files, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 10
+final_report: true
 ---
 ## Role
 

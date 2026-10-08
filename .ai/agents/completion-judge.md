@@ -7,6 +7,7 @@ tools: read_file, grep, find_files, list_dir, run_command, note_append, lsp_defi
 network: none
 max_iterations: 20
 output_schema: {"type":"object","additionalProperties":false,"required":["verdict","criteria","integrity","missing","summary_pt"],"properties":{"verdict":{"enum":["COMPLETE","INCOMPLETE","BLOCKED"]},"criteria":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","status","evidence"],"properties":{"id":{"type":"string"},"status":{"enum":["met","not_met","unverified"]},"evidence":{"type":"string"}}}},"integrity":{"type":"object","additionalProperties":false,"required":["status","notes"],"properties":{"status":{"enum":["clean","tampered","unchecked"]},"notes":{"type":"string"}}},"missing":{"type":"string"},"summary_pt":{"type":"string"}}}
+final_report: true
 ---
 ## Role
 

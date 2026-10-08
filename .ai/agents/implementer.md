@@ -5,6 +5,7 @@ tools: read_file, write_file, edit_file, list_dir, grep, find_files, run_command
 network: none
 eager_skills: tdd
 max_iterations: 30
+final_report: true
 ---
 ## Role
 
