@@ -42,3 +42,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-08] edit | criada docs/adr/ADR-0032-passos-opcionais-do-implement-oracle-reproduce-simplify-e-passes-de-revisao.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0033-como-as-skills-chegam-aos-agentes-dentro-do-run.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0034-juizes-no-modo-agentico-fase-de-conclusao-e-best-of-n.md
+## [2026-10-08] edit | criada docs/adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md
