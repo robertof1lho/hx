@@ -245,7 +245,7 @@ export async function runWorkflow(
 
   // SPEC-0013 Q36: a entrada escolhe a fase de partida (só num run novo; o resume segue a gravada).
   if (workflow.entry && ctx.state.history.length === 0 && ctx.state.phase === workflow.initial)
-    ctx.state.phase = workflow.entry(ctx.input);
+    ctx.state.phase = workflow.entry(ctx.input, ctx.cfg);
   options.onStart?.();
   ctx.log.emit("workflow_start", { runId: ctx.state.runId, name: workflow.name, input: ctx.input });
   // Trilha R8: estado gravado já no início — um run morto na 1ª fase é retomável dela.

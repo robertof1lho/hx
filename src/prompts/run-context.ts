@@ -278,6 +278,45 @@ function afterSpec(p: PositionInput): string {
   return `the orchestrator runs the gates in <validation_gates>. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops).`;
 }
 
+const STRUCTURED =
+  "only the JSON object your output_schema asks for, as the summary of complete_task; the orchestrator parses it, and anything else fails this step";
+
+/**
+ * ADR-0032: posição dos passos opcionais do `implement` (oracle, REPRODUCE, SIMPLIFY, passes de
+ * revisão); `null` fora deles.
+ */
+function stepPosition(p: PositionInput): RunPosition | null {
+  if (p.workflow !== "implement") return null;
+  if (p.role === "oracle")
+    return {
+      now: "advise the implementing agent, whose corrections keep failing, from <handoff> (why it is correcting, the diff and its notes) and the run's trace",
+      next: "your JSON goes into the handoff of the next CORRECT phase; assessment blocker with confidence high ends the run instead.",
+      expects: STRUCTURED,
+    };
+  if (p.phase === "REPRODUCE")
+    return {
+      now: "write tests that fail now and pass once <task> is implemented; you may write only the test paths <environment> lists",
+      next: "the orchestrator re-runs each test command and keeps only those that fail; the implementing agent then works with them as extra gates, and your test files stay frozen.",
+      expects: STRUCTURED,
+    };
+  if (p.phase === "SIMPLIFY")
+    return {
+      now: "simplify the code of the current diff without changing its behaviour; you may edit only the files <environment> lists",
+      next: "the orchestrator re-runs every gate: if any fails, it restores these files to their state before this phase; then the independent review runs.",
+      expects: STRUCTURED,
+    };
+  if (
+    p.phase === "REVIEW" &&
+    (p.role === "security-reviewer" || p.role === "silent-failure-hunter")
+  )
+    return {
+      now: "run your review pass over the current diff of the repository, in parallel with the independent reviewer",
+      next: "the orchestrator computes the verdict from your findings: BLOCK with a critical or high finding sends them to the implementing agent in a CORRECT phase.",
+      expects: STRUCTURED,
+    };
+  return null;
+}
+
 /** Fase → instrução de posição. Fase desconhecida (workflow do projeto) → texto genérico. */
 export function describePosition(p: PositionInput): RunPosition {
   const key = `${p.workflow}:${p.phase}`;
@@ -330,6 +369,8 @@ export function describePosition(p: PositionInput): RunPosition {
         expects: "a reply to the operator in Brazilian Portuguese",
       };
   }
+  const step = stepPosition(p);
+  if (step) return step;
   if (p.phase === "REVIEW") {
     return {
       now: "independently review the current diff of the repository against <task>",

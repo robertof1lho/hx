@@ -19,6 +19,7 @@ import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing
 import { builtinFloor } from "./builtin-floor.ts";
 import { modelLists, modelsTable, withDefaultChains } from "./models.ts";
 import {
+  type WorkflowSteps,
   authHeaderName,
   budgetFromToml,
   compactionFromToml,
@@ -27,6 +28,7 @@ import {
   parseDeclarativeHooks,
   parseOnEdit,
   parsePermissionMode,
+  workflowStepsFromToml,
 } from "./sections.ts";
 import { mergeRaw, readToml, stringMap } from "./toml.ts";
 
@@ -236,6 +238,8 @@ export interface Config {
   compaction: CompactionConfig;
   /** SPEC-0013 Q48: tetos de memória/CPU e admissão dos comandos pesados. */
   resources: ResourcesConfig;
+  /** ADR-0032: `[workflow]` — passos opcionais do `implement` (todos desligados por padrão). */
+  workflow: WorkflowSteps;
 }
 
 interface RawConfig {
@@ -301,6 +305,7 @@ interface RawConfig {
   /** `[hooks] enabled` (interceptivos, ADR-0008) ou `[[hooks]]` (declarativos, SPEC-0015 D9). */
   hooks?: { enabled?: boolean } | unknown[];
   workflows?: { enabled?: boolean };
+  workflow?: unknown;
   skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
@@ -415,6 +420,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   const raw = mergeRaw(mergeRaw(rawGlobal, rawHx), rawProject) as RawConfig;
 
   const modelsCfg = modelsTable(raw.models);
+  const budget = budgetFromToml(raw.budget ?? {}, { ...DEFAULT_TIME_LIMITS });
   return {
     projectRoot: abs,
     models: modelsCfg.models,
@@ -427,7 +433,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       ]),
     ),
     modelPools: raw.model_pools ?? {},
-    budget: budgetFromToml(raw.budget ?? {}, { ...DEFAULT_TIME_LIMITS }),
+    budget,
     llm: {
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
       apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,
@@ -518,5 +524,6 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     },
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
     resources: resourcesFromToml(raw.resources ?? {}),
+    workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
   };
 }

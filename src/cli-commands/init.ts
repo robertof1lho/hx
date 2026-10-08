@@ -212,6 +212,15 @@ enabled = false
 # inclusive; é o que o observatório mostra no detalhe do run. Padrão ligado; false desliga.
 log_payloads = true
 
+# Passos opcionais do workflow implement (ADR-0032), todos desligados por padrão. Cada um chama um
+# perfil de .ai/agents/ e só muda o fluxo pelo que o código confere.
+# [workflow]
+# oracle_after_corrections = 2   # no 2º CORRECT o oracle aconselha o próximo (0 = desligado)
+# reproduce = true               # REPRODUCE: test-engineer escreve testes que falham antes do IMPLEMENT
+# test_paths = ["test/**"]       # onde o REPRODUCE pode escrever (padrão: test/, tests/, *.test.*…)
+# simplify = true                # SIMPLIFY: simplifier depois do VALIDATE verde; vermelho desfaz
+# review_passes = ["security", "silent-failure"]   # passes extra no REVIEW, quando o diff casa
+
 ${gatesSection(stack)}${lspSection(stack)}`;
 }
 

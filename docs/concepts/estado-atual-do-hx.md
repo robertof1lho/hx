@@ -137,6 +137,12 @@ envelhece a cada merge.
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
+- **Passos opcionais do `implement`** (ADR-0032), desligados por padrão em `[workflow]`:
+  `oracle` no CORRECT de número N (conselho no handoff; `blocker` alto → `halted_advisor_blocker`),
+  fase REPRODUCE (`test-engineer` confinado a `test_paths`; o orquestrador exige falha antes,
+  e os testes viram portões congelados), fase SIMPLIFY (vermelho restaura o snapshot) e passes
+  `security`/`silent-failure` escolhidos por regra do diff, com veredito em código
+  (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
 - **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
   `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache. Para
   modelos Claude, o `LLMClient` põe `cache_control` no fim do `<run_context>` (antes do

@@ -252,3 +252,114 @@ export function authHeaderName(raw: unknown): string {
   }
   return raw.toLowerCase();
 }
+
+// ---------- ADR-0032: passos opcionais do workflow `implement` ----------
+
+/** Passes de revisão extra (perfil próprio, JSON com `verdict`), ao lado do `reviewer`. */
+export const REVIEW_PASSES = ["security", "silent-failure"] as const;
+export type ReviewPass = (typeof REVIEW_PASSES)[number];
+/** Passe → perfil em `.ai/agents/`. */
+export const REVIEW_PASS_PROFILE: Record<ReviewPass, string> = {
+  security: "security-reviewer",
+  "silent-failure": "silent-failure-hunter",
+};
+
+/** Onde o REPRODUCE pode escrever (globs relativos à raiz) quando `test_paths` não vem. */
+export const DEFAULT_TEST_PATHS = [
+  "test/**",
+  "tests/**",
+  "__tests__/**",
+  "**/*.test.*",
+  "**/*.spec.*",
+  "**/*_test.*",
+  "**/test_*.py",
+];
+
+export interface WorkflowSteps {
+  /** O CORRECT de número N consulta o `oracle` antes; 0 = desligado. */
+  oracleAfterCorrections: number;
+  /** Fase REPRODUCE (`test-engineer`) antes do IMPLEMENT. */
+  reproduce: boolean;
+  /** Fase SIMPLIFY (`simplifier`) entre um VALIDATE verde e o REVIEW. */
+  simplify: boolean;
+  /** Passes candidatos; cada um só roda quando a regra do diff o seleciona. */
+  reviewPasses: ReviewPass[];
+  /** Globs em que o REPRODUCE escreve. */
+  testPaths: string[];
+}
+
+const WORKFLOW_KEYS = [
+  "oracle_after_corrections",
+  "reproduce",
+  "simplify",
+  "review_passes",
+  "test_paths",
+];
+
+/**
+ * ADR-0032: `[workflow]` — todo passo desligado por padrão; chave desconhecida ou valor fora do
+ * tipo falha fechado (um erro de digitação não liga nem desliga um passo calado).
+ * `oracle_after_corrections` acima de `max_correction_loops` nunca dispararia: recusado.
+ */
+export function workflowStepsFromToml(raw: unknown, maxCorrectionLoops: number): WorkflowSteps {
+  const out: WorkflowSteps = {
+    oracleAfterCorrections: 0,
+    reproduce: false,
+    simplify: false,
+    reviewPasses: [],
+    testPaths: [...DEFAULT_TEST_PATHS],
+  };
+  if (raw === undefined) return out;
+  if (!isPlainObject(raw)) throw new Error("[workflow]: esperado uma tabela");
+  for (const key of Object.keys(raw)) {
+    if (!WORKFLOW_KEYS.includes(key))
+      throw new Error(`[workflow].${key}: chave desconhecida (use ${WORKFLOW_KEYS.join(", ")})`);
+  }
+  const n = raw.oracle_after_corrections;
+  if (n !== undefined) {
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0)
+      throw new Error(
+        `[workflow].oracle_after_corrections ${JSON.stringify(n)}: esperado inteiro ≥ 0 (0 desliga)`,
+      );
+    if (n > maxCorrectionLoops)
+      throw new Error(
+        `[workflow].oracle_after_corrections = ${n} nunca dispara: o CORRECT para em [budget].max_correction_loops = ${maxCorrectionLoops}`,
+      );
+    out.oracleAfterCorrections = n;
+  }
+  for (const key of ["reproduce", "simplify"] as const) {
+    const v = raw[key];
+    if (v === undefined) continue;
+    if (typeof v !== "boolean")
+      throw new Error(`[workflow].${key} ${JSON.stringify(v)}: esperado true ou false`);
+    out[key] = v;
+  }
+  const passes = raw.review_passes;
+  if (passes !== undefined) {
+    const known: readonly string[] = REVIEW_PASSES;
+    if (
+      !Array.isArray(passes) ||
+      !passes.every((p) => typeof p === "string" && known.includes(p)) ||
+      new Set(passes).size !== passes.length
+    )
+      throw new Error(
+        `[workflow].review_passes ${JSON.stringify(passes)}: esperado lista sem repetição de ${REVIEW_PASSES.map((p) => `"${p}"`).join(", ")}`,
+      );
+    out.reviewPasses = passes as ReviewPass[];
+  }
+  const paths = raw.test_paths;
+  if (paths !== undefined) {
+    if (
+      !Array.isArray(paths) ||
+      paths.length === 0 ||
+      !paths.every(
+        (p) => typeof p === "string" && p.trim() !== "" && !p.startsWith("/") && !p.includes(".."),
+      )
+    )
+      throw new Error(
+        `[workflow].test_paths ${JSON.stringify(paths)}: esperado lista não vazia de globs relativos à raiz (ex.: ["test/**"])`,
+      );
+    out.testPaths = paths as string[];
+  }
+  return out;
+}
