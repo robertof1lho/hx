@@ -73,5 +73,5 @@ enabled = true
 read_paths = ["docs/**", "src/**", "test/**", ".ai/**", "README.md"]
 write_paths = ["docs/**"]
 tools = ["read_file", "list_dir", "grep", "find_files", "write_file", "edit_file", "skill_open", "wiki_ingest"]
-skills = ["wiki"]
+skills = ["wiki", "adr", "modelo-de-dominio"]
 max_iterations = 25
