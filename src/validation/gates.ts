@@ -1,6 +1,7 @@
 // paridade: reference/harness/validation/gates.py
 // Portões determinísticos. Custam ~0 e rodam ANTES de qualquer revisão por LLM.
 import { type Operations, runShell } from "../operations/local.ts";
+import type { SetupOutcome } from "./setup.ts";
 
 const MAX_OUTPUT = 6_000;
 const MAX_FAILURE_LINES = 40;
@@ -112,10 +113,21 @@ export async function runGates(
   cwd: string,
   // `ops` (SPEC-0004 §4, ADR-0009): com backend ssh/container os portões rodam
   // onde o código foi editado. Ausente → `runShell` local em `cwd` (comportamento antigo).
-  opts: { timeout?: number; stopOnFirstFailure?: boolean; ops?: Pick<Operations, "run"> } = {},
+  // `setup` (ADR-0038): instalação das dependências pelo harness, antes do primeiro portão;
+  // falhou → o relatório é só o portão `setup` reprovado, sem rodar os outros.
+  opts: {
+    timeout?: number;
+    stopOnFirstFailure?: boolean;
+    ops?: Pick<Operations, "run">;
+    setup?: { ensure(): Promise<SetupOutcome> };
+  } = {},
 ): Promise<ValidationReport> {
   const timeout = opts.timeout ?? 300;
   const stopOnFirstFailure = opts.stopOnFirstFailure ?? true;
+  if (opts.setup && gates.some((g) => g.enabled !== false)) {
+    const o = await opts.setup.ensure();
+    if (o.status === "failed") return new ValidationReport([o.result]);
+  }
   const results: GateResult[] = [];
   for (const gate of gates) {
     if (gate.enabled === false) {

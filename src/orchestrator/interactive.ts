@@ -21,6 +21,7 @@ export type SessionWiring = Pick<
   | "toolsOf"
   | "contextBlock"
   | "runContextFor"
+  | "envSetup"
 >;
 
 export interface ManagerSession {
@@ -67,6 +68,7 @@ export function openManagerSession(
       }),
     gates: w.cfg.gates,
     ops: buildOperations(w.cfg.projectRoot, w.cfg.operations),
+    ...(w.envSetup ? { setup: w.envSetup } : {}),
     projectRoot: w.cfg.projectRoot,
     channel,
     profile: manager,

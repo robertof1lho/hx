@@ -35,6 +35,7 @@ import {
   writeMainModel,
 } from "./onboard-setup.ts";
 import { detectStack } from "./project-template.ts";
+import { applyStackPreset } from "./stack-setup.ts";
 
 export type OnboardMode = "existing" | "new";
 
@@ -525,6 +526,7 @@ async function existingFlow(c: Ctx): Promise<number> {
   print(`  Instruções para os agentes em AGENTS.md; retrato do projeto em ${STATE_PAGE}`);
   if (rec.summary_pt) print(`  ${rec.summary_pt.replace(/\n/g, "\n  ")}`);
   await setupGates(c, [...detectStack(root).gates, ...rec.gates]);
+  applyStackPreset(c.cfg, { gates: false, print }); // ADR-0038: allowlist e setup da pilha
   const qa = await interview(rec.questions, c.asker, print);
   const before = new Set(specIds(root));
   const backlog = await stage(
@@ -582,8 +584,10 @@ async function newFlow(c: Ctx): Promise<number> {
     `   Escolhas de tecnologia (decisões registradas): ${(rec.adrPaths ?? []).join(", ") || "(nenhuma)"}`,
   );
   print("   Instruções para os agentes: AGENTS.md");
-  const gates = await setupGates(c, rec.gates);
-  if (!gates.written.length)
+  // ADR-0038: pilha reconhecida → portões, allowlist e setup já, para o esqueleto poder commitar.
+  const preset = applyStackPreset(c.cfg, { print });
+  const gates = preset ? null : await setupGates(c, rec.gates);
+  if (gates && !gates.written.length)
     print(
       "   Os portões entram assim que o esqueleto do projeto existir (o hx configura sozinho).",
     );
@@ -596,7 +600,7 @@ async function newFlow(c: Ctx): Promise<number> {
     criteria: rows,
   };
   const run = await offerFirstRun(c, first);
-  if (!gates.written.length) {
+  if (gates && !gates.written.length) {
     // O esqueleto rodou agora: os comandos candidatos já podem rodar.
     if (run.started && run.code === 0)
       await setupGates(c, [...detectStack(root).gates, ...savedGates(root)]);

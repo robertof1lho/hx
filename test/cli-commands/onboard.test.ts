@@ -386,6 +386,7 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     // nada roda antes do esqueleto; o "run" do esqueleto cria o projeto e aí `bun test` roda
     let scaffolded = false;
     const started: { task: string; agentic: boolean; spec?: string }[] = [];
+    let cfgAtStart = "";
     const { code, out } = await onboard(
       root,
       fake,
@@ -398,6 +399,7 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
             : { exitCode: 127, stdout: "", stderr: "" },
         startRun: async (req) => {
           started.push(req);
+          cfgAtStart = readFileSync(join(root, ".hx/config.toml"), "utf8");
           put(root, "package.json", '{"scripts":{}}\n');
           scaffolded = true;
           return { outcome: "completed" };
@@ -417,16 +419,22 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     expect(existsSync(join(root, "docs/spec/SPEC-0001-faturas.md"))).toBe(true);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).not.toContain("TODO");
     expect(readFileSync(join(root, ".ai/onboard/scaffold-task.md"), "utf8")).toContain("## Goal");
-    // antes do esqueleto nada roda: o hx segue sem portões e avisa em uma linha
-    expect(out).toContain("deixei o hx seguir sem eles por enquanto");
+    // ADR-0038: a pilha do ADR (Bun) dá portões, allowlist e setup ANTES do esqueleto
+    expect(out).toContain("Pilha: TypeScript com Bun (reconhecida pelas decisões de tecnologia)");
+    expect(out).not.toContain("deixei o hx seguir sem eles");
+    expect(cfgAtStart).toContain('cmd  = "bun x tsc --noEmit"');
+    expect(cfgAtStart).toContain('cmd  = "bun test"');
+    expect(cfgAtStart).toMatch(/allow_commands = \[.*"bun test"/);
+    expect(cfgAtStart).toContain('stack     = "bun"');
+    expect(cfgAtStart).not.toContain("allow_no_gates");
     // "Começo agora?" com sim: o run do esqueleto começa (implement: 1 critério)
     expect(started).toHaveLength(1);
     expect(started[0]?.agentic).toBe(false);
     expect(started[0]?.task).toContain("## Goal");
-    // depois do esqueleto, o portão entra sozinho
+    // o esqueleto não reconfigura os portões: continuam os da pilha, sem duplicata
     const cfgText = readFileSync(join(root, ".hx/config.toml"), "utf8");
-    expect(cfgText).toContain("allow_no_gates = true");
-    expect(cfgText).toContain('cmd  = "bun test"');
+    expect(cfgText).toBe(cfgAtStart);
+    expect(cfgText.match(/cmd {2}= "bun test"/g)).toHaveLength(1);
   });
 
   test("checagem reprova AGENTS.md com TODO e devolve a lista ao onboarder", async () => {

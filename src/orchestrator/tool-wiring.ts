@@ -28,6 +28,7 @@ import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type WebAccessLedger, proxyPorts, webTools } from "../tools/web.ts";
 import { noGates, runGates } from "../validation/gates.ts";
+import { type EnvSetup, setupNote } from "../validation/setup.ts";
 
 export interface RunToolsDeps {
   cfg: Config;
@@ -43,6 +44,8 @@ export interface RunToolsDeps {
   mcpServers: readonly McpServerHandle[];
   /** SPEC-0017: servidores LSP do run (`[[lsp.servers]]`); ausente = sem ferramentas `lsp_*`. */
   lspHub?: LspHub;
+  /** ADR-0038: setup das dependências antes dos portões e do `run_command` do agente. */
+  envSetup?: EnvSetup;
   runnerFor(
     profile: AgentProfile,
     depth: number,
@@ -64,7 +67,14 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
   const reg = new ToolRegistry();
   for (const t of fsTools(sandbox, { onEdit: d.cfg.onEdit ?? [] })) reg.add(t);
   for (const t of searchTools(sandbox)) reg.add(t);
-  for (const t of shellTools(sandbox, d.cfg.allowCommands, { yolo: d.yolo })) reg.add(t);
+  const setup = d.envSetup;
+  // ADR-0038: o shell do agente roda depois do setup (manifesto novo → dependências instaladas).
+  const beforeRun = setup ? async () => setupNote(await setup.ensure(), d.cfg.setup) : undefined;
+  for (const t of shellTools(sandbox, d.cfg.allowCommands, {
+    yolo: d.yolo,
+    ...(beforeRun ? { beforeRun } : {}),
+  }))
+    reg.add(t);
   for (const t of noteTools(d.runDir)) reg.add(t);
   for (const t of inspectTools(d.runDir)) reg.add(t);
   if (memoryActive(d.cfg.memory)) {
@@ -109,7 +119,7 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
   })) {
     reg.add(t);
   }
-  for (const t of agenticTools(d.cfg, d.log)) reg.add(t);
+  for (const t of agenticTools(d.cfg, d.log, setup ? { setup } : {})) reg.add(t);
   for (const t of teamTools({
     log: d.log,
     budget: d.budget,

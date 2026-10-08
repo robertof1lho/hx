@@ -332,6 +332,8 @@ export class JailOperations implements Operations {
   private readonly capabilities?: JailCapabilities;
   private readonly net?: JailNetOptions;
   private git?: GitMountPlan;
+  /** ADR-0038: só o setup das dependências (comando do config, rodado pelo harness) tem rede. */
+  private openNetwork = false;
 
   constructor(root: string, timeoutS = 30, capabilities?: JailCapabilities, net?: JailNetOptions) {
     this.root = root;
@@ -351,6 +353,18 @@ export class JailOperations implements Operations {
     );
     worker.git = this.git;
     return worker;
+  }
+
+  /**
+   * ADR-0038: cópia no modo do orquestrador com `--network` (o ai-jail 1.21 não tem meio-termo
+   * para gerenciadores de pacote, que não falam SOCKS). Só o setup das dependências usa: comando
+   * fixo do `[setup]`, rodado pelo harness; agentes, portões e workers seguem sem rede.
+   */
+  withNetwork(): JailOperations {
+    if (this.capabilities) throw new Error("withNetwork: só no modo do orquestrador (sem worker)");
+    const net = new JailOperations(this.root, this.timeoutS);
+    net.openNetwork = true;
+    return net;
   }
 
   /** Plano de montagem do git, descoberto uma vez por instância (a raiz não muda). */
@@ -393,7 +407,8 @@ export class JailOperations implements Operations {
       // Sem rede também no modo do orquestrador (run_command de todo perfil e portões): sem a
       // flag explícita o `~/.ai-jail` do operador (`network = true`) vencia. A internet de um
       // perfil com `network: open` é `web_fetch`/`web_search`, no processo do hx e registrada.
-      args.push("--no-network");
+      // Exceção única (ADR-0038): a cópia de `withNetwork()`, do setup das dependências.
+      args.push(this.openNetwork ? "--network" : "--no-network");
       for (const path of git.ro) args.push("--map", path);
       for (const path of git.rw) args.push("--rw-map", path);
     }

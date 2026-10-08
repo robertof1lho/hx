@@ -46,6 +46,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0035](adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md) | Curador worker entrega o ADR no relatório e o harness o grava | O worker não ganha escrita em `docs/adr/`. | proposta |
 | [ADR-0036](adr/ADR-0036-perfis-e-skills-como-arquivos-editaveis-do-projeto-com-manifesto-de-hashes.md) | Perfis e skills como arquivos editáveis do projeto, com manifesto de hashes | O init copia os arquivos. | aceito |
 | [ADR-0037](adr/ADR-0037-onboarding-guiado-com-hx-onboard.md) | Onboarding guiado com hx onboard | Um comando `hx onboard [--mode existing\|new] [--answers <arquivo>] [--gates]` (`src/cli-commands/onboard.ts`) que detecta o modo, conduz a entrevista no termin… | proposta |
+| [ADR-0038](adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md) | Ambiente do projeto pronto antes do primeiro run: presets de pilha, setup das dependências com rede pelo harness e commit hx init | 1. | proposta |
 
 ## SPECs
 
