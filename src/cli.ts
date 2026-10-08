@@ -83,6 +83,8 @@ const VALUE_FLAGS = new Set([
   "--image",
   "--to",
   "--issue",
+  "--answers",
+  "--mode",
 ]);
 
 function flag(name: string): string | undefined {
@@ -196,6 +198,7 @@ function admitOrExit(guard: ResourceGuard): void {
 /** Comandos conhecidos; um token solto fora desta lista é erro de digitação (SPEC-0014 R4). */
 const COMMANDS = [
   "init",
+  "onboard",
   "version",
   "upgrade",
   "wiki",
@@ -256,8 +259,50 @@ function outcomeExit(outcome: string): number {
   return outcome === "halted_resources" ? EXIT_RESOURCES : 1;
 }
 
+/**
+ * ADR-0036: `hx onboard` no diretório `dir`, no mesmo processo (comando, fim do `hx init` e `hx`
+ * sem argumentos). Um orquestrador por run; a trava de recursos só no primeiro run.
+ */
+async function runOnboard(
+  dir: string,
+  opts: import("./cli-commands/onboard.ts").OnboardOptions,
+  asker?: import("./cli-commands/asker.ts").Asker,
+): Promise<number> {
+  const { onboardCommand } = await import("./cli-commands/onboard.ts");
+  const setup = await import("./cli-commands/onboard-setup.ts");
+  const cfg = await loadConfig(dir);
+  let resources: ResourceGuard | undefined;
+  let last: Orchestrator | undefined;
+  const orchestrator = async (): Promise<Orchestrator> => {
+    resources ??= governOrExit(cfg, "run");
+    last = await Orchestrator.create(cfg, { resources });
+    return last;
+  };
+  const probe = process.env.HX_NO_PREFLIGHT === "1" ? undefined : setup.httpModelProbe(cfg);
+  return onboardCommand(cfg, opts, {
+    runner: orchestrator,
+    afterRun: async () => {
+      if (last) await flushMemory(last);
+    },
+    ...(asker ? { asker } : {}),
+    ...(probe ? { probeModel: probe, listModels: () => setup.availableModels(cfg) } : {}),
+    // "Começo agora?": o primeiro run de verdade (implement, ou o gerente quando é grande).
+    startRun: async (req) => {
+      const orch = await orchestrator();
+      const summary = req.agentic
+        ? await orch.runAgentic(req.task)
+        : await orch.run(req.task, req.spec ? { spec: req.spec } : {});
+      console.log(`\n${JSON.stringify(summary, null, 2)}`);
+      await flushMemory(orch);
+      return { outcome: summary.outcome, runId: summary.runId };
+    },
+  });
+}
+
 if (cmd === "init") {
-  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force]
+  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
+  // [--answers <arquivo>] — ADR-0036: no fim, oferece o hx onboard (TTY), segue (--yes) ou
+  // imprime o próximo comando.
   const dir = positional() || ".";
   const versionFlag = flag("--version");
   const opts = {
@@ -268,11 +313,39 @@ if (cmd === "init") {
   };
   try {
     await initProject(dir, opts);
-    process.exit(0);
   } catch (e) {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+  if (opts.dry) process.exit(0);
+  // ADR-0036: o gancho fica no fim do init, depois de tudo que o initProject faz.
+  const { afterInit } = await import("./cli-commands/guided.ts");
+  const { fileAsker, isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+  const answersFile = flag("--answers");
+  const asker = answersFile
+    ? fileAsker((await import("node:fs")).readFileSync(answersFile, "utf8"))
+    : stdinAsker();
+  const code = await afterInit(
+    dir,
+    {
+      yes: rest.includes("--yes"),
+      noOnboard: rest.includes("--no-onboard"),
+      answers: answersFile !== undefined,
+    },
+    { tty: isInteractive(), asker, onboard: (d) => runOnboard(d, {}, asker) },
+  );
+  asker.close?.();
+  process.exit(code);
+} else if (cmd === "onboard") {
+  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0036.
+  const { parseOnboardArgs } = await import("./cli-commands/onboard.ts");
+  const opts = parseOnboardArgs(rest);
+  if (typeof opts === "string") {
+    console.error(`hx onboard: ${opts}`);
+    console.error("uso: hx onboard [--mode existing|new] [--answers <arquivo>] [--gates]");
+    process.exit(2);
+  }
+  process.exit(await runOnboard(root, opts));
 } else if (cmd === "pr") {
   // hx pr <runId> [--base <b>] [--issue <n> [--close]] — SPEC-0015 G2: PR rascunho de um run concluído.
   process.exit(await prCommand(rest, await loadConfig(root)));
@@ -1032,6 +1105,22 @@ if (cmd === "init") {
       `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}`,
     );
     process.exit(2);
+  }
+  // ADR-0036: `hx` sem argumentos numa pasta sem hx oferece init + onboarding (só com TTY).
+  if (!cmd) {
+    const { needsSetup, offerSetup } = await import("./cli-commands/guided.ts");
+    const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+    if (isInteractive() && needsSetup(root)) {
+      const asker = stdinAsker();
+      const code = await offerSetup(root, {
+        tty: true,
+        asker,
+        init: (d) => initProject(d, {}),
+        onboard: (d) => runOnboard(d, {}, asker),
+      });
+      asker.close?.();
+      if (code !== null) process.exit(code);
+    }
   }
   const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
   const cfg = await loadConfig(root);
