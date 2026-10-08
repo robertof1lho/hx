@@ -397,6 +397,7 @@ export function fsTools(sandbox: Sandbox, opts: FsToolsOptions = {}): Tool[] {
       },
       fn: withFeedback(writeFile),
       mutates: true,
+      writesFiles: true,
     },
     {
       name: "edit_file",
@@ -418,6 +419,7 @@ export function fsTools(sandbox: Sandbox, opts: FsToolsOptions = {}): Tool[] {
       },
       fn: withFeedback(editFile),
       mutates: true,
+      writesFiles: true,
     },
     {
       name: "list_dir",

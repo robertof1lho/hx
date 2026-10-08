@@ -26,6 +26,15 @@ function setup() {
   return { root, tools: confineWrites(reg, [PLAN]) };
 }
 
+test("write_file/edit_file confinados levam o escopo (writeScope) para o aviso de exploração", () => {
+  const { tools } = setup();
+  for (const name of ["write_file", "edit_file"]) {
+    expect(tools.get(name)?.writesFiles).toBe(true);
+    expect(tools.get(name)?.writeScope).toEqual([PLAN]);
+  }
+  expect(tools.get("run_command")?.writeScope).toBeUndefined();
+});
+
 test("Q36.1: write_file/edit_file só no plan.md; fora dele devolve BLOCKED sem tocar o disco", async () => {
   const { root, tools } = setup();
   expect(await tools.call("write_file", { path: PLAN, content: "1. passo\n" })).toStartWith("ok:");

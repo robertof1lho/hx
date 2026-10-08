@@ -56,6 +56,19 @@ test("Q17.3/Q16: require_completion e limiares de repetição vêm do frontmatte
   expect(p.plain!.repetition).toBeUndefined();
 });
 
+test("C4: final_report e final_verdict vêm do frontmatter; ausentes não aparecem no perfil", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-final-"));
+  writeFileSync(join(d, "reader.md"), "---\nname: reader\nfinal_report: true\n---\nx\n");
+  writeFileSync(join(d, "rev.md"), "---\nname: rev\nfinal_verdict: true\n---\nx\n");
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.reader!.finalReport).toBe(true);
+  expect(p.reader!.finalVerdict).toBeUndefined();
+  expect(p.rev!.finalVerdict).toBe(true);
+  expect(p.rev!.finalReport).toBeUndefined();
+  expect(p.plain!.finalReport).toBeUndefined();
+});
+
 test("Q34.1: output_schema do frontmatter vira outputSchema; JSON inválido falha alto", () => {
   const d = mkdtempSync(join(tmpdir(), "hx-ag-"));
   writeFileSync(

@@ -294,6 +294,7 @@ G ≥1 semana) · risco · prioridade · critérios. "Run" refere-se a
 - **Proposta:** novo `outcome = completed_unreviewed` no `report.json` e no `run_end`/`workflow_end` quando os gates passaram mas a revisão não concluiu; `report.review.status` preservado.
 - **Arquivos:** `src/orchestrator/machine.ts`, `src/workflows/implement.ts` (fase REVIEW).
 - **Esforço** P · **Risco** baixo · **P0**
+- **Emendado por [ADR-0031](../adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md) (2026-10-08):** revisão sem veredito deixa de concluir a run. O revisor sempre recebe o turno final de veredito; sem veredito válido, `approved: false` e desfecho `halted_unreviewed` (retomável, sem CORRECT). `completed_unreviewed` não é mais produzido. Q02.1 e Q02.2 passam a esperar `halted_unreviewed` (`test/orchestrator/design.test.ts` "C2/ADR-0030").
 
 | # | Critério | Como se verifica |
 |---|---|---|

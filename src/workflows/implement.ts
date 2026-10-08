@@ -119,6 +119,12 @@ async function warnStrayFiles(ctx: Ctx): Promise<void> {
 }
 
 const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
+/**
+ * ADR-0031: revisão sem veredito (inconclusiva ou sem APPROVED/REJECTED) não é aprovação nem
+ * reprovação. O run para com este desfecho — gates verdes, mudança não revisada — sem CORRECT
+ * (não há notas a corrigir) e sem fechar a wiki; `hx resume` volta ao REVIEW.
+ */
+export const HALTED_UNREVIEWED = "halted_unreviewed";
 
 type Reviewer = (
   originalTask: string,
@@ -127,7 +133,8 @@ type Reviewer = (
 
 /**
  * SPEC-0016 L4: com `--spec`, o caminho aprovado segue para DOCUMENT → ARCHIVE em vez do DONE
- * (revisão inconclusiva não é aprovação: conclui como antes). O fechamento da wiki passa ao ARCHIVE.
+ * (revisão inconclusiva não é aprovação: para em `halted_unreviewed`, ADR-0031). O fechamento da
+ * wiki passa ao ARCHIVE.
  */
 function documents(state: RunState): boolean {
   return closesSpec({ state }) !== null && !UNREVIEWED.has(String(state.data.reviewStatus));
@@ -157,18 +164,17 @@ export function reviewPhase(
       const verdict = await reviewer(task(ctx), extra === "" ? undefined : extra);
       const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
       ctx.state.data.reviewStatus = status;
+      // ADR-0031: sem veredito não há aprovação, mesmo que o revisor diga `approved`.
+      if (UNREVIEWED.has(status)) return { ok: false, reason: HALTED_UNREVIEWED };
       if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
-      // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui,
-      // inclusive na revisão inconclusiva, que também conclui a run. Com `--spec`, o caminho
-      // aprovado segue para DOCUMENT/ARCHIVE e o fechamento fica com o ARCHIVE (SPEC-0016 L4).
+      // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui. Com
+      // `--spec`, o caminho aprovado segue para DOCUMENT/ARCHIVE e o fechamento fica com o
+      // ARCHIVE (SPEC-0016 L4).
       if (verdict.approved) closeout(ctx);
-      // SPEC-0013 Q02: revisão inconclusiva não barra, mas também não é aprovação.
-      if (verdict.approved && UNREVIEWED.has(status)) {
-        return { ok: true, reason: status, outcome: "completed_unreviewed" };
-      }
       return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
     },
     next(result) {
+      if (result.reason === HALTED_UNREVIEWED) return "FAIL";
       return result.ok ? "DONE" : "CORRECT_CHECK";
     },
   };
@@ -399,6 +405,7 @@ export const implementWorkflow: Workflow = {
     REVIEW: {
       ...reviewPhase(undefined, documents),
       next(result, state) {
+        if (result.reason === HALTED_UNREVIEWED) return "FAIL";
         if (!result.ok) return "CORRECT_CHECK";
         return documents(state) ? "DOCUMENT" : "DONE";
       },

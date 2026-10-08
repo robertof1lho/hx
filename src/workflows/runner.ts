@@ -340,7 +340,10 @@ export async function runWorkflow(
 
 // ---------- SPEC-0013 Q24: retomada por fase ----------
 
-/** Desfechos de run concluído: nunca retomáveis. */
+/**
+ * Desfechos de run concluído: nunca retomáveis. `completed_unreviewed` não é mais produzido
+ * (ADR-0031: revisão sem veredito vira `halted_unreviewed`); fica para report.json antigo.
+ */
 const COMPLETED = new Set(["completed", "completed_unreviewed"]);
 
 /**
@@ -358,6 +361,8 @@ const RESUMABLE = new Set([
   "halted_budget",
   "halted_resources",
   "halted_idle",
+  // ADR-0031: revisão sem veredito — o resume refaz o REVIEW sobre a mudança que já passou nos gates.
+  "halted_unreviewed",
 ]);
 
 /** Estado salvo de um run interrompido: o `state.json` e o spend acumulado. */

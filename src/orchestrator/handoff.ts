@@ -132,6 +132,7 @@ const AGENT_SETTLED = new Set([
   "agent_done",
   "agent_max_iterations",
   "agent_final_verdict",
+  "agent_final_report",
   "tool_call_truncated",
   "repetition_limit",
 ]);

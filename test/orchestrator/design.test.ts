@@ -53,11 +53,29 @@ function projeto(
 class SpyLLM {
   seen: { model: string | null; messages: Message[] }[] = [];
   defaultModel = "fake/coder";
-  /** "loop": o reviewer pede ferramenta para sempre (esgota max_iterations). */
-  constructor(private readonly reviewerReply: string | "loop" = "APROVADO\nok") {}
-  async complete(m: Message[], _t: unknown, model: string | null): Promise<LLMReply> {
+  /**
+   * "loop": o reviewer pede ferramenta enquanto as tem (esgota max_iterations); no turno final
+   * sem ferramentas (ADR-0031) responde `finalReply`.
+   */
+  constructor(
+    private readonly reviewerReply: string | "loop" = "APROVADO\nok",
+    private readonly finalReply = "",
+  ) {}
+  /** Última mensagem de cada chamada do reviewer sem ferramentas (o turno final). */
+  toolless: string[] = [];
+  async complete(m: Message[], t: unknown, model: string | null): Promise<LLMReply> {
     this.seen.push({ model: model ?? this.defaultModel, messages: m });
     const rev = model === "fake/reviewer";
+    if (rev && t === null) {
+      this.toolless.push(String(m.at(-1)?.content ?? ""));
+      return {
+        content: this.finalReply,
+        toolCalls: [],
+        raw: null,
+        usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.0001 },
+        provider: null,
+      };
+    }
     const loop = rev && this.reviewerReply === "loop";
     return {
       content: rev ? (loop ? "" : this.reviewerReply) : "pronto",
@@ -81,9 +99,10 @@ class SpyLLM {
 async function orchFor(
   dir: string,
   reviewerReply?: string,
+  finalReply?: string,
 ): Promise<{ orch: Orchestrator; spy: SpyLLM }> {
   const orch = new Orchestrator(await loadConfig(dir), { echo: false });
-  const spy = new SpyLLM(reviewerReply);
+  const spy = new SpyLLM(reviewerReply, finalReply);
   orch.llm = spy as never;
   orch.rebuildRegistry();
   return { orch, spy };
@@ -151,7 +170,7 @@ function reviewCalls(spy: SpyLLM): number {
   return spy.seen.filter((s) => s.model === "fake/reviewer").length;
 }
 
-test("U1: review de UI inconclusivo grava design.review com status inconclusive e motivo", async () => {
+test("U1: review de UI que esgota as iterações sem veredito grava design.review no_verdict", async () => {
   const dir = projeto({
     design: validDesign(),
     reviewerMaxIter: 2,
@@ -159,30 +178,42 @@ test("U1: review de UI inconclusivo grava design.review com status inconclusive 
   });
   const { orch } = await orchFor(dir, "loop");
   const s = await orch.run("tarefa", { ui: true });
-  expect(s.outcome).toBe("completed_unreviewed");
+  expect(s.outcome).toBe("halted_unreviewed");
   expect((report(s.runDir).design as Record<string, unknown>).review).toEqual({
     checklist: true,
     approved: null,
-    status: "inconclusive",
-    reason: "max_iterations",
+    status: "no_verdict",
   });
 }, 15_000);
 
-test("Q02.1: reviewer em max_iterations gera outcome completed_unreviewed", async () => {
-  const { orch } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop");
+test("C2/ADR-0031: reviewer em max_iterations recebe o turno final de veredito, mesmo sem final_verdict no perfil", async () => {
+  const { orch, spy } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop", "APPROVED\nvi tudo");
   const s = await orch.run("tarefa");
-  expect(s.outcome).toBe("completed_unreviewed");
-  const r = report(s.runDir);
-  expect(r.outcome).toBe("completed_unreviewed");
-  expect(r.review).toEqual({ status: "inconclusive" });
-  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
-  expect(events).toMatch(/"kind":"run_end".*"outcome":"completed_unreviewed"/);
+  expect(spy.toolless).toHaveLength(1);
+  expect(spy.toolless[0]).toContain("[final verdict]");
+  expect(spy.toolless[0]).toContain("no file:line evidence");
+  expect(s.outcome).toBe("completed");
+  expect(report(s.runDir).review).toEqual({ status: "approved" });
 }, 15_000);
 
-test("Q02.2: reviewer sem APROVADO/REPROVADO na 1ª linha gera completed_unreviewed", async () => {
+test("C2/ADR-0031 (era Q02.1): reviewer em max_iterations sem veredito não aprova — halted_unreviewed", async () => {
+  const { orch, spy } = await orchFor(projeto({ reviewerMaxIter: 2 }), "loop");
+  const s = await orch.run("tarefa");
+  expect(spy.toolless).toHaveLength(1);
+  expect(s.outcome).toBe("halted_unreviewed");
+  expect(s.correctionLoops).toBe(0);
+  const r = report(s.runDir);
+  expect(r.outcome).toBe("halted_unreviewed");
+  expect(r.failureClass).toBe("agent");
+  expect(r.review).toEqual({ status: "no_verdict" });
+  const events = readFileSync(join(s.runDir, "events.jsonl"), "utf8");
+  expect(events).toMatch(/"kind":"run_end".*"outcome":"halted_unreviewed"/);
+}, 15_000);
+
+test("C2/ADR-0031 (era Q02.2): reviewer sem APPROVED/REJECTED na 1ª linha gera halted_unreviewed", async () => {
   const { orch } = await orchFor(projeto(), "talvez\nnão sei");
   const s = await orch.run("tarefa");
-  expect(s.outcome).toBe("completed_unreviewed");
+  expect(s.outcome).toBe("halted_unreviewed");
   expect(report(s.runDir).review).toEqual({ status: "no_verdict" });
 }, 15_000);
 
@@ -229,15 +260,18 @@ test("U4: review de UI recebe orçamento maior de iterações; review comum mant
     reviewerMaxIter: 2,
     extraValidation: "ui_review_max_iterations = 4\n",
   };
+  // +1 em cada: o turno final sem ferramentas (ADR-0031)
   const ui = await orchFor(projeto(opts), "loop");
   await ui.orch.run("tarefa", { ui: true });
-  expect(reviewCalls(ui.spy)).toBe(4);
+  expect(reviewCalls(ui.spy)).toBe(5);
   const plain = await orchFor(projeto(opts), "loop");
   await plain.orch.run("tarefa");
-  expect(reviewCalls(plain.spy)).toBe(2);
+  expect(reviewCalls(plain.spy)).toBe(3);
   // perfil acima do piso não é reduzido
   const big = await orchFor(projeto({ ...opts, reviewerMaxIter: 5 }), "loop");
   await big.orch.run("tarefa", { ui: true });
+  // 5 e não 6: a 5ª leitura idêntica dispara repetition_limit (o spy repete os argumentos),
+  // fim que não é limite de iterações nem de exploração — sem turno final
   expect(reviewCalls(big.spy)).toBe(5);
 }, 30_000);
 
