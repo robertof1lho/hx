@@ -73,6 +73,11 @@ O que morde quem lê só o código. Herdado do antigo `HANDOFF.md` e conferido e
   `config.toml` da raiz; skills piso embutido < `.hx/lib/skills` < `~/.hx/skills` < `.ai/skills`; perfis piso
   embutido < `.hx/lib/agents` < `~/.hx/lib/agents` < `.ai/agents` < `.agents/` (ADR-0018,
   Fase 8c; o piso embutido é da Q63 e garante os perfis e skills padrão em todo projeto).
+- **`.ai/` de um projeto iniciado é cópia do hx, não link** (ADR-0036): trocar o binário não muda
+  os perfis e skills que o projeto já tem; rode `hx upgrade` para atualizar os intocados. Um
+  arquivo editado nunca é sobrescrito sem `--force`: procure os `*.hx-new` que o upgrade deixa
+  ao lado e mescle à mão. Apagar o manifesto `.hx-manifest.json` de `.ai/` faz todo arquivo diferente do hx
+  contar como editado.
 - **CLIProxy:** `503 auth_unavailable` pede refazer o login do provedor no proxy; o
   catálogo do proxy pode ficar sem um modelo se o refresh falhar no boot, e o hx então o
   tira da cadeia por 15 min (Q54). Nunca leia nem versione `.env` ou o `config.yaml` do

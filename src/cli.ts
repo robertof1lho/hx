@@ -303,18 +303,21 @@ if (cmd === "init") {
     process.exit(1);
   }
 } else if (cmd === "upgrade") {
-  // hx upgrade v1.2.3 [--dry-run] [--no-test] [--force]
+  // hx upgrade [v1.2.3] [--dry-run] [--no-test] [--force]. Sem versão, só leva os perfis e
+  // skills de .ai/ ao piso deste hx (+ a release já fixada), sem pisar nas edições (ADR-0036).
   const version = positional();
-  if (!version) {
-    console.error("uso: hx upgrade v1.2.3");
-    process.exit(2);
-  }
   const opts = {
     dry: rest.includes("--dry-run"),
     noTest: rest.includes("--no-test"),
     force: rest.includes("--force"),
   };
   try {
+    if (!version) {
+      const { upgradeAssets } = await import("./cli-commands/project-assets.ts");
+      console.log(`🔄 Atualizando perfis e skills de .ai/ em ${root}`);
+      upgradeAssets(root, { dry: opts.dry, force: opts.force });
+      process.exit(0);
+    }
     await upgradeHarness(root, version, opts);
     process.exit(0);
   } catch (e) {
@@ -466,6 +469,17 @@ if (cmd === "init") {
   const semFallback = modelsWithoutFallback(
     [...Object.values(cfg.models), ...Object.values(orch.profiles).map((p) => p.model ?? "")],
     cfg.fallbackModels,
+  );
+
+  // ADR-0036: de onde vem cada perfil e skill (projeto, global, release ou piso embutido).
+  const { assetOrigins, formatOrigins } = await import("./cli-commands/project-assets.ts");
+  const origens = assetOrigins(
+    cfg,
+    Object.fromEntries(Object.entries(orch.skills).map(([name, sk]) => [name, sk.path])),
+    cfg.skillsDirs,
+  );
+  origens.agentes = Object.fromEntries(
+    Object.entries(origens.agentes).filter(([name]) => name in orch.profiles),
   );
 
   // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
@@ -638,6 +652,7 @@ if (cmd === "init") {
       },
       agentes: Object.keys(orch.profiles).sort(),
       skills: Object.keys(orch.skills).sort(),
+      origens,
       tools: orch.registry.names(),
       gates: cfg.gates.map((g) => g.name),
       workflows: orch.workflows.names(),
@@ -708,8 +723,8 @@ if (cmd === "init") {
         `ai-jail:   ${jailStatus.version}${jailStatus.validated ? " (validada)" : ` — aviso: ${jailStatus.warning}`}`,
       );
     }
-    console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
-    console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
+    console.log(`agentes:   ${formatOrigins(origens.agentes) || "(nenhum)"}`);
+    console.log(`skills:    ${formatOrigins(origens.skills) || "(nenhuma)"}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
     console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
     console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
