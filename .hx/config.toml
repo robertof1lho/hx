@@ -36,7 +36,7 @@ claude-opus-5-5 = ["claude-opus-5"]
 # fallback também fica fora da família Claude do implementador: Gemini. O gpt-5.5 não entra,
 # divide a cota Codex com o terra. Perfil com `avoid_family: implementer` nunca recebe um
 # claude-* daqui, mesmo que a cadeia o liste: sem alternativa, a chamada falha fechado.
-"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent"]
+"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "gpt-oss-120b-medium", "gemini-3.1-flash-lite"]
 # Papéis de leitura (reader/researcher), sem guarda de família. O gpt-oss é instável no provedor
 # (timeouts e 400 intermitente em 2026-10-04): cai no Gemini barato e depois no haiku.
 gpt-oss-120b-medium = ["gemini-3-flash", "claude-haiku-4-5-20251001"]

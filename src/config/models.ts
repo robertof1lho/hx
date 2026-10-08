@@ -35,11 +35,20 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * deles. Por isso o haiku não tem cadeia própria (antes ia ao Gemini e, pela ordem do
  * `fallbackOrder`, viraria a 3ª reserva do `main`). O leitor (reader/researcher) não tem
  * guarda de família: cai no Gemini barato e depois no haiku.
+ * Em 2026-10-08 a cota Codex (~22 dias) e a do Gemini Pro (~6,5 dias) esgotaram juntas e o
+ * revisor ficou sem modelo fora do Claude: todo run parava na revisão. A cadeia dos juízes
+ * termina em modelos de outra cota (`gpt-oss-120b-medium`, canal antigravity, lento;
+ * `gemini-3.1-flash-lite`, fraco) — revisão mais fraca, mas fora da família do implementador.
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
   "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
   "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": ["gemini-3.1-pro-low", "gemini-pro-agent"],
+  "gpt-5.6-terra": [
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "gpt-oss-120b-medium",
+    "gemini-3.1-flash-lite",
+  ],
   "gpt-oss-120b-medium": ["gemini-3-flash", "claude-haiku-4-5-20251001"],
 };
 

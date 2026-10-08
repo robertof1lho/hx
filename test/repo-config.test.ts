@@ -93,7 +93,12 @@ test("débito #6: [budget_agentic] do repo tem teto rígido de custo e de tempo"
 
 test("config.toml do repo: o revisor tem fallback (chave com ponto entre aspas)", async () => {
   const cfg = await loadConfig(join(import.meta.dir, ".."));
-  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual(["gemini-3.1-pro-low", "gemini-pro-agent"]);
+  expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual([
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "gpt-oss-120b-medium",
+    "gemini-3.1-flash-lite",
+  ]);
 });
 
 // NET (SPEC-0013 Q50, decisão do operador 2026-10-05): rede é permissão do perfil. Pesquisa tem
