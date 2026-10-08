@@ -136,3 +136,17 @@ test("Q57.4: main e implementer pedem a primeira edição depois de ler só o qu
     expect([nome, perfil(nome).includes("Make your first edit")]).toEqual([nome, true]);
   }
 });
+
+// ADR-0030: `avoid_family: implementer` — o perfil nunca recebe modelo da família do implementador.
+test("avoid_family: implementer vira avoidFamily; ausente fica fora; valor desconhecido falha alto", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-family-"));
+  writeFileSync(join(d, "judge.md"), "---\nname: judge\navoid_family: implementer\n---\nx\n");
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\ny\n");
+  const p = loadProfiles(d);
+  expect(p.judge!.avoidFamily).toBe("implementer");
+  expect(p.plain!.avoidFamily).toBeUndefined();
+
+  const bad = mkdtempSync(join(tmpdir(), "hx-ag-family-bad-"));
+  writeFileSync(join(bad, "judge.md"), "---\nname: judge\navoid_family: openai\n---\nx\n");
+  expect(() => loadProfiles(bad)).toThrow(/avoid_family/);
+});
