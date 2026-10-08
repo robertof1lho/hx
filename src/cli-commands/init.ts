@@ -5,6 +5,8 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { DEFAULT_FALLBACK_MODELS } from "../config/models.ts";
+import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { loadWorkerPolicies } from "../workers/config.ts";
 import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
@@ -142,6 +144,13 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log('   4. git add -A && git commit -m "hx init"     # versiona a política e a wiki');
 }
 
+/** `[fallback_models]` do template: as cadeias padrão do hx, uma linha por modelo. */
+function fallbackTable(): string {
+  return Object.entries(DEFAULT_FALLBACK_MODELS)
+    .map(([model, alts]) => `"${model}" = [${alts.map((a) => `"${a}"`).join(", ")}]`)
+    .join("\n");
+}
+
 /**
  * Template de .hx/config.toml — mesmas chaves (snake_case) que `loadConfig` lê.
  * Fica entre `~/.hx/config.toml` e um `config.toml` na raiz (ADR-0018, Fase 8c).
@@ -188,10 +197,18 @@ name = "${basename(projectRoot)}"
 # base_url = "http://127.0.0.1:8317/v1"
 api_key_env = "HX_PROXY_KEY"
 
-# [models]
-# main = "gpt-5.5"
-# reviewer = "claude-sonnet-5"
+[models]
+# Implementador (perfil main). Juízes e revisor usam o modelo do próprio perfil (gpt-5.6-terra),
+# de outra família (ADR-0030); preencha reviewer/planner só para sobrescrever.
+main = "${DEFAULT_MAIN_MODEL}"
+# reviewer = "gpt-5.6-terra"
 # planner = "claude-opus-5-5"   # fase PLAN (hx run --plan)
+
+# Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
+# em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
+# dele; a dos juízes (gpt-5.6-terra) nunca cai na família do main.
+[fallback_models]
+${fallbackTable()}
 
 [operations]
 ${operations}${workers}
@@ -203,7 +220,7 @@ max_usd = 1.0
 # que vale por padrão. Modelo fora do catálogo emite cost_unknown e o report
 # marca usdKnown = false. Sobrescreva por modelo (USD por 1M tokens):
 # [prices]
-# "gpt-5.5" = { input = 1.25, output = 10.0, cachedInput = 0.125 }
+# "claude-sonnet-5-5" = { input = 2.0, output = 10.0, cachedInput = 0.1 }
 
 [observability]
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.

@@ -37,7 +37,8 @@ aplica em toda chamada desse agente (`trace.agent`). Regras:
    `implementerFamilies`, `reason`) para cada modelo recusado; `model_family_exhausted`
    (`agent`, `requested`, `blocked`, `implementerFamilies`, `status`) antes da falha; e o
    `model_fallback` passa a levar `agent`, `fromFamily` e `toFamily`.
-6. **Cadeia padrão do revisor.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low"]`, no piso
+6. **Cadeia padrão do revisor.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low"]` (ampliada na nota de
+   2026-10-08 abaixo), no piso
    (`DEFAULT_FALLBACK_MODELS`) e no `.hx/config.toml`. O `gpt-5.5` não entra: divide a cota
    Codex com o terra.
 
@@ -65,3 +66,24 @@ seguir com um juiz da mesma família. Família desconhecida também bloqueia, en
 com id fora dos prefixos precisa de `[model_families]` antes de servir um juiz. Revisar se o
 hx passar a ter um implementador de várias famílias no mesmo run por desenho, ou se o CLIProxy
 expuser a família no `/models` (o `owned_by` hoje diz o canal, ex.: `antigravity`, não a família).
+
+## Nota (2026-10-08): modelos padrão resilientes
+
+A cota Codex esgotou (429 `usage_limit_reached`, volta em ~22 dias) e um projeto novo, com
+`main = gpt-5.5` e sem cadeia, não rodava. Sem decisão nova: aplica-se a regra do item 2 (a
+família que serviu o main entra na guarda) aos padrões.
+
+- **Main padrão `claude-sonnet-5-5`** (`DEFAULT_MAIN_MODEL`, no código e no template do
+  `hx init`), cadeia `["claude-sonnet-5", "claude-haiku-4-5-20251001"]`, **toda na família do
+  main**: um fallback do main em outra família somaria essa família à guarda e bloquearia a
+  reserva dos juízes. Por isso o haiku deixou de ter cadeia própria (ia ao Gemini).
+- **Juízes:** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent"]`, nunca Claude.
+  **Leitor** (sem guarda): `"gpt-oss-120b-medium" = ["gemini-3-flash", "claude-haiku-4-5-20251001"]`.
+- **Ordem da cadeia** (`src/kernel/fallback.ts`, `fallbackOrder`): a lista do modelo pedido, em
+  ordem; esgotada, a cadeia própria do último que falhou. Antes só a cadeia do que falhou valia,
+  e a 2ª alternativa de uma lista nunca era tentada. O `hx doctor` e o preflight usam a mesma
+  ordem.
+- **`hx doctor` sonda os modelos** (`src/kernel/model-probe.ts`): uma chamada mínima por modelo
+  em uso, em paralelo; diz `ok`, `sem cota` (com a data de volta), `não servido` ou `erro`, e qual
+  reserva o hx vai usar (respeitando esta guarda). Cadeia sem nenhum modelo utilizável reprova.
+  `--no-probe`/`--offline` pulam.

@@ -34,6 +34,10 @@ const fakeProxy = Bun.serve({
     if (auth === `Bearer ${DOCTOR_KEY}` && path.endsWith("/models")) {
       return Response.json({ data: [{ id: "m" }] });
     }
+    // sondagem do doctor: o modelo responde
+    if (auth === `Bearer ${DOCTOR_KEY}` && path.endsWith("/chat/completions")) {
+      return Response.json({ choices: [{ message: { content: "o" } }] });
+    }
     return Response.json({ error: "Invalid API key" }, { status: 401 });
   },
 });
