@@ -5,6 +5,7 @@
 // SPEC-0014 G4 (D5): com `chains`, confere também se cada cadeia de modelos (perfil ou papel →
 // fallbacks) tem ao menos um modelo no `/models`; nenhum → falha antes de gastar, com a dica de
 // remapear. SPEC-0014 G5 (D6): o cabeçalho de autenticação vem de `[llm].auth_header`.
+import { fallbackOrder } from "./fallback.ts";
 import { authHeaders } from "./llm.ts";
 
 export type PreflightResult =
@@ -15,8 +16,10 @@ export type PreflightResult =
 export interface ModelChain {
   /** `perfil reader`, `[models].main` — só para a mensagem. */
   owner: string;
-  /** Modelo pedido primeiro, depois as alternativas de `[fallback_models]`. */
+  /** Modelo pedido primeiro, depois as alternativas na ordem do LLMClient (`fallbackOrder`). */
   models: string[];
+  /** Perfil com `avoid_family: implementer` (ADR-0030): a guarda de família filtra a cadeia. */
+  guarded?: boolean;
   /** Linha de config que remapeia o dono (`[models.profiles] reader = "<modelo>"`). */
   remap: string;
 }
@@ -113,6 +116,7 @@ export function missingChains(
 export interface ChainProfile {
   model: string | null;
   runtime?: string;
+  avoidFamily?: "implementer";
 }
 
 /**
@@ -129,7 +133,7 @@ export function modelChains(input: {
   /** Perfil → modelo que de fato vale para ele (ex.: `reviewer` ← `[models].reviewer`). */
   overrides?: Readonly<Record<string, string>>;
 }): ModelChain[] {
-  const chainOf = (m: string) => [m, ...(input.fallbackModels[m] ?? [])];
+  const chainOf = (m: string) => fallbackOrder(m, input.fallbackModels);
   const out: ModelChain[] = [];
   for (const [role, model] of Object.entries(input.models).sort(([a], [b]) => a.localeCompare(b))) {
     if (!model) continue;
@@ -150,6 +154,7 @@ export function modelChains(input: {
       owner: `perfil ${name}`,
       models: chainOf(model),
       remap: `[models.profiles] ${name} = "<modelo disponível>"`,
+      ...(p.avoidFamily === "implementer" ? { guarded: true } : {}),
     });
   }
   return out;

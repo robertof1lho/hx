@@ -62,13 +62,13 @@ envelhece a cada merge.
 
 ## Modelos e proxy
 
-- Tudo pelo **CLIProxyAPI** local (`127.0.0.1:8317/v1`, dialeto OpenAI, ADR-0010). No
-  `.hx/config.toml`: `main = claude-sonnet-5-5`, `strong` vazio até o Opus 5.5 responder no
-  proxy; perfis: `manager` em `claude-opus-5-5`, `reviewer` em `gpt-5.6-terra` (família
-  diferente da implementação, ADR-0013), `reader`/`researcher` em `gpt-oss-120b-medium`.
-- **Cadeia de fallback** em `[fallback_models]`, sem ciclo; o `llm_call` registra
-  `requestedModel`, modelo servido, duração e cache, e `model_fallback` marca cada troca
-  (Q54, `src/kernel/llm.ts`).
+- Tudo pelo **CLIProxyAPI** local (`127.0.0.1:8317/v1`, ADR-0010). **Main padrão
+  `claude-sonnet-5-5`** desde 2026-10-08 (a cota Codex do `gpt-5.5` esgotou); `manager`/`planner`
+  em `claude-opus-5-5`; reviewer, juízes e oráculo em `gpt-5.6-terra` (ADR-0013/ADR-0030);
+  `reader`/`researcher` em `gpt-oss-120b-medium`. Cadeias padrão: nota de 2026-10-08 no ADR-0030.
+- **Fallback** em `[fallback_models]`, sem ciclo; `model_fallback` marca cada troca (Q54). O
+  `hx doctor` sonda cada modelo (`ok`, `sem cota até <data>`, `não servido`, `erro`) e diz a
+  reserva usada; `--no-probe` pula, `--verbose`/`--json` dão a forma técnica das falhas.
 - **Modelo fora da cadeia por 15 min** quando o proxy não o conhece (`model_not_found`,
   Q54) ou a cota acabou (429 `usage_limit_reached`/`insufficient_quota`, Q60); o 429
   comum segue sem memória (`test/kernel/llm-medicao.test.ts` "Q60").
@@ -153,8 +153,8 @@ envelhece a cada merge.
   `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
-- **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release
-  baixar (`src/cli-commands/project-template.ts`, `test/cli-commands/init-template.test.ts`).
+- **`hx init`** monta o padrão de repositório com LLM-wiki própria e copia os perfis e skills para `.ai/`
+  com hashes; `hx upgrade` só atualiza os intocados, editado ganha `.hx-new` (ADR-0036).
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.

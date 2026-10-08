@@ -5,7 +5,10 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { DEFAULT_FALLBACK_MODELS } from "../config/models.ts";
+import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { loadWorkerPolicies } from "../workers/config.ts";
+import { initProjectAssets } from "./project-assets.ts";
 import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
@@ -29,7 +32,8 @@ export interface InitOptions {
  *    skills padrão, e `hx upgrade <versão>` fixa uma release depois. Versão pedida que falha
  *    continua sendo erro.
  * 4. Cria .hx.lock (só com release baixada), .hx/config.toml, .hx/workers.toml
- * 5. Monta o padrão de repositório (AGENTS.md, CLAUDE.md, .ai/, docs/ wiki, experiments/)
+ * 5. Monta o padrão de repositório (AGENTS.md, CLAUDE.md, .ai/, docs/ wiki, experiments/) e copia
+ *    os perfis e skills efetivos para .ai/agents e .ai/skills (ADR-0036)
  * 6. Atualiza o .gitignore
  */
 export async function initProject(dir: string, opts: InitOptions = {}): Promise<void> {
@@ -121,6 +125,9 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     `   ✓ padrão de repositório: ${scaffold.created.length} arquivo(s) criado(s), ${scaffold.skipped.length} já existia(m)`,
   );
 
+  // ADR-0036: perfis e skills efetivos como arquivos editáveis em .ai/ (nunca sobrescreve)
+  initProjectAssets(projectRoot);
+
   // 6. Atualiza .gitignore
   updateGitignore(projectRoot);
 
@@ -136,10 +143,20 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   );
   console.log("   .ai/                 perfis, skills e glossário do projeto");
   console.log("\n   Próximos passos:");
-  console.log("   1. Complete os TODO de AGENTS.md e da página de entrada da wiki");
-  console.log("   2. Revise os portões em [[validation.gates]] no .hx/config.toml");
-  console.log("   3. hx doctor                                  # verifica setup");
-  console.log('   4. git add -A && git commit -m "hx init"     # versiona a política e a wiki');
+  console.log(
+    "   1. hx onboard                                 # projeto em andamento: documenta o estado atual e pergunta o que você quer fazer; vazio: entrevista e funda o projeto do zero",
+  );
+  console.log(
+    "   2. hx doctor                                  # confere se o hx fala com o serviço de IA",
+  );
+  console.log('   3. git add -A && git commit -m "hx init"     # guarda a configuração no git');
+}
+
+/** `[fallback_models]` do template: as cadeias padrão do hx, uma linha por modelo. */
+function fallbackTable(): string {
+  return Object.entries(DEFAULT_FALLBACK_MODELS)
+    .map(([model, alts]) => `"${model}" = [${alts.map((a) => `"${a}"`).join(", ")}]`)
+    .join("\n");
 }
 
 /**
@@ -188,10 +205,18 @@ name = "${basename(projectRoot)}"
 # base_url = "http://127.0.0.1:8317/v1"
 api_key_env = "HX_PROXY_KEY"
 
-# [models]
-# main = "gpt-5.5"
-# reviewer = "claude-sonnet-5"
+[models]
+# Implementador (perfil main). Juízes e revisor usam o modelo do próprio perfil (gpt-5.6-terra),
+# de outra família (ADR-0030); preencha reviewer/planner só para sobrescrever.
+main = "${DEFAULT_MAIN_MODEL}"
+# reviewer = "gpt-5.6-terra"
 # planner = "claude-opus-5-5"   # fase PLAN (hx run --plan)
+
+# Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
+# em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
+# dele; a dos juízes (gpt-5.6-terra) nunca cai na família do main.
+[fallback_models]
+${fallbackTable()}
 
 [operations]
 ${operations}${workers}
@@ -203,7 +228,7 @@ max_usd = 1.0
 # que vale por padrão. Modelo fora do catálogo emite cost_unknown e o report
 # marca usdKnown = false. Sobrescreva por modelo (USD por 1M tokens):
 # [prices]
-# "gpt-5.5" = { input = 1.25, output = 10.0, cachedInput = 0.125 }
+# "claude-sonnet-5-5" = { input = 2.0, output = 10.0, cachedInput = 0.1 }
 
 [observability]
 # Opt-in: exige os pacotes Langfuse instalados e LANGFUSE_* no ambiente.

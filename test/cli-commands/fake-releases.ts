@@ -29,6 +29,11 @@ export async function buildHarnessTarball(version: string): Promise<Uint8Array> 
     }
     writeFileSync(join(dir, "src", "VERSION"), `${version}\n`);
     writeFileSync(join(dir, "src", "lib", "core", "harness.txt"), `harness ${version}\n`);
+    // ADR-0036: um perfil da release, copiado para .ai/agents pelo init e atualizado pelo upgrade.
+    writeFileSync(
+      join(dir, "src", "lib", "agents", "release-agent.md"),
+      `---\nname: release-agent\ndescription: release ${version}\n---\nr\n`,
+    );
     // Um tarball não pode sobrescrever a política do projeto.
     writeFileSync(join(dir, "src", "config.toml"), "# do tarball\n");
     writeFileSync(join(dir, "src", "workers.toml"), "# do tarball\n");

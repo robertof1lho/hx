@@ -35,6 +35,7 @@ receiving agent gets.
 | one well-specified change, mostly sequential | `implement`: IMPLEMENT → VALIDATE (gates) → REVIEW → CORRECT loop | `hx run "<task>"`; `--spec SPEC-NNNN` when it closes a spec; `--ui` for interface work |
 | same, but the change path is unclear or wide | `implement` with a PLAN phase: `planner` writes `.ai/runs/<id>/plan.md`, the implementer gets it as `<plan>` | `hx run --plan "<task>"` |
 | independent pieces, or research plus code | agentic: `manager` decomposes, delegates, validates, reviews, commits | `hx run --agentic "<task>"` |
+| a project fresh from `hx init` (`AGENTS.md` still has `TODO` lines) | `onboard`: `onboarder` surveys or founds the project, the CLI interviews the operator between runs and configures gates and model, then `spec` (existing); it ends offering the first run (the backlog's first task, or the scaffold) | `hx onboard [--mode existing\|new] [--answers <file>] [--gates]`; `hx init` and plain `hx` lead into it |
 | a direction that is not yet a spec | `spec`: `curator` drafts the page, gates `escopo-docs` and `spec-completa`, review | `hx run --workflow spec "<request>"` |
 | driven from Claude Code or Codex | detached run that survives the session | `hx_start{project_dir, task or task_file, mode: "workflow" or "agentic", workflow}` |
 | judge an existing diff or PR | independent review only | `hx review --diff <a>..<b>` or `--pr <n> [--comment]` |

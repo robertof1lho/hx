@@ -83,6 +83,8 @@ const VALUE_FLAGS = new Set([
   "--image",
   "--to",
   "--issue",
+  "--answers",
+  "--mode",
 ]);
 
 function flag(name: string): string | undefined {
@@ -196,6 +198,7 @@ function admitOrExit(guard: ResourceGuard): void {
 /** Comandos conhecidos; um token solto fora desta lista é erro de digitação (SPEC-0014 R4). */
 const COMMANDS = [
   "init",
+  "onboard",
   "version",
   "upgrade",
   "wiki",
@@ -256,8 +259,50 @@ function outcomeExit(outcome: string): number {
   return outcome === "halted_resources" ? EXIT_RESOURCES : 1;
 }
 
+/**
+ * ADR-0037: `hx onboard` no diretório `dir`, no mesmo processo (comando, fim do `hx init` e `hx`
+ * sem argumentos). Um orquestrador por run; a trava de recursos só no primeiro run.
+ */
+async function runOnboard(
+  dir: string,
+  opts: import("./cli-commands/onboard.ts").OnboardOptions,
+  asker?: import("./cli-commands/asker.ts").Asker,
+): Promise<number> {
+  const { onboardCommand } = await import("./cli-commands/onboard.ts");
+  const setup = await import("./cli-commands/onboard-setup.ts");
+  const cfg = await loadConfig(dir);
+  let resources: ResourceGuard | undefined;
+  let last: Orchestrator | undefined;
+  const orchestrator = async (): Promise<Orchestrator> => {
+    resources ??= governOrExit(cfg, "run");
+    last = await Orchestrator.create(cfg, { resources });
+    return last;
+  };
+  const probe = process.env.HX_NO_PREFLIGHT === "1" ? undefined : setup.httpModelProbe(cfg);
+  return onboardCommand(cfg, opts, {
+    runner: orchestrator,
+    afterRun: async () => {
+      if (last) await flushMemory(last);
+    },
+    ...(asker ? { asker } : {}),
+    ...(probe ? { probeModel: probe, listModels: () => setup.availableModels(cfg) } : {}),
+    // "Começo agora?": o primeiro run de verdade (implement, ou o gerente quando é grande).
+    startRun: async (req) => {
+      const orch = await orchestrator();
+      const summary = req.agentic
+        ? await orch.runAgentic(req.task)
+        : await orch.run(req.task, req.spec ? { spec: req.spec } : {});
+      console.log(`\n${JSON.stringify(summary, null, 2)}`);
+      await flushMemory(orch);
+      return { outcome: summary.outcome, runId: summary.runId };
+    },
+  });
+}
+
 if (cmd === "init") {
-  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force]
+  // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
+  // [--answers <arquivo>] — ADR-0037: no fim, oferece o hx onboard (TTY), segue (--yes) ou
+  // imprime o próximo comando.
   const dir = positional() || ".";
   const versionFlag = flag("--version");
   const opts = {
@@ -268,11 +313,39 @@ if (cmd === "init") {
   };
   try {
     await initProject(dir, opts);
-    process.exit(0);
   } catch (e) {
     console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
+  if (opts.dry) process.exit(0);
+  // ADR-0037: o gancho fica no fim do init, depois de tudo que o initProject faz.
+  const { afterInit } = await import("./cli-commands/guided.ts");
+  const { fileAsker, isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+  const answersFile = flag("--answers");
+  const asker = answersFile
+    ? fileAsker((await import("node:fs")).readFileSync(answersFile, "utf8"))
+    : stdinAsker();
+  const code = await afterInit(
+    dir,
+    {
+      yes: rest.includes("--yes"),
+      noOnboard: rest.includes("--no-onboard"),
+      answers: answersFile !== undefined,
+    },
+    { tty: isInteractive(), asker, onboard: (d) => runOnboard(d, {}, asker) },
+  );
+  asker.close?.();
+  process.exit(code);
+} else if (cmd === "onboard") {
+  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0037.
+  const { parseOnboardArgs } = await import("./cli-commands/onboard.ts");
+  const opts = parseOnboardArgs(rest);
+  if (typeof opts === "string") {
+    console.error(`hx onboard: ${opts}`);
+    console.error("uso: hx onboard [--mode existing|new] [--answers <arquivo>] [--gates]");
+    process.exit(2);
+  }
+  process.exit(await runOnboard(root, opts));
 } else if (cmd === "pr") {
   // hx pr <runId> [--base <b>] [--issue <n> [--close]] — SPEC-0015 G2: PR rascunho de um run concluído.
   process.exit(await prCommand(rest, await loadConfig(root)));
@@ -303,18 +376,21 @@ if (cmd === "init") {
     process.exit(1);
   }
 } else if (cmd === "upgrade") {
-  // hx upgrade v1.2.3 [--dry-run] [--no-test] [--force]
+  // hx upgrade [v1.2.3] [--dry-run] [--no-test] [--force]. Sem versão, só leva os perfis e
+  // skills de .ai/ ao piso deste hx (+ a release já fixada), sem pisar nas edições (ADR-0036).
   const version = positional();
-  if (!version) {
-    console.error("uso: hx upgrade v1.2.3");
-    process.exit(2);
-  }
   const opts = {
     dry: rest.includes("--dry-run"),
     noTest: rest.includes("--no-test"),
     force: rest.includes("--force"),
   };
   try {
+    if (!version) {
+      const { upgradeAssets } = await import("./cli-commands/project-assets.ts");
+      console.log(`🔄 Atualizando perfis e skills de .ai/ em ${root}`);
+      upgradeAssets(root, { dry: opts.dry, force: opts.force });
+      process.exit(0);
+    }
     await upgradeHarness(root, version, opts);
     process.exit(0);
   } catch (e) {
@@ -468,6 +544,17 @@ if (cmd === "init") {
     cfg.fallbackModels,
   );
 
+  // ADR-0036: de onde vem cada perfil e skill (projeto, global, release ou piso embutido).
+  const { assetOrigins, formatOrigins } = await import("./cli-commands/project-assets.ts");
+  const origens = assetOrigins(
+    cfg,
+    Object.fromEntries(Object.entries(orch.skills).map(([name, sk]) => [name, sk.path])),
+    cfg.skillsDirs,
+  );
+  origens.agentes = Object.fromEntries(
+    Object.entries(origens.agentes).filter(([name]) => name in orch.profiles),
+  );
+
   // SPEC-0013 Q10: eager skills ausentes por perfil (exit ≠ 0) e .ai/runs no git.
   const eagerAusentes = missingEagerSkills(orch.profiles, orch.skills);
   // Sem `git` no PATH o spawn lança ENOENT: o doctor segue e só não sabe responder isto.
@@ -490,7 +577,13 @@ if (cmd === "init") {
   );
   const { HX_SOURCE_ROOT } = await import("./config/builtin-floor.ts");
   const { readFileSync } = await import("node:fs");
-  const falhas: string[] = [];
+  const dm = await import("./cli-commands/doctor-models.ts");
+  const { chainAdvice, probeModels } = await import("./kernel/model-probe.ts");
+  const { familyOf } = await import("./kernel/model-family.ts");
+  const { DEFAULT_MAIN_MODEL } = await import("./kernel/models.ts");
+  // Linha simples (stderr) e técnica (--json, --verbose) de cada falha.
+  const problemas: import("./cli-commands/doctor-models.ts").DoctorProblem[] = [];
+  const verbose = rest.includes("--verbose");
   const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";
   // Coleta de dados compartilhada (G5: mesmo cabeçalho de autenticação das chamadas reais)
   const listing = await listModels({
@@ -521,38 +614,93 @@ if (cmd === "init") {
     }
     return false;
   })();
-  if (cfg.gates.length === 0 && !allowNoGates) {
-    falhas.push(
-      "portões: nenhum em [validation].gates — declare [[validation.gates]] (ex.: o comando de teste) ou [validation] allow_no_gates = true",
-    );
+  if (cfg.gates.length === 0 && !allowNoGates) problemas.push(dm.gatesProblem());
+  if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv));
+  if (!listing.ok) {
+    problemas.push(dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv));
   }
-  if (!llmKey) {
-    falhas.push(
-      `chave do LLM: $${cfg.llm.apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
-    );
-  }
-  if (!listing.ok) falhas.push(`proxy: ${listing.message}`);
   // G4: cada papel e perfil precisa de ao menos um modelo publicado na cadeia.
-  const modelosAusentes =
+  const mainModel = cfg.models.main || DEFAULT_MAIN_MODEL;
+  const cadeias = modelChains({
+    profiles: orch.profiles,
+    models: cfg.models,
+    fallbackModels: cfg.fallbackModels,
+    defaultModel: mainModel,
+    overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
+  });
+  const cadeiasAusentes =
     listing.ok && listing.ids
-      ? missingChains(
-          modelChains({
-            profiles: orch.profiles,
-            models: cfg.models,
-            fallbackModels: cfg.fallbackModels,
-            defaultModel: cfg.models.main || "gpt-5.5",
-            overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
-          }),
-          listing.ids,
+      ? cadeias.filter((c) => missingChains([c], listing.ids ?? []).length > 0)
+      : [];
+  const modelosAusentes = missingChains(cadeiasAusentes, listing.ok ? (listing.ids ?? []) : []);
+  for (const c of cadeiasAusentes) {
+    const tecnico = missingChains([c], listing.ok ? (listing.ids ?? []) : [])[0] ?? "";
+    const p = dm.missingChainProblem(c.owner, c.models, tecnico);
+    if (!problemas.some((x) => x.simples === p.simples)) problemas.push(p);
+  }
+
+  // Sondagem: uma chamada mínima por modelo em uso (papéis, perfis e reservas na ordem do
+  // fallback), em paralelo. Diz quem está sem cota agora e qual reserva vai responder.
+  // `--no-probe`/`--offline` pulam; sem chave ou proxy fora não há o que sondar.
+  const probeSkip = rest.includes("--no-probe")
+    ? "--no-probe"
+    : rest.includes("--offline")
+      ? "--offline"
+      : !llmKey
+        ? "sem chave do proxy"
+        : !listing.ok
+          ? "proxy inacessível"
+          : null;
+  const probeStarted = performance.now();
+  const probes =
+    probeSkip === null
+      ? await probeModels(
+          {
+            baseUrl: cfg.llm.baseUrl,
+            apiKey: llmKey,
+            authHeader: cfg.llm.authHeader,
+            extraHeaders: cfg.llm.extraHeaders,
+          },
+          cadeias.flatMap((c) => c.models),
         )
       : [];
-  for (const m of modelosAusentes) falhas.push(`modelo: ${m}`);
+  const probeMs = Math.round(performance.now() - probeStarted);
+  const probeMap = new Map(probes.map((p) => [p.model, p]));
+  // ADR-0030: juiz só usa reserva de família conhecida e diferente da do main.
+  const mainFamily = familyOf(mainModel, cfg.modelFamilies);
+  const conselhos = chainAdvice(
+    cadeias.filter((c) => !cadeiasAusentes.includes(c)),
+    probeMap,
+    (m) => {
+      const f = familyOf(m, cfg.modelFamilies);
+      return f !== null && f !== mainFamily;
+    },
+  );
+  for (const a of conselhos) if (a.fallback === null) problemas.push(dm.adviceProblem(a));
   // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
   const bunVersionFile = join(HX_SOURCE_ROOT, ".bun-version");
   if (existsSync(bunVersionFile)) {
-    const problema = bunVersionProblem(Bun.version, readFileSync(bunVersionFile, "utf8"));
-    if (problema) falhas.push(`bun: ${problema}`);
+    const minimo = readFileSync(bunVersionFile, "utf8");
+    const problema = bunVersionProblem(Bun.version, minimo);
+    if (problema) problemas.push(dm.bunProblem(problema, Bun.version, minimo.trim()));
   }
+
+  const falhas = problemas.map((p) => p.tecnico);
+  const sondagem = {
+    feita: probeSkip === null,
+    motivo: probeSkip,
+    ms: probeMs,
+    modelos: probes.map((p) => ({
+      ...p,
+      ...(p.resetAt !== undefined ? { resetAt: new Date(p.resetAt).toISOString() } : {}),
+    })),
+    avisos: conselhos.map((a) => ({
+      modelo: a.model,
+      donos: a.owners,
+      status: a.probe.status,
+      usa: a.fallback,
+    })),
+  };
 
   // SPEC-0013 Q43: o exportador do ai-memory falha em silêncio por desenho (nunca derruba a
   // run); o doctor é onde se vê, antes da run, se o servidor responde e se o token existe.
@@ -638,6 +786,7 @@ if (cmd === "init") {
       },
       agentes: Object.keys(orch.profiles).sort(),
       skills: Object.keys(orch.skills).sort(),
+      origens,
       tools: orch.registry.names(),
       gates: cfg.gates.map((g) => g.name),
       workflows: orch.workflows.names(),
@@ -678,7 +827,9 @@ if (cmd === "init") {
         error: proxyError,
       },
       modelosAusentes,
+      sondagem,
       falhas,
+      problemas: problemas.map((p) => p.simples),
     };
     console.log(JSON.stringify(output));
   } else {
@@ -691,6 +842,19 @@ if (cmd === "init") {
     console.log(
       `fallback:  ${semFallback.length ? `sem cadeia: ${semFallback.join(", ")} (um 429/5xx nesses modelos não tem reserva; [fallback_models])` : "todos os modelos em uso têm cadeia"}`,
     );
+    if (probeSkip !== null) {
+      console.log(`sondagem:  pulada (${probeSkip})`);
+    } else {
+      console.log(
+        `sondagem:  ${probes.length} modelos em ${(probeMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s (pule com --no-probe)`,
+      );
+      const largura = Math.max(...probes.map((p) => p.model.length));
+      for (const p of probes)
+        console.log(`  ${p.model.padEnd(largura)}  ${dm.probeText(p, verbose)}`);
+      for (const a of conselhos) {
+        if (a.fallback !== null) console.log(`  aviso: ${dm.adviceText(a)}`);
+      }
+    }
     console.log(`orçamento: maxUsd=${cfg.budget.maxUsd} maxTokens=${cfg.budget.maxTokens}`);
     // SPEC-0013 Q51: parede (total) e ociosidade (sem evento), em segundos; 0 = desligado.
     const tempo = (b: typeof cfg.budget) =>
@@ -708,8 +872,8 @@ if (cmd === "init") {
         `ai-jail:   ${jailStatus.version}${jailStatus.validated ? " (validada)" : ` — aviso: ${jailStatus.warning}`}`,
       );
     }
-    console.log(`agentes:   ${Object.keys(orch.profiles).sort().join(", ")}`);
-    console.log(`skills:    ${Object.keys(orch.skills).sort().join(", ")}`);
+    console.log(`agentes:   ${formatOrigins(origens.agentes) || "(nenhum)"}`);
+    console.log(`skills:    ${formatOrigins(origens.skills) || "(nenhuma)"}`);
     console.log(`tools:     ${orch.registry.names().join(", ")}`);
     console.log(`gates:     ${cfg.gates.map((g) => g.name).join(", ")}`);
     console.log(`workflows: ${orch.workflows.names().join(", ") || "(nenhum)"}`);
@@ -802,8 +966,11 @@ if (cmd === "init") {
     }
   }
   // SPEC-0014 R2: uma linha acionável por falha, no stderr (o --json segue legível no stdout).
-  for (const f of falhas) console.error(`hx doctor: ${f}`);
-  if (falhas.length) process.exitCode = 1;
+  for (const p of problemas) {
+    console.error(`hx doctor: ${p.simples}`);
+    if (verbose) console.error(`  detalhe: ${p.tecnico}`);
+  }
+  if (problemas.length) process.exitCode = 1;
   if (eagerAusentes.length) process.exit(1);
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
@@ -1032,6 +1199,22 @@ if (cmd === "init") {
       `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}`,
     );
     process.exit(2);
+  }
+  // ADR-0037: `hx` sem argumentos numa pasta sem hx oferece init + onboarding (só com TTY).
+  if (!cmd) {
+    const { needsSetup, offerSetup } = await import("./cli-commands/guided.ts");
+    const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+    if (isInteractive() && needsSetup(root)) {
+      const asker = stdinAsker();
+      const code = await offerSetup(root, {
+        tty: true,
+        asker,
+        init: (d) => initProject(d, {}),
+        onboard: (d) => runOnboard(d, {}, asker),
+      });
+      asker.close?.();
+      if (code !== null) process.exit(code);
+    }
   }
   const seed = cmd && !cmd.startsWith("--") ? cmd : undefined;
   const cfg = await loadConfig(root);

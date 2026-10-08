@@ -237,6 +237,16 @@ export const SPEC_GATES: readonly RunGate[] = [
   WIKI_GATE,
 ];
 
+/** Portões que o workflow `onboard` (ADR-0037) roda no lugar dos do config.toml. */
+export const ONBOARD_GATES: readonly RunGate[] = [
+  {
+    name: "onboard-completo",
+    builtin:
+      "fails when AGENTS.md still has a TODO line, the stage's pages are missing or incomplete, or the JSON lacks what the stage needs (questions, gates, ADRs, scaffold task)",
+  },
+  WIKI_GATE,
+];
+
 /** Orçamento visível do agente: iterações do perfil e tetos do `Budget` que o runner usa. */
 export function runBudget(maxIterations: number, budget: Budget): RunBudget {
   return {
@@ -354,6 +364,24 @@ export function describePosition(p: PositionInput): RunPosition {
         next: afterSpec(p),
         expects:
           "your final message (no tool calls) ends your turn: in Brazilian Portuguese, what you changed in the SPEC and why",
+      };
+    case "onboard:SURVEY":
+      return {
+        now: "survey this existing project: fill AGENTS.md, write the current-state page and prepare the interview questions; code stays untouched",
+        next: "the harness checks AGENTS.md, the page and the wiki lint; a failure comes back to you with the list. Then the operator answers your questions and a spec run turns the answers into a backlog SPEC.",
+        expects: "complete_task with the JSON of your output schema",
+      };
+    case "onboard:QUESTIONS":
+      return {
+        now: "write the interview questions for a project that starts from zero; nothing is written to disk",
+        next: "the operator answers your questions; then the FOUNDATION stage receives the description and the answers.",
+        expects: "complete_task with the JSON of your output schema",
+      };
+    case "onboard:FOUNDATION":
+      return {
+        now: "lay the foundation of a new project: vision SPEC, stack ADRs, AGENTS.md, gates and the scaffold task; no code yet",
+        next: "the harness writes the ADRs, checks the SPEC, AGENTS.md and the wiki lint; a failure comes back to you with the list. The scaffold runs later as an implement run; the harness configures the gates once it exists.",
+        expects: "complete_task with the JSON of your output schema",
       };
     case "agentic:RUN":
       return {

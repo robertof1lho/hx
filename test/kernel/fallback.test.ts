@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { fallbackOrder } from "../../src/kernel/fallback.ts";
 import { LLMClient, LLMError } from "../../src/kernel/llm.ts";
 
 // Achado no hx run --ui paralelo (2026-10-02): com o proxy saturado, uma chamada
@@ -280,4 +281,51 @@ test("Q07.6: abort durante o backoff interrompe a espera", async () => {
   expect(err).toBeInstanceOf(LLMError);
   expect(Date.now() - t0).toBeLessThan(2000);
   expect(s.seen).toEqual(["a"]);
+});
+
+// Cadeia com mais de uma alternativa: `a = [b, c]` é uma lista ordenada. Antes, a falha de `b`
+// consultava só a cadeia de `b` e propagava sem tentar `c` — a reserva da reserva do `main`
+// (claude-sonnet-5-5 → claude-sonnet-5 → haiku) nunca era tentada.
+test("fallback: a lista do modelo pedido segue em ordem quando a alternativa também falha", async () => {
+  const seen: string[] = [];
+  const s = fakeServer([
+    (body) => {
+      seen.push(body.model);
+      if (body.model === "c") return Response.json({ choices: [{ message: { content: "ok" } }] });
+      return new Response("cooldown", { status: 429 });
+    },
+  ]);
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "a",
+    fallbackModels: { a: ["b", "c"], b: ["z"] },
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }]);
+  s.stop();
+  expect(r.model).toBe("c");
+  // a lista do pedido vem antes da cadeia própria da alternativa
+  expect(seen).toEqual(["a", "b", "c"]);
+});
+
+test("fallbackOrder espelha a ordem que o LLMClient tenta com tudo falhando", async () => {
+  const chains = { a: ["b", "c"], b: ["z"], c: ["x", "a"], x: ["y"] };
+  const seen: string[] = [];
+  const s = fakeServer([
+    (body) => {
+      seen.push(body.model);
+      return new Response("cooldown", { status: 429 });
+    },
+  ]);
+  const c = new LLMClient({
+    baseUrl: s.url,
+    apiKey: "k",
+    defaultModel: "a",
+    fallbackModels: chains,
+  });
+  await c.complete([{ role: "user", content: "oi" }]).catch(() => undefined);
+  s.stop();
+  // esgotada a lista do pedido, segue a cadeia própria do último que falhou
+  expect(seen).toEqual(["a", "b", "c", "x", "y"]);
+  expect(fallbackOrder("a", chains)).toEqual(seen);
 });

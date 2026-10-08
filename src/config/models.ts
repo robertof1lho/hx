@@ -1,5 +1,6 @@
 // Modelos na config: papéis e remapeamento por perfil (`[models]`, `[models.profiles]`) e as
 // cadeias de fallback (`[fallback_models]`, com as cadeias padrão dos perfis vanilla).
+import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { stringMap } from "./toml.ts";
 
 /**
@@ -27,15 +28,19 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * `config.toml` do repo do hx — num projeto com `[fallback_models]` próprio, o reviewer em
  * `gpt-5.6-terra` ficava sem reserva (429 de cota matou a delegação). Ficam sob as do usuário e
  * do projeto, que vencem modelo a modelo; `modelo = []` desliga uma cadeia.
- * ADR-0030: o revisor (`gpt-5.6-terra`) cai no Gemini, nunca no Claude do implementador; o
- * `gpt-5.5` não entra — divide a cota Codex com o terra e o 429 de cota derruba os dois.
+ * ADR-0030: o revisor e os juízes (`gpt-5.6-terra`) caem no Gemini, nunca no Claude do
+ * implementador; o `gpt-5.5` não entra — divide a cota Codex com o terra e o 429 de cota derruba
+ * os dois. A cadeia do `main` (`claude-sonnet-5-5`) fica toda na família Claude: a família que
+ * serve o `main` entra na guarda dos juízes, e um fallback dele no Gemini bloquearia a reserva
+ * deles. Por isso o haiku não tem cadeia própria (antes ia ao Gemini e, pela ordem do
+ * `fallbackOrder`, viraria a 3ª reserva do `main`). O leitor (reader/researcher) não tem
+ * guarda de família: cai no Gemini barato e depois no haiku.
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
   "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
   "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": ["gemini-3.1-pro-low"],
-  "claude-haiku-4-5-20251001": ["gemini-3.1-flash-lite"],
-  "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"],
+  "gpt-5.6-terra": ["gemini-3.1-pro-low", "gemini-pro-agent"],
+  "gpt-oss-120b-medium": ["gemini-3-flash", "claude-haiku-4-5-20251001"],
 };
 
 export function withDefaultChains(own: Record<string, string[]>): Record<string, string[]> {
@@ -53,7 +58,7 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
   models: Record<string, string>;
   profiles: Record<string, string>;
 } {
-  if (raw === undefined) return { models: { main: "gpt-5.5" }, profiles: {} };
+  if (raw === undefined) return { models: { main: DEFAULT_MAIN_MODEL }, profiles: {} };
   const models: Record<string, string> = {};
   let profiles: Record<string, string> = {};
   for (const [role, value] of Object.entries(raw)) {
@@ -68,6 +73,8 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
     }
     models[role] = value;
   }
+  // `[models]` sem `main` (só reviewer, por exemplo): o main padrão; valor explícito fica.
+  if (models.main === undefined) models.main = DEFAULT_MAIN_MODEL;
   return { models, profiles };
 }
 
