@@ -1,5 +1,7 @@
 // SPEC-0015 G4: laço de correção da CI com `gh` falso, workflow falso e remoto bare local.
 import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type CiResult, fixCi } from "../../src/github/fix-ci.ts";
 import { commitFile, fakeRunner, ghCalls, git, makeRepo, remoteRef } from "./fixtures.ts";
 
@@ -83,6 +85,54 @@ describe("SPEC-0015 G4: fixCi", () => {
     // o poll pergunta pelos runs do commit empurrado
     expect(ghCalls(calls, "gh", "run", "list").some((c) => c.argv.includes("--commit"))).toBe(true);
     expect(calls.filter((c) => c.argv[0] === "git" && c.argv[1] === "push")).toHaveLength(2);
+  });
+
+  test("workflow que deixa a correção sem commitar (como o implement real): o hx commita e empurra", async () => {
+    const repo = makeRepo({ branch: "feat/x" });
+    git(repo.dir, "config", "user.name", "t");
+    git(repo.dir, "config", "user.email", "t@t");
+    const before = git(repo.dir, "rev-parse", "HEAD");
+    const { run } = fakeRunner(repo.dir, ghFor(repo.dir));
+    const res = await fixCi({
+      run,
+      branch: "feat/x",
+      maxAttempts: 2,
+      implement: async () => {
+        writeFileSync(join(repo.dir, "a.txt"), "corrigido\n");
+        writeFileSync(join(repo.dir, "novo.txt"), "n\n");
+        return { outcome: "completed", runId: "r9" };
+      },
+      waitForCi: async (): Promise<CiResult> => ({ conclusion: "success" }),
+    });
+    expect(res.status).toBe("fixed");
+    const head = git(repo.dir, "rev-parse", "HEAD");
+    expect(head).not.toBe(before);
+    expect(git(repo.dir, "status", "--porcelain")).toBe("");
+    expect(git(repo.dir, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
+      "a.txt",
+      "novo.txt",
+    ]);
+    expect(git(repo.dir, "log", "-1", "--format=%B")).toContain("501");
+    expect(remoteRef(repo.bare, "refs/heads/feat/x")).toBe(head);
+  });
+
+  test("árvore suja antes da correção: recusa sem chamar o workflow", async () => {
+    const repo = makeRepo({ branch: "feat/x" });
+    writeFileSync(join(repo.dir, "rascunho.txt"), "wip\n");
+    const { run } = fakeRunner(repo.dir, ghFor(repo.dir));
+    let called = false;
+    await expect(
+      fixCi({
+        run,
+        branch: "feat/x",
+        maxAttempts: 1,
+        implement: async () => {
+          called = true;
+          return { outcome: "completed" };
+        },
+      }),
+    ).rejects.toThrow(/não commitadas/);
+    expect(called).toBe(false);
   });
 
   test("sem run falho não chama o workflow", async () => {
