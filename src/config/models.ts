@@ -27,11 +27,13 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * `config.toml` do repo do hx — num projeto com `[fallback_models]` próprio, o reviewer em
  * `gpt-5.6-terra` ficava sem reserva (429 de cota matou a delegação). Ficam sob as do usuário e
  * do projeto, que vencem modelo a modelo; `modelo = []` desliga uma cadeia.
+ * ADR-0030: o revisor (`gpt-5.6-terra`) cai no Gemini, nunca no Claude do implementador; o
+ * `gpt-5.5` não entra — divide a cota Codex com o terra e o 429 de cota derruba os dois.
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
   "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
   "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": ["claude-sonnet-5"],
+  "gpt-5.6-terra": ["gemini-3.1-pro-low"],
   "claude-haiku-4-5-20251001": ["gemini-3.1-flash-lite"],
   "gpt-oss-120b-medium": ["claude-haiku-4-5-20251001"],
 };

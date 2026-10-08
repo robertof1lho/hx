@@ -132,6 +132,11 @@ export interface Config {
   };
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
+  /**
+   * ADR-0030: `[model_families]` — glob no id do modelo → família (ordem do arquivo). Vence a
+   * família derivada do prefixo (`claude-*` anthropic, `gpt-*` openai, `gemini-*` google…).
+   */
+  modelFamilies: Record<string, string>;
   gates: GateSpec[];
   /**
    * SPEC-0014 R1: `[validation] allow_no_gates`. Falso (padrão) = o `commit` agêntico recusa
@@ -256,6 +261,7 @@ interface RawConfig {
   };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
+  model_families?: unknown;
   budget?: Record<string, unknown>;
   validation?: {
     gates?: GateSpec[];
@@ -432,6 +438,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     },
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},
+    modelFamilies: stringMap(raw.model_families, "[model_families]"),
     gates: raw.validation?.gates ?? [],
     allowNoGates: raw.validation?.allow_no_gates === true,
     allowCommands: raw.tools?.allow_commands ?? defaultAllow(raw.validation?.gates ?? []),
