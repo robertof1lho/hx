@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Config } from "../config/index.ts";
+import { STACK_PRESETS, detectProjectStack } from "../config/stack-presets.ts";
 import type { RunSummary } from "../orchestrator/types.ts";
 import { loadDocs } from "../wiki/docs.ts";
 import { sections, tableRows } from "../wiki/spec-check.ts";
@@ -511,6 +512,7 @@ export async function onboardCommand(
       return 0;
     }
     if (opts.handoff) {
+      await presetOnHandoff(c);
       const first = firstTaskOnDisk(root);
       const pending = existsSync(join(root, PENDING_GATES)) && configured(c).length === 0;
       if (first) printFirstTask(c, first);
@@ -529,6 +531,31 @@ export async function onboardCommand(
   } finally {
     asker.close?.();
   }
+}
+
+/**
+ * ADR-0038 no `--handoff`: projeto onboardado antes dos presets fica sem allowlist da pilha, sem
+ * `[setup]` e com portões que não usam o ambiente dela (ex.: `python -m pytest` fora do `.venv` do
+ * uv). Aplica o preset; portões diferentes dos da pilha só são trocados se a pessoa confirmar.
+ */
+async function presetOnHandoff(c: Ctx): Promise<void> {
+  const stack = detectProjectStack(c.root);
+  if (!stack) return;
+  const preset = STACK_PRESETS[stack.id];
+  const current = c.cfg.gates.map((g) => g.cmd.trim());
+  const differs = current.length > 0 && preset.gates.some((g) => !current.includes(g.cmd));
+  let replaceGates = false;
+  if (differs) {
+    c.print(
+      `\n🚦 Os portões atuais (${current.map((x) => `\`${x}\``).join(", ")}) não usam o ambiente da pilha ${preset.label}.`,
+    );
+    replaceGates = await c.asker.confirm(
+      "gates",
+      `   Trocar pelos da pilha (${preset.gates.map((g) => `\`${g.cmd}\``).join(", ")})? [S/n]`,
+      true,
+    );
+  }
+  applyStackPreset(c.cfg, { print: c.print, gates: !differs || replaceGates, replaceGates });
 }
 
 function printFirstTask(c: Ctx, t: FirstTask): void {

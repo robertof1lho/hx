@@ -4,7 +4,7 @@
 import { createInterface } from "node:readline";
 
 /** Chaves das confirmações [S/n] que um arquivo de respostas pode responder. */
-export type ConfirmKey = "setup" | "onboard" | "model" | "start" | "claude";
+export type ConfirmKey = "setup" | "onboard" | "model" | "start" | "claude" | "gates";
 
 export interface Asker {
   /** Uma resposta de texto livre (vazia = aceita o padrão). */
@@ -48,7 +48,10 @@ export function parseAnswers(text: string): ParsedAnswers {
     if (obj.confirm && typeof obj.confirm === "object") {
       for (const [k, v] of Object.entries(obj.confirm as Record<string, unknown>)) {
         const b = asBool(v);
-        if (b !== undefined && ["setup", "onboard", "model", "start", "claude"].includes(k))
+        if (
+          b !== undefined &&
+          ["setup", "onboard", "model", "start", "claude", "gates"].includes(k)
+        )
           confirm[k as ConfirmKey] = b;
       }
     }

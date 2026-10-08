@@ -31,7 +31,21 @@ export interface ApplyOptions {
   stack?: StackId;
   /** Grava os portões do preset (padrão true; o projeto existente mantém os detectados). */
   gates?: boolean;
+  /** Troca os portões declarados pelos do preset (a pessoa confirmou no `--handoff`). */
+  replaceGates?: boolean;
   print?: (s: string) => void;
+}
+
+/** Tira do TOML todo bloco `[[validation.gates]]` (cabeçalho até o próximo cabeçalho). */
+export function removeGateBlocks(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let skipping = false;
+  for (const line of lines) {
+    if (ANY_HEADER.test(line)) skipping = /^\s*\[\[\s*validation\.gates\s*\]\]/.test(line);
+    if (!skipping) out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 const HEADER = /^\s*\[([^\][]+)\]\s*(?:#.*)?$/;
@@ -140,12 +154,15 @@ export function applyStackPreset(cfg: Config, opts: ApplyOptions = {}): PresetAp
   const raw = parse(before);
   if (!raw) return null; // TOML do usuário já inválido: não mexe
 
-  let text = before;
+  let text = opts.replaceGates ? removeGateBlocks(before) : before;
+  if (opts.replaceGates) cfg.gates = [];
   // 1. portões: os do preset que ainda não estão lá (comando igual = mesmo portão)
-  const existing = [
-    ...(raw.validation?.gates ?? []).map((g) => String(g.cmd ?? "").trim()),
-    ...cfg.gates.map((g) => g.cmd.trim()),
-  ];
+  const existing = opts.replaceGates
+    ? []
+    : [
+        ...(raw.validation?.gates ?? []).map((g) => String(g.cmd ?? "").trim()),
+        ...cfg.gates.map((g) => g.cmd.trim()),
+      ];
   const gatesWritten =
     opts.gates === false ? [] : preset.gates.filter((g) => !existing.includes(g.cmd));
   if (gatesWritten.length) {
