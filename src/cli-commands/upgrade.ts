@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { upgradeAssets } from "./project-assets.ts";
 import { RELEASES_REPO, installHarness, normalizeTag, platformBinary } from "./releases.ts";
 
 /** `vX.Y.Z` ou `X.Y.Z`, com sufixo semver opcional (`-rc1`, `-beta.2`): as tags que a release publica. */
@@ -24,7 +25,7 @@ export function selfCommand(
 export interface UpgradeOptions {
   dry?: boolean; // --dry-run
   noTest?: boolean; // pula teste pós-upgrade
-  force?: boolean; // força upgrade mesmo com incompatibilidade
+  force?: boolean; // força upgrade mesmo com incompatibilidade e sobrescreve .ai/ editado (ADR-0036)
 }
 
 /**
@@ -38,6 +39,7 @@ export interface UpgradeOptions {
  * 5. Testa com `hx check` (os portões do projeto)
  * 6. Se falhar, rollback automático
  * 7. Atualiza .hx.lock
+ * 8. Atualiza os perfis e skills intocados de .ai/ (ADR-0036); os editados ganham `.hx-new`
  */
 export async function upgradeHarness(
   projectRoot: string,
@@ -109,6 +111,9 @@ export async function upgradeHarness(
 
     // Limpa backup se tudo correu bem
     rmSync(backupPath, { recursive: true });
+
+    // ADR-0036: perfis e skills de .ai/ seguem a release nova sem pisar nas edições.
+    upgradeAssets(projectRoot, { force: opts.force });
 
     console.log("\n✅ Harness atualizado com sucesso");
     console.log(`   git add .hx.lock && git commit -m "bump harness to ${targetVersion}"`);

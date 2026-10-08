@@ -80,6 +80,23 @@ test("R2: modelo configurado ausente do /models → sai 1 com a dica de remapear
   expect(json.modelosAusentes).toHaveLength(1);
 }, 20_000);
 
+test("C4 (ADR-0036): o doctor mostra a origem de cada perfil e skill (projeto ou piso)", async () => {
+  const d = projeto();
+  mkdirSync(join(d, ".ai", "skills", "minha"), { recursive: true });
+  writeFileSync(join(d, ".ai", "skills", "minha", "SKILL.md"), "---\nname: minha\n---\nx\n");
+  const piso = mkdtempSync(join(tmpdir(), "hx-piso-"));
+  mkdirSync(join(piso, "agents"), { recursive: true });
+  mkdirSync(join(piso, "skills", "tdd"), { recursive: true });
+  writeFileSync(join(piso, "agents", "reader.md"), "---\nname: reader\ndescription: r\n---\nr\n");
+  writeFileSync(join(piso, "skills", "tdd", "SKILL.md"), "---\nname: tdd\n---\nt\n");
+  const json = JSON.parse((await doctor(d, { HX_VANILLA_DIR: piso }, true)).stdout);
+  expect(json.origens.agentes).toEqual({ main: "projeto", reader: "piso" });
+  expect(json.origens.skills).toEqual({ minha: "projeto", tdd: "piso" });
+  const text = (await doctor(d, { HX_VANILLA_DIR: piso })).stdout;
+  expect(text).toContain("agentes:   projeto: main · piso: reader");
+  expect(text).toContain("skills:    projeto: minha · piso: tdd");
+}, 20_000);
+
 test("R2: fallback disponível cobre o modelo ausente", async () => {
   const r = await doctor(projeto({ main: "sumiu", extra: '[fallback_models]\nsumiu = ["m2"]\n' }));
   expect(r.falhas).toEqual([]);

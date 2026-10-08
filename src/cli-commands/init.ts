@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { loadWorkerPolicies } from "../workers/config.ts";
+import { initProjectAssets } from "./project-assets.ts";
 import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
@@ -29,7 +30,8 @@ export interface InitOptions {
  *    skills padrão, e `hx upgrade <versão>` fixa uma release depois. Versão pedida que falha
  *    continua sendo erro.
  * 4. Cria .hx.lock (só com release baixada), .hx/config.toml, .hx/workers.toml
- * 5. Monta o padrão de repositório (AGENTS.md, CLAUDE.md, .ai/, docs/ wiki, experiments/)
+ * 5. Monta o padrão de repositório (AGENTS.md, CLAUDE.md, .ai/, docs/ wiki, experiments/) e copia
+ *    os perfis e skills efetivos para .ai/agents e .ai/skills (ADR-0036)
  * 6. Atualiza o .gitignore
  */
 export async function initProject(dir: string, opts: InitOptions = {}): Promise<void> {
@@ -120,6 +122,9 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log(
     `   ✓ padrão de repositório: ${scaffold.created.length} arquivo(s) criado(s), ${scaffold.skipped.length} já existia(m)`,
   );
+
+  // ADR-0036: perfis e skills efetivos como arquivos editáveis em .ai/ (nunca sobrescreve)
+  initProjectAssets(projectRoot);
 
   // 6. Atualiza .gitignore
   updateGitignore(projectRoot);

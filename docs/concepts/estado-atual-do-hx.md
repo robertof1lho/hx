@@ -153,8 +153,8 @@ envelhece a cada merge.
   `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
-- **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release
-  baixar (`src/cli-commands/project-template.ts`, `test/cli-commands/init-template.test.ts`).
+- **`hx init`** monta o padrão de repositório com LLM-wiki própria e copia os perfis e skills para `.ai/`
+  com hashes; `hx upgrade` só atualiza os intocados, editado ganha `.hx-new` (ADR-0036).
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
