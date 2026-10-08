@@ -45,6 +45,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0034](adr/ADR-0034-juizes-no-modo-agentico-fase-de-conclusao-e-best-of-n.md) | Juízes no modo agêntico: fase de conclusão e best-of-N | Fase de conclusão (R1). | aceito |
 | [ADR-0035](adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md) | Curador worker entrega o ADR no relatório e o harness o grava | O worker não ganha escrita em `docs/adr/`. | proposta |
 | [ADR-0036](adr/ADR-0036-perfis-e-skills-como-arquivos-editaveis-do-projeto-com-manifesto-de-hashes.md) | Perfis e skills como arquivos editáveis do projeto, com manifesto de hashes | O init copia os arquivos. | aceito |
+| [ADR-0037](adr/ADR-0037-onboarding-guiado-com-hx-onboard.md) | Onboarding guiado com hx onboard | Um comando `hx onboard [--mode existing\|new] [--answers <arquivo>] [--gates]` (`src/cli-commands/onboard.ts`) que detecta o modo, conduz a entrevista no termin… | proposta |
 
 ## SPECs
 

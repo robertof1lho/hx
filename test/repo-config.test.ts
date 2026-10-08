@@ -17,6 +17,7 @@ test("perfis do repo: main trata Criteria como pronto; reviewer julga contra ele
     "implementer",
     "main",
     "manager",
+    "onboarder",
     "oracle",
     "planner",
     "proposal-arbiter",

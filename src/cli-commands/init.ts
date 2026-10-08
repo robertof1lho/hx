@@ -143,10 +143,13 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   );
   console.log("   .ai/                 perfis, skills e glossário do projeto");
   console.log("\n   Próximos passos:");
-  console.log("   1. Complete os TODO de AGENTS.md e da página de entrada da wiki");
-  console.log("   2. Revise os portões em [[validation.gates]] no .hx/config.toml");
-  console.log("   3. hx doctor                                  # verifica setup");
-  console.log('   4. git add -A && git commit -m "hx init"     # versiona a política e a wiki');
+  console.log(
+    "   1. hx onboard                                 # projeto em andamento: documenta o estado atual e pergunta o que você quer fazer; vazio: entrevista e funda o projeto do zero",
+  );
+  console.log(
+    "   2. hx doctor                                  # confere se o hx fala com o serviço de IA",
+  );
+  console.log('   3. git add -A && git commit -m "hx init"     # guarda a configuração no git');
 }
 
 /** `[fallback_models]` do template: as cadeias padrão do hx, uma linha por modelo. */

@@ -32,6 +32,7 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/j
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
 import {
+  ONBOARD_GATES,
   type RunContext,
   type RunGate,
   SPEC_GATES,
@@ -53,6 +54,7 @@ import { type ValidationReport, noGates } from "../validation/gates.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, prepareRunStart } from "../workers/runner.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
+import { onboardWorkflow } from "../workflows/onboard.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
   assertRunId,
@@ -258,6 +260,7 @@ export class Orchestrator {
     this.workflows = new WorkflowRegistry();
     this.workflows.register(implementWorkflow);
     this.workflows.register(specWorkflow);
+    this.workflows.register(onboardWorkflow);
     this.rebuildRegistry();
   }
 
@@ -528,6 +531,7 @@ export class Orchestrator {
 
   private gatesFor(workflow: string): RunGate[] {
     if (workflow === "spec") return [...SPEC_GATES];
+    if (workflow === "onboard") return [...ONBOARD_GATES];
     const gates = configGates(this.cfg.gates);
     return this.wikiOn ? [...gates, WIKI_GATE] : gates;
   }
@@ -656,7 +660,7 @@ export class Orchestrator {
    * o workflow `spec` tem portões próprios e fica de fora.
    */
   private noteGatesEmpty(workflow: string): void {
-    if (workflow === "spec" || !noGates(this.cfg.gates)) return;
+    if (workflow === "spec" || workflow === "onboard" || !noGates(this.cfg.gates)) return;
     if (!this.warnings.includes("gates_empty")) this.warnings.push("gates_empty");
     this.log.emit("gates_empty", { workflow, allowNoGates: this.cfg.allowNoGates === true });
   }
@@ -670,6 +674,8 @@ export class Orchestrator {
       images?: ImageAttachment[];
       /** SPEC-0013 Q36: fase PLAN antes do IMPLEMENT (`hx run --plan`). */
       plan?: boolean;
+      /** ADR-0037: campos extras da entrada do workflow (ex.: `stage` do `onboard`). */
+      input?: Record<string, unknown>;
     } = {},
   ): Promise<RunSummary> {
     await this.validateWorkerPolicy();
@@ -709,7 +715,14 @@ export class Orchestrator {
     assertRunId(originRunId);
     const saved = loadResumeState(join(this.cfg.runsDir, originRunId));
     const meta = saved.state.data.resume as
-      | { task?: unknown; spec?: unknown; workflow?: unknown; ui?: unknown; plan?: unknown }
+      | {
+          task?: unknown;
+          spec?: unknown;
+          workflow?: unknown;
+          ui?: unknown;
+          plan?: unknown;
+          input?: unknown;
+        }
       | undefined;
     if (!meta || typeof meta.task !== "string")
       throw new Error(`run ${originRunId} não registrou a tarefa; resume indisponível`);
@@ -725,6 +738,9 @@ export class Orchestrator {
       ...(typeof meta.spec === "string" ? { spec: meta.spec } : {}),
       ...(typeof meta.workflow === "string" ? { workflow: meta.workflow } : {}),
       ...(meta.plan === true ? { plan: true } : {}),
+      ...(meta.input && typeof meta.input === "object"
+        ? { input: meta.input as Record<string, unknown> }
+        : {}),
     };
     await this.validateWorkerPolicy();
     this.log.emit("run_start", {
@@ -769,7 +785,13 @@ export class Orchestrator {
     workflow: Workflow,
     state: WorkflowRunState,
     task: string,
-    opts: { ui?: boolean; spec?: string; workflow?: string; plan?: boolean },
+    opts: {
+      ui?: boolean;
+      spec?: string;
+      workflow?: string;
+      plan?: boolean;
+      input?: Record<string, unknown>;
+    },
     resume?: { from: string; handoff: string },
   ): Promise<RunSummary> {
     state.data.resume = {
@@ -778,6 +800,7 @@ export class Orchestrator {
       ...(opts.spec ? { spec: opts.spec } : {}),
       ...(opts.workflow ? { workflow: opts.workflow } : {}),
       ...(opts.plan ? { plan: true } : {}),
+      ...(opts.input ? { input: opts.input } : {}),
     };
     if (resume) this.records.resumedFrom = resume.from;
     // SPEC-0013 Q25: snapshot sombra antes de qualquer mutação do run.
@@ -790,6 +813,7 @@ export class Orchestrator {
       this.review(originalTask, design, extra);
     const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
     const input = {
+      ...opts.input,
       task,
       ...(opts.spec ? { spec: opts.spec } : {}),
       ...(opts.plan ? { plan: true } : {}),

@@ -1,5 +1,5 @@
-// Os 16 perfis de `.ai/agents/` (pesquisa de 2026-10-08: 8 reescritos, 3 juízes, 5 papéis
-// opcionais) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
+// Os 17 perfis de `.ai/agents/` (pesquisa de 2026-10-08: 8 reescritos, 3 juízes, 5 papéis
+// opcionais; ADR-0037: o onboarder do `hx onboard`) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
 // Perfil que nomeia uma skill ausente faz o `skill_open` do agente devolver ERROR; ferramenta
 // ausente faz `ToolRegistry.subset` lançar no meio do run.
 import { expect, test } from "bun:test";
@@ -38,6 +38,9 @@ const REESCRITOS = [
   "curator",
 ];
 
+// ADR-0037: roda as etapas do `hx onboard`; delegável como os demais (só o `main` fica de fora).
+const ONBOARDING = ["onboarder"];
+
 const skillsDoRepo = (): Set<string> =>
   new Set(
     [...new Bun.Glob("*/SKILL.md").scanSync(join(REPO, ".ai", "skills"))].map((p) =>
@@ -55,9 +58,19 @@ function ferramentasRegistradas(): Set<string> {
   return out;
 }
 
-test("os 16 perfis carregam; juízes e papéis opcionais trazem output_schema", () => {
+test("os 17 perfis carregam; juízes, papéis opcionais e o onboarder trazem output_schema", () => {
   const p = loadProfiles(AGENTS);
-  expect(Object.keys(p).sort()).toEqual([...REESCRITOS, ...JUIZES, ...OPCIONAIS].sort());
+  expect(Object.keys(p).sort()).toEqual(
+    [...REESCRITOS, ...JUIZES, ...OPCIONAIS, ...ONBOARDING].sort(),
+  );
+  // o onboarder devolve perguntas, portões, ADRs e a tarefa do esqueleto num JSON (ADR-0037)
+  expect(p.onboarder?.outputSchema?.required).toEqual([
+    "questions",
+    "gates",
+    "adrs",
+    "scaffold_task",
+    "summary_pt",
+  ]);
   for (const n of [...JUIZES, ...OPCIONAIS]) {
     expect(p[n]?.outputSchema, n).toBeDefined();
     expect(p[n]?.outputSchema?.required, n).toContain("summary_pt");
@@ -126,7 +139,7 @@ test("toda skill que um perfil nomeia existe em .ai/skills (as condicionais só 
 });
 
 test("perfis novos ficam abaixo do corte do catálogo e do limite sem sumário", () => {
-  for (const n of [...JUIZES, ...OPCIONAIS]) {
+  for (const n of [...JUIZES, ...OPCIONAIS, ...ONBOARDING]) {
     const raw = readFileSync(join(AGENTS, `${n}.md`), "utf8");
     const { meta } = parseFrontmatter(raw);
     expect((meta.description ?? "").length, n).toBeLessThanOrEqual(400);

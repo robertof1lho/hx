@@ -54,6 +54,20 @@ export function deliverProposedAdr(
 ): AdrDelivery {
   const adr = extractProposedAdr(report, number);
   if (!adr) return { kind: "absent" };
+  return writeProposedAdr(root, number, adr, owned);
+}
+
+/**
+ * Grava `adr` no número reservado (o H1 do texto é reescrito com esse número), sempre com
+ * status `proposta`. Mesma regra de posse do `deliverProposedAdr`; o `onboard` (ADR-0037) usa
+ * direto, com os ADRs de pilha que o onboarder devolve no JSON.
+ */
+export function writeProposedAdr(
+  root: string,
+  number: string,
+  adr: ProposedAdr,
+  owned?: string,
+): AdrDelivery {
   const slug = slugify(adr.title);
   if (slug === "") return { kind: "refused", reason: `ADR-${number}: título sem slug` };
   const dir = join(root, ADR_DIR);
@@ -69,6 +83,8 @@ export function deliverProposedAdr(
   const path = `${ADR_DIR}/ADR-${number}-${slug}.md`;
   if (owned && owned !== path && existsSync(join(root, owned))) unlinkSync(join(root, owned));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(root, path), `${asProposal(adr.text)}\n`);
+  const [, ...rest] = adr.text.split("\n");
+  const text = [`# ADR-${number}: ${adr.title}`, ...rest].join("\n");
+  writeFileSync(join(root, path), `${asProposal(text)}\n`);
   return { kind: "written", path };
 }

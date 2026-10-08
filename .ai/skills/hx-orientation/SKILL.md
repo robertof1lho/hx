@@ -37,10 +37,19 @@ When this skill and your tool list or `<run_context>` disagree, the tool list an
    workers, network and pings the model proxy; in the hx source checkout it is
    `bun --env-file=.env run src/cli.ts doctor`. Without the proxy every `hx run` ends in an LLM
    error. Done when doctor reports no error, or you have reported the one it shows.
-4. **Open the skill for what comes next.** Done when you have opened it or know none applies.
+4. **Onboard once** (outside a run only). When `AGENTS.md` still has the `TODO` lines `hx init`
+   writes, run `hx onboard` (`hx init` offers it at the end; plain `hx` in a folder without hx
+   offers init plus onboarding): in a project with code it fills `AGENTS.md`, writes
+   `docs/concepts/estado-atual-do-projeto.md` and turns the operator's answers into a backlog
+   SPEC; in an empty one it interviews the operator and writes the vision SPEC, the stack ADRs and
+   a scaffold task. Either way the harness runs the candidate check commands and writes the ones
+   that run as gates, checks the model, and offers the first run. `hx onboard --gates` redoes only
+   the gates. Done when `AGENTS.md` has no `TODO` line.
+5. **Open the skill for what comes next.** Done when you have opened it or know none applies.
 
 | Next you need to… | Skill |
 |---|---|
+| onboard a project right after `hx init`: survey an existing codebase, or found a new one from a description | run `hx onboard` (CLI; `--answers <file>` without a TTY); inside a run, `projeto-do-zero` |
 | decide how a task runs, or write a task/assignment for another agent | `hx-choosing-flows` |
 | write or edit a skill, a profile body, `AGENTS.md` or a prompt string | `hx-writing-prompts` |
 | add or change an agent profile or a worker | `hx-creating-agents` |
