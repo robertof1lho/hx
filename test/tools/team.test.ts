@@ -484,3 +484,72 @@ test("Q54.6: filho que lança vira child_done ok=false; o irmão segue e o time 
   expect(done.find((e) => e.agent === "b")).toMatchObject({ ok: false, reason: "llm_error" });
   expect(done.find((e) => e.agent === "a")).toMatchObject({ ok: true });
 });
+
+// SPEC-0013 A40: a fatia de cada trabalhador é 30%/n com n = atribuições do time, não o número de
+// perfis delegáveis (com 16 perfis, 2 trabalhadores recebiam ~2% cada).
+test("BUDGET: fração por trabalhador = 0.3 / número de atribuições", async () => {
+  const fractions: number[] = [];
+  const many = Object.fromEntries(
+    ["manager", "a", "b", "c", "d", "e", "f"].map((n) => [n, prof(n)]),
+  );
+  const runnerFactory = (_p: AgentProfile, _d: number, fraction: number) => {
+    fractions.push(fraction);
+    return {
+      async run(): Promise<AgentResult> {
+        return { ok: true, output: "ok", iterations: 1, reason: "completed" };
+      },
+    };
+  };
+  const [spawn] = teamTools(deps({ profiles: many, runnerFactory }));
+  await spawn!.fn({
+    assignments: JSON.stringify([
+      { agent: "a", task: "1" },
+      { agent: "b", task: "2" },
+    ]),
+  });
+  expect(fractions).toEqual([0.15, 0.15]);
+  fractions.length = 0;
+  await spawn!.fn({ assignments: JSON.stringify([{ agent: "a", task: "só" }]) });
+  expect(fractions).toEqual([0.3]);
+});
+
+test("STATUS: BLOCKED/NEEDS_CONTEXT viram ✗ com o status exposto; sem linha de status, como hoje", async () => {
+  const d = deps();
+  const seen: Record<string, unknown>[] = [];
+  d.log.subscribe((e) => seen.push(e));
+  const reports: Record<string, string> = {
+    a: "BLOCKED\n## Notes\nfile outside Change",
+    b: "DONE_WITH_CONCERNS\n## Notes\nassumed UTC",
+    c: "NEEDS_CONTEXT\nwhich table?",
+    e: "relatório livre",
+  };
+  const runnerFactory = (p: AgentProfile) => ({
+    async run(): Promise<AgentResult> {
+      return { ok: true, output: reports[p.name] ?? "", iterations: 1, reason: "completed" };
+    },
+  });
+  const profiles = Object.fromEntries(["manager", "a", "b", "c", "e"].map((n) => [n, prof(n)]));
+  const [spawn] = teamTools(deps({ log: d.log, profiles, runnerFactory }));
+  const out = await spawn!.fn({
+    assignments: JSON.stringify(["a", "b", "c", "e"].map((agent) => ({ agent, task: "t" }))),
+  });
+  expect(out).toContain("## a ✗ status=BLOCKED");
+  expect(out).toContain("## b ✓ status=DONE_WITH_CONCERNS");
+  expect(out).toContain("## c ✗ status=NEEDS_CONTEXT");
+  expect(out).toContain("## e ✓\n");
+  const done = seen.filter((e) => e.kind === "child_done");
+  expect(done.find((e) => e.agent === "a")).toMatchObject({
+    ok: false,
+    status: "BLOCKED",
+    reason: "status_blocked",
+  });
+  expect(done.find((e) => e.agent === "c")).toMatchObject({
+    ok: false,
+    reason: "status_needs_context",
+  });
+  expect(done.find((e) => e.agent === "b")).toMatchObject({
+    ok: true,
+    status: "DONE_WITH_CONCERNS",
+  });
+  expect(done.find((e) => e.agent === "e")).not.toHaveProperty("status");
+});

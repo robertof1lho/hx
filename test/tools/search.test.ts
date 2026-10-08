@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Sandbox } from "../../src/tools/fs.ts";
 import { searchTools } from "../../src/tools/search.ts";
+import { scopedSearchTools } from "../../src/workers/scoped-fs.ts";
 
 const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
 
@@ -71,3 +72,54 @@ test.skipIf(!hasShell)(
     expect(out).toContain("truncated");
   },
 );
+
+// Busca cortada no limite precisa dizer que cortou: sem o aviso o agente lê a lista como completa.
+test.skipIf(!hasShell)(
+  "TRUNC grep no limite de 60 hits avisa o corte e como estreitar",
+  async () => {
+    const root = proj();
+    writeFileSync(
+      join(root, "src", "many.ts"),
+      Array.from({ length: 70 }, (_, i) => `const hit${i} = ${i};`).join("\n"),
+    );
+    const [grep] = searchTools(new Sandbox(root));
+    const out = await grep!.fn({ pattern: "const hit" });
+    expect(out.split("\n").filter((l) => l.includes(":const hit"))).toHaveLength(60);
+    expect(out).toContain("stopped at 60 hits");
+    expect(out).toMatch(/glob/);
+  },
+);
+
+test.skipIf(!hasShell)("TRUNC grep abaixo do limite não avisa corte", async () => {
+  const [grep] = searchTools(new Sandbox(proj()));
+  expect(await grep!.fn({ pattern: "function foo" })).not.toContain("stopped at");
+});
+
+test.skipIf(!hasShell)("TRUNC find_files no limite de 200 avisa quantos havia", async () => {
+  const root = proj();
+  mkdirSync(join(root, "gen"));
+  for (let i = 0; i < 205; i++) writeFileSync(join(root, "gen", `f${i}.txt`), "x");
+  const [, find] = searchTools(new Sandbox(root));
+  const out = await find!.fn({ glob: "gen/*.txt" });
+  expect(out.split("\n").filter((l) => l.startsWith("gen/"))).toHaveLength(200);
+  expect(out).toContain("showing 200 of 205 files");
+  expect(await find!.fn({ glob: "src/*.ts" })).not.toContain("showing");
+});
+
+test("TRUNC grep/find_files do worker (em processo) avisam o corte nos mesmos tetos", async () => {
+  const root = proj();
+  writeFileSync(
+    join(root, "src", "many.ts"),
+    Array.from({ length: 70 }, (_, i) => `const hit${i} = ${i};`).join("\n"),
+  );
+  mkdirSync(join(root, "gen"));
+  for (let i = 0; i < 205; i++) writeFileSync(join(root, "gen", `f${i}.txt`), "x");
+  const [grep, find] = scopedSearchTools(new Sandbox(root));
+  const hits = await grep!.fn({ pattern: "const hit" });
+  expect(hits.split("\n").filter((l) => l.includes(":const hit"))).toHaveLength(60);
+  expect(hits).toContain("stopped at 60 hits");
+  expect(await grep!.fn({ pattern: "function foo" })).not.toContain("stopped at");
+  const files = await find!.fn({ glob: "gen/*.txt" });
+  expect(files.split("\n").filter((l) => l.startsWith("gen/"))).toHaveLength(200);
+  expect(files).toContain("showing 200 of 205 files");
+});

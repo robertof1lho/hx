@@ -8,7 +8,7 @@ import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
-import { subagentTools } from "../../src/tools/subagent.ts";
+import { FAILED_NOTE, parseReportStatus, subagentTools } from "../../src/tools/subagent.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-sa-"));
 const textReply = (content: string): LLMReply => ({
@@ -205,4 +205,68 @@ test("Q34.1: perfil sem output_schema segue devolvendo texto livre", async () =>
   const [delegate] = subagentTools(deps());
   const out = await delegate!.fn({ agent: "researcher", task: "x" });
   expect(out).toContain("achei o arquivo X");
+});
+
+// Linha de status do implementer: a primeira linha do relatório é exatamente um token.
+const statusDeps = (report: string) => {
+  const log = new EventLog(tmp(), { echo: false });
+  return deps({
+    log,
+    llm: new FakeLLM([textReply(report)]),
+    profiles: { main: prof("main"), implementer: prof("implementer") },
+  });
+};
+const doneEvent = async (log: EventLog) =>
+  (await Bun.file(log.path).text())
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .find((e) => e.kind === "delegate_done");
+
+test("STATUS: BLOCKED na 1ª linha → ok=false com o status exposto e a nota de falha", async () => {
+  const d = statusDeps("BLOCKED\n## Notes\nthe test contradicts Keep");
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "implementer", task: "x" });
+  expect(out).toContain("[report from implementer | ok=false | status=BLOCKED | iterations=1]");
+  expect(out).toContain(FAILED_NOTE);
+  expect(await doneEvent(d.log)).toMatchObject({
+    ok: false,
+    status: "BLOCKED",
+    reason: "status_blocked",
+  });
+});
+
+test("STATUS: NEEDS_CONTEXT → ok=false; DONE e DONE_WITH_CONCERNS seguem ok=true", async () => {
+  const nc = statusDeps("NEEDS_CONTEXT\nwhich API version?");
+  const [d1] = subagentTools(nc);
+  expect(await d1!.fn({ agent: "implementer", task: "x" })).toContain(
+    "ok=false | status=NEEDS_CONTEXT",
+  );
+  expect(await doneEvent(nc.log)).toMatchObject({ ok: false, reason: "status_needs_context" });
+  for (const s of ["DONE", "DONE_WITH_CONCERNS"]) {
+    const d = statusDeps(`${s}\n## Criteria\n| 1 | x | done | a.ts:1 |`);
+    const [del] = subagentTools(d);
+    const out = await del!.fn({ agent: "implementer", task: "x" });
+    expect(out).toContain(`ok=true | status=${s} |`);
+    expect(out).not.toContain(FAILED_NOTE);
+    expect(await doneEvent(d.log)).toMatchObject({ ok: true, status: s });
+  }
+});
+
+test("STATUS: sem linha de status (ou token com prefixo/markdown) o relatório segue como hoje", async () => {
+  for (const report of ["achei o arquivo X", "BLOCKED: maximum depth", "**BLOCKED**\nx", "DONE."]) {
+    const d = statusDeps(report);
+    const [delegate] = subagentTools(d);
+    const out = await delegate!.fn({ agent: "implementer", task: "x" });
+    expect(out.split("\n")[0]).toBe("[report from implementer | ok=true | iterations=1]");
+    expect(await doneEvent(d.log)).not.toHaveProperty("status");
+  }
+});
+
+test("STATUS: parseReportStatus lê só a 1ª linha não vazia, exata", () => {
+  expect(parseReportStatus("DONE\nrest")).toBe("DONE");
+  expect(parseReportStatus("\n  BLOCKED  \nrest")).toBe("BLOCKED");
+  expect(parseReportStatus("text\nBLOCKED")).toBeUndefined();
+  expect(parseReportStatus("done")).toBeUndefined();
+  expect(parseReportStatus("")).toBeUndefined();
 });

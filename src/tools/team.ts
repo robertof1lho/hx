@@ -12,7 +12,7 @@ import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
-import { FAILED_NOTE, thrownReason } from "./subagent.ts";
+import { FAILED_NOTE, type ReportStatus, thrownReason, withReportStatus } from "./subagent.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
 export function newSpanId(): string {
@@ -76,6 +76,8 @@ type RunResult = [
   output: string,
   span: ChildSpan | null,
   reason: string,
+  /** Linha de status do relatório (`implementer`); ausente quando o filho não a escreveu. */
+  status?: ReportStatus,
 ];
 
 function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
@@ -94,6 +96,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     agent: string,
     task: string,
     idx: number,
+    fraction: number,
     deadline?: number,
     wt?: ChildWorktree,
   ): Promise<RunResult> => {
@@ -109,7 +112,6 @@ export function teamTools(deps: TeamDeps): Tool[] {
       ];
     }
     profile = deps.withEagerSkills(profile);
-    const fraction = 0.3 / Math.max(1, Object.keys(delegable).length);
     const span: ChildSpan = {
       parentSpanId,
       spanId: newSpanId(),
@@ -125,8 +127,8 @@ export function teamTools(deps: TeamDeps): Tool[] {
       ? `${deps.runContext(profile, subset, wt ? "worktree" : undefined)}\n\n${taskBlock(task)}`
       : task;
     try {
-      const res = await runStructured(child, profile, subset, message, log);
-      return [agent, task, res.ok, res.output, span, res.reason];
+      const res = withReportStatus(await runStructured(child, profile, subset, message, log));
+      return [agent, task, res.ok, res.output, span, res.reason, res.status];
     } catch (e) {
       // Q54.6: um filho que lança vira resultado com falha (e `child_done ok=false`), em vez de
       // derrubar o `spawn_team` inteiro sem nenhum `child_done` para o desfecho do run.
@@ -184,9 +186,19 @@ export function teamTools(deps: TeamDeps): Tool[] {
           );
         }
       }
+      // SPEC-0013 A40: 30% do teto dividido pelas atribuições deste time (não pelos perfis
+      // delegáveis, que com 16 perfis davam ~2% a cada trabalhador).
+      const fraction = 0.3 / items.length;
       results = await Promise.all(
         items.map((i, idx) =>
-          runOne(String(i.agent ?? ""), String(i.task ?? ""), idx, ctx?.deadline, wts[idx]),
+          runOne(
+            String(i.agent ?? ""),
+            String(i.task ?? ""),
+            idx,
+            fraction,
+            ctx?.deadline,
+            wts[idx],
+          ),
         ),
       );
       if (wtCfg && !ctx?.signal?.aborted) {
@@ -211,12 +223,19 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const runsPerAgent = new Map<string, number>();
     for (const r of results) if (r[4]) runsPerAgent.set(r[0], (runsPerAgent.get(r[0]) ?? 0) + 1);
     let childrenUsd = 0;
-    for (const [agent, , ok, , span, reason] of results) {
+    for (const [agent, , ok, , span, reason, status] of results) {
       if (!span) continue;
       const share = (usdByAgent.get(agent) ?? 0) / (runsPerAgent.get(agent) ?? 1);
       childrenUsd += share;
       // `reason`: o desfecho do `--agentic` lê o motivo da falha (Q52).
-      log.emit("child_done", { ...span, agent, ok, reason, spendUsd: share });
+      log.emit("child_done", {
+        ...span,
+        agent,
+        ok,
+        reason,
+        ...(status ? { status } : {}),
+        spendUsd: share,
+      });
     }
     log.emit("team_spend", { parentSpanId, agentPath: basePath, childrenUsd });
     // ordena por agente antes de juntar (determinismo — risco #4 da spec)
@@ -227,8 +246,8 @@ export function teamTools(deps: TeamDeps): Tool[] {
     });
     return results
       .map(
-        ([agent, task, ok, output]) =>
-          `## ${agent} ${ok ? "✓" : "✗"}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `\n${FAILED_NOTE}`}`,
+        ([agent, task, ok, output, , , status]) =>
+          `## ${agent} ${ok ? "✓" : "✗"}${status ? ` status=${status}` : ""}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `\n${FAILED_NOTE}`}`,
       )
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
       .join("\n\n");
@@ -238,7 +257,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     Object.entries(delegable)
       .map(([n, p]) => `- ${n}: ${p.description}`)
       .join("\n") || "(none)";
-  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers, and gets a share of your remaining budget.\nAvailable workers:\n${listing}`;
+  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers; together the workers get about 30% of your budget, split evenly across the assignments.\nAvailable workers:\n${listing}`;
 
   return [
     {

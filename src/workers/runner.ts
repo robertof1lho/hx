@@ -16,6 +16,7 @@ import { LocalOperations, type Operations } from "../operations/local.ts";
 import { sweepOrphanWorktrees } from "../operations/worktree.ts";
 import type { Skill } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
+import { runStructured } from "../subagents/structured.ts";
 import { Sandbox, fsTools } from "../tools/fs.ts";
 import { lspTools } from "../tools/lsp.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
@@ -507,9 +508,16 @@ export async function runWorker(
         attempt,
       });
       try {
-        const result = await deps
-          .runnerFor(profile)
-          .run(profile, registry, options.task, { extraContext });
+        // SPEC-0013 Q34: o worker também valida o `output_schema` do perfil (1 nudge, depois
+        // `reason: "output_schema"`); perfil sem schema roda como antes.
+        const result = await runStructured(
+          deps.runnerFor(profile),
+          profile,
+          registry,
+          options.task,
+          deps.log,
+          { extraContext },
+        );
         deps.log.emit("worker_completed", {
           workerId,
           profile: capability.profile,

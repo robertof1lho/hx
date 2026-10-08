@@ -55,6 +55,11 @@ These strings are read by code; prompts and code must agree on them exactly.
 | `ERROR:` / `BLOCKED:` | tool results → agent and `src/eval/agent.ts` | prefix of a failed / policy-denied tool result; the eval counters also accept the legacy `ERRO` / `BLOQUEADO` |
 | block tags | code → agent | English, snake_case: `<run_context>`, `<available_skills>`, `<validation_gates>`, `<budget>`, `<task>`, `<handoff>`, `<wiki>`, `<wiki_preload>` (Q41: per-task wiki pages, after the stable catalog), `<plan>` (Q36: the PLAN phase output given to the implementer) |
 | `applied` / `no changes` / `CONFLICT:` | worktree patch result of a `spawn_team` child → manager | one per child line, as the tool returns it |
+| `DONE` / `DONE_WITH_CONCERNS` / `NEEDS_CONTEXT` / `BLOCKED` | implementer, first line → `delegate` / `spawn_team` (`parseReportStatus`) → manager | first line is exactly one of them, alone, no markdown; `NEEDS_CONTEXT` and `BLOCKED` turn the result into `ok=false` (a failed delegation for the run outcome); the manager sees `status=<token>` in the report header (`delegate`) or after ✓/✗ (`spawn_team`); a report without a status line is read as before |
+| `COMPLETE` / `INCOMPLETE` / `BLOCKED` | completion-judge, `verdict` of its `output_schema` JSON → caller | enum of the schema, validated by `runStructured`; `BLOCKED` needs proof of a contradiction, never just hard work |
+| `winner`: candidate id or `NONE` | selection-judge and proposal-arbiter, `output_schema` JSON → caller | `NONE` is a valid answer when no candidate qualifies |
+| `PASS` / `BLOCK` | security-reviewer and silent-failure-hunter, `verdict` of their `output_schema` JSON → caller | `BLOCK` if and only if a finding is critical or high |
+| `on_track` / `change_course` / `blocker` | oracle, `assessment` of its `output_schema` JSON → caller | `on_track` carries at most one next step |
 
 ## Agent profile shape
 
