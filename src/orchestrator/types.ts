@@ -196,7 +196,7 @@ export interface OrchestratorWiring {
   runnerFor(profile: AgentProfile, depth?: number, opts?: RunnerOptions): Runner;
   budgetFor(opts: { fraction?: number; budget?: Budget }): Budget;
   runContextFor(request: RunContextRequest): string;
-  /** ADR-0032: `viewer` = o perfil que vai ler; o catálogo de skills sai filtrado para ele. */
+  /** ADR-0033: `viewer` = o perfil que vai ler; o catálogo de skills sai filtrado para ele. */
   contextBlock(
     design?: DesignRun,
     task?: string,

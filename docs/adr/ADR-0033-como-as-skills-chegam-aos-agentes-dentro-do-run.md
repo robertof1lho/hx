@@ -1,4 +1,4 @@
-# ADR-0032: Como as skills chegam aos agentes dentro do run
+# ADR-0033: Como as skills chegam aos agentes dentro do run
 
 - **Status:** aceito
 - **Data:** 2026-10-08

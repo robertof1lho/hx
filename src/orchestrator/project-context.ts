@@ -175,7 +175,7 @@ export class ProjectContext {
   /**
    * Contexto do projeto (a mensagem inicial do agente), partido pela volatilidade (SPEC-0013
    * Q41): instruções → CONTEXT.md → skills ficam em `stable`, antes do `<run_context>`;
-   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele. ADR-0032: com
+   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele. ADR-0033: com
    * `viewer`, o catálogo é o daquele perfil; sem, o padrão (o workflow troca por agente).
    */
   block(

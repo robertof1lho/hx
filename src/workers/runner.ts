@@ -492,7 +492,7 @@ export async function runWorker(
     grantSummary: Object.keys(options.grant ?? {}),
   });
   const runContext = deps.runContext?.(profile, capability);
-  // ADR-0032: o catálogo do worker é o do perfil, limitado às skills que a capacidade concede.
+  // ADR-0033: o catálogo do worker é o do perfil, limitado às skills que a capacidade concede.
   const granted = Object.fromEntries(
     Object.entries(deps.skills).filter(([n]) => capability.skills.includes(n)),
   );

@@ -138,7 +138,7 @@ envelhece a cada merge.
   (porta de entrada; substituiu a skill `hx`), `hx-choosing-flows`, `hx-writing-prompts`,
   `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
   `hx-configuring-projects`, `hx-measuring-changes`.
-- **Como a skill chega ao agente** (ADR-0032): eager (`eager_skills`), nomeada na tarefa
+- **Como a skill chega ao agente** (ADR-0033): eager (`eager_skills`), nomeada na tarefa
   (o CORRECT nomeia `diagnostico-de-bugs` na 2ª falha do mesmo portão; o `hx fix-ci` nomeia
   `ci-vermelho`) ou, com menos garantia, no corpo do perfil e no catálogo. O
   `<available_skills>` é por perfil: `skills:` no frontmatter (hoje `planner`, `researcher`,

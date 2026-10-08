@@ -109,7 +109,7 @@ test("implement: IMPLEMENT, CORRECT e REVIEW recebem <run_context> com portões 
   }
   expect(implement).toContain("phase: IMPLEMENT — ");
   expect(implement).toContain("- bun test\n- git status");
-  // ADR-0032 (X4): o `main` desta fixture não tem `skill_open`, então não recebe catálogo
+  // ADR-0033 (X4): o `main` desta fixture não tem `skill_open`, então não recebe catálogo
   expect(implement).not.toContain("<available_skills>");
   expect(implement).toContain("<task>\ncrie feito.txt\n</task>");
   expect(implement).not.toContain("<handoff>");
@@ -178,7 +178,7 @@ test("agentic: filhos do spawn_team recebem <run_context> de membro de time", as
   expect(child).toContain("<task>\nleia A\n</task>");
 });
 
-test("ADR-0032 (X2): cada agente do workflow vê o catálogo do seu perfil (`skills:`)", async () => {
+test("ADR-0033 (X2): cada agente do workflow vê o catálogo do seu perfil (`skills:`)", async () => {
   const dir = projeto();
   writeFileSync(
     join(dir, ".ai", "agents", "main.md"),
@@ -210,7 +210,7 @@ test("ADR-0032 (X2): cada agente do workflow vê o catálogo do seu perfil (`ski
   expect(bloco).toBe("<available_skills>\n- minha: Use when minha.\n- op: Use when op.\n");
 });
 
-test("ADR-0032: sem `skills:`, o catálogo do perfil deixa de fora as skills de operador", async () => {
+test("ADR-0033: sem `skills:`, o catálogo do perfil deixa de fora as skills de operador", async () => {
   const dir = projeto();
   writeFileSync(
     join(dir, ".ai", "agents", "manager.md"),

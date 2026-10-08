@@ -172,7 +172,7 @@ test("avoid_family: implementer vira avoidFamily; ausente fica fora; valor desco
   expect(() => loadProfiles(bad)).toThrow(/avoid_family/);
 });
 
-test("ADR-0032: `skills:` do frontmatter filtra o catálogo; ausente não aparece, vazio = nenhuma", () => {
+test("ADR-0033: `skills:` do frontmatter filtra o catálogo; ausente não aparece, vazio = nenhuma", () => {
   const d = mkdtempSync(join(tmpdir(), "hx-ag-skills-"));
   writeFileSync(join(d, "cur.md"), "---\nname: cur\nskills: wiki, adr\n---\nx\n");
   writeFileSync(join(d, "nada.md"), "---\nname: nada\nskills:\n---\nx\n");

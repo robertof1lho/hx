@@ -185,7 +185,7 @@ test("Q44.4 eager_skills do perfil entram no prompt do worker, limitadas às ski
   expect(seen).not.toContain("PROCEDIMENTO-TDD"); // `tdd` não foi concedida ao worker
 });
 
-test("ADR-0032: o catálogo do worker é o do perfil, limitado às skills concedidas", async () => {
+test("ADR-0033: o catálogo do worker é o do perfil, limitado às skills concedidas", async () => {
   const { root, log } = project(CURATOR_POLICY);
   const skills: Record<string, Skill> = {
     wiki: { name: "wiki", description: "dw", body: "" } as Skill,

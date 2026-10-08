@@ -79,7 +79,7 @@ export interface AgentProfile {
   runtime: string; // "model" (nosso loop) | "claude_agent" | "claude_api"
   eagerSkills: string[]; // contraste com catálogo lazy
   /**
-   * ADR-0032: `skills: a, b` — as skills do `<available_skills>` deste perfil. Ausente = todas
+   * ADR-0033: `skills: a, b` — as skills do `<available_skills>` deste perfil. Ausente = todas
    * menos as `audience: operator`; vazio (`skills:`) = nenhuma. Não muda `eager_skills` nem o que
    * `skill_open` abre por nome.
    */

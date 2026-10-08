@@ -58,7 +58,7 @@ applies it. Inside a run you work with `read_file`, `grep`, `edit_file`, `run_co
    steps followed. For text that shapes behaviour, compare 5 or more runs with and without it
    (`hx eval skills <skill> --repeat 5`, scenarios in `evals/skills/<skill>/`) and read every
    flagged output yourself; `hx-measuring-changes` has the mechanics (oracles, k, fixed model,
-   baseline). Inside a run an agent rarely opens a skill from the catalog alone (ADR-0032): make
+   baseline). Inside a run an agent rarely opens a skill from the catalog alone (ADR-0033): make
    it eager, or name it in the profile body or in the text hx generates for the task. Done when
    lint is clean and you hold one trace as evidence.
 

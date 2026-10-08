@@ -1,6 +1,6 @@
 // paridade: reference/harness/skills/loader.py
 // decisão: ADR-0002 (skills com divulgação progressiva)
-// decisão: ADR-0032 (catálogo por perfil: `skills:`, `audience: operator`, sem `skill_open` = sem catálogo)
+// decisão: ADR-0033 (catálogo por perfil: `skills:`, `audience: operator`, sem `skill_open` = sem catálogo)
 // Skills = pastas com SKILL.md. Divulgação progressiva: só nome + descrição
 // entram no system prompt; o corpo é carregado sob demanda por skill_open.
 import { readFileSync, statSync } from "node:fs";
@@ -16,7 +16,7 @@ export interface Skill {
   path: string;
   body: string;
   /**
-   * ADR-0032: `audience: operator` no frontmatter — skill do operador (Claude Code, Codex, `hx`
+   * ADR-0033: `audience: operator` no frontmatter — skill do operador (Claude Code, Codex, `hx`
    * CLI), fora do `<available_skills>` dos agentes do run, salvo perfil que a liste em `skills:`.
    */
   audience?: "operator";
@@ -59,7 +59,7 @@ export function catalog(skills: Record<string, Skill>): string {
 }
 
 /**
- * ADR-0032: o que do perfil decide o catálogo que ele vê. `skills` ausente = todas as skills do
+ * ADR-0033: o que do perfil decide o catálogo que ele vê. `skills` ausente = todas as skills do
  * run (menos as `audience: operator`); presente = só as listadas (vazia = nenhuma).
  */
 export interface SkillViewer {
@@ -69,7 +69,7 @@ export interface SkillViewer {
 }
 
 /**
- * ADR-0032 (X4): perfil do loop do hx com lista explícita de ferramentas sem `skill_open` não
+ * ADR-0033 (X4): perfil do loop do hx com lista explícita de ferramentas sem `skill_open` não
  * abre skill nenhuma, então não recebe catálogo. Lista vazia (o registry inteiro) e runtimes
  * externos seguem como antes.
  */
@@ -77,7 +77,7 @@ export function canOpenSkills(viewer: SkillViewer): boolean {
   return viewer.runtime !== "model" || !viewer.tools.length || viewer.tools.includes("skill_open");
 }
 
-/** ADR-0032 (X2): as skills que entram no `<available_skills>` de quem vê; sem perfil, o padrão. */
+/** ADR-0033 (X2): as skills que entram no `<available_skills>` de quem vê; sem perfil, o padrão. */
 export function visibleSkills(
   skills: Record<string, Skill>,
   viewer?: SkillViewer,
@@ -100,7 +100,7 @@ export function catalogBlock(skills: Record<string, Skill>, viewer?: SkillViewer
 const CATALOG_RE = /(^|\n)<available_skills>\n[\s\S]*?\n<\/available_skills>(?=\n|$)/;
 
 /**
- * ADR-0032: o contexto estável do run é montado uma vez, com o catálogo padrão; cada agente
+ * ADR-0033: o contexto estável do run é montado uma vez, com o catálogo padrão; cada agente
  * recebe o seu. Troca o primeiro bloco `<available_skills>` em começo de linha (o que
  * `ProjectContext.block` emite, depois das instruções e do CONTEXT.md) pelo de `viewer`, ou o
  * tira junto com o separador quando o perfil não abre skills. Sem bloco, devolve o texto igual.

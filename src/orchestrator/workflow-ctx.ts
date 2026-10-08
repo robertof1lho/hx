@@ -90,7 +90,7 @@ export function workflowCtx(
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
       return runStructured(runner, profile, tools, instruction, w.log, {
         // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
-        // ADR-0032: o contexto do run traz o catálogo padrão; este agente vê o do seu perfil.
+        // ADR-0033: o contexto do run traz o catálogo padrão; este agente vê o do seu perfil.
         extraContext: joinBlocks(
           scopeCatalog(
             opts.extraContext ?? (state.data.context as string | undefined) ?? "",

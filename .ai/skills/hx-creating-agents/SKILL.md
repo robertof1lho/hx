@@ -69,7 +69,7 @@ workflows call it by that name.
 | `tools` | comma list; only these reach the agent. Read-only roles get no `write_file`/`edit_file`. `lsp_*` drop silently without `[[lsp.servers]]`; `mcp__<server>__*` expands to that server's tools |
 | `network` | `none` (default) or `open`; `web_fetch`/`web_search` require `open` and the loader refuses them otherwise. `run_command` never has network |
 | `eager_skills` | skills loaded into the prompt up front; the rest stay in the catalog for `skill_open` |
-| `skills` | the skills this profile sees in `<available_skills>`; absent = every skill except `audience: operator` ones, empty = none; a profile without `skill_open` sees no catalog (ADR-0032) |
+| `skills` | the skills this profile sees in `<available_skills>`; absent = every skill except `audience: operator` ones, empty = none; a profile without `skill_open` sees no catalog (ADR-0033) |
 | `max_iterations` | default 25; small for narrow roles (`reader` 10, `reviewer` 12), large for orchestrators (`manager` 60) |
 | `authority` | `true` only for the orchestrator: in auto mode it may run destructive commands and gets `authorize` |
 | `final_verdict` | `true` gives a verdict role one tool-less final turn at the iteration limit |

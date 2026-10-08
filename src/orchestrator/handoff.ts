@@ -104,7 +104,7 @@ export async function diffBlock(sh: Shell, maxChars = DIFF_MAX_CHARS): Promise<s
 }
 
 /**
- * ADR-0032 (X13): o feedback do portão que falhou e, quando o MESMO portão já falhou antes neste
+ * ADR-0033 (X13): o feedback do portão que falhou e, quando o MESMO portão já falhou antes neste
  * run, a ordem de seguir `diagnostico-de-bugs` — a skill só chega pela tarefa (catálogo e corpo
  * do perfil não a abrem: `skill_open` 1 vez em 25 runs). Conta por nome em `data.gateFailures`,
  * que vai no state.json e sobrevive à retomada.

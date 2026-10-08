@@ -89,7 +89,7 @@ test("D7: apoio de skill fora do projectRoot é legível via skill_open(file)", 
   );
 });
 
-// ADR-0032 (X2/X4): catálogo por perfil.
+// ADR-0033 (X2/X4): catálogo por perfil.
 function sk(name: string, audience?: "operator"): Skill {
   return {
     name,
@@ -106,7 +106,7 @@ const KIT: Record<string, Skill> = {
 };
 const COM_SKILL = { tools: ["read_file", "skill_open"], runtime: "model" };
 
-test("ADR-0032: audience: operator no frontmatter vira Skill.audience", () => {
+test("ADR-0033: audience: operator no frontmatter vira Skill.audience", () => {
   const d = mkdtempSync(join(tmpdir(), "hx-sk-aud-"));
   mkdirSync(join(d, "op"));
   writeFileSync(
@@ -120,7 +120,7 @@ test("ADR-0032: audience: operator no frontmatter vira Skill.audience", () => {
   expect(skills.dev?.audience).toBeUndefined();
 });
 
-test("ADR-0032: sem `skills:` o perfil vê todas menos as de operador; com lista, só as listadas", () => {
+test("ADR-0033: sem `skills:` o perfil vê todas menos as de operador; com lista, só as listadas", () => {
   expect(Object.keys(visibleSkills(KIT))).toEqual(["tdd", "wiki"]);
   expect(Object.keys(visibleSkills(KIT, COM_SKILL))).toEqual(["tdd", "wiki"]);
   expect(
@@ -129,7 +129,7 @@ test("ADR-0032: sem `skills:` o perfil vê todas menos as de operador; com lista
   expect(visibleSkills(KIT, { ...COM_SKILL, skills: [] })).toEqual({});
 });
 
-test("ADR-0032 (X4): perfil com lista de ferramentas sem skill_open não recebe catálogo", () => {
+test("ADR-0033 (X4): perfil com lista de ferramentas sem skill_open não recebe catálogo", () => {
   const revisor = { tools: ["read_file", "grep"], runtime: "model" };
   expect(visibleSkills(KIT, revisor)).toEqual({});
   expect(catalogBlock(KIT, revisor)).toBe("");
@@ -138,7 +138,7 @@ test("ADR-0032 (X4): perfil com lista de ferramentas sem skill_open não recebe 
   expect(catalogBlock(KIT, { tools: ["read_file"], runtime: "claude_agent" })).toContain("- tdd:");
 });
 
-test("ADR-0032: scopeCatalog troca o bloco do contexto pelo do perfil, ou o tira", () => {
+test("ADR-0033: scopeCatalog troca o bloco do contexto pelo do perfil, ou o tira", () => {
   const ctx = `<project_instructions>\nregras\n</project_instructions>\n\n${catalogBlock(KIT)}\n\n<plan>\n<available_skills> citado\n</plan>`;
   const so = scopeCatalog(ctx, KIT, { ...COM_SKILL, skills: ["wiki"] });
   expect(so).toContain("<available_skills>\n- wiki: d wiki\n</available_skills>");

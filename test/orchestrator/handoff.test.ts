@@ -135,7 +135,7 @@ test("Q22.11 estado do hx (.ai/runs, .hx/runs) não entra no diff como arquivo n
   expect(block).not.toContain("runs/");
 });
 
-test("X13 (ADR-0032): o mesmo portão falhando de novo faz o handoff nomear diagnostico-de-bugs", () => {
+test("X13 (ADR-0033): o mesmo portão falhando de novo faz o handoff nomear diagnostico-de-bugs", () => {
   const falha = (name: string) => ({
     feedback: () => `Gate '${name}' failed (exit=1).`,
     firstFailure: { name },

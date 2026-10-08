@@ -193,7 +193,7 @@ describe("SPEC-0015 G4: fixCi", () => {
   });
 });
 
-test("X15 (ADR-0032): a tarefa do fix-ci nomeia a skill ci-vermelho no Context, antes do log", () => {
+test("X15 (ADR-0033): a tarefa do fix-ci nomeia a skill ci-vermelho no Context, antes do log", () => {
   const task = ciTask("feat/x", { databaseId: 9, headSha: "abc" }, "erro");
   const context = task.slice(task.indexOf("## Context"), task.indexOf("## Scope"));
   expect(context).toContain('skill_open("ci-vermelho")');

@@ -65,7 +65,7 @@ These strings are read by code; prompts and code must agree on them exactly.
 
 Frontmatter (`name`, `description`, `model`, `tools`, `eager_skills`, `skills`, `max_iterations`)
 stays as the loader expects. Inside a run a skill reliably reaches an agent only eager or named in
-the task text (ADR-0032); `skills` narrows the agent's `<available_skills>`. The body has these sections, in this order:
+the task text (ADR-0033); `skills` narrows the agent's `<available_skills>`. The body has these sections, in this order:
 
 1. **Role**: one paragraph. What the agent owns, who hands it work, who consumes its output.
 2. **Inputs**: what arrives in context and how to read it (the task headings above,
