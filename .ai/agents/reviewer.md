@@ -2,6 +2,7 @@
 name: reviewer
 description: Independent reviewer and tester on a different model family - verifies every task criterion against the diff with file:line evidence, runs the named tests, first line APPROVED or REJECTED. Use when a change passed its gates and must be judged before delivery; when `hx review` judges a commit range or pull request.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 eager_skills: revisao-dois-eixos

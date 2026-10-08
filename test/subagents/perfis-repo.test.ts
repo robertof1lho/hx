@@ -62,9 +62,14 @@ test("os 16 perfis carregam; juízes e papéis opcionais trazem output_schema", 
     expect(p[n]?.outputSchema, n).toBeDefined();
     expect(p[n]?.outputSchema?.required, n).toContain("summary_pt");
   }
-  // juízes e passes de revisão em outra família que a implementação (ADR-0013)
-  for (const n of [...JUIZES, "oracle", "security-reviewer", "silent-failure-hunter"])
+  // juízes e passes de revisão em outra família que a implementação (ADR-0013), sem cair nela
+  // pelo fallback (ADR-0030)
+  for (const n of [...JUIZES, "oracle", "security-reviewer", "silent-failure-hunter"]) {
     expect(p[n]?.model, n).toBe("gpt-5.6-terra");
+    expect(p[n]?.avoidFamily, n).toBe("implementer");
+  }
+  expect(p.reviewer?.avoidFamily).toBe("implementer");
+  for (const n of ["main", "implementer", "planner"]) expect(p[n]?.avoidFamily, n).toBeUndefined();
   // papéis que escrevem código no estilo do projeto usam o modelo padrão
   for (const n of ["test-engineer", "simplifier"]) expect(p[n]?.model, n).toBeNull();
   // só o selection-judge, entre os juízes, escreve (sondas) e nenhum julgador tem edit_file

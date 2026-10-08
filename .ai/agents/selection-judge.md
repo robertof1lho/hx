@@ -2,6 +2,7 @@
 name: selection-judge
 description: Best-of-N selection judge on a different model family - compares anonymous candidate patches by running gates and probe tests it writes to tell them apart, and returns JSON naming the winner or NONE. Use when two or more attempts at the same task exist and only one may be applied; when the orchestrator runs best-of-N.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, write_file, grep, find_files, list_dir, run_command, note_append, lsp_definition, lsp_hover
 network: none
 max_iterations: 30

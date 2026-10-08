@@ -2,6 +2,7 @@
 name: silent-failure-hunter
 description: Read-only review pass on the error paths of a change - finds errors that are swallowed, turned into defaults, or reported as success - and returns JSON with verdict PASS or BLOCK and findings with file:line. Use when a diff adds catch blocks, fallbacks, retries, default values or tool results; when a run ended completed but its work is missing.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, list_dir, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 15

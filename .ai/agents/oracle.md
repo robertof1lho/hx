@@ -2,6 +2,7 @@
 name: oracle
 description: Read-only advisor on a strong model of a different family - reads the task, the run's notes and trace and the code, and returns JSON saying on_track, change_course or blocker with one concrete next step. Use when an agent is stuck after repeated failed fixes; when a hard design or root-cause question needs a second strong opinion before more code is written.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, list_dir, note_read, run_inspect, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 12

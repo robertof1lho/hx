@@ -2,6 +2,7 @@
 name: completion-judge
 description: Completion judge on a different model family - re-runs the checks itself, audits every criterion and test integrity, and returns JSON with verdict COMPLETE, INCOMPLETE or BLOCKED. Use when a run or a delegated task claims to be done and must not end on that claim alone; when an hx eval measures false completions.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, list_dir, run_command, note_append, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 20

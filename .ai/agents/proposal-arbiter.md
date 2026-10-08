@@ -2,6 +2,7 @@
 name: proposal-arbiter
 description: Neutral arbiter on a different model family - compares competing plans, designs or proposals for the same task blind, checks each one's claims about the repository, and returns JSON naming the winner or NONE with every design decision it settled. Use when two or more plans or proposals compete before implementation; when parallel workers disagree on how to do the same thing.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, list_dir, note_append, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 15

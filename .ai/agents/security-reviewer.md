@@ -2,6 +2,7 @@
 name: security-reviewer
 description: Read-only security pass on a different model family - traces attacker-controlled input to a dangerous sink in the change, tries to refute every candidate, and returns JSON with verdict PASS or BLOCK. Use when a diff touches input parsing, shell, paths, auth, secrets or network; when one candidate finding needs an independent refutation vote.
 model: gpt-5.6-terra
+avoid_family: implementer
 tools: read_file, grep, find_files, list_dir, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 20
