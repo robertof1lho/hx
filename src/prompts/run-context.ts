@@ -237,7 +237,7 @@ export const SPEC_GATES: readonly RunGate[] = [
   WIKI_GATE,
 ];
 
-/** Portões que o workflow `onboard` (ADR-0036) roda no lugar dos do config.toml. */
+/** Portões que o workflow `onboard` (ADR-0037) roda no lugar dos do config.toml. */
 export const ONBOARD_GATES: readonly RunGate[] = [
   {
     name: "onboard-completo",

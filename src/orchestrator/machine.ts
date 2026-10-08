@@ -674,7 +674,7 @@ export class Orchestrator {
       images?: ImageAttachment[];
       /** SPEC-0013 Q36: fase PLAN antes do IMPLEMENT (`hx run --plan`). */
       plan?: boolean;
-      /** ADR-0036: campos extras da entrada do workflow (ex.: `stage` do `onboard`). */
+      /** ADR-0037: campos extras da entrada do workflow (ex.: `stage` do `onboard`). */
       input?: Record<string, unknown>;
     } = {},
   ): Promise<RunSummary> {

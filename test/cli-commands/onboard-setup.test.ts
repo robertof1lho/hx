@@ -1,4 +1,4 @@
-// ADR-0036: configuração automática do `hx onboard` (portões e modelo, sem a pessoa editar o
+// ADR-0037: configuração automática do `hx onboard` (portões e modelo, sem a pessoa editar o
 // `.hx/config.toml`) e a cadeia guiada (`hx init` → onboarding, `hx` sem argumentos, primeiro run).
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-// ADR-0036: `hx onboard` — detecção do modo, respostas de --answers e os dois fluxos de ponta a
+// ADR-0037: `hx onboard` — detecção do modo, respostas de --answers e os dois fluxos de ponta a
 // ponta com LLM falso (os perfis e skills reais do repo entram pelo HX_VANILLA_DIR).
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {

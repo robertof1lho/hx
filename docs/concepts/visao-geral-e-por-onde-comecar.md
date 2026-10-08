@@ -62,4 +62,4 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 - **Estado de uma spec:** a linha `Status:` dela e os itens com critério verificável.
 - **Histórico de entregas:** `git log --first-parent main` (merges por item da spec).
 - **Configuração de referência do repositório:** `.hx/config.toml` (o mesmo lugar em que `hx init` grava a config de qualquer projeto).
-- **Projeto recém-inicializado:** depois do `hx init`, `hx onboard` levanta o estado de um projeto em andamento ou funda um projeto do zero com uma entrevista curta ([ADR-0036](../adr/ADR-0036-onboarding-guiado-com-hx-onboard.md)).
+- **Projeto recém-inicializado:** depois do `hx init`, `hx onboard` levanta o estado de um projeto em andamento ou funda um projeto do zero com uma entrevista curta ([ADR-0037](../adr/ADR-0037-onboarding-guiado-com-hx-onboard.md)).

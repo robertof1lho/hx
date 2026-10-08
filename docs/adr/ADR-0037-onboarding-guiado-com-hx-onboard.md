@@ -1,4 +1,4 @@
-# ADR-0036: Onboarding guiado com hx onboard
+# ADR-0037: Onboarding guiado com hx onboard
 
 - **Status:** proposta
 - **Data:** 2026-10-08

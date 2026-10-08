@@ -1,5 +1,5 @@
 // De onde vêm as respostas da pessoa no `hx onboard` e na cadeia guiada (`hx init`, `hx` sem
-// argumentos), ADR-0036: o terminal, ou um arquivo de `--answers` para rodar sem TTY.
+// argumentos), ADR-0037: o terminal, ou um arquivo de `--answers` para rodar sem TTY.
 
 import { createInterface } from "node:readline";
 

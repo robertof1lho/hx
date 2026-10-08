@@ -1,4 +1,4 @@
-// hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0036. Roda logo depois
+// hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0037. Roda logo depois
 // do `hx init`: detecta se o hx entrou num projeto em andamento ou num diretório vazio e conduz a
 // pessoa. A entrevista mora aqui (perguntas no terminal, respostas do stdin ou de --answers);
 // cada etapa autônoma é um run comum do workflow `onboard` (ou `spec`), com trace e revert. O

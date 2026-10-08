@@ -1,5 +1,5 @@
 // Os 17 perfis de `.ai/agents/` (pesquisa de 2026-10-08: 8 reescritos, 3 juízes, 5 papéis
-// opcionais; ADR-0036: o onboarder do `hx onboard`) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
+// opcionais; ADR-0037: o onboarder do `hx onboard`) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
 // Perfil que nomeia uma skill ausente faz o `skill_open` do agente devolver ERROR; ferramenta
 // ausente faz `ToolRegistry.subset` lançar no meio do run.
 import { expect, test } from "bun:test";
@@ -38,7 +38,7 @@ const REESCRITOS = [
   "curator",
 ];
 
-// ADR-0036: roda as etapas do `hx onboard`; delegável como os demais (só o `main` fica de fora).
+// ADR-0037: roda as etapas do `hx onboard`; delegável como os demais (só o `main` fica de fora).
 const ONBOARDING = ["onboarder"];
 
 const skillsDoRepo = (): Set<string> =>
@@ -63,7 +63,7 @@ test("os 17 perfis carregam; juízes, papéis opcionais e o onboarder trazem out
   expect(Object.keys(p).sort()).toEqual(
     [...REESCRITOS, ...JUIZES, ...OPCIONAIS, ...ONBOARDING].sort(),
   );
-  // o onboarder devolve perguntas, portões, ADRs e a tarefa do esqueleto num JSON (ADR-0036)
+  // o onboarder devolve perguntas, portões, ADRs e a tarefa do esqueleto num JSON (ADR-0037)
   expect(p.onboarder?.outputSchema?.required).toEqual([
     "questions",
     "gates",

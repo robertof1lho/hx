@@ -260,7 +260,7 @@ function outcomeExit(outcome: string): number {
 }
 
 /**
- * ADR-0036: `hx onboard` no diretório `dir`, no mesmo processo (comando, fim do `hx init` e `hx`
+ * ADR-0037: `hx onboard` no diretório `dir`, no mesmo processo (comando, fim do `hx init` e `hx`
  * sem argumentos). Um orquestrador por run; a trava de recursos só no primeiro run.
  */
 async function runOnboard(
@@ -301,7 +301,7 @@ async function runOnboard(
 
 if (cmd === "init") {
   // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
-  // [--answers <arquivo>] — ADR-0036: no fim, oferece o hx onboard (TTY), segue (--yes) ou
+  // [--answers <arquivo>] — ADR-0037: no fim, oferece o hx onboard (TTY), segue (--yes) ou
   // imprime o próximo comando.
   const dir = positional() || ".";
   const versionFlag = flag("--version");
@@ -318,7 +318,7 @@ if (cmd === "init") {
     process.exit(1);
   }
   if (opts.dry) process.exit(0);
-  // ADR-0036: o gancho fica no fim do init, depois de tudo que o initProject faz.
+  // ADR-0037: o gancho fica no fim do init, depois de tudo que o initProject faz.
   const { afterInit } = await import("./cli-commands/guided.ts");
   const { fileAsker, isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
   const answersFile = flag("--answers");
@@ -337,7 +337,7 @@ if (cmd === "init") {
   asker.close?.();
   process.exit(code);
 } else if (cmd === "onboard") {
-  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0036.
+  // hx onboard [--mode existing|new] [--answers <arquivo>] [--gates] — ADR-0037.
   const { parseOnboardArgs } = await import("./cli-commands/onboard.ts");
   const opts = parseOnboardArgs(rest);
   if (typeof opts === "string") {
@@ -1106,7 +1106,7 @@ if (cmd === "init") {
     );
     process.exit(2);
   }
-  // ADR-0036: `hx` sem argumentos numa pasta sem hx oferece init + onboarding (só com TTY).
+  // ADR-0037: `hx` sem argumentos numa pasta sem hx oferece init + onboarding (só com TTY).
   if (!cmd) {
     const { needsSetup, offerSetup } = await import("./cli-commands/guided.ts");
     const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");

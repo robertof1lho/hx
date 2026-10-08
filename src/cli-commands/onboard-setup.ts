@@ -1,4 +1,4 @@
-// Configuração automática do `hx onboard` (ADR-0036): portões e modelo sem a pessoa editar o
+// Configuração automática do `hx onboard` (ADR-0037): portões e modelo sem a pessoa editar o
 // `.hx/config.toml`. O harness — nunca o modelo — roda cada comando candidato uma vez e grava os
 // que rodam; a edição do TOML é cirúrgica (só a linha ou o bloco tocado; o resto fica como está).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

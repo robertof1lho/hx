@@ -1,4 +1,4 @@
-// Cadeia guiada (ADR-0036): os primeiros comandos sem a pessoa digitar `hx init`, `hx onboard` e
+// Cadeia guiada (ADR-0037): os primeiros comandos sem a pessoa digitar `hx init`, `hx onboard` e
 // `hx run` à mão. `hx init` termina oferecendo o onboarding; `hx` sem argumentos numa pasta sem
 // `.hx/` oferece a configuração inteira; o fim do onboarding oferece o primeiro run.
 // Sem terminal interativo nada é perguntado: `--yes` (ou a confirmação no `--answers`) segue, o

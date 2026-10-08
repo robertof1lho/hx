@@ -1,4 +1,4 @@
-// Workflow `onboard` (ADR-0036): as etapas autônomas do `hx onboard`. A entrevista com a pessoa
+// Workflow `onboard` (ADR-0037): as etapas autônomas do `hx onboard`. A entrevista com a pessoa
 // fica na CLI, entre dois runs; aqui cada etapa é um run comum, com trace, orçamento e revert.
 //   survey     (projeto existente) SURVEY → CHECK ↺ → DONE: AGENTS.md + página de estado atual
 //   questions  (projeto novo)      QUESTIONS → DONE: só as perguntas, nada escrito
@@ -7,7 +7,7 @@
 // Os portões candidatos voltam no JSON; quem os roda e grava no config é a CLI (onboard-setup.ts).
 // O onboarder devolve um JSON (`output_schema`); o harness grava o que é protegido (ADRs)
 // e decide por código se a etapa está completa.
-// decisão: ADR-0036
+// decisão: ADR-0037
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { taskBlock } from "../prompts/run-context.ts";

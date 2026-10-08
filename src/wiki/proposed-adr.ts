@@ -59,7 +59,7 @@ export function deliverProposedAdr(
 
 /**
  * Grava `adr` no número reservado (o H1 do texto é reescrito com esse número), sempre com
- * status `proposta`. Mesma regra de posse do `deliverProposedAdr`; o `onboard` (ADR-0036) usa
+ * status `proposta`. Mesma regra de posse do `deliverProposedAdr`; o `onboard` (ADR-0037) usa
  * direto, com os ADRs de pilha que o onboarder devolve no JSON.
  */
 export function writeProposedAdr(
