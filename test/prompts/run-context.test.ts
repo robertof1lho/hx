@@ -188,6 +188,26 @@ test("posição: CORRECT, REVIEW, revisão desligada e fase desconhecida", () =>
   );
 });
 
+test("ADR-0032: posição dos passos opcionais pede o JSON do output_schema", () => {
+  const base = { workflow: "implement", reviewEnabled: true, maxCorrectionLoops: 3 };
+  const cases = [
+    { phase: "CORRECT_CHECK", role: "oracle", now: "advise the implementing agent" },
+    { phase: "REPRODUCE", role: "test-engineer", now: "fail now and pass" },
+    { phase: "SIMPLIFY", role: "simplifier", now: "without changing its behaviour" },
+    { phase: "REVIEW", role: "security-reviewer", now: "review pass" },
+    { phase: "REVIEW", role: "silent-failure-hunter", now: "review pass" },
+  ];
+  for (const c of cases) {
+    const pos = describePosition({ ...base, phase: c.phase, role: c.role });
+    expect(pos.now).toContain(c.now);
+    expect(pos.expects).toContain("output_schema");
+  }
+  // O revisor da mesma fase segue com APPROVED/REJECTED.
+  expect(describePosition({ ...base, phase: "REVIEW", role: "reviewer" }).expects).toContain(
+    "exactly APPROVED or REJECTED",
+  );
+});
+
 test("posição de filho: delegate e team com worktree citam o pai", () => {
   const parent = { workflow: "agentic", phase: "RUN", agent: "manager" };
   expect(childPosition("delegate", parent).now).toContain(

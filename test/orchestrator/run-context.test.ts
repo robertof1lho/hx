@@ -109,7 +109,8 @@ test("implement: IMPLEMENT, CORRECT e REVIEW recebem <run_context> com portões 
   }
   expect(implement).toContain("phase: IMPLEMENT — ");
   expect(implement).toContain("- bun test\n- git status");
-  expect(implement).toContain("<available_skills>");
+  // ADR-0033 (X4): o `main` desta fixture não tem `skill_open`, então não recebe catálogo
+  expect(implement).not.toContain("<available_skills>");
   expect(implement).toContain("<task>\ncrie feito.txt\n</task>");
   expect(implement).not.toContain("<handoff>");
 
@@ -175,4 +176,60 @@ test("agentic: filhos do spawn_team recebem <run_context> de membro de time", as
   expect(child).toContain("<run_context>");
   expect(child).toContain("one member of a team that manager started with spawn_team");
   expect(child).toContain("<task>\nleia A\n</task>");
+});
+
+test("ADR-0033 (X2): cada agente do workflow vê o catálogo do seu perfil (`skills:`)", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, ".ai", "agents", "main.md"),
+    "---\nname: main\ndescription: d\ntools: write_file, read_file, skill_open\nskills: minha, op\n---\nprompt de main\n",
+  );
+  const skill = (name: string, extra = "") => {
+    mkdirSync(join(dir, ".ai", "skills", name), { recursive: true });
+    writeFileSync(
+      join(dir, ".ai", "skills", name, "SKILL.md"),
+      `---\nname: ${name}\ndescription: Use when ${name}.\n${extra}---\ncorpo\n`,
+    );
+  };
+  skill("minha");
+  skill("outra");
+  skill("op", "audience: operator\n");
+  const fake = new FakeLLM([
+    reply({ toolCalls: [write("1", "feito.txt")] }),
+    reply({ content: "implementei" }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("crie feito.txt");
+  expect(s.outcome).toBe("completed");
+  const implement = fake.firstUser[0] ?? "";
+  const bloco = implement.slice(
+    implement.indexOf("<available_skills>"),
+    implement.indexOf("</available_skills>"),
+  );
+  expect(bloco).toBe("<available_skills>\n- minha: Use when minha.\n- op: Use when op.\n");
+});
+
+test("ADR-0033: sem `skills:`, o catálogo do perfil deixa de fora as skills de operador", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, ".ai", "agents", "manager.md"),
+    "---\nname: manager\ndescription: d\ntools: read_file, skill_open\n---\nprompt de manager\n",
+  );
+  for (const [name, extra] of [
+    ["minha", ""],
+    ["op", "audience: operator\n"],
+  ]) {
+    mkdirSync(join(dir, ".ai", "skills", name ?? ""), { recursive: true });
+    writeFileSync(
+      join(dir, ".ai", "skills", name ?? "", "SKILL.md"),
+      `---\nname: ${name}\ndescription: Use when ${name}.\n${extra}---\ncorpo\n`,
+    );
+  }
+  const fake = new FakeLLM([reply({ content: "pronto" })]);
+  const orch = await orchWith(dir, fake);
+  await orch.runAgentic("olhe");
+  const manager = fake.firstUser[0] ?? "";
+  expect(manager).toContain("- minha: Use when minha.");
+  expect(manager).not.toContain("- op:");
 });

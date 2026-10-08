@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type CiResult, fixCi } from "../../src/github/fix-ci.ts";
+import { type CiResult, ciTask, fixCi } from "../../src/github/fix-ci.ts";
 import { commitFile, fakeRunner, ghCalls, git, makeRepo, remoteRef } from "./fixtures.ts";
 
 const LOG = "test/x.test.ts:3 expected 1, received 2";
@@ -191,4 +191,11 @@ describe("SPEC-0015 G4: fixCi", () => {
       }),
     ).rejects.toThrow(/gh não encontrado/);
   });
+});
+
+test("X15 (ADR-0033): a tarefa do fix-ci nomeia a skill ci-vermelho no Context, antes do log", () => {
+  const task = ciTask("feat/x", { databaseId: 9, headSha: "abc" }, "erro");
+  const context = task.slice(task.indexOf("## Context"), task.indexOf("## Scope"));
+  expect(context).toContain('skill_open("ci-vermelho")');
+  expect(context.indexOf("ci-vermelho")).toBeLessThan(context.indexOf("<ci_failed_log>"));
 });

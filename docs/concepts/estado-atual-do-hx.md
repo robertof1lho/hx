@@ -48,6 +48,13 @@ envelhece a cada merge.
   passa a identidade git resolvida no host (projeto → `[git]` → `hx <hx@localhost>`,
   `src/tools/agentic.ts`); commit ou delegação falhos viram `halted_commit_failed` /
   `halted_delegation_failed` (`src/orchestrator/agentic-outcome.ts`).
+- **Juízes ligados no agêntico** (ADR-0034): antes de `completed`, o orquestrador roda o
+  `completion-judge` no workspace final (tarefa original, `Base:`, diff e checagem de
+  adulteração em código, sem relato de agente); `INCOMPLETE` volta ao gerente uma vez
+  (`[agentic] completion_followups`), e o que não termina `COMPLETE` vira `halted_incomplete`.
+  Veredito negativo de juiz delegado também impede `completed`. `spawn_team` com `select: "best"`
+  aplica só o vencedor consistente do `selection-judge` nas duas ordens. O `commit` devolve o sha.
+- **ADR do curador** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): o worker do `spec` entrega o ADR no relatório; o harness grava no número reservado, como `proposta`.
 - **Filtro de comandos fiel ao bash** (Q53): barras invertidas tratadas como no bash.
 - **Lições do observatório** (Q57): IMPLEMENT que bate o limite depois de escrever roda os
   portões (`implement_limit_salvaged`); `exploration_nudge_after` caiu de 12 para 8
@@ -104,15 +111,16 @@ envelhece a cada merge.
 
 - **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
   `researcher`, `reviewer` (também o tester), `planner` e `curator`, mais as skills de `.ai/skills/`
-  (`hx`, `implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki` e as demais), em
+  (`implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki`, as `hx-*` e as demais), em
   todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/config/builtin-floor.ts`; testes PP.5–PP.7).
 - **Perfis de 2026-10-08** (pesquisa em `pesquisas/agentes/`, um `JULGAMENTO.md` por papel):
   os oito acima reescritos, mais três juízes (`completion-judge`, `selection-judge`,
   `proposal-arbiter`) e cinco papéis opcionais (`security-reviewer`, `oracle`, `test-engineer`,
   `simplifier`, `silent-failure-hunter`), todos em `.ai/agents/`. Juízes e papéis opcionais
   devolvem JSON validado por `output_schema` com `summary_pt`; os que julgam rodam em
-  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Nenhum é chamado
-  automaticamente: o `manager` e o `main` os alcançam por `delegate`/`spawn_team`, que listam
+  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Fora o `completion-judge` e o
+  `selection-judge` no agêntico (ADR-0034) e dos passos opcionais do `implement` (ADR-0032), nenhum é chamado automaticamente: o `manager` e o
+  `main` os alcançam por `delegate`/`spawn_team`, que listam
   todo perfil carregado (menos `main`). Como o piso embutido é o diretório `.ai/agents` inteiro
   (ADR-0026), os opcionais também chegam a todo projeto. Guardas em
   `test/subagents/perfis-repo.test.ts` (carregam, lint limpo, ferramentas e skills existem).
@@ -128,8 +136,21 @@ envelhece a cada merge.
   `wiki`, `adr` e `modelo-de-dominio` (`.hx/workers.toml`, vanilla `curator`, `hx init`), sem
   o que a eager `modelo-de-dominio` do `curator` caía calada no worker
   (`test/workers/wiki-curator.test.ts`, R4).
-- **Skill `hx`:** fluxos de desenvolvimento, criar agente, escrever skills e prompts, observar
-  runs (`.ai/skills/hx/`).
+- **Kit de skills de 2026-10-08** (pesquisa em `pesquisas/skills/`, `KIT.md` e um
+  `JULGAMENTO.md` por skill): 24 skills em `.ai/skills/`. Desenvolvimento: `implementacao`,
+  `tdd` (texto medido mantido; a consolidada espera eval k=3), `diagnostico-de-bugs`,
+  `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos` e as novas
+  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`. Planejamento e conhecimento:
+  `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
+  `wiki`, `adr`. Operador (`audience: operator`, fora do catálogo do run): `hx-orientation`
+  (porta de entrada; substituiu a skill `hx`), `hx-choosing-flows`, `hx-writing-prompts`,
+  `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
+  `hx-configuring-projects`, `hx-measuring-changes`.
+- **Como a skill chega ao agente** (ADR-0033): eager (`eager_skills`), nomeada na tarefa
+  (o CORRECT nomeia `diagnostico-de-bugs` na 2ª falha do mesmo portão; o `hx fix-ci` nomeia
+  `ci-vermelho`) ou, com menos garantia, no corpo do perfil e no catálogo. O
+  `<available_skills>` é por perfil: `skills:` no frontmatter (hoje `planner`, `researcher`,
+  `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
 - **`hx init`** monta o padrão de repositório com LLM-wiki própria e não depende da release
@@ -137,6 +158,12 @@ envelhece a cada merge.
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
+- **Passos opcionais do `implement`** (ADR-0032), desligados por padrão em `[workflow]`:
+  `oracle` no CORRECT de número N (conselho no handoff; `blocker` alto → `halted_advisor_blocker`),
+  fase REPRODUCE (`test-engineer` confinado a `test_paths`; o orquestrador exige falha antes,
+  e os testes viram portões congelados), fase SIMPLIFY (vermelho restaura o snapshot) e passes
+  `security`/`silent-failure` escolhidos por regra do diff, com veredito em código
+  (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
 - **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
   `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache. Para
   modelos Claude, o `LLMClient` põe `cache_control` no fim do `<run_context>` (antes do

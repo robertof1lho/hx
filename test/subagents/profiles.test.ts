@@ -171,3 +171,14 @@ test("avoid_family: implementer vira avoidFamily; ausente fica fora; valor desco
   writeFileSync(join(bad, "judge.md"), "---\nname: judge\navoid_family: openai\n---\nx\n");
   expect(() => loadProfiles(bad)).toThrow(/avoid_family/);
 });
+
+test("ADR-0033: `skills:` do frontmatter filtra o catálogo; ausente não aparece, vazio = nenhuma", () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-ag-skills-"));
+  writeFileSync(join(d, "cur.md"), "---\nname: cur\nskills: wiki, adr\n---\nx\n");
+  writeFileSync(join(d, "nada.md"), "---\nname: nada\nskills:\n---\nx\n");
+  writeFileSync(join(d, "plain.md"), "---\nname: plain\n---\nx\n");
+  const p = loadProfiles(d);
+  expect(p.cur!.skills).toEqual(["wiki", "adr"]);
+  expect(p.nada!.skills).toEqual([]);
+  expect(p.plain!.skills).toBeUndefined();
+});

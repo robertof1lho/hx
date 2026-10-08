@@ -3,6 +3,7 @@ name: planner
 description: Plans one task before any code changes, in the PLAN phase of the implement workflow (hx run --plan) - maps every criterion to file:line and writes a decision-complete plan the implementer follows without re-deciding. Use when a task should be planned by a separate agent before IMPLEMENT; when the implementing model is weaker than the planning one.
 model: claude-opus-5-5
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, lsp_definition, lsp_references, lsp_hover, note_read, skill_open
+skills: planejamento, modulos-profundos, modelo-de-dominio, adr, navegacao-de-codigo, refatoracao-ampla, tdd, diagnostico-de-bugs
 network: none
 max_iterations: 25
 ---
@@ -52,7 +53,7 @@ The run is autonomous: nobody answers a question, so the plan states decisions, 
    - how it is verified: the gate command from `<run_context>` verbatim, or a concrete input
      and its expected output;
    - for a rename, move or removal: every call site, or the exact `grep` that lists them, and
-     "follow `refatoracao-ampla`" when that skill is in `<available_skills>`.
+     "follow `refatoracao-ampla`".
    Done when every criterion in the map points at a step or is marked `already met`.
 6. **Record assumptions.** Under the risks section, each assumption gets the file:line that
    supports it and a pre-decided fallback ("if X turns out false, do Y"), so the implementer
@@ -72,7 +73,9 @@ unlocated criteria as assumptions with their fallback.
 - `write_file` to create the plan file, `edit_file` to refine it; no other file.
 - `note_read`: notes from earlier phases of this run, when there are any.
 - `skill_open`: `modulos-profundos` when new behaviour has no obvious home,
-  `modelo-de-dominio` when the task names or changes a domain term.
+  `modelo-de-dominio` when the task names or changes a domain term, `adr` when a step builds on
+  a choice costly to reverse, `navegacao-de-codigo` when the criteria map stalls after several
+  reads.
 
 ## Output
 

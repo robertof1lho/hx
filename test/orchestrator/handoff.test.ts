@@ -6,7 +6,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runShell } from "../../src/operations/local.ts";
-import { type Shell, correctionHandoff, diffBlock } from "../../src/orchestrator/handoff.ts";
+import {
+  type Shell,
+  correctionHandoff,
+  diffBlock,
+  gateFailureFeedback,
+} from "../../src/orchestrator/handoff.ts";
 
 const GIT_ENV =
   "GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t";
@@ -128,4 +133,32 @@ test("Q22.11 estado do hx (.ai/runs, .hx/runs) não entra no diff como arquivo n
   expect(block).toContain("+export const x = 1;");
   expect(block).not.toContain("marcadorRuns");
   expect(block).not.toContain("runs/");
+});
+
+test("X13 (ADR-0033): o mesmo portão falhando de novo faz o handoff nomear diagnostico-de-bugs", () => {
+  const falha = (name: string) => ({
+    feedback: () => `Gate '${name}' failed (exit=1).`,
+    firstFailure: { name },
+  });
+  const data: Record<string, unknown> = {};
+  expect(gateFailureFeedback(data, falha("testes"))).toBe("Gate 'testes' failed (exit=1).");
+  expect(gateFailureFeedback(data, falha("tipos"))).not.toContain("diagnostico-de-bugs");
+  const segunda = gateFailureFeedback(data, falha("testes"));
+  expect(segunda).toStartWith("Gate 'testes' failed (exit=1).");
+  expect(segunda).toContain('skill_open("diagnostico-de-bugs")');
+  expect(segunda).toContain("Gate 'testes' has failed 2 times");
+  expect(data.gateFailures).toEqual({ testes: 2, tipos: 1 });
+  // sem relatório (ou sem portão falho), só o texto de sempre
+  expect(gateFailureFeedback(data, undefined)).toBe("");
+});
+
+test("X13: o CORRECT do implement passa pelo contador (2ª falha do mesmo portão nomeia a skill)", async () => {
+  const { correctionFeedback } = await import("../../src/workflows/implement.ts");
+  const { ValidationReport } = await import("../../src/validation/gates.ts");
+  const report = new ValidationReport([
+    { name: "testes", passed: false, exitCode: 1, output: "1 fail", cmd: "bun test" },
+  ] as never);
+  const ctx = { state: { data: { validation: report } } } as never;
+  expect(correctionFeedback(ctx, "change")).not.toContain("diagnostico-de-bugs");
+  expect(correctionFeedback(ctx, "change")).toContain('skill_open("diagnostico-de-bugs")');
 });

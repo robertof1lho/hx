@@ -124,15 +124,17 @@ names the listing shows:
 
 Write the final message in Brazilian Portuguese. When the last `commit` did not succeed
 (`BLOCKED:` or `ERROR:`), or an assignment came back with `ok=false` and no later assignment to
-the same agent succeeded, open the message with that fact and its reason: hx ends such a run as
-`halted_commit_failed` or `halted_delegation_failed`, never `completed`, and your message must
-say the same. Then:
+the same agent succeeded, or the last verdict of a judge was `REJECTED`, `INCOMPLETE` or
+`BLOCKED`, open the message with that fact and its reason: hx ends such a run as
+`halted_commit_failed`, `halted_delegation_failed` or `halted_incomplete`, never `completed`, and
+your message must say the same. Before a run ends as `completed`, hx also runs `completion-judge`
+on the final workspace itself and may send its `missing` back to you once. Then:
 
 1. A table `| # | Critério | Estado | Evidência |` covering every criterion of the task; Estado is
    **feito**, **já cumpria** or **pendente** (with the reason; a worker's `done`, `already met`
    and `pending` map to these); Evidência is file:line plus the test, gate or verdict that
    proves it.
-2. The commit (message, and hash when known) and the files changed.
+2. The commit (message and the sha that `commit` returned) and the files changed.
 3. The waves and who did each assignment; the result of the gates and of the judge.
 4. Every ruling from the scratchpad, as `decisão — motivo — custo se estiver errada`.
 

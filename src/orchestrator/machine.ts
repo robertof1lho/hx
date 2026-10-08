@@ -35,6 +35,7 @@ import {
   type RunContext,
   type RunGate,
   SPEC_GATES,
+  type TeamIsolation,
   WIKI_GATE,
   buildRunContext,
   childPosition,
@@ -44,7 +45,7 @@ import {
   runBudget,
   withNetworkAccess,
 } from "../prompts/run-context.ts";
-import { type Skill, loadSkills, missingEagerSkills } from "../skills/loader.ts";
+import { type Skill, type SkillViewer, loadSkills, missingEagerSkills } from "../skills/loader.ts";
 import { type AgentProfile, loadProfiles, profileTools } from "../subagents/profiles.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { WebAccessLedger } from "../tools/web.ts";
@@ -356,7 +357,7 @@ export class Orchestrator {
       runnerFor: (p, depth, opts) => this.runnerFor(p, depth, opts),
       budgetFor: (opts) => this.budgetFor(opts),
       runContextFor: (request) => this.runContextFor(request),
-      contextBlock: (design, task, spec) => this.contextBlock(design, task, spec),
+      contextBlock: (design, task, spec, viewer) => this.contextBlock(design, task, spec, viewer),
       review: (task, design, extra) => this.review(task, design, extra),
       noteGatesEmpty: (workflow) => this.noteGatesEmpty(workflow),
     };
@@ -494,8 +495,13 @@ export class Orchestrator {
 
   /** Contexto do projeto (sem `design`, o de uma tarefa que não é de UI), partido em estável e
    *  volátil (SPEC-0013 Q41). */
-  private contextBlock(design?: DesignRun, task?: string, spec?: string): ContextBlocks {
-    return this.context.block(this.skills, design, task, spec);
+  private contextBlock(
+    design?: DesignRun,
+    task?: string,
+    spec?: string,
+    viewer?: SkillViewer,
+  ): ContextBlocks {
+    return this.context.block(this.skills, design, task, spec, viewer);
   }
 
   /** Q41: `context` é a parte estável (antes do `<run_context>`); `contextTail`, a volátil
@@ -571,7 +577,7 @@ export class Orchestrator {
     profile: AgentProfile,
     tools: ToolRegistry,
     kind: "delegate" | "team",
-    isolation?: "worktree",
+    isolation?: TeamIsolation,
   ): string {
     const parent = { ...this.position };
     const fraction =

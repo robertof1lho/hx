@@ -2,9 +2,20 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
 import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
+import { gateFailureFeedback } from "../orchestrator/handoff.ts";
 import { isStrayFile } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
+import {
+  consultOracle,
+  gatesWithRepro,
+  reproBlock,
+  reproduce,
+  runReviewPasses,
+  simplify,
+  takeAdvisorBlock,
+  wantsSimplify,
+} from "./steps.ts";
 import type { Ctx, Phase, PhaseResult, RunState, Workflow } from "./types.ts";
 import {
   closesSpec,
@@ -78,7 +89,7 @@ export function correctionFeedback(ctx: Ctx, what: "change" | "SPEC"): string {
   if (reviewNotes) {
     return `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`;
   }
-  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${report?.feedback() ?? ""}`;
+  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${gateFailureFeedback(ctx.state.data, report)}`;
 }
 
 /** Instrução do CORRECT: a tarefa original e o passo a passo da correção. */
@@ -126,6 +137,14 @@ const UNREVIEWED = new Set(["inconclusive", "no_verdict"]);
  */
 export const HALTED_UNREVIEWED = "halted_unreviewed";
 
+/** ADR-0032: resultado de um passe de revisão extra (o que a fase REVIEW lê dele). */
+export interface ReviewPassResult {
+  pass: string;
+  status: "pass" | "block" | "failed";
+  blocking: boolean;
+  notes: string;
+}
+
 type Reviewer = (
   originalTask: string,
   extra?: string,
@@ -148,6 +167,7 @@ function documents(state: RunState): boolean {
 export function reviewPhase(
   guide?: (ctx: Ctx) => string | undefined,
   deferCloseout: (state: RunState) => boolean = () => false,
+  passes?: (ctx: Ctx) => Promise<ReviewPassResult[]>,
 ): Phase {
   const closeout = (ctx: Ctx) => {
     if (!deferCloseout(ctx.state)) wikiCloseout(ctx);
@@ -161,17 +181,42 @@ export function reviewPhase(
         return { ok: true, reason: "skipped" };
       }
       const extra = [guide?.(ctx), wikiReviewNote(ctx)].filter(Boolean).join("\n\n");
-      const verdict = await reviewer(task(ctx), extra === "" ? undefined : extra);
-      const status = verdict.status ?? (verdict.approved ? "approved" : "rejected");
-      ctx.state.data.reviewStatus = status;
-      // ADR-0031: sem veredito não há aprovação, mesmo que o revisor diga `approved`.
-      if (UNREVIEWED.has(status)) return { ok: false, reason: HALTED_UNREVIEWED };
-      if (!verdict.approved) ctx.state.data.reviewNotes = verdict.notes;
+      // ADR-0032: os passes selecionados pela regra do diff rodam em paralelo com o revisor.
+      const [verdict, passResults] = await Promise.all([
+        reviewer(task(ctx), extra === "" ? undefined : extra),
+        passes ? passes(ctx) : Promise.resolve([]),
+      ]);
+      const reviewerStatus = verdict.status ?? (verdict.approved ? "approved" : "rejected");
+      // ADR-0031: sem veredito não há aprovação, mesmo que o revisor diga `approved`; um passe
+      // que bloqueia não substitui a revisão que não concluiu.
+      if (UNREVIEWED.has(reviewerStatus)) {
+        ctx.state.data.reviewStatus = reviewerStatus;
+        return { ok: false, reason: HALTED_UNREVIEWED };
+      }
+      // ADR-0032: veredito em código — um passe com BLOCK e achado critical/high reprova; passe
+      // que falhou não aprova nem reprova.
+      const blocking = passResults.filter((p) => p.blocking);
+      const approved = verdict.approved && blocking.length === 0;
+      if (passResults.length)
+        ctx.log.emit("review_verdict", {
+          reviewer: reviewerStatus,
+          approved,
+          blockedBy: blocking.map((p) => p.pass),
+          failedPasses: passResults.filter((p) => p.status === "failed").map((p) => p.pass),
+        });
+      ctx.state.data.reviewStatus = approved ? reviewerStatus : "rejected";
+      if (!approved)
+        ctx.state.data.reviewNotes = [
+          verdict.approved ? "" : verdict.notes,
+          ...blocking.map((p) => p.notes),
+        ]
+          .filter(Boolean)
+          .join("\n\n");
       // Todo caminho aprovado leva a DONE (que o runner não executa): fecha a wiki aqui. Com
       // `--spec`, o caminho aprovado segue para DOCUMENT/ARCHIVE e o fechamento fica com o
       // ARCHIVE (SPEC-0016 L4).
-      if (verdict.approved) closeout(ctx);
-      return { ok: verdict.approved, reason: verdict.approved ? "approved" : "rejected" };
+      if (approved) closeout(ctx);
+      return { ok: approved, reason: approved ? "approved" : "rejected" };
     },
     next(result) {
       if (result.reason === HALTED_UNREVIEWED) return "FAIL";
@@ -256,7 +301,9 @@ function planBlock(state: RunState): string | undefined {
 function implementContext(ctx: Ctx): string {
   const base = ctx.state.data.context as string;
   const plan = planBlock(ctx.state);
-  return plan ? [base, plan].filter(Boolean).join("\n\n") : base;
+  // ADR-0032: com REPRODUCE, os testes congelados e os comandos que viram portões.
+  const repro = reproBlock(ctx);
+  return plan || repro ? [base, plan, repro].filter(Boolean).join("\n\n") : base;
 }
 
 function readPlan(path: string): string | undefined {
@@ -288,6 +335,8 @@ const planPhase: Phase = {
     if (text === "") return { ok: false, reason: "halted_no_progress" };
     if (!fromFile) writeFileSync(abs, `${text}\n`, "utf8");
     ctx.state.data.plan = { path: rel, text };
+    // ADR-0032: com `[workflow] reproduce`, o REPRODUCE vem depois do PLAN.
+    ctx.state.data.reproduceAfterPlan = ctx.cfg.workflow.reproduce;
     ctx.log.emit("plan_written", {
       path: rel,
       chars: text.length,
@@ -295,8 +344,9 @@ const planPhase: Phase = {
     });
     return { ok: true, reason: "planned", artifacts: { plan: rel } };
   },
-  next(result) {
-    return result.ok ? "IMPLEMENT" : "FAIL";
+  next(result, state) {
+    if (!result.ok) return "FAIL";
+    return state.data.reproduceAfterPlan === true ? "REPRODUCE" : "IMPLEMENT";
   },
 };
 
@@ -308,9 +358,18 @@ export const implementWorkflow: Workflow = {
   closesSpec: true,
   initial: "IMPLEMENT",
   // SPEC-0013 Q36: só `plan: true` passa pelo PLAN; sem ele, as fases são as de sempre.
-  entry: (input) => (input.plan === true ? "PLAN" : "IMPLEMENT"),
+  // ADR-0032: `[workflow] reproduce` põe o REPRODUCE antes do IMPLEMENT (depois do PLAN).
+  entry: (input, cfg) =>
+    input.plan === true ? "PLAN" : cfg?.workflow.reproduce ? "REPRODUCE" : "IMPLEMENT",
   phases: {
     PLAN: planPhase,
+    // ADR-0032: testes que falham agora, escritos só em `test_paths`, checados pelo orquestrador.
+    REPRODUCE: {
+      run: reproduce,
+      next(result) {
+        return result.ok ? "IMPLEMENT" : "FAIL";
+      },
+    },
     IMPLEMENT: {
       async run(ctx) {
         const instruction =
@@ -337,8 +396,10 @@ export const implementWorkflow: Workflow = {
       async run(ctx) {
         prepareWikiValidation(ctx);
         await warnStrayFiles(ctx);
-        const report = await withWikiGate(ctx, await ctx.gates());
+        // ADR-0032: com REPRODUCE, os testes congelados e seus comandos entram como portões.
+        const report = await withWikiGate(ctx, await gatesWithRepro(ctx));
         ctx.state.data.validation = report;
+        ctx.state.data.simplifyNext = wantsSimplify(ctx, report.passed);
         // SPEC-0014 R1: nenhum portão rodou — o implement segue (não bloqueia), mas o evento
         // diz que "passou" é vazio; o aviso `gates_empty` vai para o report pelo orquestrador.
         const summary = report.summary();
@@ -356,8 +417,15 @@ export const implementWorkflow: Workflow = {
       next(result, state) {
         if (result.ok && state.data.reviewEnabled === false)
           return documents(state) ? "DOCUMENT" : "DONE";
-        if (result.ok) return "REVIEW";
+        if (result.ok) return state.data.simplifyNext === true ? "SIMPLIFY" : "REVIEW";
         return "CORRECT_CHECK";
+      },
+    },
+    // ADR-0032: limpeza que preserva comportamento; vermelho restaura o snapshot, nunca CORRECT.
+    SIMPLIFY: {
+      run: simplify,
+      next() {
+        return "REVIEW";
       },
     },
     CORRECT_CHECK: {
@@ -375,6 +443,15 @@ export const implementWorkflow: Workflow = {
         }
         ctx.state.correctionLoops += 1;
         ctx.log.emit("correction_loop", { n: ctx.state.correctionLoops });
+        // ADR-0032: no laço `oracle_after_corrections`, o oracle aconselha o próximo CORRECT;
+        // `blocker` com confiança alta encerra o run aqui.
+        const stop = await consultOracle(ctx, () =>
+          correctionHandoff(ctx.sh, {
+            feedback: correctionFeedback(ctx, "change"),
+            notes: readNotes(ctx.runDir),
+          }),
+        );
+        if (stop) return stop;
         return { ok: true, reason: "correct" };
       },
       next(result) {
@@ -384,7 +461,8 @@ export const implementWorkflow: Workflow = {
     },
     CORRECT: {
       async run(ctx) {
-        const feedback = correctionFeedback(ctx, "change");
+        const advisor = takeAdvisorBlock(ctx);
+        const feedback = [correctionFeedback(ctx, "change"), advisor].filter(Boolean).join("\n\n");
         // SPEC-0013 Q22: o CORRECT parte do estado atual (diff + notas), sem reexplorar.
         const handoff = await correctionHandoff(ctx.sh, {
           feedback,
@@ -403,7 +481,7 @@ export const implementWorkflow: Workflow = {
       },
     },
     REVIEW: {
-      ...reviewPhase(undefined, documents),
+      ...reviewPhase(undefined, documents, runReviewPasses),
       next(result, state) {
         if (result.reason === HALTED_UNREVIEWED) return "FAIL";
         if (!result.ok) return "CORRECT_CHECK";

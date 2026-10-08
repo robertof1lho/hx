@@ -21,11 +21,15 @@ const RUNS_EXCLUDE = "':(exclude,glob)**/.ai/runs/**' ':(exclude,glob)**/.hx/run
  * gravado. O estado do próprio hx (`.ai/runs/`, `.hx/runs/`: eventos, snapshot.git) fica
  * de fora, como no snapshot. POSIX sh — roda via Operations (local, ssh, container).
  */
-function diffScript(args: string): string {
+function diffScript(args: string, base?: string): string {
+  // `base` (HEAD do início do run, ADR-0034): diff desde ele, inclusive o que já foi commitado.
+  const from = base && /^[0-9a-f]{7,40}$/.test(base) ? base : undefined;
   return [
     "top=$(git rev-parse --show-toplevel) || exit $?",
     `cd "$top" || exit $?`,
-    "base=$(git rev-parse -q --verify HEAD) || base=$(git hash-object -t tree /dev/null) || exit $?",
+    from
+      ? `base=${from}`
+      : "base=$(git rev-parse -q --verify HEAD) || base=$(git hash-object -t tree /dev/null) || exit $?",
     "idx=$(git rev-parse --path-format=absolute --git-path index 2>/dev/null) || idx=$(git rev-parse --git-path index) || exit $?",
     `tmp=$(mktemp "\${TMPDIR:-/tmp}/hx-diff-index.XXXXXX") || exit $?`,
     `trap 'rm -f "$tmp"' EXIT`,
@@ -34,9 +38,6 @@ function diffScript(args: string): string {
     `GIT_INDEX_FILE="$tmp" git diff --no-color --no-ext-diff ${args} "$base" --`,
   ].join("\n");
 }
-
-const STAT_CMD = diffScript("--stat");
-const DIFF_CMD = diffScript("");
 
 export function capText(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -66,12 +67,21 @@ async function gitOut(sh: Shell, cmd: string): Promise<{ out: string } | { error
   };
 }
 
-export async function repoDiff(sh: Shell): Promise<RepoDiff> {
-  const stat = await gitOut(sh, STAT_CMD);
+export async function repoDiff(sh: Shell, base?: string): Promise<RepoDiff> {
+  const stat = await gitOut(sh, diffScript("--stat", base));
   if ("error" in stat) return { stat: "", diff: "", error: stat.error };
-  const diff = await gitOut(sh, DIFF_CMD);
+  const diff = await gitOut(sh, diffScript("", base));
   if ("error" in diff) return { stat: stat.out, diff: "", error: diff.error };
   return { stat: stat.out, diff: diff.out };
+}
+
+/**
+ * ADR-0034: caminhos que mudaram desde `base` (ou desde o HEAD), novos incluídos, relativos à
+ * raiz do repo. `null` quando o git falha.
+ */
+export async function changedFiles(sh: Shell, base?: string): Promise<string[] | null> {
+  const r = await gitOut(sh, diffScript("--name-only", base));
+  return "error" in r ? null : r.out.split("\n").filter(Boolean);
 }
 
 /**
@@ -101,6 +111,26 @@ export function formatDiff(d: RepoDiff, maxChars = DIFF_MAX_CHARS): string {
 /** `--stat` + diff (com teto), arquivos novos incluídos. Vazio só sem mudança; git com falha → aviso. */
 export async function diffBlock(sh: Shell, maxChars = DIFF_MAX_CHARS): Promise<string> {
   return formatDiff(await repoDiff(sh), maxChars);
+}
+
+/**
+ * ADR-0033 (X13): o feedback do portão que falhou e, quando o MESMO portão já falhou antes neste
+ * run, a ordem de seguir `diagnostico-de-bugs` — a skill só chega pela tarefa (catálogo e corpo
+ * do perfil não a abrem: `skill_open` 1 vez em 25 runs). Conta por nome em `data.gateFailures`,
+ * que vai no state.json e sobrevive à retomada.
+ */
+export function gateFailureFeedback(
+  data: Record<string, unknown>,
+  report: { feedback(): string; firstFailure?: { name: string } } | undefined,
+): string {
+  const text = report?.feedback() ?? "";
+  const gate = report?.firstFailure?.name;
+  if (!gate) return text;
+  const counts = { ...((data.gateFailures as Record<string, number> | undefined) ?? {}) };
+  counts[gate] = (counts[gate] ?? 0) + 1;
+  data.gateFailures = counts;
+  if (counts[gate] < 2) return text;
+  return `${text}\n\n## Same gate, failure ${counts[gate]}\nGate '${gate}' has failed ${counts[gate]} times in this run, so the earlier fix missed the cause. Before editing, call skill_open("diagnostico-de-bugs") and follow it: reproduce this failure with the gate's command, name the root cause with file:line, then fix that cause.`;
 }
 
 /** Handoff do CORRECT: feedback + diff + resumo do NOTES.md. */

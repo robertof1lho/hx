@@ -208,6 +208,28 @@ test("S1b.3: rev-parse falho ou com lixo não derruba o commit; o evento sai sem
   }
 });
 
+test.skipIf(!hasGit)("C4: commit devolve o sha que criou", async () => {
+  const dir = gitRepo();
+  Bun.write(join(dir, "novo2.txt"), "oi");
+  await Bun.sleep(20);
+  const { log } = captureEvents(mkdtempSync(join(tmpdir(), "hx-agentic-log-")));
+  const [, commit] = agenticTools(cfgFor(dir, [{ name: "t", cmd: "true" }]), log);
+  const out = await commit!.fn({ message: "feat: sha no resultado" });
+  const head = Buffer.from(Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: dir }).stdout)
+    .toString()
+    .trim();
+  expect(out).toMatch(/^ok: committed /);
+  expect(out).toContain(`sha ${head}`);
+});
+
+test("C4: sem sha legível o resultado diz que o sha não pôde ser lido", async () => {
+  const ops = fakeOps((c) => (c === "git rev-parse HEAD" ? { exitCode: 128, stderr: "x" } : {}));
+  const dir = mkdtempSync(join(tmpdir(), "hx-agentic-ops-"));
+  const { log } = captureEvents(dir);
+  const [, commit] = agenticTools(cfgFor(dir, [], { allowNoGates: true }), log, { ops });
+  expect(await commit!.fn({ message: "m" })).toContain("sha unknown");
+});
+
 // ---- Q52 (AG.2): identidade do git no commit -----------------------------------------
 
 test("AG.2 resolveGitIdentity: host → [git] do config → hx <hx@localhost>", () => {

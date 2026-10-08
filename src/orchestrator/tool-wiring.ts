@@ -11,6 +11,8 @@ import type { McpServerHandle } from "../mcp/client.ts";
 import { MemoryHttpClient } from "../memory/client.ts";
 import { memoryTools } from "../memory/tools.ts";
 import { buildOperations } from "../operations/factory.ts";
+import { LocalOperations } from "../operations/local.ts";
+import type { TeamIsolation } from "../prompts/run-context.ts";
 import { type Skill, skillTools } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { agenticTools } from "../tools/agentic.ts";
@@ -25,6 +27,7 @@ import { shellTools } from "../tools/shell.ts";
 import { subagentTools } from "../tools/subagent.ts";
 import { teamTools } from "../tools/team.ts";
 import { type WebAccessLedger, proxyPorts, webTools } from "../tools/web.ts";
+import { noGates, runGates } from "../validation/gates.ts";
 
 export interface RunToolsDeps {
   cfg: Config;
@@ -50,7 +53,7 @@ export interface RunToolsDeps {
     profile: AgentProfile,
     tools: ToolRegistry,
     kind: "delegate" | "team",
-    isolation?: "worktree",
+    isolation?: TeamIsolation,
   ): string;
 }
 
@@ -138,6 +141,17 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
                 if (t && (name.startsWith("memory_") || name.startsWith("web_"))) child.add(t);
               }
               return child;
+            },
+          },
+          // ADR-0034: best-of-N roda os portões em cada candidato, no worktree dele, em código.
+          select: {
+            runGates: async (cwd: string) => {
+              if (noGates(d.cfg.gates)) return { passed: true, summary: "no gates configured" };
+              const report = await runGates(d.cfg.gates, cwd, {
+                stopOnFirstFailure: false,
+                ops: new LocalOperations(cwd),
+              });
+              return { passed: report.passed, summary: report.summary() };
             },
           },
         }

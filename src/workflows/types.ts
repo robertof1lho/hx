@@ -5,7 +5,7 @@ import type { EventLog } from "../kernel/events.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { ResourcesReport } from "../kernel/resources.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
-import type { ValidationReport } from "../validation/gates.ts";
+import type { GateSpec, ValidationReport } from "../validation/gates.ts";
 import type { WorkerGrant } from "../workers/capabilities.ts";
 
 export interface PhaseResult {
@@ -83,6 +83,11 @@ export interface Ctx {
        * `BLOCKED:`. Ausente = escrita como sempre.
        */
       writePaths?: string[];
+      /**
+       * ADR-0032: com `writePaths`, mantém o `run_command` só para estes comandos (sem
+       * encadear nem redirecionar). Ausente = `run_command` bloqueado na fase confinada.
+       */
+      commands?: string[];
     },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */
@@ -91,7 +96,8 @@ export interface Ctx {
     task: string,
     opts?: { grant?: WorkerGrant; model?: string; handoff?: string },
   ): Promise<AgentResult>;
-  gates(): Promise<ValidationReport>;
+  /** Portões do config; `specs` (ADR-0032) roda estes no lugar deles, com o mesmo teto. */
+  gates(specs?: GateSpec[]): Promise<ValidationReport>;
   sh(cmd: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readonly state: RunState;
 }
@@ -115,7 +121,7 @@ export interface Workflow {
    * SPEC-0013 Q36: fase de partida conforme a entrada (ex.: `plan: true` → PLAN). Só num run
    * novo (histórico vazio, ainda em `initial`); ausente = `initial`.
    */
-  entry?(input: Record<string, unknown>): string;
+  entry?(input: Record<string, unknown>, cfg?: Config): string;
   phases: Record<string, Phase>;
 }
 

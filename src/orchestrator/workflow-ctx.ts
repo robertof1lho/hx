@@ -3,6 +3,7 @@
 // design), `gates` e `sh` pelas operações do run.
 import type { buildOperations } from "../operations/factory.ts";
 import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
+import { scopeCatalog } from "../skills/loader.ts";
 import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
@@ -66,7 +67,11 @@ export function workflowCtx(
       // SPEC-0013 Q36: fase confinada (PLAN) — escrita só nos `writePaths`, e o <run_context>
       // diz isso no lugar de "o projeto inteiro".
       const confined = opts.writePaths;
-      const tools = confined ? confineWrites(w.toolsOf(profile), confined) : w.toolsOf(profile);
+      // ADR-0032: REPRODUCE/SIMPLIFY mantêm o `run_command` para os comandos de teste.
+      const commands = confined ? opts.commands : undefined;
+      const tools = confined
+        ? confineWrites(w.toolsOf(profile), confined, commands ? { commands } : {})
+        : w.toolsOf(profile);
       const runContext = w.runContextFor({
         workflow: workflow.name,
         phase: state.phase,
@@ -79,6 +84,7 @@ export function workflowCtx(
                 ...withNetworkAccess(environmentOf(w.cfg.operations), profile.network ?? "none"),
                 writable: `${confined.join(", ") || "nothing"} (file tools refuse any other write with BLOCKED)`,
               },
+              ...(commands ? { commands } : {}),
             }
           : {}),
         history: state.history,
@@ -89,8 +95,13 @@ export function workflowCtx(
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
       return runStructured(runner, profile, tools, instruction, w.log, {
         // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
+        // ADR-0033: o contexto do run traz o catálogo padrão; este agente vê o do seu perfil.
         extraContext: joinBlocks(
-          opts.extraContext ?? (state.data.context as string),
+          scopeCatalog(
+            opts.extraContext ?? (state.data.context as string | undefined) ?? "",
+            w.skills(),
+            profile,
+          ),
           runContext,
           state.data.contextTail as string | undefined,
         ),
@@ -140,7 +151,7 @@ export function workflowCtx(
         },
       );
     },
-    gates: () => runGates(w.cfg.gates, w.cfg.projectRoot, { ops }),
+    gates: (specs) => runGates(specs ?? w.cfg.gates, w.cfg.projectRoot, { ops }),
     sh: async (cmd) => {
       const result = await ops.run(cmd, w.cfg.operations.timeout);
       return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };

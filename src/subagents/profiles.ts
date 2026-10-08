@@ -78,6 +78,12 @@ export interface AgentProfile {
   maxIterations: number;
   runtime: string; // "model" (nosso loop) | "claude_agent" | "claude_api"
   eagerSkills: string[]; // contraste com catálogo lazy
+  /**
+   * ADR-0033: `skills: a, b` — as skills do `<available_skills>` deste perfil. Ausente = todas
+   * menos as `audience: operator`; vazio (`skills:`) = nenhuma. Não muda `eager_skills` nem o que
+   * `skill_open` abre por nome.
+   */
+  skills?: string[];
   /** SPEC-0013 Q17.3: só encerra chamando `complete_task{summary}`. */
   requireCompletion?: boolean;
   /**
@@ -168,6 +174,7 @@ function fromFile(path: string): AgentProfile {
     maxIterations: Number.isNaN(maxIterations) ? 25 : maxIterations,
     runtime: meta.runtime ?? "model",
     eagerSkills: splitList(meta.eager_skills),
+    ...(meta.skills !== undefined ? { skills: splitList(meta.skills) } : {}),
     requireCompletion: meta.require_completion === "true",
     authority: meta.authority === "true",
     ...(meta.final_verdict === "true" ? { finalVerdict: true } : {}),

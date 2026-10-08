@@ -73,7 +73,7 @@ export function openManagerSession(
     tools,
     systemPrompt: manager.systemPrompt,
     context: withRunContext(
-      w.contextBlock(),
+      w.contextBlock(undefined, undefined, undefined, manager),
       w.runContextFor({
         workflow: "session",
         phase: "TURN",

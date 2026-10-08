@@ -52,7 +52,8 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     fx = makeFixture();
     fx.write(
       ".ai/agents/main.md",
-      "---\nname: main\ndescription: d\ntools: write_file, read_file\n---\nprompt de main\n",
+      // ADR-0033 (X4): com `skill_open`, o `main` recebe o `<available_skills>` cuja ordem se confere
+      "---\nname: main\ndescription: d\ntools: write_file, read_file, skill_open\n---\nprompt de main\n",
     );
     fx.write(
       ".ai/agents/reviewer.md",

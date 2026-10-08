@@ -10,7 +10,7 @@ Histórico de operações: [log.md](log.md).
 | ID | Título | Resumo | Status |
 |---|---|---|---|
 | [ADR-0001](adr/ADR-0001-um-unico-loop-de-agente.md) | Um único loop de agente, com perfis como dados | Existe um `AgentLoop`. | aceito |
-| [ADR-0002](adr/ADR-0002-skills-com-divulgacao-progressiva.md) | Skills como arquivos com divulgação progressiva | Cada skill é uma pasta com `SKILL.md` e frontmatter `name`/`description`. | aceito |
+| [ADR-0002](adr/ADR-0002-skills-com-divulgacao-progressiva.md) | Skills como arquivos com divulgação progressiva | Cada skill é uma pasta com `SKILL.md` e frontmatter `name`/`description`. | aceito; emendado por ADR-0033 (no run, a skill chega eager ou nomeada na tarefa; catálogo por perfil) |
 | [ADR-0003](adr/ADR-0003-orquestrador-deterministico.md) | O orquestrador é código determinístico | A máquina de estados (`IMPLEMENT → VALIDATE → CORRECT ↺ → REVIEW → DONE`) é Python puro. | aceito |
 | [ADR-0004](adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md) | Claude por assinatura é um agente, não um modelo | O perfil de agente ganha o campo `runtime`, com três valores: | substituído por ADR-0013 (a premissa "a assinatura não expõe completions" deixou de valer; o CLIProxy do ADR-0010 expõe Claude como modelo) |
 | [ADR-0005](adr/ADR-0005-skills-importadas-eager-vs-lazy.md) | Skills importadas de terceiros, e a distinção eager/lazy | Importar por reescrita, não por cópia. | aceito |
@@ -40,6 +40,10 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0029](adr/ADR-0029-lsp-como-ferramenta-nativa-fora-do-cliente-mcp-generico.md) | LSP como ferramenta nativa, fora do cliente MCP genérico | LSP entra como ferramenta nativa (`lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`), com um cliente LSP próprio e declaração opt-in em `[[lsp… | aceito |
 | [ADR-0030](adr/ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md) | Juízes nunca caem na família do implementador | O perfil declara a restrição no frontmatter, `avoid_family: implementer`, e o `LLMClient` a aplica em toda chamada desse agente (`trace.agent`). | aceito |
 | [ADR-0031](adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md) | Revisão inconclusiva não aprova e turno final sem ferramentas no limite | O limite de exploração vale só para quem escreve arquivo. | aceito |
+| [ADR-0032](adr/ADR-0032-passos-opcionais-do-implement-oracle-reproduce-simplify-e-passes-de-revisao.md) | Passos opcionais do implement: oracle, REPRODUCE, SIMPLIFY e passes de revisão | Quatro passos opcionais no `implement`, todos desligados por padrão e ligados em `[workflow]` do `.hx/config.toml` (validado em `src/config/sections.ts`, chave… | aceito |
+| [ADR-0033](adr/ADR-0033-como-as-skills-chegam-aos-agentes-dentro-do-run.md) | Como as skills chegam aos agentes dentro do run | Dentro de um run, uma skill chega por uma de três vias, nesta ordem de garantia: | aceito |
+| [ADR-0034](adr/ADR-0034-juizes-no-modo-agentico-fase-de-conclusao-e-best-of-n.md) | Juízes no modo agêntico: fase de conclusão e best-of-N | Fase de conclusão (R1). | aceito |
+| [ADR-0035](adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md) | Curador worker entrega o ADR no relatório e o harness o grava | O worker não ganha escrita em `docs/adr/`. | proposta |
 
 ## SPECs
 

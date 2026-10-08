@@ -19,6 +19,7 @@ import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing
 import { builtinFloor } from "./builtin-floor.ts";
 import { modelLists, modelsTable, withDefaultChains } from "./models.ts";
 import {
+  type WorkflowSteps,
   authHeaderName,
   budgetFromToml,
   compactionFromToml,
@@ -27,6 +28,7 @@ import {
   parseDeclarativeHooks,
   parseOnEdit,
   parsePermissionMode,
+  workflowStepsFromToml,
 } from "./sections.ts";
 import { mergeRaw, readToml, stringMap } from "./toml.ts";
 
@@ -229,6 +231,12 @@ export interface Config {
   lsp: { servers?: LspServerConfig[] };
   budgetAgentic: Budget;
   /**
+   * ADR-0034: `[agentic]` — fase de conclusão do `--agentic`. `completion_judge` (padrão: ligado
+   * quando existe o perfil `completion-judge`) roda o juiz antes de um run terminar `completed`;
+   * `completion_followups` (padrão 1) é quantas vezes o `missing` volta ao gerente.
+   */
+  agentic: { completionJudge: boolean; completionFollowups: number };
+  /**
    * SPEC-0013 Q52: `[git] user_name/user_email` — identidade do `commit` do `--agentic` quando o
    * `git config` do projeto no host não a tem (fallback final: `hx <hx@localhost>`).
    */
@@ -236,6 +244,8 @@ export interface Config {
   compaction: CompactionConfig;
   /** SPEC-0013 Q48: tetos de memória/CPU e admissão dos comandos pesados. */
   resources: ResourcesConfig;
+  /** ADR-0032: `[workflow]` — passos opcionais do `implement` (todos desligados por padrão). */
+  workflow: WorkflowSteps;
 }
 
 interface RawConfig {
@@ -301,6 +311,7 @@ interface RawConfig {
   /** `[hooks] enabled` (interceptivos, ADR-0008) ou `[[hooks]]` (declarativos, SPEC-0015 D9). */
   hooks?: { enabled?: boolean } | unknown[];
   workflows?: { enabled?: boolean };
+  workflow?: unknown;
   skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
@@ -310,6 +321,7 @@ interface RawConfig {
   };
   lsp?: { servers?: unknown };
   budget_agentic?: Record<string, unknown>;
+  agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
   context?: {
@@ -320,6 +332,12 @@ interface RawConfig {
     exploration_nudge_after?: number;
     exploration_stop_after?: number;
   };
+}
+
+/** Inteiro ≥ 0 do TOML; ausente ou inválido → `fallback`. */
+function nonNegativeInt(v: unknown, fallback: number): number {
+  const n = Number(v ?? fallback);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
 function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
@@ -415,6 +433,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
   const raw = mergeRaw(mergeRaw(rawGlobal, rawHx), rawProject) as RawConfig;
 
   const modelsCfg = modelsTable(raw.models);
+  const budget = budgetFromToml(raw.budget ?? {}, { ...DEFAULT_TIME_LIMITS });
   return {
     projectRoot: abs,
     models: modelsCfg.models,
@@ -427,7 +446,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       ]),
     ),
     modelPools: raw.model_pools ?? {},
-    budget: budgetFromToml(raw.budget ?? {}, { ...DEFAULT_TIME_LIMITS }),
+    budget,
     llm: {
       baseUrl: raw.llm?.base_url ?? DEFAULT_BASE_URL,
       apiKeyEnv: raw.llm?.api_key_env ?? DEFAULT_API_KEY_ENV,
@@ -512,11 +531,16 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     },
     lsp: lspServersFromToml(raw.lsp?.servers),
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
+    agentic: {
+      completionJudge: raw.agentic?.completion_judge !== false,
+      completionFollowups: nonNegativeInt(raw.agentic?.completion_followups, 1),
+    },
     git: {
       ...(raw.git?.user_name ? { name: raw.git.user_name } : {}),
       ...(raw.git?.user_email ? { email: raw.git.user_email } : {}),
     },
     compaction: compactionFromToml((raw.context ?? {}) as Record<string, unknown>),
     resources: resourcesFromToml(raw.resources ?? {}),
+    workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
   };
 }

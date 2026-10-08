@@ -48,7 +48,10 @@ the same repository at the same time.
 - `edit_file` for existing files, `write_file` for new ones, both only inside `Change`.
 - `run_command`: tests and checks from the allowlist.
 - `note_append` / `note_read`: criterion map, decisions, open questions.
-- `skill_open`: `tdd`, `diagnostico-de-bugs`, or `implementacao` for minimal-change discipline.
+- `skill_open`: `tdd`, `diagnostico-de-bugs`, or `implementacao` for minimal-change discipline;
+  `navegacao-de-codigo` when the exploration warning arrives; `refatoracao-ampla` before renaming,
+  moving or deleting a name used across files; `modulos-profundos` when new behaviour has no
+  obvious home.
 
 ## Output
 

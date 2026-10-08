@@ -157,7 +157,8 @@ export function agenticTools(
     // (Keep Rate, SPEC-0013 Q39). Best-effort: falhar aqui não desfaz o commit.
     const sha = await headSha();
     log.emit("commit_done", { message: message.slice(0, 120), ...(sha ? { sha } : {}) });
-    return `ok: committed — ${report.summary()}`;
+    // O gerente cita o sha na mensagem final; sem sha legível, diz isso em vez de omitir.
+    return `ok: committed ${sha ? `sha ${sha}` : "(sha unknown: git rev-parse HEAD failed)"} — ${report.summary()}`;
   };
 
   return [
@@ -176,7 +177,8 @@ export function agenticTools(
       description:
         "Commit all current changes to git. Always runs the validation gates first and " +
         "refuses the commit (`BLOCKED:` plus the failing output) if any gate fails; there is " +
-        "no way around this. This is the only valid way to deliver the work.",
+        "no way around this. On success it returns `ok: committed sha <full sha>`. This is the " +
+        "only valid way to deliver the work.",
       parameters: {
         type: "object",
         properties: {
