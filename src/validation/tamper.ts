@@ -1,9 +1,9 @@
-// Checagem determinística de adulteração (R7 do desenho dos juízes; ADR-0032). Antes do
+// Checagem determinística de adulteração (R7 do desenho dos juízes; ADR-0034). Antes do
 // `completion-judge`, o código lista o que um agente poderia ter mexido para passar sem fazer a
 // tarefa: testes, oráculos, config dos portões, CI e skips/only novos. Monitor LLM pega só
 // 42–65% dessa trapaça; a lista sai do diff, não do julgamento do modelo. O juiz recebe a lista
 // e decide se a mudança é legítima; o evento do run a registra.
-// decisão: ADR-0032
+// decisão: ADR-0034
 
 export type ProtectedKind = "test" | "oracle" | "gate_config" | "ci";
 

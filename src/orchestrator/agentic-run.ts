@@ -1,8 +1,8 @@
 // O laço do gerente no `--agentic` (ADR-0006): um loop só, que decide sozinho quando
 // pesquisar, delegar, validar, revisar e commitar. O desfecho é código: interrupção, OOM,
 // erro do LLM, o livro de eventos (`AgenticLedger`: commit final, delegações e vereditos) e,
-// antes de `completed`, o juiz de conclusão do próprio orquestrador (ADR-0032).
-// decisão: ADR-0032
+// antes de `completed`, o juiz de conclusão do próprio orquestrador (ADR-0034).
+// decisão: ADR-0034
 import { haltOutcome } from "../kernel/idle.ts";
 import { LLMError, type Message } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
@@ -51,7 +51,7 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
   // nunca um stack cru. O `finishAgentic` centraliza a escrita do relatório.
   try {
     const judging = completionJudgeEnabled(w);
-    // ADR-0032: o juiz vê o diff desde o HEAD do início do run (commits do gerente incluídos).
+    // ADR-0034: o juiz vê o diff desde o HEAD do início do run (commits do gerente incluídos).
     const ops = judging ? buildOperations(w.cfg.projectRoot, w.cfg.operations) : undefined;
     const base = ops ? await headSha((cmd) => ops.run(cmd, w.cfg.operations.timeout)) : undefined;
     const runContext = w.runContextFor({
@@ -94,7 +94,7 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
       if (verdict.outcome !== "completed" || !judging) {
         return w.records.finishAgentic(verdict, iterations, result.output);
       }
-      // ADR-0032 (R1): antes de `completed`, o juiz de conclusão no workspace final.
+      // ADR-0034 (R1): antes de `completed`, o juiz de conclusão no workspace final.
       const judged = await judgeCompletion(w, { task: m.task, base });
       const afterJudge = stopped();
       if (afterJudge) return afterJudge;

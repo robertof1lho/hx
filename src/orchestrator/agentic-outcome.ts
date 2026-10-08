@@ -2,12 +2,12 @@
 // commitar e quando parar (ADR-0006), mas o desfecho do run é código: lido dos eventos do
 // próprio run, não da última frase do modelo. Run real `20261005T170638-8b305b`: commit com
 // "Author identity unknown" e duas delegações paradas por orçamento, e mesmo assim `completed`.
-// ADR-0032: veredito negativo de um juiz delegado (e o juiz de conclusão do próprio
+// ADR-0034: veredito negativo de um juiz delegado (e o juiz de conclusão do próprio
 // orquestrador) também impede `completed` — `halted_incomplete`.
-// decisão: ADR-0032
+// decisão: ADR-0034
 import type { FailureClass } from "../workflows/types.ts";
 
-/** Desfecho de um run agêntico que um juiz não deu como concluído (ADR-0032). */
+/** Desfecho de um run agêntico que um juiz não deu como concluído (ADR-0034). */
 export const HALTED_INCOMPLETE = "halted_incomplete";
 
 /** Vereditos de juiz que dizem "não está pronto" (`completion-judge` e `reviewer`). */
@@ -19,10 +19,10 @@ export interface AgenticIncomplete {
   commit?: string;
   /** Delegações que falharam sem nova tentativa ok do mesmo agente, na ordem. */
   delegations?: { agent: string; reason: string }[];
-  /** ADR-0032: juízes delegados cujo último veredito foi negativo. */
+  /** ADR-0034: juízes delegados cujo último veredito foi negativo. */
   verdicts?: { agent: string; verdict: string }[];
   /**
-   * ADR-0032: juiz de conclusão do orquestrador. `FAILED` = o juiz não deu veredito (erro do
+   * ADR-0034: juiz de conclusão do orquestrador. `FAILED` = o juiz não deu veredito (erro do
    * provedor, schema, iterações, família bloqueada).
    */
   judge?: { verdict: "INCOMPLETE" | "BLOCKED" | "FAILED"; missing?: string; reason?: string };
@@ -49,7 +49,7 @@ type CommitState = { ok: true } | { ok: false; cause: "gates" | "git"; detail: s
  * `halted_commit_failed` (classe `env` se foi o git, `agent` se foram os portões); uma delegação
  * falhou e nenhuma posterior do mesmo agente deu certo → `halted_delegation_failed` (classe
  * `budget` se alguma parou por orçamento ou tempo, senão `agent`); um juiz delegado cujo último
- * veredito foi negativo (`REJECTED`/`INCOMPLETE`/`BLOCKED`) → `halted_incomplete` (ADR-0032), e
+ * veredito foi negativo (`REJECTED`/`INCOMPLETE`/`BLOCKED`) → `halted_incomplete` (ADR-0034), e
  * o commit posterior não o cobre. Um run sem nenhuma tentativa de commit segue com o desfecho
  * do gerente.
  */

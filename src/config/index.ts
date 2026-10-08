@@ -229,7 +229,7 @@ export interface Config {
   lsp: { servers?: LspServerConfig[] };
   budgetAgentic: Budget;
   /**
-   * ADR-0032: `[agentic]` — fase de conclusão do `--agentic`. `completion_judge` (padrão: ligado
+   * ADR-0034: `[agentic]` — fase de conclusão do `--agentic`. `completion_judge` (padrão: ligado
    * quando existe o perfil `completion-judge`) roda o juiz antes de um run terminar `completed`;
    * `completion_followups` (padrão 1) é quantas vezes o `missing` volta ao gerente.
    */

@@ -331,7 +331,7 @@ export async function sweepOrphanWorktrees(
   return result;
 }
 
-/** ADR-0032 (best-of-N): diretório onde o juiz de seleção vê os candidatos lado a lado. */
+/** ADR-0034 (best-of-N): diretório onde o juiz de seleção vê os candidatos lado a lado. */
 export interface JudgingDir {
   path: string;
   /** Move o worktree do candidato para `<path>/<id>` e devolve o novo caminho. */
@@ -341,7 +341,7 @@ export interface JudgingDir {
 }
 
 /**
- * ADR-0032: cria o diretório de juízo no scratch dos worktrees (com dono, para a limpeza na
+ * ADR-0034: cria o diretório de juízo no scratch dos worktrees (com dono, para a limpeza na
  * partida). Os candidatos entram por `git worktree move`: mesmo sistema de arquivos, então o
  * `node_modules` copiado vai junto sem nova cópia, e o nome do diretório vira o id neutro.
  */

@@ -1,4 +1,4 @@
-// ADR-0032 (R1/R7/R8 do desenho dos juízes): antes de um `--agentic` terminar `completed`, o
+// ADR-0034 (R1/R7/R8 do desenho dos juízes): antes de um `--agentic` terminar `completed`, o
 // orquestrador roda o `completion-judge` no workspace final. `INCOMPLETE` volta ao gerente uma
 // vez; persistindo (ou `BLOCKED`, ou juiz que falha), o run termina `halted_incomplete`. O juiz
 // nunca recebe o relato do gerente nem dos filhos; a lista de adulteração sai do diff, em código.

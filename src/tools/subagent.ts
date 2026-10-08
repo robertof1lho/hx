@@ -96,7 +96,7 @@ export function withReportStatus(result: AgentResult): AgentResult & { status?: 
 const JSON_VERDICTS = new Set(["COMPLETE", "INCOMPLETE", "BLOCKED"]);
 
 /**
- * ADR-0032: veredito de um juiz no relatório do filho, para o desfecho do `--agentic`. JSON com
+ * ADR-0034: veredito de um juiz no relatório do filho, para o desfecho do `--agentic`. JSON com
  * `verdict` (`completion-judge`: `COMPLETE`/`INCOMPLETE`/`BLOCKED`) vale para qualquer perfil;
  * a 1ª linha `APPROVED`/`REJECTED` só para perfis de juiz (`avoid_family: implementer`, como o
  * `reviewer`), para o relatório de um implementer nunca virar veredito por acaso.
@@ -168,7 +168,7 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
     // tentativa ok do mesmo agente não termina `completed`).
     const status = result.status;
-    // ADR-0032: veredito negativo de um juiz não é coberto por um commit posterior.
+    // ADR-0034: veredito negativo de um juiz não é coberto por um commit posterior.
     const verdict = result.ok ? judgeVerdict(profile, result.output) : undefined;
     log.emit("delegate_done", {
       parentDepth: depth,

@@ -1,4 +1,4 @@
-// ADR-0032: o livro do desfecho agêntico lê vereditos de juízes delegados e a seleção best-of-N.
+// ADR-0034: o livro do desfecho agêntico lê vereditos de juízes delegados e a seleção best-of-N.
 import { expect, test } from "bun:test";
 import { AgenticLedger, SELECTION_AGENT } from "../../src/orchestrator/agentic-outcome.ts";
 

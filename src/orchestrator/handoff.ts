@@ -22,7 +22,7 @@ const RUNS_EXCLUDE = "':(exclude,glob)**/.ai/runs/**' ':(exclude,glob)**/.hx/run
  * de fora, como no snapshot. POSIX sh — roda via Operations (local, ssh, container).
  */
 function diffScript(args: string, base?: string): string {
-  // `base` (HEAD do início do run, ADR-0032): diff desde ele, inclusive o que já foi commitado.
+  // `base` (HEAD do início do run, ADR-0034): diff desde ele, inclusive o que já foi commitado.
   const from = base && /^[0-9a-f]{7,40}$/.test(base) ? base : undefined;
   return [
     "top=$(git rev-parse --show-toplevel) || exit $?",
@@ -76,7 +76,7 @@ export async function repoDiff(sh: Shell, base?: string): Promise<RepoDiff> {
 }
 
 /**
- * ADR-0032: caminhos que mudaram desde `base` (ou desde o HEAD), novos incluídos, relativos à
+ * ADR-0034: caminhos que mudaram desde `base` (ou desde o HEAD), novos incluídos, relativos à
  * raiz do repo. `null` quando o git falha.
  */
 export async function changedFiles(sh: Shell, base?: string): Promise<string[] | null> {

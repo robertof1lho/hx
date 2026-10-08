@@ -347,7 +347,7 @@ export function describePosition(p: PositionInput): RunPosition {
 
 /**
  * Isolamento de um filho de `spawn_team`: `worktree` (patches aplicados em ordem), `candidate`
- * (best-of-N: no máximo um patch fica) e `selection` (o juiz do best-of-N), ADR-0032.
+ * (best-of-N: no máximo um patch fica) e `selection` (o juiz do best-of-N), ADR-0034.
  */
 export type TeamIsolation = "worktree" | "candidate" | "selection";
 
@@ -358,7 +358,7 @@ export function childPosition(
   isolation?: TeamIsolation,
 ): RunPosition {
   if (isolation === "selection") {
-    // ADR-0032: o juiz do best-of-N não é membro do time; o veredito é o resultado.
+    // ADR-0034: o juiz do best-of-N não é membro do time; o veredito é o resultado.
     return {
       now: `you are the selection judge that the orchestrator started for a best-of-N spawn_team of ${parent.agent}, during phase ${parent.phase} of the ${parent.workflow} workflow. The candidates are listed in this message; the order carries no meaning.`,
       next: "the orchestrator asks the same question again with the candidates in another order; only a winner named both times is applied, and nothing is applied otherwise.",

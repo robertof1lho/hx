@@ -143,7 +143,7 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
               return child;
             },
           },
-          // ADR-0032: best-of-N roda os portões em cada candidato, no worktree dele, em código.
+          // ADR-0034: best-of-N roda os portões em cada candidato, no worktree dele, em código.
           select: {
             runGates: async (cwd: string) => {
               if (noGates(d.cfg.gates)) return { passed: true, summary: "no gates configured" };

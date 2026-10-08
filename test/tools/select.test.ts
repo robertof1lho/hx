@@ -1,4 +1,4 @@
-// ADR-0032 (R2): best-of-N no `spawn_team` (`select: "best"`). N candidatos na mesma tarefa, cada
+// ADR-0034 (R2): best-of-N no `spawn_team` (`select: "best"`). N candidatos na mesma tarefa, cada
 // um no seu worktree; portões em código descartam quem falha; o `selection-judge` é chamado duas
 // vezes com a ordem trocada e só um vencedor consistente é aplicado. Discordância ou `NONE` não
 // aplicam nada.

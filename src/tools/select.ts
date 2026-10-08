@@ -1,8 +1,8 @@
-// Best-of-N (R2 do desenho dos juízes; ADR-0032): peças puras da seleção de `spawn_team` com
+// Best-of-N (R2 do desenho dos juízes; ADR-0034): peças puras da seleção de `spawn_team` com
 // `select: "best"`. Os candidatos que passaram nos portões recebem ids neutros embaralhados; o
 // `selection-judge` é chamado duas vezes com a ordem trocada, e só um vencedor igual nas duas
 // vale (viés de posição de até 14 p.p. nos juízes LLM). Discordância ou `NONE` não aplica nada.
-// decisão: ADR-0032
+// decisão: ADR-0034
 import { taskBlock } from "../prompts/run-context.ts";
 
 export const SELECTION_JUDGE = "selection-judge";

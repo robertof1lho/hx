@@ -3,9 +3,9 @@
 // lista de tarefas para trabalhadores nomeados e receber os relatórios de volta.
 // Nada de comunicação direta entre filhos. Paralelismo de verdade: Promise.all
 // (cada child.run() aguarda um fetch), não sequencial disfarçado.
-// ADR-0032: `select: "best"` roda N candidatos na MESMA tarefa, cada um no seu worktree, e
+// ADR-0034: `select: "best"` roda N candidatos na MESMA tarefa, cada um no seu worktree, e
 // aplica no máximo um patch, escolhido pelo `selection-judge` com a ordem trocada.
-// decisão: ADR-0032
+// decisão: ADR-0034
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Budget } from "../kernel/budget.ts";
@@ -90,7 +90,7 @@ export interface TeamDeps {
    */
   worktree?: { repoRoot: string; toolsFor: (cwd: string) => ToolRegistry };
   /**
-   * ADR-0032: habilita `select: "best"` (exige `worktree`). `runGates(cwd)` roda os portões no
+   * ADR-0034: habilita `select: "best"` (exige `worktree`). `runGates(cwd)` roda os portões no
    * diretório do candidato, em código; `random` embaralha os ids (testes: semente fixa).
    */
   select?: {
@@ -111,7 +111,7 @@ type RunResult = [
   reason: string,
   /** Linha de status do relatório (`implementer`); ausente quando o filho não a escreveu. */
   status?: ReportStatus,
-  /** ADR-0032: veredito de juiz no relatório (`APPROVED`, `INCOMPLETE`…), quando há. */
+  /** ADR-0034: veredito de juiz no relatório (`APPROVED`, `INCOMPLETE`…), quando há. */
   verdict?: string,
 ];
 

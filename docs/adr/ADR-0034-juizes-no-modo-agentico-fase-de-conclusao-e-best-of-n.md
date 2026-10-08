@@ -1,4 +1,4 @@
-# ADR-0032: Juízes no modo agêntico: fase de conclusão e best-of-N
+# ADR-0034: Juízes no modo agêntico: fase de conclusão e best-of-N
 
 - **Status:** aceito
 - **Data:** 2026-10-08

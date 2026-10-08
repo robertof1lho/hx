@@ -3,7 +3,7 @@
 // recebe só a tarefa original, o commit base, o diff e a checagem de adulteração feita em código;
 // nunca o relato nem o transcript do gerente ou dos filhos (a narrativa do executor é alegação,
 // não evidência). Juiz que não decide (erro, schema, iterações, família bloqueada) não conclui.
-// decisão: ADR-0032
+// decisão: ADR-0034
 import { LLMError } from "../kernel/llm.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { taskBlock } from "../prompts/run-context.ts";
