@@ -35,6 +35,7 @@ import {
   type RunContext,
   type RunGate,
   SPEC_GATES,
+  type TeamIsolation,
   WIKI_GATE,
   buildRunContext,
   childPosition,
@@ -576,7 +577,7 @@ export class Orchestrator {
     profile: AgentProfile,
     tools: ToolRegistry,
     kind: "delegate" | "team",
-    isolation?: "worktree",
+    isolation?: TeamIsolation,
   ): string {
     const parent = { ...this.position };
     const fraction =

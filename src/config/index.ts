@@ -231,6 +231,12 @@ export interface Config {
   lsp: { servers?: LspServerConfig[] };
   budgetAgentic: Budget;
   /**
+   * ADR-0034: `[agentic]` — fase de conclusão do `--agentic`. `completion_judge` (padrão: ligado
+   * quando existe o perfil `completion-judge`) roda o juiz antes de um run terminar `completed`;
+   * `completion_followups` (padrão 1) é quantas vezes o `missing` volta ao gerente.
+   */
+  agentic: { completionJudge: boolean; completionFollowups: number };
+  /**
    * SPEC-0013 Q52: `[git] user_name/user_email` — identidade do `commit` do `--agentic` quando o
    * `git config` do projeto no host não a tem (fallback final: `hx <hx@localhost>`).
    */
@@ -315,6 +321,7 @@ interface RawConfig {
   };
   lsp?: { servers?: unknown };
   budget_agentic?: Record<string, unknown>;
+  agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
   context?: {
@@ -325,6 +332,12 @@ interface RawConfig {
     exploration_nudge_after?: number;
     exploration_stop_after?: number;
   };
+}
+
+/** Inteiro ≥ 0 do TOML; ausente ou inválido → `fallback`. */
+function nonNegativeInt(v: unknown, fallback: number): number {
+  const n = Number(v ?? fallback);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
 }
 
 function permissionsFromToml(raw: RawConfig["permissions"]): Config["permissions"] {
@@ -518,6 +531,10 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     },
     lsp: lspServersFromToml(raw.lsp?.servers),
     budgetAgentic: budgetFromToml(raw.budget_agentic ?? {}, { ...DEFAULT_BUDGET_AGENTIC }),
+    agentic: {
+      completionJudge: raw.agentic?.completion_judge !== false,
+      completionFollowups: nonNegativeInt(raw.agentic?.completion_followups, 1),
+    },
     git: {
       ...(raw.git?.user_name ? { name: raw.git.user_name } : {}),
       ...(raw.git?.user_email ? { email: raw.git.user_email } : {}),

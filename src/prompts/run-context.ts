@@ -386,12 +386,26 @@ export function describePosition(p: PositionInput): RunPosition {
   };
 }
 
+/**
+ * Isolamento de um filho de `spawn_team`: `worktree` (patches aplicados em ordem), `candidate`
+ * (best-of-N: no máximo um patch fica) e `selection` (o juiz do best-of-N), ADR-0034.
+ */
+export type TeamIsolation = "worktree" | "candidate" | "selection";
+
 /** Posição de um agente filho (`delegate`/`spawn_team`) dentro da fase do pai. */
 export function childPosition(
   kind: "delegate" | "team",
   parent: { workflow: string; phase: string; agent: string },
-  isolation?: "worktree",
+  isolation?: TeamIsolation,
 ): RunPosition {
+  if (isolation === "selection") {
+    // ADR-0034: o juiz do best-of-N não é membro do time; o veredito é o resultado.
+    return {
+      now: `you are the selection judge that the orchestrator started for a best-of-N spawn_team of ${parent.agent}, during phase ${parent.phase} of the ${parent.workflow} workflow. The candidates are listed in this message; the order carries no meaning.`,
+      next: "the orchestrator asks the same question again with the candidates in another order; only a winner named both times is applied, and nothing is applied otherwise.",
+      expects: "only the JSON your output_schema describes, through complete_task",
+    };
+  }
   const where =
     kind === "delegate"
       ? `you are a subagent that ${parent.agent} started with delegate`
@@ -399,7 +413,9 @@ export function childPosition(
   const tree =
     isolation === "worktree"
       ? " You work in your own git worktree; when the team finishes, your diff is applied back to the shared repository in order, and a conflicting patch is refused whole."
-      : "";
+      : isolation === "candidate"
+        ? " You are one of several candidates working on the same task, each in its own git worktree; an independent judge keeps at most one candidate's diff and discards the others."
+        : "";
   return {
     now: `${where}, during phase ${parent.phase} of the ${parent.workflow} workflow. Do only the task in <task>; you do not see the parent's history.${tree}`,
     next: `only your final message returns to ${parent.agent}, as your report; it does not see your tool calls. The parent's phase continues from there.`,

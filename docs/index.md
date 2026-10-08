@@ -42,6 +42,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0031](adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md) | Revisão inconclusiva não aprova e turno final sem ferramentas no limite | O limite de exploração vale só para quem escreve arquivo. | aceito |
 | [ADR-0032](adr/ADR-0032-passos-opcionais-do-implement-oracle-reproduce-simplify-e-passes-de-revisao.md) | Passos opcionais do implement: oracle, REPRODUCE, SIMPLIFY e passes de revisão | Quatro passos opcionais no `implement`, todos desligados por padrão e ligados em `[workflow]` do `.hx/config.toml` (validado em `src/config/sections.ts`, chave… | aceito |
 | [ADR-0033](adr/ADR-0033-como-as-skills-chegam-aos-agentes-dentro-do-run.md) | Como as skills chegam aos agentes dentro do run | Dentro de um run, uma skill chega por uma de três vias, nesta ordem de garantia: | aceito |
+| [ADR-0034](adr/ADR-0034-juizes-no-modo-agentico-fase-de-conclusao-e-best-of-n.md) | Juízes no modo agêntico: fase de conclusão e best-of-N | Fase de conclusão (R1). | aceito |
 
 ## SPECs
 
