@@ -67,6 +67,11 @@ async function latestFailure(run: Runner, branch: string): Promise<GhRun | undef
   return runs.find((r) => r.headSha === newest.headSha && r.conclusion === "failure");
 }
 
+/** Há mudança rastreável ou arquivo novo não ignorado na árvore? */
+async function dirty(run: Runner): Promise<boolean> {
+  return (await must(run, ["git", "status", "--porcelain"])).stdout.trim() !== "";
+}
+
 /** Espera padrão: consulta os runs do commit até todos concluírem ou o teto vencer. */
 function pollCi(opts: FixCiOptions): (branch: string, sha: string) => Promise<CiResult> {
   const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
@@ -162,6 +167,12 @@ export async function fixCi(opts: FixCiOptions): Promise<FixCiResult> {
   if (!failed) {
     return { status: "nothing_to_fix", attempts: 0, message: `nenhum run falho em '${branch}'` };
   }
+  // O commit da correção leva a árvore inteira: começar limpo garante que só entra o que o run mudou.
+  if (await dirty(run)) {
+    throw new GithubError(
+      `há mudanças não commitadas em '${branch}': commite ou descarte antes do fix-ci`,
+    );
+  }
   const wait = opts.waitForCi ?? pollCi(opts);
   for (let attempt = 1; attempt <= opts.maxAttempts; attempt++) {
     say(`tentativa ${attempt}/${opts.maxAttempts}: run falho ${failed.databaseId}`);
@@ -174,6 +185,13 @@ export async function fixCi(opts: FixCiOptions): Promise<FixCiResult> {
         attempts: attempt,
         message: `o workflow implement terminou em '${res.outcome}'${res.runId ? ` (run ${res.runId})` : ""}: nada empurrado`,
       };
+    }
+    // O workflow implement deixa a correção na árvore, sem commit (perfil `main`): o hx commita.
+    if (await dirty(run)) {
+      await must(run, ["git", "add", "-A"]);
+      const subject = `fix(ci): corrige o run ${failed.databaseId}${failed.workflowName ? ` (${failed.workflowName})` : ""}`;
+      const body = `hx fix-ci, tentativa ${attempt}${res.runId ? `, run ${res.runId}` : ""}.`;
+      await must(run, ["git", "commit", "-q", "-m", subject, "-m", body]);
     }
     const after = (await must(run, ["git", "rev-parse", "HEAD"])).stdout.trim();
     if (after === before) {
