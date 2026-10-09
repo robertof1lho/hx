@@ -58,7 +58,10 @@ export function computeAlerts(input: AlertInput): Alerta[] {
     const last = r.lastEventAt;
     if (last === null) continue;
     const alvo = `${r.projeto}/${r.runId}`;
-    if (!r.ended && now - last > RUN_ABANDONADO_MS) {
+    // Pausado por `hx pause`: o silêncio é o esperado (processo congelado, vivo).
+    if (r.paused === true && !r.ended) {
+      // sem alerta de parado/abandonado
+    } else if (!r.ended && now - last > RUN_ABANDONADO_MS) {
       // Mudo há mais de um dia sem run_end: o processo morreu. Um aviso só, não "parado" para sempre.
       out.push({
         nivel: "atencao",

@@ -1,9 +1,9 @@
 // Evals do hx: leitor de baselines, rotas /api/evals e config `[hx] root`.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { loadConfig, resolveHx, type Config } from "../src/config.ts";
+import { join, resolve } from "node:path";
+import { DEFAULT_HX_ROOT, loadConfig, resolveHx, type Config } from "../src/config.ts";
 import { createServer } from "../src/server.ts";
 import { baselineId } from "../src/sources/evals.ts";
 
@@ -277,16 +277,19 @@ describe("config [hx] root", () => {
     expect(resolveHx(loadConfig(f1))).toEqual({ root: join(tmp, "hx-rel"), evalsDir: join(tmp, "hx-rel", "docs", "evals") });
   });
 
-  test("ausente → padrão ~/Documents/hrnx/hx; malformado → aviso e padrão", () => {
+  test("ausente → padrão = repositório que contém o observatório; malformado → aviso e padrão", () => {
     const sub = join(tmp, "cfg");
     mkdirSync(sub, { recursive: true });
     const f = join(sub, "c.toml");
     writeFileSync(f, "port = 1\n");
     const cfg = loadConfig(f);
     expect(cfg.hx).toBeUndefined();
-    const padrao = join(homedir(), "Documents", "hrnx", "hx");
+    // O observatório vive em `<hx>/observatorio/`: o padrão é o pai desta pasta.
+    const padrao = resolve(import.meta.dir, "..", "..");
+    expect(DEFAULT_HX_ROOT).toBe(padrao);
     expect(resolveHx(cfg).root).toBe(padrao);
-    expect(resolveHx(cfg).evalsDir).toBe(join(padrao, "docs", "evals"));
+    const novo = join(padrao, "evals", "baselines");
+    expect(resolveHx(cfg).evalsDir).toBe(existsSync(novo) ? novo : join(padrao, "docs", "evals"));
     const g = join(sub, "d.toml");
     writeFileSync(g, "[hx]\nroot = 3\n");
     const bad = loadConfig(g);
@@ -295,9 +298,10 @@ describe("config [hx] root", () => {
     expect(resolveHx(bad).root).toBe(padrao);
   });
 
-  test("observatorio.toml do repositório traz [hx] root = ~/Documents/hrnx/hx", () => {
+  test("observatorio.toml do repositório não fixa [hx] root: vale o repositório que o contém", () => {
     const cfg = loadConfig(join(import.meta.dir, "..", "observatorio.toml"));
-    expect(cfg.hx).toEqual({ root: join(homedir(), "Documents", "hrnx", "hx") });
+    expect(cfg.hx).toBeUndefined();
+    expect(resolveHx(cfg).root).toBe(resolve(import.meta.dir, "..", ".."));
   });
 });
 

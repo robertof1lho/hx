@@ -33,7 +33,9 @@ Um run sem `run_end` está em andamento ou foi morto.
 - `src/sources/` — leitores puros de arquivos (recebem caminhos; nada de caminho fixo).
 - `src/vms/`, `src/proxy/`, `src/sessions/`, `src/aggregates/` — coletores e agregados, com
   SSH, `fetch`, journal e leitores de `/proc` **injetáveis** (testáveis sem rede).
-- `src/server.ts` — rotas `GET /api/...` (backend da TUI); porta padrão `4317`.
+- `src/server.ts` — rotas `GET /api/...` (backend da TUI); porta padrão `4317`. Três ações sobre
+  um run passam pelo CLI do hx (ADR-0039 do hx): `POST /api/projects/<p>/runs/<id>/pause`,
+  `POST …/continue` e `DELETE /api/projects/<p>/runs/<id>[?force=1]`, com resposta `{ ok, message }`.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.
@@ -41,7 +43,8 @@ Um run sem `run_end` está em andamento ou foi morto.
 ## Regras
 
 - **Nunca** ler `.env`, `config.yaml` do proxy nem imprimir/servir a chave.
-- Só leitura: o observatório nunca escreve nas fontes.
+- Só leitura: o observatório nunca escreve nas fontes. Pausar, continuar e apagar um run é o hx
+  que faz (`hx pause|continue|runs rm`, argv explícito); a TUI usa `p` e `d` (com `y/N`).
 - Arquivo malformado (linha JSON quebrada, run sem `report.json`) não derruba nada: vira um
   aviso no item afetado.
 - Testes com `bun:test` e fixtures congeladas em `test/fixtures/` (sem depender da máquina).

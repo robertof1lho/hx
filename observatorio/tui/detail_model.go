@@ -142,9 +142,12 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	case "?":
 		m.showHelp = true
 		return m, nil
-	case "p":
+	case " ":
 		m.paused = !m.paused
 		return m, nil
+	case "p", "d":
+		mm, cmd, _ := m.onRunActionKey(key)
+		return mm, cmd
 	case "esc":
 		if m.detailFilter != "" { // Esc com filtro ativo cancela o filtro; sem filtro, volta
 			m.detailFilter = ""

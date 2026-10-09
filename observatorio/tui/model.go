@@ -69,7 +69,14 @@ type model struct {
 	filterDraft string
 
 	showHelp bool
-	paused   bool
+	// paused: a atualização automática da TUI está congelada (espaço). Não confundir com o run
+	// pausado pelo hx (RunSummary.Paused, tecla `p`).
+	paused bool
+
+	// confirmDelete: `d` apertado, esperando y/N (tui/run_actions.go).
+	confirmDelete *pendingDelete
+	// actionNote: resultado da última ação sobre um run (pausar, continuar, apagar).
+	actionNote string
 
 	apiErr error // erro inicial de conexão com a API (critério 6)
 
@@ -277,6 +284,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAggregates(msg)
 	case alertsMsg:
 		return m.onAlerts(msg)
+	case runActionMsg:
+		return m.onRunAction(msg)
 	case tickMsg:
 		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas {
 			return m.onPainelTick()
@@ -437,6 +446,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenGastos || m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
+	if m.confirmDelete != nil {
+		return m.onConfirmDeleteKey(key)
+	}
 	if m.filtering {
 		return m.onFilterKey(key)
 	}
@@ -463,9 +475,15 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "?":
 		m.showHelp = true
 		return m, nil
-	case "p":
+	case " ":
 		m.paused = !m.paused
 		return m, nil
+	case "p", "d":
+		if m.focus != focusRuns {
+			return m, nil
+		}
+		mm, cmd, _ := m.onRunActionKey(key)
+		return mm, cmd
 	case "r":
 		var cmds []tea.Cmd
 		cmds = append(cmds, fetchProjectsCmd(m.client))

@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { listWorktrees, realGit, type GitRunner } from "../sources/runs";
+import { listWorktrees, pausedFromText, realGit, type GitRunner } from "../sources/runs";
 import { fsReader, type FileReader } from "./reader";
 
 const MAX_TEXT = 200;
@@ -223,6 +223,8 @@ export interface RunData {
   outcome: string | null;
   failureClass: string | null;
   ended: boolean;
+  /** `hx pause`: congelado agora (`pause.json`), sem fim gravado. */
+  paused: boolean;
 }
 
 export interface ScanOpts {
@@ -260,13 +262,17 @@ export function scanRuns(projects: Project[], opts: ScanOpts): RunData[] {
         seen.add(runId);
         const report = readReport(join(dir, "report.json"), reader, cache);
         const outcome = report?.outcome ?? state.outcome;
+        const ended = state.ended || (report?.outcome ?? null) !== null;
+        const pausePath = join(dir, "pause.json");
+        const paused = !ended && reader.stat(pausePath) !== null && pausedFromText(reader.readFrom(pausePath, 0));
         out.push({
           projeto: project.name,
           runId,
           state,
           outcome,
           failureClass: report?.failureClass ?? state.failureClass,
-          ended: state.ended || (report?.outcome ?? null) !== null,
+          ended,
+          paused,
         });
       }
     }

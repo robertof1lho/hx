@@ -321,6 +321,11 @@ describe("computeAlerts", () => {
     ]);
   });
 
+  test("run pausado (hx pause) não vira parado nem abandonado, por mais longa que seja a pausa", () => {
+    const runs = [run({ lastEventAt: T - 25 * H, paused: true }), run({ runId: "r2", lastEventAt: T - 31 * MIN, paused: true })];
+    expect(computeAlerts({ ...base, runs })).toEqual([]);
+  });
+
   test("proxy degradado pela conta sem cota vira UM alerta, não dois", () => {
     const proxies = [{ name: "local", estado: "degradado", motivo: "conta(s) indisponível(is): codex#1 (error)", contas: [{ conta: "codex#1", status: "error", mensagem: '{"type":"usage_limit_reached"}', indisponivel: true }] }];
     const a = computeAlerts({ ...base, proxies });

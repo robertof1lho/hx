@@ -55,13 +55,13 @@ func (m model) renderDetailHeader() string {
 	p, _ := m.currentProject()
 	status := "⟳ 2s"
 	if m.paused {
-		status = "‖ pausado"
+		status = "‖ atualização pausada"
 	}
 	metrics := ""
 	if hasRun {
 		stalled := m.runRowStalled(r)
 		metrics = fmt.Sprintf("  %s %s · %s · %s · %s",
-			outcomeSymbol(r.Outcome, stalled), outcomeLabel(r.Outcome, stalled),
+			runSymbol(r, stalled), runLabel(r, stalled),
 			formatDuration(r.ElapsedS), formatUSD(r.UsdEquivalent), formatTokens(r.Tokens))
 	}
 	prefix := "observatório › " + p.Name + " › "
@@ -82,9 +82,12 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · n/N erros · / filtrar · p pausar/continuar · d apagar · ? ajuda · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
-		keys = "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas · n/N erros · / filtrar · p pausar · ? ajuda · q sair"
+		keys = "Esc voltar · j/k · ctrl+d/u · [/] 1-7 abas · n/N erros · / filtrar · p pausar · d apagar · ? ajuda · q sair"
+	}
+	if line := m.actionLine(); line != "" {
+		return line + "\n" + styleDim.Render(truncate(keys, m.width))
 	}
 	return styleDim.Render(truncate(keys, m.width))
 }

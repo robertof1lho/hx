@@ -265,10 +265,11 @@ func TestRefreshPreservesSelectionByRunIDWhenNewRunArrives(t *testing.T) {
 
 func TestPauseStopsAutoRefresh(t *testing.T) {
 	m := loadedModel(t, 120, fixedClock(time.Now()))
-	tm, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	// `p` agora pausa o run no hx (tui/run_actions.go); a atualização da tela congela no espaço.
+	tm, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune(" ")})
 	mm := tm.(model)
 	if !mm.paused {
-		t.Fatalf("p deveria pausar a atualização")
+		t.Fatalf("espaço deveria pausar a atualização")
 	}
 	_, cmd := mm.Update(tickMsg{})
 	if cmd == nil {
@@ -317,7 +318,7 @@ func TestHelpShowsAllKeys(t *testing.T) {
 		t.Fatalf("? deveria abrir a ajuda")
 	}
 	view := mm.View()
-	for _, key := range []string{"j/k", "g/G", "Tab", "/", "!", "r", "p", "?", "Enter", "q"} {
+	for _, key := range []string{"j/k", "g/G", "Tab", "/", "!", "r", "p", "d", "espaço", "?", "Enter", "q"} {
 		if !strings.Contains(view, key) {
 			t.Fatalf("ajuda deveria mencionar a tecla %q:\n%s", key, view)
 		}

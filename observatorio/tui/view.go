@@ -95,7 +95,7 @@ func (m model) renderHeader() string {
 	}
 	status := "⟳ 2s"
 	if m.paused {
-		status = "‖ pausado"
+		status = "‖ atualização pausada"
 	}
 	left := styleHeader.Render(trail)
 	right := status + "   ? ajuda"
@@ -112,9 +112,12 @@ func (m model) renderFooter() string {
 	case m.filtering:
 		keys = "digite para filtrar · Enter confirma · Esc cancela"
 	case m.focus == focusProjects:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · r recarregar · p pausar · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · r recarregar · espaço congelar tela · ? ajuda · q sair"
 	default:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe do run · r recarregar · p pausar · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
+	}
+	if line := m.actionLine(); line != "" {
+		return line + "\n" + styleDim.Render(truncate(keys, m.width))
 	}
 	return styleDim.Render(truncate(keys, m.width))
 }
@@ -136,7 +139,9 @@ func (m model) renderMainHelp() string {
 		"/             filtra a lista focada (Esc cancela, Enter confirma)",
 		"!             alterna \"só falhas\" na lista de runs",
 		"r             recarrega os dados agora",
-		"p             pausa/retoma a atualização automática (2s)",
+		"p             (num run) pausa/continua o run no hx (congela o processo)",
+		"d             (num run) apaga o run: pasta, trace e snapshot (pede y/N)",
+		"espaço        congela/retoma a atualização automática da tela (2s)",
 		"?             abre/fecha esta ajuda",
 		"Enter         (num run) abre o detalhe do run",
 		"q             sai",
@@ -158,7 +163,9 @@ func (m model) renderDetailHelp() string {
 		"(run em andamento) faixa \"agora\": fase, agente, última ferramenta, US$/min e projeção",
 		"n/N           próximo/anterior erro ou bloqueio (volta à aba \"tudo\" e limpa o filtro)",
 		"/             filtra por texto (Esc cancela)",
-		"p             pausa/retoma a recarga automática (2s, só run em andamento)",
+		"p             pausa/continua o run no hx (congela o processo)",
+		"d             apaga o run: pasta, trace e snapshot (pede y/N)",
+		"espaço        congela/retoma a recarga automática (2s, só run em andamento)",
 		"q             sai",
 	}
 	return strings.Join(lines, "\n")
@@ -201,7 +208,7 @@ func (m model) renderProjectsPanel(width int) string {
 // --- painel de runs --------------------------------------------------------------------
 
 func (m model) runRowStalled(r RunSummary) bool {
-	if r.Outcome != "running" {
+	if r.Outcome != "running" || r.Paused {
 		return false
 	}
 	// Inatividade medida desde o último evento do run (API `lastEventAt`); sem o campo
@@ -259,7 +266,7 @@ func (m model) renderRunsPanel(width int) string {
 	for i := start; i < end; i++ {
 		r := rs[i]
 		stalled := m.runRowStalled(r)
-		sym := outcomeSymbol(r.Outcome, stalled)
+		sym := runSymbol(r, stalled)
 		lastPhase := ""
 		if len(r.Phases) > 0 {
 			lastPhase = r.Phases[len(r.Phases)-1]
@@ -280,6 +287,9 @@ func (m model) renderRunsPanel(width int) string {
 		}
 		// O prefixo "Tarefa " das tarefas no formato TAREFA.md não informa nada numa lista.
 		task := strings.TrimPrefix(r.Task, "Tarefa ")
+		if r.Paused {
+			task = "[pausado] " + task
+		}
 		line := truncate(fixed+truncate(task, room), width)
 		if i == m.runIdx && m.focus == focusRuns {
 			line = styleSelected.Render(padRight(line, width))
@@ -300,7 +310,7 @@ func (m model) renderSummaryPanel(width int) string {
 		return b.String()
 	}
 	stalled := m.runRowStalled(r)
-	b.WriteString(truncate(fmt.Sprintf("%s %s", outcomeSymbol(r.Outcome, stalled), outcomeLabel(r.Outcome, stalled)), width) + "\n")
+	b.WriteString(truncate(fmt.Sprintf("%s %s", runSymbol(r, stalled), runLabel(r, stalled)), width) + "\n")
 	b.WriteString(truncate(r.Task, width) + "\n")
 
 	var phases []string
@@ -352,6 +362,9 @@ func (m model) panelRows() int {
 		return 0
 	}
 	rows := m.height - 2 /* cabeçalho e rodapé */ - 2 /* bordas */ - 1 /* título */
+	if m.actionLine() != "" {
+		rows-- // linha da ação sobre o run (pergunta y/N ou resultado), acima do rodapé
+	}
 	if rows < 3 {
 		rows = 3
 	}

@@ -78,6 +78,8 @@ export interface RunStat {
   usd: number;
   /** Título da tarefa ("" quando o run não gravou run_start). */
   tarefa: string;
+  /** `hx pause`: congelado de propósito; não vira `run_parado` nem `run_abandonado`. */
+  paused?: boolean;
 }
 
 function dayStart(ms: number): number {
@@ -115,6 +117,7 @@ export function listRunStats(projects: Project[], opts: Omit<AggregatesOpts, "di
     failureClass: r.failureClass,
     usd: r.state.calls.reduce((s, c) => s + c.usd, 0),
     tarefa: r.state.tarefa ?? "",
+    paused: r.paused,
   }));
 }
 

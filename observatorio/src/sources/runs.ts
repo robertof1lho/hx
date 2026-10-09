@@ -22,6 +22,8 @@ export interface RunSummary {
   worktree: string;
   /** Branch do worktree (`refs/heads/x` → `x`); null se detached/desconhecida. */
   branch: string | null;
+  /** Run congelado por `hx pause` (`pause.json`), sem fim gravado: não é run parado nem abandonado. */
+  paused: boolean;
 }
 
 interface RunSpend {
@@ -124,6 +126,30 @@ export function toIso(ts: unknown): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/**
+ * `hx pause` grava `<runDir>/pause.json` com `paused: true` enquanto o run está congelado (quem
+ * pausa é outro processo; o run congelado não escreve). Ausente ou ilegível = não pausado.
+ */
+export function pausedFromText(text: string | null): boolean {
+  if (text === null) return false;
+  try {
+    const o: unknown = JSON.parse(text);
+    return typeof o === "object" && o !== null && (o as Record<string, unknown>).paused === true;
+  } catch {
+    return false;
+  }
+}
+
+export function isPaused(runDir: string): boolean {
+  const path = join(runDir, "pause.json");
+  if (!existsSync(path)) return false;
+  try {
+    return pausedFromText(readFileSync(path, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
 // runId começa com AAAAMMDDTHHMMSS (UTC); usado quando não há run_start.
 function isoFromRunId(runId: string): string | null {
   const m = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})/.exec(runId);
@@ -206,6 +232,7 @@ export function readRun(runDir: string): RunSummary {
     // Padrão a partir do caminho `<raiz>/.ai/runs/<runId>`; `listRuns` sobrescreve com o worktree real.
     worktree: basename(dirname(dirname(dirname(resolve(runDir))))),
     branch: null,
+    paused: runEnd === undefined && !hasReport && isPaused(runDir),
   };
 }
 

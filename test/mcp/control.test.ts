@@ -111,6 +111,60 @@ test("Q56.4: hx_interrupt encerra como halted_user; repetir não faz nada", asyn
   expect(ctl.interrupt(ref)).toEqual({ signalled: false, state: "finished" });
 }, 15_000);
 
+test.skipIf(!existsSync("/proc/self/stat"))(
+  "hx_pause / hx_continue / hx_delete_run: congela, mostra paused, retoma e apaga só com force",
+  async () => {
+    const dir = projeto();
+    const home = mkdtempSync(join(tmpdir(), "hx-mcp-home-"));
+    dirs.push(home);
+    const ctl = new RunControl({
+      command: (s: LaunchSpec) => [process.execPath, FAKE, "--run-id", s.runId, s.task],
+      env: { ...process.env, FAKE_RUN_MS: "20000" } as Record<string, string>,
+      admin: { home, stopWaitMs: 5000 },
+    });
+    const r = await ctl.start({ project_dir: dir, task: "pausável" });
+    if (!r.ok) throw new Error(r.error);
+    const args = { run_id: r.runId, project_dir: dir };
+
+    const p = await callControlTool(ctl, "hx_pause", args);
+    expect(p).toMatchObject({ ok: true, state: "paused" });
+    expect(typeof p.message).toBe("string");
+    expect(ctl.status(args)).toMatchObject({ state: "paused", paused: true, alive: true });
+    expect(ctl.inspect(args).paused).toBe(true);
+    expect(ctl.report(args)).toEqual({ finished: false, state: "paused" });
+
+    const recusa = await callControlTool(ctl, "hx_delete_run", args);
+    expect(recusa).toMatchObject({ ok: false });
+    expect(String(recusa.message)).toContain("--force");
+
+    expect(await callControlTool(ctl, "hx_continue", args)).toMatchObject({ ok: true });
+    expect(ctl.status(args).state).toBe("running");
+    const kinds = readFileSync(join(r.runDir, "events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => (JSON.parse(l) as { kind: string }).kind);
+    expect(kinds).toContain("run_paused");
+    expect(kinds).toContain("run_continued");
+
+    const apagado = await callControlTool(ctl, "hx_delete_run", { ...args, force: true });
+    expect(apagado).toMatchObject({ ok: true });
+    expect(existsSync(r.runDir)).toBe(false);
+    expect(ctl.status(args).state).toBe("not_found");
+  },
+  30_000,
+);
+
+test("hx_pause / hx_continue / hx_delete_run nunca lançam: argumento ruim vira mensagem", async () => {
+  const ctl = control();
+  for (const name of ["hx_pause", "hx_continue", "hx_delete_run"]) {
+    const semArgs = await callControlTool(ctl, name, {});
+    expect(semArgs.ok).toBe(false);
+    expect(String(semArgs.message)).toContain("run_id");
+    const invalido = await callControlTool(ctl, name, { run_id: "../x", project_dir: "/tmp" });
+    expect(invalido.ok).toBe(false);
+  }
+});
+
 test("Q56.6: pasta inválida, run que morre antes de começar e tarefa com metacaracteres", async () => {
   const relativa = await control().start({ project_dir: "observatorio", task: "x" });
   expect(relativa).toMatchObject({ ok: false, error: expect.stringContaining("absoluto") });

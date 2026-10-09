@@ -20,7 +20,8 @@ O `main` só recebe merge, nunca commit direto de trabalho em andamento.
 
 ## Antes de commitar
 
-`bun run check` (`bun test && tsc --noEmit && biome check src test .ai/hooks && hx wiki lint`).
+`bun run check` (`bun test && tsc --noEmit && biome check src test .ai/hooks && hx wiki lint`, mais
+`check:observatorio`: `bun test` e typecheck de `observatorio/`; o `go test` da TUI fica fora).
 
 ## Proxy / chaves
 

@@ -14,7 +14,8 @@
     "failureClass": null,
     "warnings": [],
     "worktree": "test",
-    "branch": null
+    "branch": null,
+    "paused": false
   },
   "timeline": [
     {

@@ -18,7 +18,8 @@
     "failureClass": null,
     "warnings": [],
     "worktree": "runs-reais",
-    "branch": null
+    "branch": null,
+    "paused": false
   },
   "timeline": [
     {

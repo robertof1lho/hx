@@ -682,6 +682,19 @@ export class LLMClient {
       } catch (e) {
         if (e instanceof LLMError) throw e;
         this.#checkAbort(signal);
+        // Timeout no meio da resposta (proxy lento, ou o run ficou congelado por `hx pause` e o
+        // relógio do timeout correu): repete o pedido uma vez, como a falha de conexão acima.
+        if (timer.signal.aborted && !connRetried) {
+          connRetried = true;
+          this.onEvent?.("llm_retry", {
+            model: m,
+            status: null,
+            attempt,
+            delayMs: 0,
+            reason: "timeout",
+          });
+          continue;
+        }
         throw new LLMError(`resposta do proxy interrompida: ${String(e)}`);
       } finally {
         disarm();

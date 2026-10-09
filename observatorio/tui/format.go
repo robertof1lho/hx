@@ -117,6 +117,22 @@ func outcomeLabel(outcome string, stalled bool) string {
 	}
 }
 
+// runSymbol / runLabel: como outcomeSymbol/outcomeLabel, com o run pausado pelo hx (‖ pausado)
+// na frente de tudo — pausado não é parado nem abandonado.
+func runSymbol(r RunSummary, stalled bool) string {
+	if r.Paused {
+		return "‖"
+	}
+	return outcomeSymbol(r.Outcome, stalled)
+}
+
+func runLabel(r RunSummary, stalled bool) string {
+	if r.Paused {
+		return "pausado"
+	}
+	return outcomeLabel(r.Outcome, stalled)
+}
+
 // eventSymbol devolve um símbolo pt-BR para um evento da linha do tempo (critério 3 e 8).
 func eventSymbol(e TimelineEvent) string {
 	switch e.Kind {

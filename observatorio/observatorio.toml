@@ -21,10 +21,11 @@ name = "cliproxy"
 service = "cliproxy"
 dir = "~/cliproxy"
 
-# Raiz do repositório hx: os baselines de evals ficam em <root>/docs/evals/baseline-*.json.
-# Relativo = a partir desta pasta; `~` = diretório do usuário. Padrão (sem a seção): ~/Documents/hrnx/hx.
-[hx]
-root = "~/Documents/hrnx/hx"
+# Raiz do repositório hx (baselines em <root>/evals/baselines/, CLI do hx para pausar/continuar/apagar
+# runs). Padrão (sem a seção): o repositório que contém o observatório (pai de observatorio/).
+# Relativo = a partir desta pasta; `~` = diretório do usuário.
+# [hx]
+# root = "~/Documents/hrnx/hx"
 
 # CLIProxyAPI. A chave de gerência vem só da variável de ambiente `key_env` (nunca do arquivo).
 # `usage_queue = true` só se o observatório for o único consumidor da fila (leitura destrutiva).

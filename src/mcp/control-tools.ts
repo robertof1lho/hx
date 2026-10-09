@@ -51,7 +51,7 @@ export const CONTROL_TOOLS = [
   {
     name: "hx_status",
     description:
-      "Report a run's state (running, finished, stopped), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
+      "Report a run's state (running, paused, finished, stopped), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
   {
@@ -107,6 +107,35 @@ export const CONTROL_TOOLS = [
       "Stop a running run cleanly (same path as Ctrl+C: it ends as halted_user with its report written and can be resumed with `hx resume`). Safe to repeat: a finished run is left untouched.",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
+  {
+    name: "hx_pause",
+    description:
+      "Freeze a running run so it uses no CPU, model calls or wall time until hx_continue. The run's processes are frozen in place (cgroup freezer, or SIGSTOP when the run has no scope of its own); paused time does not count toward its wall-clock or idle limits. Safe to repeat. Returns a plain message.",
+    inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+  {
+    name: "hx_continue",
+    description:
+      "Resume a run paused with hx_pause. A model request that was in flight when the run froze may time out and is retried once. Returns a plain message.",
+    inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
+  },
+  {
+    name: "hx_delete_run",
+    description:
+      "Delete a run's directory (.ai/runs/<run_id>, trace, report and snapshot) and mark it deleted in hx's run index. A running or paused run is refused unless force is true, which interrupts it first. Cannot be undone. Returns a plain message.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ...runRefProps,
+        force: {
+          type: "boolean",
+          default: false,
+          description: "Interrupt a running or paused run, then delete it.",
+        },
+      },
+      required: ["run_id", "project_dir"],
+    },
+  },
 ] as const;
 
 export const CONTROL_TOOL_NAMES: ReadonlySet<string> = new Set(CONTROL_TOOLS.map((t) => t.name));
@@ -119,6 +148,17 @@ function requireString(args: Record<string, unknown>, key: string): string {
 
 function ref(args: Record<string, unknown>): RunRef {
   return { run_id: requireString(args, "run_id"), project_dir: requireString(args, "project_dir") };
+}
+
+/** Resultado em texto simples, nunca exceção (`ok: false` com o motivo). */
+async function plain(
+  fn: () => { ok: boolean; message: string } | Promise<{ ok: boolean; message: string }>,
+): Promise<Record<string, unknown>> {
+  try {
+    return { ...(await fn()) };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  }
 }
 
 /** Executa uma ferramenta de controle; erros de argumento viram exceção (o servidor marca isError). */
@@ -173,6 +213,13 @@ export async function callControlTool(
       };
     case "hx_interrupt":
       return { ...control.interrupt(ref(args)) };
+    // Pausa, continuação e remoção nunca lançam: argumento ruim ou falha vira mensagem.
+    case "hx_pause":
+      return plain(() => control.pause(ref(args)));
+    case "hx_continue":
+      return plain(() => control.resume(ref(args)));
+    case "hx_delete_run":
+      return plain(() => control.deleteRun(ref(args), args.force === true));
     default:
       throw new Error(`unknown control tool: ${name}`);
   }

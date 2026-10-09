@@ -194,7 +194,17 @@ test("Q56.3: tools/list expõe as 6 ferramentas de controle com descrição em i
     };
   };
   const byName = new Map(listed.result.tools.map((t) => [t.name, t]));
-  for (const n of ["hx_start", "hx_status", "hx_report", "hx_runs", "hx_wait", "hx_interrupt"]) {
+  for (const n of [
+    "hx_start",
+    "hx_status",
+    "hx_report",
+    "hx_runs",
+    "hx_wait",
+    "hx_interrupt",
+    "hx_pause",
+    "hx_continue",
+    "hx_delete_run",
+  ]) {
     const t = byName.get(n);
     expect(t?.inputSchema.type).toBe("object");
     expect(t?.description).toMatch(/^[A-Z][a-z]/); // inglês, frase começando com verbo

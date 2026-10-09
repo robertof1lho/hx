@@ -571,10 +571,10 @@ func TestDetailAutoRefreshWhileRunningKeepsSelectionAndHonorsPause(t *testing.T)
 		t.Fatalf("sem 2 s desde a última busca não deveria recarregar (pedidos=%d)", n)
 	}
 
-	// p pausa: mesmo com o relógio bem adiante, o tick não busca nada.
-	m = pressAll(m, "p")
-	if !m.paused || !strings.Contains(m.View(), "pausado") {
-		t.Fatalf("p deveria pausar no detalhe")
+	// espaço congela a atualização: mesmo com o relógio bem adiante, o tick não busca nada.
+	m = pressAll(m, " ")
+	if !m.paused || !strings.Contains(m.View(), "atualização pausada") {
+		t.Fatalf("espaço deveria pausar a atualização no detalhe")
 	}
 	now = now.Add(10 * time.Second)
 	if m, n = tick(m); n != 0 {
@@ -582,7 +582,7 @@ func TestDetailAutoRefreshWhileRunningKeepsSelectionAndHonorsPause(t *testing.T)
 	}
 
 	// Despausado e com o relógio adiante, volta a recarregar.
-	m = pressAll(m, "p")
+	m = pressAll(m, " ")
 	if _, n = tick(m); n != 1 {
 		t.Fatalf("despausado, deveria recarregar 1 vez, foram %d", n)
 	}

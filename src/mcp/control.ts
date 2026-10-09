@@ -15,6 +15,15 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 // sessão que o chamou; o resto (status, relatório, espera, interrupção, lista) lê o disco do run,
 // então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
 // recursos e permissões pelo config do projeto (Q31/Q48/Q55).
+import { globalConfigDir } from "../config/index.ts";
+import { mergeProcessInfo, readPause, readProcessInfo } from "../kernel/pause.ts";
+import {
+  type AdminDeps,
+  continueRun,
+  deleteRun,
+  ownsRun,
+  pauseRun,
+} from "../observability/run-admin.ts";
 import {
   type InspectOptions,
   type RunInspection,
@@ -66,7 +75,8 @@ export interface ShortEvent {
 export interface RunStatus {
   runId: string;
   runDir: string;
-  state: "running" | "finished" | "stopped" | "not_found";
+  /** `paused`: vivo e congelado por `hx pause` / `hx_pause`. */
+  state: "running" | "paused" | "finished" | "stopped" | "not_found";
   outcome: string | null;
   failureClass: string | null;
   task: string;
@@ -78,6 +88,7 @@ export interface RunStatus {
   llmCalls: number;
   pid: number | null;
   alive: boolean;
+  paused: boolean;
   lastEvents: ShortEvent[];
 }
 
@@ -88,7 +99,6 @@ interface ProcessInfo {
 }
 
 const HX_ROOT = resolve(import.meta.dir, "..", "..");
-const PROCESS_FILE = "process.json";
 const LOG_FILE = "process.log";
 const STARTUP_WAIT_MS = 3000;
 const LAST_EVENTS = 12;
@@ -263,14 +273,18 @@ export class RunControl {
   private readonly command: (s: LaunchSpec) => string[];
   private readonly env: Record<string, string>;
   private readonly startupWaitMs: number;
+  private readonly admin: AdminDeps;
 
   constructor(
     deps: {
       command?: (s: LaunchSpec) => string[];
       env?: Record<string, string>;
       startupWaitMs?: number;
+      /** Pausa/continuação/remoção (registro central em `$HX_HOME`); injetável nos testes. */
+      admin?: AdminDeps;
     } = {},
   ) {
+    this.admin = deps.admin ?? { home: globalConfigDir() };
     this.command = deps.command ?? defaultCommand;
     this.env = deps.env ?? (process.env as Record<string, string>);
     this.startupWaitMs = deps.startupWaitMs ?? STARTUP_WAIT_MS;
@@ -336,7 +350,8 @@ export class RunControl {
       startedAt: new Date().toISOString(),
       mode: spec.mode,
     };
-    writeFileSync(join(runDir, PROCESS_FILE), `${JSON.stringify(info)}\n`);
+    // Mescla: o próprio run grava `procStart` e o scope no mesmo arquivo (kernel/pause.ts).
+    mergeProcessInfo(runDir, info);
 
     // Até o run escrever o primeiro evento: se o processo morre antes (admissão recusada,
     // config inválida), devolve o motivo e não deixa uma pasta de run fantasma.
@@ -356,12 +371,13 @@ export class RunControl {
   status(ref: RunRef): RunStatus {
     const runDir = this.runDir(ref);
     const events = readEvents(runDir);
-    const info = readJson(join(runDir, PROCESS_FILE)) as ProcessInfo | null;
+    const info = readProcessInfo(runDir);
     const report = readJson(join(runDir, "report.json"));
     const end = events.find((e) => e.kind === "run_end" || e.kind === "agentic_run_end");
     const start = events.find((e) => e.kind === "run_start" || e.kind === "agentic_run_start");
     const pid = info ? info.pid : null;
-    const isAlive = pid !== null && alive(pid) && pidOwnsRun(pid, ref.run_id);
+    const isAlive = info !== null && alive(info.pid) && ownsRun(info, ref.run_id);
+    const paused = isAlive && readPause(runDir).paused;
     const calls = events.filter((e) => e.kind === "llm_call");
     const now = Date.now() / 1000;
     const t0 = num(start?.ts ?? events[0]?.ts);
@@ -371,9 +387,11 @@ export class RunControl {
       ? "not_found"
       : end || report
         ? "finished"
-        : isAlive || (pid === null && events.length === 0)
-          ? "running"
-          : "stopped";
+        : paused
+          ? "paused"
+          : isAlive || (pid === null && events.length === 0)
+            ? "running"
+            : "stopped";
     return {
       runId: ref.run_id,
       runDir,
@@ -393,6 +411,7 @@ export class RunControl {
       llmCalls: calls.length,
       pid,
       alive: isAlive,
+      paused,
       lastEvents: this.short(events),
     };
   }
@@ -402,7 +421,7 @@ export class RunControl {
     const deadline = Date.now() + Math.min(Math.max(timeoutS, 0), MAX_WAIT_S) * 1000;
     for (;;) {
       const s = this.status(ref);
-      if (s.state !== "running" || Date.now() >= deadline) return s;
+      if ((s.state !== "running" && s.state !== "paused") || Date.now() >= deadline) return s;
       await Bun.sleep(Math.min(WAIT_POLL_MS, Math.max(deadline - Date.now(), 10)));
     }
   }
@@ -445,10 +464,30 @@ export class RunControl {
    */
   interrupt(ref: RunRef): { signalled: boolean; state: string } {
     const s = this.status(ref);
-    if (s.state !== "running" || s.pid === null || !s.alive)
+    if ((s.state !== "running" && s.state !== "paused") || s.pid === null || !s.alive)
       return { signalled: false, state: s.state };
+    // Congelado não trata o SIGINT: continua antes, para a parada ordeira acontecer.
+    if (s.state === "paused") continueRun(s.runDir, this.admin);
     process.kill(s.pid, "SIGINT");
     return { signalled: true, state: s.state };
+  }
+
+  /** `hx_pause`: congela o run (freezer do cgroup ou SIGSTOP); repetir não faz nada. */
+  pause(ref: RunRef): { ok: boolean; message: string; state: string } {
+    const r = pauseRun(this.runDir(ref), this.admin);
+    return { ok: r.ok, message: r.message, state: r.state ?? this.status(ref).state };
+  }
+
+  /** `hx_continue`: descongela; o tempo pausado não conta nos limites do run. */
+  resume(ref: RunRef): { ok: boolean; message: string; state: string } {
+    const r = continueRun(this.runDir(ref), this.admin);
+    return { ok: r.ok, message: r.message, state: r.state ?? this.status(ref).state };
+  }
+
+  /** `hx_delete_run`: apaga a pasta do run e marca `deleted` no registro central. */
+  async deleteRun(ref: RunRef, force: boolean): Promise<{ ok: boolean; message: string }> {
+    const r = await deleteRun(this.runDir(ref), { force }, this.admin);
+    return { ok: r.ok, message: r.message };
   }
 
   /** Runs do projeto e (por padrão) dos worktrees git dele, mais novo primeiro. */

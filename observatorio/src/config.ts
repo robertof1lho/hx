@@ -173,12 +173,18 @@ function parseHx(raw: unknown, baseDir: string, warnings: string[]): HxConfig | 
 }
 
 /**
- * Raiz efetiva do hx; o padrão `~/Documents/hrnx/hx` sai de `os.homedir()` em tempo de execução.
+ * Raiz padrão do hx: o repositório que contém o observatório (pai de `observatorio/`), resolvido
+ * pela localização deste módulo (`observatorio/src/config.ts`), não por um caminho fixo da máquina.
+ */
+export const DEFAULT_HX_ROOT = resolve(import.meta.dir, "..", "..");
+
+/**
+ * Raiz efetiva do hx; sem `[hx] root` vale `DEFAULT_HX_ROOT`.
  * Os baselines moraram em `docs/evals/` e passaram para `evals/baselines/` (limpeza de 2026-10-06:
  * dado de eval fora da wiki); vale a pasta nova quando existe, a antiga como reserva.
  */
 export function resolveHx(config: Config): { root: string; evalsDir: string } {
-  const root = config.hx?.root ?? join(homedir(), "Documents", "hrnx", "hx");
+  const root = config.hx?.root ?? DEFAULT_HX_ROOT;
   const novo = join(root, "evals", "baselines");
   return { root, evalsDir: existsSync(novo) ? novo : join(root, "docs", "evals") };
 }

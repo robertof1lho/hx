@@ -187,6 +187,8 @@ type RunSummary struct {
 	LastEventAt  *string  `json:"lastEventAt"`
 	FailureClass *string  `json:"failureClass"`
 	Warnings     []string `json:"warnings"`
+	// Paused: congelado por `hx pause` (o run segue vivo; `p` continua).
+	Paused bool `json:"paused"`
 }
 
 // TimelineEvent é um item de `timeline` em `GET /api/projects/:name/runs/:runId`.

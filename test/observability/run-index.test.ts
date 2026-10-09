@@ -1,13 +1,19 @@
 // Registro central de runs (observatório): todo run, headless ou não, entra em
 // `$HX_HOME/runs/index.jsonl`, para o observatório achar projetos que não estão configurados.
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply } from "../../src/kernel/llm.ts";
-import { attachRunIndex, readRunIndex, runIndexPath } from "../../src/observability/run-index.ts";
+import { readProcessInfo } from "../../src/kernel/pause.ts";
+import {
+  appendRunIndexDeleted,
+  attachRunIndex,
+  readRunIndex,
+  runIndexPath,
+} from "../../src/observability/run-index.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 
 const tmp = (p: string): string => mkdtempSync(join(tmpdir(), p));
@@ -130,4 +136,49 @@ test("o resumo da tarefa pula os cabeçalhos em inglês do formato TAREFA", () =
     .split("\n")
     .map((l) => JSON.parse(l));
   expect(start).toMatchObject({ runId: "r2", task: "Add the export button" });
+});
+
+test("linha `deleted` (hx runs rm) tira o run da leitura do registro", () => {
+  const home = tmp("hx-ri-del-");
+  mkdirSync(join(home, "runs"), { recursive: true });
+  const start = (runId: string) =>
+    JSON.stringify({
+      v: 1,
+      event: "start",
+      runId,
+      projectRoot: "/p",
+      runDir: `/p/.ai/runs/${runId}`,
+      startedAt: "2026-10-06T10:00:00.000Z",
+    });
+  writeFileSync(runIndexPath(home), `${start("a")}\n${start("b")}\n`);
+  appendRunIndexDeleted(home, { runId: "a", runDir: "/p/.ai/runs/a" });
+  expect(readRunIndex(home).map((r) => r.runId)).toEqual(["b"]);
+});
+
+test("run governado (hx run/resume/onboard) grava pid e starttime no process.json; sem guard, não", async () => {
+  const prev = process.env.HX_HOME;
+  process.env.HX_HOME = tmp("hx-ri-proc-home-");
+  try {
+    const d = tmp("hx-ri-proc-");
+    writeFileSync(join(d, "config.toml"), '[operations]\nbackend = "local"\n');
+    const cfg = await loadConfig(d);
+    const guard = {
+      report: { cgroup: false, unit: null, nested: false } as never,
+      admission: () => ({ ok: true }) as never,
+      oomKilled: () => false,
+    };
+    const governed = await Orchestrator.create(cfg, { echo: false, resources: guard });
+    governed.log.emit("agentic_run_start", { task: "t" });
+    const info = readProcessInfo(governed.runDir);
+    expect(info?.pid).toBe(process.pid);
+    if (existsSync("/proc/self/stat")) expect(info?.procStart).toMatch(/^\d+$/);
+    expect(info?.unit).toBeUndefined();
+
+    const free = await Orchestrator.create(cfg, { echo: false });
+    free.log.emit("agentic_run_start", { task: "t" });
+    expect(readProcessInfo(free.runDir)).toBeNull();
+  } finally {
+    if (prev === undefined) Reflect.deleteProperty(process.env, "HX_HOME");
+    else process.env.HX_HOME = prev;
+  }
 });
