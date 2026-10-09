@@ -361,6 +361,8 @@ export class AgentLoop {
     });
 
     for (let i = 1; i <= profile.maxIterations; i++) {
+      // `hx pause` cooperativo: espera aqui, antes de qualquer chamada ao modelo.
+      await this.spend.checkpoint(profile.name);
       if (this.cancel?.aborted) {
         this.log.emit("interrupted", { agent: profile.name, iteration: i });
         const res: AgentResult = {
@@ -782,6 +784,7 @@ export class AgentLoop {
     let warn: { tool: string; count: number } | null = null;
     let completed: string | null = null;
     for (const call of rep.toolCalls) {
+      await this.spend.checkpoint(agent);
       let result: string;
       // Q16: repetição idêntica consecutiva — a chamada do corte não executa.
       const verdict = this.repetition.observe(call.name, call.arguments);

@@ -24,12 +24,19 @@ import {
   procStartOf,
   readPause,
   readProcessInfo,
+  requestInterrupt,
   thawRun,
   writePause,
 } from "../kernel/pause.ts";
 import { appendRunIndexDeleted, readRunIndex } from "./run-index.ts";
 
-const END_KINDS = new Set(["run_end", "agentic_run_end", "workflow_end", "session_end"]);
+const END_KINDS = new Set([
+  "run_end",
+  "agentic_run_end",
+  "workflow_end",
+  "session_end",
+  "session_close",
+]);
 const TAIL_BYTES = 256 * 1024;
 const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -111,7 +118,10 @@ export interface RunLiveness {
   state: RunLiveState;
   pid: number | null;
   alive: boolean;
+  /** Pausado de fato: congelado, ou cooperativo com o `run_pause_ack` já escrito pelo run. */
   paused: boolean;
+  /** Pausa cooperativa pedida e ainda não reconhecida pelo run ("pausando…"). */
+  pausing: boolean;
   info: RunProcessInfo | null;
   /** Idade do último evento (s); `null` sem eventos. */
   lastEventAgeS: number | null;
@@ -128,6 +138,7 @@ export function runLiveness(
       pid: null,
       alive: false,
       paused: false,
+      pausing: false,
       info: null,
       lastEventAgeS: null,
     };
@@ -140,12 +151,21 @@ export function runLiveness(
     info !== null &&
     (deps.alive ?? defaultAlive)(info.pid) &&
     ownsRun(info, basename(runDir), deps.procDir);
-  const paused = isAlive && readPause(runDir).paused;
+  const pauseState = readPause(runDir);
+  const requested = isAlive && pauseState.paused;
+  // Cooperativa: só vale "pausado" depois que o laço do run reconheceu (`run_pause_ack`).
+  const coopPending =
+    requested &&
+    pauseState.method === "cooperative" &&
+    !events.some((e) => e.kind === "run_pause_ack" && e.since === pauseState.since);
+  const paused = requested && !coopPending;
+  const pausing = coopPending;
   const lastTs = Number(events.at(-1)?.ts);
   const now = (deps.now ?? Date.now)() / 1000;
   const lastEventAgeS = Number.isFinite(lastTs) && lastTs > 0 ? Math.max(0, now - lastTs) : null;
+  // Run cooperativo vive no hospedeiro: o processo segue vivo depois do fim do run.
   const state: RunLiveState =
-    finished && !isAlive
+    finished && (!isAlive || info?.cooperative === true)
       ? "finished"
       : paused
         ? "paused"
@@ -154,7 +174,16 @@ export function runLiveness(
           : finished
             ? "finished"
             : "stopped";
-  return { state, pid: info?.pid ?? null, alive: isAlive, paused, info, lastEventAgeS };
+  const over = state === "finished";
+  return {
+    state,
+    pid: info?.pid ?? null,
+    alive: isAlive && !(over && info?.cooperative === true),
+    paused: paused && !over,
+    pausing: pausing && !over,
+    info,
+    lastEventAgeS,
+  };
 }
 
 /**
@@ -188,6 +217,30 @@ const label: Record<RunLiveState, string> = {
   not_found: "não encontrado",
 };
 
+/**
+ * Run em processo hospedeiro: nada é congelado. O pedido vai no `pause.json` e o laço do run o
+ * cumpre na próxima fronteira (iteração ou ferramenta); uma chamada de modelo ou um comando em
+ * voo termina antes. Quem escreve os eventos (`run_paused`, `run_pause_ack`, `run_continued`) é o
+ * próprio run, que não está congelado e escreve no mesmo `events.jsonl`.
+ */
+function pauseCooperative(runDir: string, id: string, deps: AdminDeps): AdminResult {
+  const prev = readPause(runDir);
+  writePause(runDir, {
+    paused: true,
+    since: (deps.now ?? Date.now)(),
+    method: "cooperative",
+    target: null,
+    cgroup: null,
+    intervals: prev.intervals,
+  });
+  return {
+    ok: true,
+    message: `run ${id} pausando: o laço do run para na próxima fronteira (a chamada de modelo ou o comando em voo termina antes)`,
+    state: "running",
+    method: "cooperative",
+  };
+}
+
 /** `hx pause`: congela o run vivo e registra `run_paused`. Repetir não faz nada. */
 export function pauseRun(runDir: string, deps: AdminDeps): AdminResult {
   try {
@@ -195,6 +248,12 @@ export function pauseRun(runDir: string, deps: AdminDeps): AdminResult {
     const id = basename(runDir);
     if (live.state === "paused")
       return { ok: true, message: `run ${id} já está pausado`, state: "paused" };
+    if (live.pausing)
+      return {
+        ok: true,
+        message: `run ${id} já está pausando (aguarda a próxima fronteira)`,
+        state: "running",
+      };
     if (live.state !== "running" || !live.info) {
       return {
         ok: false,
@@ -202,6 +261,7 @@ export function pauseRun(runDir: string, deps: AdminDeps): AdminResult {
         state: live.state,
       };
     }
+    if (live.info.cooperative) return pauseCooperative(runDir, id, deps);
     const frozen = freezeRun(live.info, deps);
     if (!frozen.ok) return { ok: false, message: frozen.error, state: live.state };
     const now = (deps.now ?? Date.now)();
@@ -282,11 +342,14 @@ export function continueRun(runDir: string, deps: AdminDeps): AdminResult {
         state: live.state,
       };
     }
-    // Registro antes do descongelamento: ao voltar, o run já lê a pausa fechada.
-    appendRunEvent(runDir, "run_continued", {
-      pausedS: Math.round((now - since) / 100) / 10,
-      by: "hx continue",
-    });
+    // Registro antes do descongelamento: ao voltar, o run já lê a pausa fechada. No cooperativo
+    // o próprio run escreve `run_continued` ao sair da espera.
+    if (state.method !== "cooperative") {
+      appendRunEvent(runDir, "run_continued", {
+        pausedS: Math.round((now - since) / 100) / 10,
+        by: "hx continue",
+      });
+    }
     writePause(runDir, closed);
     const thawed = thawRun(state, live.info, deps);
     if (!thawed.ok) {
@@ -390,11 +453,46 @@ export async function deleteRun(
   }
 }
 
+/**
+ * Sessão interativa interrompida e sem turno em curso: ela segue aberta (espera o operador), então
+ * não há evento de fim; o que importa é que nenhum turno está rodando.
+ */
+function interactiveSettled(runDir: string): boolean {
+  const events = tailEvents(runDir);
+  if (
+    !events.some((e) => e.kind === "session_open") ||
+    !events.some((e) => e.kind === "run_interrupted")
+  )
+    return false;
+  const count = (k: string) => events.filter((e) => e.kind === k).length;
+  return count("session_turn_end") >= count("session_turn_start");
+}
+
+/**
+ * Parada de run cooperativo: nunca sinal no pid (é o servidor MCP ou a sessão interativa, que
+ * hospedam outras coisas). O run vê o `interrupt.json` na próxima fronteira, encerra em
+ * `halted_user` e grava report/fim; esperamos esse fim.
+ */
+async function stopCooperative(runDir: string, deps: AdminDeps): Promise<boolean> {
+  requestInterrupt(runDir, "hx");
+  const deadline = Date.now() + (deps.stopWaitMs ?? 30_000);
+  for (;;) {
+    if (runLiveness(runDir, deps).state === "finished" || interactiveSettled(runDir)) {
+      // O fim do run grava report/state logo depois do evento: não apagar a pasta no meio.
+      await Bun.sleep(200);
+      return true;
+    }
+    if (Date.now() >= deadline) return false;
+    await Bun.sleep(50);
+  }
+}
+
 async function stopRun(runDir: string, live: RunLiveness, deps: AdminDeps): Promise<boolean> {
   const info = live.info;
   if (!info) return false;
   const alive = deps.alive ?? defaultAlive;
   const kill = deps.kill ?? ((pid: number, sig: NodeJS.Signals) => process.kill(pid, sig));
+  if (live.info?.cooperative) return stopCooperative(runDir, deps);
   if (live.paused) continueRun(runDir, deps);
   const waitMs = deps.stopWaitMs ?? 30_000;
   const gone = async (ms: number): Promise<boolean> => {

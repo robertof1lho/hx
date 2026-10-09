@@ -16,7 +16,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 // então outra instância do servidor enxerga o mesmo estado. Cada run aplica o próprio jail,
 // recursos e permissões pelo config do projeto (Q31/Q48/Q55).
 import { globalConfigDir } from "../config/index.ts";
-import { mergeProcessInfo, readPause, readProcessInfo } from "../kernel/pause.ts";
+import { mergeProcessInfo, readProcessInfo, requestInterrupt } from "../kernel/pause.ts";
 import { type CcSessionBlock, readCcSessionBlock } from "../observability/cc-session.ts";
 import { forgetProject } from "../observability/project-admin.ts";
 import {
@@ -25,6 +25,7 @@ import {
   deleteRun,
   ownsRun,
   pauseRun,
+  runLiveness,
 } from "../observability/run-admin.ts";
 import {
   type InspectOptions,
@@ -79,6 +80,8 @@ export interface RunStatus {
   runDir: string;
   /** `paused`: vivo e congelado por `hx pause` / `hx_pause`. */
   state: "running" | "paused" | "finished" | "stopped" | "not_found";
+  /** Pausa cooperativa pedida e ainda não reconhecida pelo run ("pausing…"); `state` segue `running`. */
+  pausing: boolean;
   outcome: string | null;
   failureClass: string | null;
   task: string;
@@ -381,7 +384,9 @@ export class RunControl {
     const start = events.find((e) => e.kind === "run_start" || e.kind === "agentic_run_start");
     const pid = info ? info.pid : null;
     const isAlive = info !== null && alive(info.pid) && ownsRun(info, ref.run_id);
-    const paused = isAlive && readPause(runDir).paused;
+    const live = runLiveness(runDir, this.admin);
+    const paused = live.paused;
+    const pausing = live.pausing;
     const calls = events.filter((e) => e.kind === "llm_call");
     const now = Date.now() / 1000;
     const t0 = num(start?.ts ?? events[0]?.ts);
@@ -401,6 +406,7 @@ export class RunControl {
       runId: ref.run_id,
       runDir,
       state,
+      pausing,
       outcome: str(report?.outcome ?? end?.outcome) || null,
       failureClass: str(report?.failureClass ?? end?.failureClass) || null,
       task: firstLine(str(start?.task)),
@@ -476,6 +482,11 @@ export class RunControl {
       return { signalled: false, state: s.state };
     // Congelado não trata o SIGINT: continua antes, para a parada ordeira acontecer.
     if (s.state === "paused") continueRun(s.runDir, this.admin);
+    // Run em processo hospedeiro (servidor MCP, sessão interativa): SIGINT mataria o hospedeiro.
+    if (readProcessInfo(s.runDir)?.cooperative) {
+      requestInterrupt(s.runDir, "hx_interrupt");
+      return { signalled: true, state: s.state };
+    }
     process.kill(s.pid, "SIGINT");
     return { signalled: true, state: s.state };
   }
