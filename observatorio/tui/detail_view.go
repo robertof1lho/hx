@@ -91,7 +91,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · Tab foco · n/N erros · / filtrar · p pausar/continuar · d apagar · y copiar · Y copiar tudo · ? ajuda · q sair"
+	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · Tab foco · Enter grupo · n/N erros · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}
@@ -394,6 +394,9 @@ func (m model) renderDetailErrorsPanel(width, rows int) string {
 	// Dois linhas por grupo (rótulo; depois 1ª e última ocorrência), para caber em painéis
 	// estreitos sem cortar os horários.
 	sel := m.errSelIndex(len(groups))
+	if m.detailErrExpanded && sel >= 0 {
+		return m.renderOccurrences(groups[sel], width, rows, title)
+	}
 	start, end := errWindow(len(groups), sel, rows)
 	for i := start; i < end; i++ {
 		g := groups[i]
@@ -405,6 +408,38 @@ func (m model) renderDetailErrorsPanel(width, rows int) string {
 		}
 		b.WriteString(label + "\n")
 		b.WriteString(truncate(fmt.Sprintf("  1ª %s · última %s", eventLocalTime(g.First), eventLocalTime(g.Last)), width) + "\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderOccurrences: o grupo aberto, uma linha por ocorrência (seq, hora e mensagem), com a
+// selecionada em destaque e a nota "+N" quando o grupo passou do limite guardado.
+func (m model) renderOccurrences(g errorGroup, width, rows int, title string) string {
+	var b strings.Builder
+	b.WriteString(styleTitle.Render(truncate(title+" · "+g.String(), width)) + "\n")
+	sel := m.occSelIndex(g)
+	room := rows - 1
+	if g.Extra > 0 {
+		room--
+	}
+	room = max(room, 1)
+	start := 0
+	if sel >= room {
+		start = sel - room + 1
+	}
+	end := min(len(g.Occurrences), start+room)
+	for i := start; i < end; i++ {
+		o := g.Occurrences[i]
+		line := truncate(fmt.Sprintf("#%d %s %s", o.Seq, eventLocalTime(o.Ts), strings.Join(strings.Fields(o.Message), " ")), width)
+		if i == sel {
+			line = styleSelected.Render(padRight(line, width))
+		} else {
+			line = styleFailed.Render(line)
+		}
+		b.WriteString(line + "\n")
+	}
+	if g.Extra > 0 {
+		b.WriteString(styleDim.Render(truncate(fmt.Sprintf("+%d ocorrências omitidas (limite de %d)", g.Extra, maxGroupOccurrences), width)))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

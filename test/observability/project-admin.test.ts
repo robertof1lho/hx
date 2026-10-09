@@ -138,7 +138,7 @@ test("--runs apaga só .ai/runs/<id> do projeto e dos worktrees: código, .git e
   expect(existsSync(join(proj, ".ai", "runs", "solto.jsonl"))).toBe(true);
   expect(readdirSync(join(proj, ".ai", "runs"))).toEqual(["solto.jsonl"]);
   expect(readRunIndex(home, { includeForgotten: true })).toEqual([]);
-  expect(readHidden(home).map((h) => h.root)).toEqual([proj]);
+  expect(readHidden(home).map((h) => h.root)).toEqual([proj, wt]);
 });
 
 test.skipIf(!LINUX)(

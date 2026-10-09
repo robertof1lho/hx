@@ -131,6 +131,10 @@ type model struct {
 	// detailErrIdx é o grupo selecionado nele.
 	detailFocusErrors bool
 	detailErrIdx      int
+	// detailErrExpanded: o grupo selecionado está aberto na lista de ocorrências (Enter abre,
+	// Esc fecha); detailOccIdx é a ocorrência selecionada.
+	detailErrExpanded bool
+	detailOccIdx      int
 	// alertIdx: alerta selecionado na tela de alertas.
 	alertIdx int
 }

@@ -31,6 +31,7 @@ func (m model) moveErrSelection(delta int) model {
 		return m
 	}
 	m.detailErrIdx = clampIdx(m.errSelIndex(n)+delta, n)
+	m.detailErrExpanded = false
 	return m
 }
 
@@ -84,7 +85,48 @@ func groupCopyText(runID string, g errorGroup) string {
 	}
 	fmt.Fprintf(&b, "1ª: %s (%s) · última: %s (%s)\n", eventLocalTime(g.First), g.First, eventLocalTime(g.Last), g.Last)
 	b.WriteString("mensagem:\n" + g.Sample + "\n")
+	fmt.Fprintf(&b, "ocorrências: %d\n", g.Count)
+	for i, o := range g.Occurrences {
+		fmt.Fprintf(&b, "\n[%d] seq %d · %s (%s)\n%s\n", i+1, o.Seq, eventLocalTime(o.Ts), o.Ts, o.Message)
+	}
+	if g.Extra > 0 {
+		fmt.Fprintf(&b, "\n+%d ocorrências omitidas (limite de %d por grupo)\n", g.Extra, maxGroupOccurrences)
+	}
 	return b.String()
+}
+
+// occurrenceCopyText: só a ocorrência selecionada de um grupo aberto.
+func occurrenceCopyText(runID string, g errorGroup, o errOccurrence) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "run: %s\n", runID)
+	fmt.Fprintf(&b, "erro: %s (%s)\n", g.Symbol, g.Kind)
+	if g.Tool != "" {
+		fmt.Fprintf(&b, "ferramenta: %s\n", g.Tool)
+	}
+	fmt.Fprintf(&b, "seq: %d\nhora: %s (%s)\n", o.Seq, eventLocalTime(o.Ts), o.Ts)
+	b.WriteString("mensagem:\n" + o.Message + "\n")
+	return b.String()
+}
+
+// occSelIndex: a ocorrência selecionada do grupo `g`, presa a [0, len).
+func (m model) occSelIndex(g errorGroup) int {
+	if len(g.Occurrences) == 0 {
+		return -1
+	}
+	return clampIdx(m.detailOccIdx, len(g.Occurrences))
+}
+
+// moveOccSelection move a seleção dentro das ocorrências do grupo aberto.
+func (m model) moveOccSelection(delta int) model {
+	groups := m.detailErrorGroups()
+	i := m.errSelIndex(len(groups))
+	if i < 0 {
+		return m
+	}
+	if n := len(groups[i].Occurrences); n > 0 {
+		m.detailOccIdx = clampIdx(m.occSelIndex(groups[i])+delta, n)
+	}
+	return m
 }
 
 // copyDetailSelection (y): o grupo selecionado com foco em "Erros agrupados", senão o evento
@@ -93,6 +135,11 @@ func (m model) copyDetailSelection() tea.Cmd {
 	if m.detailFocusErrors {
 		groups := m.detailErrorGroups()
 		if i := m.errSelIndex(len(groups)); i >= 0 {
+			if m.detailErrExpanded {
+				if j := m.occSelIndex(groups[i]); j >= 0 {
+					return m.clipCopyCmd(occurrenceCopyText(m.currentRunID(), groups[i], groups[i].Occurrences[j]))
+				}
+			}
 			return m.clipCopyCmd(groupCopyText(m.currentRunID(), groups[i]))
 		}
 		return nil
