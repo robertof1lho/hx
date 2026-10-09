@@ -1,9 +1,12 @@
 // decisão: ADR-0039 (hx pause/continue/runs rm e hx observatorio)
+// decisão: ADR-0040 (TUI do observatório embutida no binário; hx observatorio serve)
 // `hx pause <runId>` · `hx continue <runId>` · `hx runs rm <runId> [--force]` · `hx observatorio`.
 // Pausar/continuar/apagar moram em src/observability/run-admin.ts (o MCP usa o mesmo módulo); aqui
 // só o argv, a pasta do run (`--root` ou o registro central) e o código de saída.
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { Config as ObservatorioConfig } from "../../observatorio/src/config.ts";
+import { globalConfigDir } from "../config/index.ts";
 import {
   type AdminDeps,
   type AdminResult,
@@ -81,39 +84,116 @@ export function observatorioDir(hxRoot: string): string | null {
 }
 
 export const OBSERVATORIO_SEM_FONTE =
-  "hx observatorio: o observatório só roda a partir do repositório do hx (pasta observatorio/), que não vem no binário instalado.\n" +
-  "Clone o repositório do hx e rode lá: cd <repo-do-hx> && bun src/cli.ts observatorio\n" +
+  "hx observatorio: este binário foi compilado sem a TUI do observatório e não há o repositório do hx (pasta observatorio/).\n" +
+  "Instale um binário de release (traz a TUI embutida) ou rode do repositório: cd <repo-do-hx> && bun src/cli.ts observatorio\n" +
   "(ou, dentro de observatorio/: bun run tui)";
 
+/** TUI (Go) embutida no binário por `scripts/build.mjs` (`src/_observatorio-tui.ts`). */
+export interface EmbeddedTui {
+  hash: string;
+  name: string;
+  read: () => Promise<Uint8Array>;
+}
+
+async function embeddedTui(): Promise<EmbeddedTui | null> {
+  try {
+    // @ts-ignore - arquivo gerado em build (scripts/build.mjs); ausente no código-fonte
+    const m = await import("../_observatorio-tui.ts");
+    const t = m.OBSERVATORIO_TUI as { path: string; hash: string; name: string } | undefined;
+    if (!t) return null;
+    return { hash: t.hash, name: t.name, read: async () => await Bun.file(t.path).bytes() };
+  } catch {
+    return null; // código-fonte ou build sem a TUI
+  }
+}
+
 /**
- * `hx observatorio`: compila e abre a TUI (Go) do observatório; ela sobe a API (`bun src/server.ts`)
- * se ela não estiver no ar e a encerra ao sair (observatorio/tui/launcher.go). O mesmo que
- * `bun run tui` dentro de observatorio/.
+ * Grava a TUI embutida em `<home>/observatorio/<hash>/` uma vez por versão (o executável precisa
+ * de arquivo real). Escreve num temporário e renomeia: dois `hx observatorio` juntos não deixam
+ * binário pela metade.
+ */
+async function materializeTui(home: string, tui: EmbeddedTui): Promise<string> {
+  const dir = join(home, "observatorio", tui.hash);
+  const path = join(dir, tui.name);
+  if (existsSync(path)) return path;
+  mkdirSync(dir, { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, await tui.read(), { mode: 0o755 });
+  chmodSync(tmp, 0o755);
+  renameSync(tmp, path);
+  return path;
+}
+
+type Spawn = (argv: string[], cwd: string, env?: Record<string, string>) => Promise<number>;
+
+const realSpawn: Spawn = async (argv, cwd, env) => {
+  const child = Bun.spawn(argv, {
+    cwd,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  return await child.exited;
+};
+
+/**
+ * `hx observatorio`: abre a TUI (Go) do observatório; ela sobe a API se ela não estiver no ar e a
+ * encerra ao sair (observatorio/tui/launcher.go). Do checkout, `bun run tui` em observatorio/
+ * (compila a TUI e a API é `bun src/server.ts`). No binário, a TUI embutida é extraída para
+ * `$HX_HOME/observatorio/<hash>/` e sobe a API pelo próprio hx (`hx observatorio serve`).
  */
 export async function observatorioCommand(
   hxRoot: string,
   deps: {
     bun?: string;
-    spawn?: (argv: string[], cwd: string) => Promise<number>;
+    spawn?: Spawn;
     io?: RunsAdminIo;
+    home?: string;
+    exe?: string;
+    embedded?: () => Promise<EmbeddedTui | null>;
   } = {},
 ): Promise<number> {
   const io = deps.io ?? defaultIo;
+  const spawn = deps.spawn ?? realSpawn;
   const dir = observatorioDir(resolve(hxRoot));
-  if (!dir) {
+  if (dir) return spawn([deps.bun ?? process.execPath, "run", "tui"], dir);
+  const tui = await (deps.embedded ?? embeddedTui)();
+  if (!tui) {
     io.err(OBSERVATORIO_SEM_FONTE);
     return 2;
   }
-  const spawn =
-    deps.spawn ??
-    (async (argv: string[], cwd: string) => {
-      const child = Bun.spawn(argv, {
-        cwd,
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      return await child.exited;
-    });
-  return spawn([deps.bun ?? process.execPath, "run", "tui"], dir);
+  const home = deps.home ?? globalConfigDir();
+  const path = await materializeTui(home, tui);
+  return spawn([path], process.cwd(), { HX_OBSERVATORIO_EXE: deps.exe ?? process.execPath });
+}
+
+/**
+ * `hx observatorio serve [observatorio.toml]`: a API do observatório neste processo (o que a TUI do
+ * binário sobe). Config: o argumento, ou `$HX_HOME/observatorio.toml` (sem ele, o padrão do
+ * observatório). `HX_EXE` faz a API pausar/apagar runs por este mesmo executável.
+ */
+export async function observatorioServe(
+  args: string[],
+  deps: {
+    home?: string;
+    exe?: string;
+    env?: Record<string, string | undefined>;
+    io?: RunsAdminIo;
+    start?: (config: ObservatorioConfig) => { port: number | undefined };
+    wait?: () => Promise<void>;
+  } = {},
+): Promise<number> {
+  const io = deps.io ?? defaultIo;
+  const env = deps.env ?? process.env;
+  env.HX_EXE = deps.exe ?? process.execPath;
+  const path = args[0] ?? join(deps.home ?? globalConfigDir(), "observatorio.toml");
+  const { loadConfig } = await import("../../observatorio/src/config.ts");
+  const config = loadConfig(path);
+  for (const w of config.warnings ?? []) io.err(`aviso: ${w}`);
+  const start = deps.start ?? (await import("../../observatorio/src/server.ts")).startServer;
+  const server = start(config);
+  io.out(`observatório em http://localhost:${server.port}`);
+  await (deps.wait ?? (() => new Promise<void>(() => {})))();
+  return 0;
 }

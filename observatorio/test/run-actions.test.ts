@@ -68,7 +68,13 @@ test("rotas inválidas não chamam o hx: run ou projeto inexistente, runId ruim,
 
 test("o hx sai do checkout configurado (bun <raiz>/src/cli.ts) ou do PATH sem o fonte", () => {
   expect(hxCommand("/r", (p) => p === "/r/src/cli.ts")).toEqual([process.execPath, "/r/src/cli.ts"]);
-  expect(hxCommand("/r", () => false)).toEqual(["hx"]);
+  expect(hxCommand("/r", () => false, {})).toEqual(["hx"]);
+});
+
+test("no binário do hx (sem o fonte), a API chama o próprio executável que a subiu (HX_EXE)", () => {
+  expect(hxCommand("/$bunfs/root", () => false, { HX_EXE: "/usr/local/bin/hx" })).toEqual(["/usr/local/bin/hx"]);
+  // o checkout configurado continua valendo mesmo com HX_EXE
+  expect(hxCommand("/r", (p) => p === "/r/src/cli.ts", { HX_EXE: "/x/hx" })).toEqual([process.execPath, "/r/src/cli.ts"]);
 });
 
 test("realHxCli roda o CLI do hx do repositório que contém o observatório (argv, sem shell)", async () => {

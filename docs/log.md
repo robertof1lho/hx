@@ -47,3 +47,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-08] edit | criada docs/adr/ADR-0037-onboarding-guiado-com-hx-onboard.md
 ## [2026-10-08] edit | criada docs/adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md
 ## [2026-10-09] edit | criada docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md
+## [2026-10-09] edit | criada docs/adr/ADR-0040-tui-do-observatorio-embutida-no-binario-do-hx.md

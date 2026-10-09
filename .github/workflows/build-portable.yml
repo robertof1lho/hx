@@ -52,6 +52,13 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # ADR-0040: o build compila a TUI (Go) do observatório e a embute no binário.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: observatorio/tui/go.mod
+          cache: false
+
       - name: Cache dependencies
         uses: actions/cache@v4
         with:

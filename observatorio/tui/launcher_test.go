@@ -7,6 +7,30 @@ import (
 	"time"
 )
 
+// No binário do hx a TUI é extraída e lançada pelo `hx observatorio`, que põe o próprio
+// executável em HX_OBSERVATORIO_EXE: a API sobe como `<hx> observatorio serve`, sem bun nem fonte.
+func TestServerLauncherNoBinarioDoHx(t *testing.T) {
+	env := map[string]string{"HX_OBSERVATORIO_EXE": "/usr/local/bin/hx"}
+	l := serverLauncher(func(k string) string { return env[k] })
+	hx, ok := l.(HxServerLauncher)
+	if !ok {
+		t.Fatalf("esperava HxServerLauncher, veio %T", l)
+	}
+	got := hx.Argv()
+	want := []string{"/usr/local/bin/hx", "observatorio", "serve"}
+	if len(got) != len(want) {
+		t.Fatalf("argv = %v, quero %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("argv = %v, quero %v", got, want)
+		}
+	}
+	if _, ok := serverLauncher(func(string) string { return "" }).(BunServerLauncher); !ok {
+		t.Fatal("sem HX_OBSERVATORIO_EXE o launcher continua `bun src/server.ts`")
+	}
+}
+
 // fakeLauncher registra chamadas sem subir processo real; opcionalmente abre um servidor
 // de teste em Start para simular a API respondendo depois do "spawn".
 type fakeLauncher struct {

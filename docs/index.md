@@ -48,6 +48,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0037](adr/ADR-0037-onboarding-guiado-com-hx-onboard.md) | Onboarding guiado com hx onboard | Um comando `hx onboard [--mode existing\|new] [--answers <arquivo>] [--gates]` (`src/cli-commands/onboard.ts`) que detecta o modo, conduz a entrevista no termin… | proposta |
 | [ADR-0038](adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md) | Ambiente do projeto pronto antes do primeiro run: presets de pilha, setup das dependências com rede pelo harness e commit hx init | 1. | proposta |
 | [ADR-0039](adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md) | Observatório vive no repositório do hx; pausar, continuar e apagar runs | O observatório é uma parte do repositório do hx, com regras e portões próprios, e o hx ganha pausar, continuar e apagar runs no núcleo; o observatório só chama… | proposta |
+| [ADR-0040](adr/ADR-0040-tui-do-observatorio-embutida-no-binario-do-hx.md) | TUI do observatório embutida no binário do hx | O binário do hx leva as duas metades do observatório: | proposta |
 
 ## SPECs
 
