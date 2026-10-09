@@ -716,6 +716,10 @@ if (cmd === "init") {
       const f = familyOf(m, cfg.modelFamilies);
       return f !== null && f !== mainFamily;
     },
+    // ADR-0030 `prefer`: sem outra família, um modelo da família do main que não é o main.
+    cfg.familyGuard === "prefer"
+      ? (m) => m !== mainModel && familyOf(m, cfg.modelFamilies) === mainFamily
+      : undefined,
   );
   for (const a of conselhos) if (a.fallback === null) problemas.push(dm.adviceProblem(a));
   // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
@@ -740,6 +744,7 @@ if (cmd === "init") {
       donos: a.owners,
       status: a.probe.status,
       usa: a.fallback,
+      ...(a.degraded ? { semIndependencia: true } : {}),
     })),
   };
 
@@ -868,6 +873,7 @@ if (cmd === "init") {
         error: proxyError,
       },
       modelosAusentes,
+      familyGuard: cfg.familyGuard,
       ambiente: { pilha: ambiente.stack, setup: ambiente.setup, pronto: ambiente.ready },
       sondagem,
       falhas,
@@ -878,6 +884,7 @@ if (cmd === "init") {
     console.log(`projeto:   ${cfg.projectRoot}`);
     if (jailAusente) console.log(JAIL_LINE);
     console.log(`modelos:  ${JSON.stringify(cfg.models)}`);
+    console.log(`juízes:    ${dm.familyGuardText(cfg.familyGuard)}`);
     console.log(
       `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );

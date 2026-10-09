@@ -258,4 +258,9 @@ test("C1: projeto do hx init (sem [models] próprio além do template) não tem 
     "--no-probe",
   ]);
   expect(txt.stdout).toContain("fallback:  todos os modelos em uso têm cadeia");
+  // ADR-0030 (emenda 2026-10-09): projeto novo sai com family_guard = "prefer", dito em pt-BR
+  expect(json.familyGuard).toBe("prefer");
+  expect(txt.stdout).toMatch(
+    /juízes: {4}preferem outra família de modelo; .*family_guard = "prefer"/,
+  );
 }, 30_000);

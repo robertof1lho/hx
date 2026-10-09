@@ -1,8 +1,9 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
+import { quotaExhausted, resetSeconds } from "./cooldown.ts";
 import { nextFallback } from "./fallback.ts";
-import { FamilyGuard } from "./model-family.ts";
+import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
 import { DEFAULT_MAIN_MODEL, type ModelPrice, costFor, priceFor } from "./models.ts";
 import { wireMessages } from "./prompt-cache.ts";
 import { providerFor } from "./quota.ts";
@@ -28,6 +29,8 @@ export class LLMError extends Error {
     readonly fallbackable = false,
     /** O proxy não conhece o modelo (`model_not_found`): fica fora da cadeia por um tempo. */
     readonly unavailable = false,
+    /** Cota esgotada com o reset dito pelo proxy (`reset_seconds`, `Resets in …`), em ms. */
+    readonly resetMs: number | null = null,
   ) {
     super(message);
     this.name = "LLMError";
@@ -83,6 +86,8 @@ export interface LLMReply {
   requestedModel?: string;
   /** Do envio da 1ª tentativa ao fim da resposta (corpo do streaming incluso), em ms. */
   durationMs?: number;
+  /** ADR-0030: juiz servido pela família do implementador (`family_guard = "prefer"`). */
+  familyDegraded?: boolean;
   /** `finish_reason` do provedor (`stop`, `length`, `tool_calls`…); null se ausente (Q17).
    * Opcional para não quebrar fakes; o LLMClient sempre preenche. */
   finishReason?: string | null;
@@ -148,6 +153,11 @@ export interface LLMClientOpts {
   avoidFamilyAgents?: Iterable<string>;
   /** ADR-0030: `[model_families]` — glob no id → família; vence o prefixo do id. */
   modelFamilies?: Record<string, string>;
+  /**
+   * ADR-0030 (emenda 2026-10-09): `strict` (padrão do cliente) falha fechado sem outra família;
+   * `prefer` (padrão da config) degrada para a família do implementador, com outro modelo.
+   */
+  familyGuard?: FamilyGuardMode;
 }
 
 interface RawChoice {
@@ -200,14 +210,11 @@ export function modelUnavailable(status: number, detail: string): boolean {
     detail,
   );
 }
-/**
- * 429 de cota esgotada (Codex `usage_limit_reached`, OpenAI `insufficient_quota`): a cota da conta
- * volta em horas, não em segundos como o cooldown por credencial (SPEC-0013 Q60). Fica fora da
- * cadeia como o `model_not_found`; o 429 comum segue sem memória (A46).
- */
-function quotaExhausted(status: number, detail: string): boolean {
-  return status === 429 && /usage_limit_reached|insufficient_quota|quota exceeded/i.test(detail);
-}
+// 429 de cota esgotada (Codex `usage_limit_reached`, OpenAI `insufficient_quota`, CLIProxy
+// `model_cooldown`, Gemini `RESOURCE_EXHAUSTED`): a cota da conta volta em horas ou dias, não em
+// segundos como o cooldown por credencial (SPEC-0013 Q60). Fica fora da cadeia como o
+// `model_not_found`, até o reset que o proxy diz (teto de 6 h); o 429 comum segue sem memória (A46).
+// A regra mora em `cooldown.ts`, a mesma da sonda do `hx doctor`.
 /**
  * 400 "stream_options can only be set if stream is true": o caminho do provedor no proxy (visto com
  * gpt-oss-120b-medium, 2026-10-05) converte o pedido em não-streaming e esquece o `stream_options`
@@ -230,6 +237,11 @@ function proxyAliasFailure(status: number, detail: string): boolean {
  * inteiro num fallback se o proxy voltar a servir o modelo.
  */
 const UNAVAILABLE_TTL_MS = 15 * 60_000;
+/**
+ * Teto da memória de cota esgotada com reset conhecido: o proxy pode dizer 157 h, mas uma conta
+ * nova ou recarregada no CLIProxy volta antes; 6 h por processo limita o custo de um reset errado.
+ */
+const QUOTA_TTL_CAP_MS = 6 * 3600_000;
 const RETRY_CAP_MS = 60_000;
 const BACKOFF_BASE_MS = 500;
 
@@ -289,10 +301,14 @@ export class LLMClient {
   readonly #now: () => number;
   /** Modelo → instante até o qual não é pedido de novo (deu `model_not_found` ou cota esgotada). */
   readonly #unavailableUntil = new Map<string, number>();
+  /** Modelos lembrados cujo pulo já saiu em `model_cooldown_skip` nesta janela. */
+  readonly #skipNoticed = new Set<string>();
   /** Modelos cujo caminho no proxy recusou streaming (400 stream_options): vão sem stream daqui em diante. */
   readonly #noStream = new Set<string>();
   /** ADR-0030: guarda de diversidade de família dos juízes. */
   readonly #family: FamilyGuard;
+  /** ADR-0030 (emenda 2026-10-09): `[models] family_guard`. */
+  readonly familyGuard: FamilyGuardMode;
 
   constructor(opts: LLMClientOpts = {}) {
     this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
@@ -313,17 +329,21 @@ export class LLMClient {
     this.#transport = opts.transport ?? transportFromEnv() ?? fetch;
     this.#now = opts.now ?? Date.now;
     this.#family = new FamilyGuard(opts.avoidFamilyAgents ?? [], opts.modelFamilies ?? {});
+    this.familyGuard = opts.familyGuard ?? "strict";
   }
 
   /**
    * Cadeia de modelos: cada um tenta via `#callModel`; falha transitória
    * (429, 5xx esgotado, conexão/timeout) segue para o próximo fallback ainda
    * não tentado — `attempted` impede ciclo (a → b → a). Qualquer outro erro, ou
-   * cadeia esgotada, propaga.
+   * cadeia esgotada, propaga. Modelo lembrado sem cota ou não servido (Q54.2/Q60) é pulado sem
+   * chamada de rede; a cadeia segue dele como se tivesse falhado.
    *
    * ADR-0030: agente com `avoid_family: implementer` (`trace.agent` na guarda) só recebe modelo
    * de família conhecida e diferente da do implementador — o pedido inclusive. Cada modelo
-   * recusado sai em `model_family_blocked`; sem alternativa permitida, falha fechado.
+   * recusado sai em `model_family_blocked`. Sem alternativa permitida: `strict` falha fechado;
+   * `prefer` tenta, por último, os recusados por mesma família que não serviram o implementador
+   * (na ordem da cadeia), com `model_family_degraded`.
    */
   async complete(
     messages: Message[],
@@ -339,6 +359,10 @@ export class LLMClient {
     const agent = trace?.agent;
     const guarded = this.#family.guards(agent);
     const blocked: string[] = [];
+    /** `prefer`: recusados por mesma família, candidatos à degradação (ordem da cadeia). */
+    const deferred: string[] = [];
+    const prefer = guarded && this.familyGuard === "prefer";
+    let degraded = false;
     /** Primeiro candidato não tentado e permitido pela guarda; os recusados ficam marcados. */
     const pick = (candidates: readonly string[]): string | undefined => {
       for (const c of candidates) {
@@ -348,6 +372,7 @@ export class LLMClient {
           if (!v.allowed) {
             attempted.add(c);
             blocked.push(c);
+            if (prefer && v.reason === "same_family") deferred.push(c);
             this.onEvent?.("model_family_blocked", {
               agent,
               requested,
@@ -363,11 +388,66 @@ export class LLMClient {
       }
       return undefined;
     };
-    const first = pick([requested]) ?? pick(this.fallbackModels[requested] ?? []);
-    if (first === undefined) throw this.#familyExhausted(agent, requested, blocked, null);
-    let m = this.#skipUnavailable(first, attempted, pick);
+    /** Modelos de fato tentados (chamados ou pulados por cooldown) — fim de ciclo na degradação. */
+    const tried = new Set<string>();
+    /** `prefer`, outra família esgotada: mesma família, nunca o modelo do implementador. */
+    const pickDegraded = (candidates: readonly string[]): string | undefined => {
+      const own = this.#family.implementerModels(this.defaultModel);
+      for (const c of candidates) {
+        if (own.has(c) || tried.has(c)) continue;
+        // recusado por outro motivo (família desconhecida) continua recusado
+        if (attempted.has(c) && !deferred.includes(c)) continue;
+        const v = this.#family.verdict(c, this.defaultModel);
+        if (v.allowed || v.reason === "same_family") return c;
+      }
+      return undefined;
+    };
+    const advance = (current: string): string | undefined =>
+      degraded
+        ? (pickDegraded(deferred) ?? pickDegraded(this.fallbackModels[current] ?? []))
+        : nextFallback(requested, current, this.fallbackModels, pick);
+    /** Entra na degradação (`prefer`) quando a outra família acabou; senão undefined. */
+    const degrade = (): string | undefined => {
+      if (!prefer || degraded) return undefined;
+      const d = pickDegraded(deferred);
+      if (d === undefined) return undefined;
+      degraded = true;
+      return d;
+    };
+
+    let lastError: LLMError | null = null;
+    const cooling: string[] = [];
+    let m: string | undefined = pick([requested]) ?? pick(this.fallbackModels[requested] ?? []);
+    let announced: string | undefined;
     for (;;) {
+      if (m === undefined) m = degrade();
+      if (m === undefined) {
+        if (lastError === null && cooling.length) lastError = this.#coolingError(cooling);
+        if (blocked.length && !degraded) {
+          throw this.#familyExhausted(agent, requested, blocked, lastError);
+        }
+        if (lastError) throw lastError;
+        throw this.#familyExhausted(agent, requested, blocked, null);
+      }
       attempted.add(m);
+      tried.add(m);
+      if (degraded && announced !== m) {
+        announced = m;
+        this.onEvent?.("model_family_degraded", {
+          agent,
+          requested,
+          model: m,
+          family: this.#family.family(m),
+          implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
+          reason: "no_other_family_available",
+          unusable: [...tried].filter((x) => x !== m),
+        });
+      }
+      if (this.#cooling(m, agent)) {
+        cooling.push(m);
+        m = advance(m) ?? degrade();
+        continue;
+      }
       try {
         const reply = await this.#callModel(messages, tools, m, onChunk, trace, signal);
         this.#family.recordServed(agent, reply.model ?? m);
@@ -375,27 +455,69 @@ export class LLMClient {
           ...reply,
           requestedModel: requested,
           durationMs: Math.round(performance.now() - started),
+          ...(degraded ? { familyDegraded: true } : {}),
         };
       } catch (e) {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
-        if (e.unavailable) this.#unavailableUntil.set(m, this.#now() + UNAVAILABLE_TTL_MS);
-        const next = nextFallback(requested, m, this.fallbackModels, pick);
-        if (!next) {
-          if (blocked.length) throw this.#familyExhausted(agent, requested, blocked, e);
-          throw e;
+        lastError = e;
+        if (e.unavailable) this.#remember(m, e.resetMs);
+        const next = advance(m) ?? degrade();
+        if (next !== undefined) {
+          this.onEvent?.("model_fallback", {
+            from: m,
+            to: next,
+            status: e.status,
+            detail: e.message.slice(0, 300),
+            ...(agent !== undefined ? { agent } : {}),
+            fromFamily: this.#family.family(m),
+            toFamily: this.#family.family(next),
+          });
         }
-        this.onEvent?.("model_fallback", {
-          from: m,
-          to: next,
-          status: e.status,
-          detail: e.message.slice(0, 300),
-          ...(agent !== undefined ? { agent } : {}),
-          fromFamily: this.#family.family(m),
-          toFamily: this.#family.family(next),
-        });
-        m = this.#skipUnavailable(next, attempted, pick);
+        m = next;
       }
     }
+  }
+
+  /** Lembra um modelo fora da cadeia: até o reset dito pelo proxy (teto 6 h) ou 15 min. */
+  #remember(model: string, resetMs: number | null): void {
+    const ttl = resetMs === null ? UNAVAILABLE_TTL_MS : Math.min(resetMs, QUOTA_TTL_CAP_MS);
+    this.#unavailableUntil.set(model, this.#now() + ttl);
+    this.#skipNoticed.delete(model);
+  }
+
+  /**
+   * Modelo lembrado como sem cota/não servido e ainda dentro da janela. O primeiro pulo de cada
+   * janela sai em `model_cooldown_skip` (um evento por modelo lembrado, não um por chamada).
+   */
+  #cooling(model: string, agent: string | undefined): boolean {
+    const until = this.#unavailableUntil.get(model);
+    if (until === undefined) return false;
+    if (until <= this.#now()) {
+      this.#unavailableUntil.delete(model);
+      return false;
+    }
+    if (!this.#skipNoticed.has(model)) {
+      this.#skipNoticed.add(model);
+      this.onEvent?.("model_cooldown_skip", {
+        model,
+        until: new Date(until).toISOString(),
+        ...(agent !== undefined ? { agent } : {}),
+      });
+    }
+    return true;
+  }
+
+  /** Cadeia inteira lembrada sem cota: falha sem chamar o proxy, com o 429 que a pôs ali. */
+  #coolingError(models: readonly string[]): LLMError {
+    const list = models
+      .map((m) => `${m} até ${new Date(this.#unavailableUntil.get(m) ?? 0).toISOString()}`)
+      .join(", ");
+    return new LLMError(
+      `HTTP 429 (lembrado): sem cota ou não servido, sem chamar o proxy: ${list}`,
+      429,
+      true,
+      true,
+    );
   }
 
   /** Troca os agentes que evitam a família do implementador (perfis com `avoid_family`). */
@@ -417,41 +539,16 @@ export class LLMClient {
       blocked: [...blocked],
       implementerFamilies: implementer,
       status: cause?.status ?? null,
+      mode: this.familyGuard,
     });
     const fams = implementer.map((f) => f ?? "desconhecida").join(", ");
     const tail = cause ? `; último erro: ${cause.message}` : "";
     return new LLMError(
-      `BLOCKED: agente '${agent}' (avoid_family: implementer) sem modelo permitido fora da família do implementador (${fams}); pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
+      `BLOCKED: agente '${agent}' (avoid_family: implementer, family_guard ${this.familyGuard}) sem modelo permitido fora da família do implementador (${fams}); pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
       cause?.status ?? null,
       false,
     );
   }
-
-  /**
-   * Pula, pela cadeia de fallback, modelos que o proxy disse não conhecer há pouco (Q54.2).
-   * Sem alternativa, devolve o próprio modelo: o proxy dá o veredito de novo. `pick` escolhe a
-   * alternativa (não tentada e permitida pela guarda de família).
-   */
-  #skipUnavailable(
-    model: string,
-    attempted: Set<string>,
-    pick: (candidates: readonly string[]) => string | undefined,
-  ): string {
-    let m = model;
-    for (;;) {
-      const until = this.#unavailableUntil.get(m);
-      if (until === undefined) return m;
-      if (until <= this.#now()) {
-        this.#unavailableUntil.delete(m);
-        return m;
-      }
-      const next = pick((this.fallbackModels[m] ?? []).filter((f) => f !== model));
-      if (!next) return m;
-      attempted.add(m);
-      m = next;
-    }
-  }
-
   /**
    * Tentativas num único modelo. Timeout/falha de conexão: repete uma vez
    * (achado no hx run --ui paralelo, proxy saturado). 502/503/504: até
@@ -534,7 +631,9 @@ export class LLMClient {
       }
       if (!resp.ok) {
         disarm();
-        const detail = (await resp.text()).slice(0, 500);
+        // O corpo inteiro decide a cota e o reset (o `reset_seconds` vem no fim); a mensagem leva 500.
+        const errBody = await resp.text();
+        const detail = errBody.slice(0, 500);
         const retryable = RETRY_STATUSES.has(resp.status) || proxyAliasFailure(resp.status, detail);
         if (retryable && attempt < this.retries) {
           const hinted = retryAfterMs(resp.headers);
@@ -562,10 +661,17 @@ export class LLMClient {
         // Modelo que o proxy não conhece (catálogo atualizado, modelo retirado): a cadeia de
         // fallback existe para isso; a cota esgotada também, e fica lembrada como ele (Q60); o 400
         // de stream que persiste sem stream também (Q58). Outro 400 (pedido inválido) continua fatal.
-        const unavailable =
-          modelUnavailable(resp.status, detail) || quotaExhausted(resp.status, detail);
+        const quota = quotaExhausted(resp.status, errBody);
+        const unavailable = modelUnavailable(resp.status, detail) || quota;
         const transient = resp.status === 429 || retryable || unavailable || semStream;
-        throw new LLMError(httpMessage(resp.status, detail), resp.status, transient, unavailable);
+        const reset = quota ? resetSeconds(errBody) : null;
+        throw new LLMError(
+          httpMessage(resp.status, detail),
+          resp.status,
+          transient,
+          unavailable,
+          reset === null ? null : reset * 1000,
+        );
       }
       try {
         if (streaming && onChunk) return await this.#readStream(resp, m, onChunk, arm);

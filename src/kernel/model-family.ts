@@ -5,7 +5,12 @@
 // Um perfil com `avoid_family: implementer` (revisor, juízes, oráculos) julga a mudança com
 // outra família que não a do implementador. O fallback em 429 não pode desfazer isso em
 // silêncio: modelo da mesma família (ou de família desconhecida) fica fora da cadeia e, sem
-// alternativa permitida, a chamada falha fechado.
+// alternativa permitida, a chamada falha fechado (`family_guard = "strict"`). Com `"prefer"`,
+// esgotadas as de outra família, vale um modelo da família do implementador diferente do que o
+// serviu — marcado em `model_family_degraded` e no report.
+
+/** `[models] family_guard`: `strict` falha fechado; `prefer` degrada só sem outra família. */
+export type FamilyGuardMode = "strict" | "prefer";
 
 /** Prefixo do id → família. Primeiro que casa vence; `[model_families]` vem antes de todos. */
 const BUILTIN_FAMILIES: readonly (readonly [RegExp, string])[] = [
@@ -57,6 +62,8 @@ export interface FamilyVerdict {
 export class FamilyGuard {
   #guarded: Set<string>;
   readonly #served = new Set<string>();
+  /** Modelos que de fato responderam a `main`/`implementer` (o `prefer` não julga com eles). */
+  readonly #servedModels = new Set<string>();
   #servedUnknown = false;
 
   constructor(
@@ -85,6 +92,11 @@ export class FamilyGuard {
     return [...fams];
   }
 
+  /** Modelos do implementador: o default e os que de fato o serviram neste run. */
+  implementerModels(defaultModel: string): Set<string> {
+    return new Set([defaultModel, ...this.#servedModels]);
+  }
+
   verdict(model: string, defaultModel: string): FamilyVerdict {
     const family = this.family(model);
     const impl = this.implementerFamilies(defaultModel);
@@ -98,6 +110,7 @@ export class FamilyGuard {
   /** Registra quem de fato respondeu a um agente implementador. */
   recordServed(agent: string | undefined, model: string): void {
     if (agent === undefined || !IMPLEMENTER_AGENTS.has(agent) || this.guards(agent)) return;
+    this.#servedModels.add(model);
     const family = this.family(model);
     if (family === null) this.#servedUnknown = true;
     else this.#served.add(family);

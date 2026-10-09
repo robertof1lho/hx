@@ -1,8 +1,11 @@
 // Sonda de disponibilidade dos modelos para o `hx doctor`: uma chamada mínima por modelo
 // (`max_tokens` 5, sem streaming), em paralelo e com timeout curto. O `GET /models` diz o que o
 // proxy publica; só a chamada diz se a cota do provedor acabou (o CLIProxy publica o modelo e
-// responde 429 `model_cooldown`/`usage_limit_reached` com `reset_time`). Mesma autenticação das
+// responde 429 `model_cooldown`/`usage_limit_reached`/`RESOURCE_EXHAUSTED` com o reset). A regra
+// de cota e do reset é a do LLMClient (`cooldown.ts`): o que o doctor diz "sem cota até" é o que
+// o run deixa fora da cadeia até lá. Mesma autenticação das
 // chamadas reais (`authHeaders`).
+import { parseResetTime, quotaExhausted, resetSeconds } from "./cooldown.ts";
 import { authHeaders, modelUnavailable } from "./llm.ts";
 
 export type ProbeStatus = "ok" | "sem cota" | "não servido" | "erro";
@@ -28,22 +31,8 @@ export interface ProbeOptions {
 
 const DEFAULT_TIMEOUT_MS = 8_000;
 
-/** 429 de cota esgotada ou de credenciais em cooldown (Codex, OpenAI, CLIProxy). */
-function quotaLike(status: number, detail: string): boolean {
-  return (
-    status === 429 &&
-    /usage_limit_reached|insufficient_quota|quota exceeded|model_cooldown|cooling down/i.test(
-      detail,
-    )
-  );
-}
-
-/** `reset_time` do CLIProxy (`543h31m27s`, `12m`, `30s`) em segundos; ilegível → null. */
-export function parseResetTime(text: string): number | null {
-  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(text.trim());
-  if (!m || (!m[1] && !m[2] && !m[3])) return null;
-  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Math.round(Number(m[3] ?? 0));
-}
+/** `reset_time` do CLIProxy em segundos — a regra mora em `cooldown.ts` (mesma do LLMClient). */
+export { parseResetTime };
 
 /** `dd/mm/aaaa hh:mm` no fuso local — a data em que a cota volta, para o operador. */
 export function formatReset(at: number): string {
@@ -52,19 +41,9 @@ export function formatReset(at: number): string {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-function resetFrom(detail: string, now: number): number | undefined {
-  try {
-    const err = (JSON.parse(detail) as { error?: Record<string, unknown> }).error ?? {};
-    const secs =
-      typeof err.reset_seconds === "number"
-        ? err.reset_seconds
-        : typeof err.reset_time === "string"
-          ? parseResetTime(err.reset_time)
-          : null;
-    return secs === null ? undefined : now + secs * 1000;
-  } catch {
-    return undefined;
-  }
+function resetFrom(body: string, now: number): number | undefined {
+  const secs = resetSeconds(body);
+  return secs === null ? undefined : now + secs * 1000;
 }
 
 /** Resumo técnico curto: código e mensagem do erro do proxy, sem o corpo inteiro. */
@@ -119,7 +98,7 @@ export async function probeModel(opts: ProbeOptions, model: string): Promise<Mod
   const status = response.status;
   if (response.ok) return { model, status: "ok", detail: `HTTP ${status}` };
   const detail = shortDetail(status, text);
-  if (quotaLike(status, text)) {
+  if (quotaExhausted(status, text)) {
     const resetAt = resetFrom(text, now());
     return { model, status: "sem cota", detail, ...(resetAt !== undefined ? { resetAt } : {}) };
   }
@@ -152,6 +131,8 @@ export interface ChainAdvice {
   owners: string[];
   probe: ModelProbe;
   fallback: string | null;
+  /** ADR-0030 `prefer`: a reserva é da família do implementador (juiz sem independência). */
+  degraded?: boolean;
 }
 
 /**
@@ -163,17 +144,32 @@ export function chainAdvice(
   chains: readonly ProbedChain[],
   probes: ReadonlyMap<string, ModelProbe>,
   allowed: (model: string) => boolean = () => true,
+  /** `family_guard = "prefer"`: reserva aceita só quando nenhuma de outra família responde. */
+  degradedOk?: (model: string) => boolean,
 ): ChainAdvice[] {
   const out: ChainAdvice[] = [];
   for (const chain of chains) {
     const [primary, ...rest] = chain.models;
     const probe = primary === undefined ? undefined : probes.get(primary);
     if (primary === undefined || probe === undefined || probe.status === "ok") continue;
-    const fallback =
-      rest.find((m) => probes.get(m)?.status === "ok" && (!chain.guarded || allowed(m))) ?? null;
+    const up = (m: string) => probes.get(m)?.status === "ok";
+    let fallback = rest.find((m) => up(m) && (!chain.guarded || allowed(m))) ?? null;
+    let degraded = false;
+    if (fallback === null && chain.guarded && degradedOk) {
+      fallback = rest.find((m) => up(m) && degradedOk(m)) ?? null;
+      degraded = fallback !== null;
+    }
     const same = out.find((a) => a.model === primary && a.fallback === fallback);
     if (same) same.owners.push(chain.owner);
-    else out.push({ model: primary, owners: [chain.owner], probe, fallback });
+    else {
+      out.push({
+        model: primary,
+        owners: [chain.owner],
+        probe,
+        fallback,
+        ...(degraded ? { degraded } : {}),
+      });
+    }
   }
   return out;
 }

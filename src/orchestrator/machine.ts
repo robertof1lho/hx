@@ -254,12 +254,17 @@ export class Orchestrator {
       timeout: cfg.llm.timeoutS * 1000,
       // Q54: llm_retry, model_fallback e cost_unknown chegam ao events.jsonl (antes, sem sink,
       // nenhum desses eventos saía do cliente).
-      onEvent: (type, data) => this.log.emit(type, data),
+      onEvent: (type, data) => {
+        this.log.emit(type, data);
+        // ADR-0030 `prefer`: juiz sem independência de família vai ao report e aos avisos.
+        if (type === "model_family_degraded") this.records.noteFamilyDegraded(data);
+      },
       // ADR-0030: perfis com `avoid_family: implementer` nunca caem na família do implementador.
       avoidFamilyAgents: Object.values(this.profiles)
         .filter((p) => p.avoidFamily === "implementer")
         .map((p) => p.name),
       modelFamilies: cfg.modelFamilies,
+      familyGuard: cfg.familyGuard,
     });
     this.skills = loadSkills(cfg.skillsDirs);
     this.registry = new ToolRegistry();

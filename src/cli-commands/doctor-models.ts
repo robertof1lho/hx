@@ -85,10 +85,22 @@ export function probeText(p: ModelProbe, verbose = false): string {
   return verbose && p.status !== "ok" ? `${base} [${p.detail}]` : base;
 }
 
+/** ADR-0030: a marca de um juiz servido pela família do implementador (`prefer`). */
+export const SEM_INDEPENDENCIA = "julgamento sem independência de família";
+
+/** `[models] family_guard` em português simples, para a linha `juízes:` do doctor. */
+export function familyGuardText(mode: "strict" | "prefer"): string {
+  return mode === "prefer"
+    ? 'preferem outra família de modelo; se nenhuma responder, usam um modelo diferente da família do main e o run fica marcado como "julgamento sem independência de família" (family_guard = "prefer")'
+    : 'só julgam com outra família de modelo; se nenhuma responder, o juiz falha e o run para (family_guard = "strict")';
+}
+
 /** Linha de um primário inutilizável: a reserva que o hx vai usar, ou a ação. */
 export function adviceText(a: ChainAdvice): string {
   const quem = a.owners.map(ownerName).join(", ");
-  const tail = a.fallback ? `o hx vai usar ${a.fallback}` : `sem alternativa — ${ACAO_MODELO}`;
+  const tail = a.fallback
+    ? `o hx vai usar ${a.fallback}${a.degraded ? ` (${SEM_INDEPENDENCIA})` : ""}`
+    : `sem alternativa — ${ACAO_MODELO}`;
   return `${a.model} (${quem}) ${probeText(a.probe)}; ${tail}`;
 }
 

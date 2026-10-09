@@ -7,7 +7,12 @@ import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
-import { type AgentLike, AgentLoop, blockedResult } from "../../src/kernel/loop.ts";
+import {
+  type AgentLike,
+  AgentLoop,
+  MAX_STALLED_NUDGES,
+  blockedResult,
+} from "../../src/kernel/loop.ts";
 import { setLogPayloads } from "../../src/kernel/redact.ts";
 import type { ToolContext } from "../../src/tools/registry.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
@@ -1586,4 +1591,86 @@ test("C4: sem finalReport/finalVerdict o limite segue sem turno extra", async ()
   });
   expect(llm.calls).toHaveLength(2);
   expect(events).not.toContain("agent_final_report");
+});
+
+// Run 20261009T002344-b53543: o completion-judge (gpt-oss no fallback) respondeu 14 vezes seguidas
+// sem ferramenta e sem complete_task; cada resposta virava um completion_nudge e outra chamada.
+// Teto: MAX_STALLED_NUDGES cutucadas seguidas; a resposta seguinte sem ferramenta encerra.
+test("stall: require_completion que só responde texto para após 2 cutucadas (stalled_no_tool_calls)", async () => {
+  expect(MAX_STALLED_NUDGES).toBe(2);
+  const llm = new FakeLLM(
+    Array.from({ length: 10 }, () => reply({ content: "acho que está ok", model: "oss" })),
+  );
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(
+    { ...profile(20), requireCompletion: true },
+    new ToolRegistry(),
+    "julgue",
+  );
+  expect(r).toMatchObject({ ok: false, reason: "stalled_no_tool_calls", iterations: 3 });
+  expect(llm.seen).toHaveLength(3);
+  expect(kinds(events, "completion_nudge")).toHaveLength(2);
+  expect(kinds(events, "agent_stalled")[0]).toMatchObject({ agent: "t", model: "oss", turns: 3 });
+});
+
+test("stall: uma chamada de ferramenta zera a contagem", async () => {
+  const text = () => reply({ content: "pensando" });
+  const llm = new FakeLLM([
+    text(),
+    text(),
+    reply({ toolCalls: [{ id: "a", name: "read_file", arguments: "{}" }] }),
+    text(),
+    text(),
+    reply({ toolCalls: [{ id: "c", name: "complete_task", arguments: '{"summary":"ok"}' }] }),
+  ]);
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run({ ...profile(20), requireCompletion: true }, explorationReg(), "faça");
+  expect(r).toMatchObject({ ok: true, reason: "completed" });
+  expect(kinds(events, "completion_nudge")).toHaveLength(4);
+  expect(kinds(events, "agent_stalled")).toHaveLength(0);
+});
+
+test("stall: final_report ganha UM turno final sem ferramentas e segue não concluído", async () => {
+  const finals: string[] = [];
+  let talk = 0;
+  const stalling: AgentLike = {
+    async complete(messages: Message[], tools?: unknown) {
+      if (tools === null) {
+        finals.push(String(messages.at(-1)?.content ?? ""));
+        return reply({ content: "relatório: não verifiquei nada" });
+      }
+      talk += 1;
+      return reply({ content: "sem ferramenta" });
+    },
+  };
+  const { loop, events } = eventsLoop(stalling);
+  const r = await loop.run(
+    { ...profile(20), requireCompletion: true, finalReport: true },
+    new ToolRegistry(),
+    "julgue",
+  );
+  expect(r).toMatchObject({ ok: false, reason: "stalled_no_tool_calls" });
+  expect(r.output).toBe("relatório: não verifiquei nada");
+  expect(talk).toBe(3);
+  expect(finals).toHaveLength(1);
+  expect(finals[0]).toContain("[final report]");
+  expect(kinds(events, "agent_final_report")).toHaveLength(1);
+});
+
+test("stall: final_verdict NÃO ganha turno de veredito — juiz que travou não aprova", async () => {
+  let calls = 0;
+  const stalling: AgentLike = {
+    async complete() {
+      calls += 1;
+      return reply({ content: "APPROVED" });
+    },
+  };
+  const { loop } = eventsLoop(stalling);
+  const r = await loop.run(
+    { ...profile(20), requireCompletion: true, finalVerdict: true },
+    new ToolRegistry(),
+    "revise",
+  );
+  expect(r).toMatchObject({ ok: false, reason: "stalled_no_tool_calls" });
+  expect(calls).toBe(3);
 });

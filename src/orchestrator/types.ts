@@ -54,6 +54,16 @@ export interface RunSummary {
   /** SPEC-0016 L1: spec alvo (`--spec`) e HEAD no início do run — rastreio da feature. */
   spec?: string;
   baseCommit?: string;
+  /** ADR-0030 (emenda 2026-10-09): juízes servidos pela família do implementador (`prefer`). */
+  familyDegraded?: FamilyDegradation[];
+}
+
+/** Um juiz que julgou sem independência de família (`model_family_degraded`). */
+export interface FamilyDegradation {
+  agent: string;
+  requested: string;
+  model: string;
+  reason: string;
 }
 
 export type ReviewVerdict = { approved: boolean; notes: string; status: string };
@@ -83,6 +93,8 @@ export interface AgenticSummary {
   webAccess?: WebAccessSummary;
   /** Mensagem final do manager ao operador (critérios e evidência). */
   finalMessage?: string;
+  /** ADR-0030 (emenda 2026-10-09): juízes servidos pela família do implementador (`prefer`). */
+  familyDegraded?: FamilyDegradation[];
 }
 
 /** Estado do caminho legado (`runLegacy`), gravado em `state.json`. */

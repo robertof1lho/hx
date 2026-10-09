@@ -1,0 +1,156 @@
+import { expect, test } from "bun:test";
+// Run 20261009T002344-b53543 (finance-plan, 2026-10-09): o juiz pediu gpt-5.6-terra; o proxy deu
+// 429 `model_cooldown` para os dois Gemini da cadeia (RESOURCE_EXHAUSTED aninhado, "Resets in
+// 157h…") e o cliente os repediu em TODA chamada — 14 vezes. A cota volta em dias.
+import { parseResetTime, quotaExhausted, resetSeconds } from "../../src/kernel/cooldown.ts";
+import { LLMClient, LLMError } from "../../src/kernel/llm.ts";
+
+const codexCooldown = (reset: number) =>
+  JSON.stringify({
+    error: {
+      code: "model_cooldown",
+      last_upstream_error: "usage_limit_reached: The usage limit has been reached",
+      message: "All credentials for model gpt-5.6-terra are cooling down via provider codex",
+      model: "gpt-5.6-terra",
+      provider: "codex",
+      reset_seconds: reset,
+      reset_time: "2h0m0s",
+    },
+  });
+
+const geminiNested = (pad = 0) =>
+  JSON.stringify({
+    error: {
+      code: "model_cooldown",
+      last_upstream_error: JSON.stringify(
+        {
+          error: {
+            code: 429,
+            message: `Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 157h36m43s.${" ".repeat(pad)}`,
+            status: "RESOURCE_EXHAUSTED",
+          },
+        },
+        null,
+        2,
+      ),
+      model: "gemini-3.1-pro-low",
+    },
+  });
+
+test("cooldown: reconhece model_cooldown, usage_limit_reached aninhado e RESOURCE_EXHAUSTED", () => {
+  expect(quotaExhausted(429, codexCooldown(60))).toBe(true);
+  expect(quotaExhausted(429, geminiNested())).toBe(true);
+  expect(quotaExhausted(429, '{"error":{"status":"RESOURCE_EXHAUSTED"}}')).toBe(true);
+  expect(quotaExhausted(429, "rate limit exceeded, cooling down")).toBe(false);
+  expect(quotaExhausted(500, codexCooldown(60))).toBe(false);
+});
+
+test("cooldown: reset por reset_seconds, reset_time, corpo cortado e 'Resets in' do Gemini", () => {
+  expect(resetSeconds(codexCooldown(7200))).toBe(7200);
+  expect(resetSeconds('{"error":{"code":"model_cooldown","reset_time":"1h2m3s"}}')).toBe(3723);
+  expect(resetSeconds('{"error":{"code":"model_cooldown","reset_seconds":90,"mess')).toBe(90);
+  expect(resetSeconds(geminiNested())).toBe(157 * 3600 + 36 * 60 + 43);
+  expect(resetSeconds('{"error":{"code":"model_cooldown"}}')).toBeNull();
+  expect(parseResetTime("543h31m27s")).toBe(543 * 3600 + 31 * 60 + 27);
+});
+
+/** Proxy falso no seam de transporte: plano por modelo (corpo do 429 ou "ok"). */
+function fake(plan: Record<string, string | "ok">) {
+  const seen: string[] = [];
+  const transport = async (_url: string, init: RequestInit): Promise<Response> => {
+    const { model } = JSON.parse(String(init.body)) as { model: string };
+    seen.push(model);
+    const step = plan[model] ?? "ok";
+    if (step === "ok") return Response.json({ choices: [{ message: { content: `ok:${model}` } }] });
+    return new Response(step, { status: 429 });
+  };
+  return { seen, transport };
+}
+
+const msgs = [{ role: "user", content: "oi" }];
+
+test("C2: model_cooldown com reset_seconds fica fora da cadeia até o reset, sem chamada de rede", async () => {
+  const f = fake({ terra: codexCooldown(2 * 3600), "gemini-a": geminiNested() });
+  const events: [string, Record<string, unknown>][] = [];
+  let now = 1_000_000;
+  const c = new LLMClient({
+    defaultModel: "terra",
+    fallbackModels: { terra: ["gemini-a", "oss"] },
+    transport: f.transport,
+    now: () => now,
+    onEvent: (t, d) => events.push([t, d]),
+  });
+  await c.complete(msgs);
+  expect(f.seen).toEqual(["terra", "gemini-a", "oss"]);
+  for (let i = 0; i < 5; i++) await c.complete(msgs);
+  // os dois em cooldown não voltam ao fio: só o oss responde
+  expect(f.seen).toEqual(["terra", "gemini-a", "oss", "oss", "oss", "oss", "oss", "oss"]);
+  // um evento por modelo lembrado, não um por chamada
+  const skips = events.filter(([t]) => t === "model_cooldown_skip");
+  expect(skips.map(([, d]) => d.model)).toEqual(["terra", "gemini-a"]);
+  // passado o reset do terra (2 h, abaixo do teto de 6 h), ele volta a ser pedido
+  now += 2 * 3600_000 + 1;
+  await c.complete(msgs);
+  expect(f.seen.at(-2)).toBe("terra");
+});
+
+test("C2: o reset longo (157 h) vale até o teto de 6 h por processo; sem reset, a janela padrão", async () => {
+  const f = fake({ "gemini-a": geminiNested(), sem: '{"error":{"code":"model_cooldown"}}' });
+  let now = 1_000_000;
+  const c = new LLMClient({
+    defaultModel: "gemini-a",
+    fallbackModels: { "gemini-a": ["ok-model"], sem: ["ok-model"] },
+    transport: f.transport,
+    now: () => now,
+  });
+  await c.complete(msgs);
+  await c.complete(msgs, null, "sem");
+  now += 5 * 3600_000;
+  await c.complete(msgs);
+  await c.complete(msgs, null, "sem"); // 5 h > 15 min: "sem" volta a ser pedido
+  expect(f.seen).toEqual([
+    "gemini-a",
+    "ok-model",
+    "sem",
+    "ok-model",
+    "ok-model",
+    "sem",
+    "ok-model",
+  ]);
+  now += 3600_000 + 1; // 6 h passadas: o teto vence o reset de 157 h
+  await c.complete(msgs);
+  expect(f.seen.at(-2)).toBe("gemini-a");
+});
+
+test("C2: todos os modelos da cadeia em cooldown — falha sem chamar o proxy", async () => {
+  const f = fake({ terra: codexCooldown(3600), "gemini-a": geminiNested() });
+  const c = new LLMClient({
+    defaultModel: "terra",
+    fallbackModels: { terra: ["gemini-a"] },
+    transport: f.transport,
+  });
+  await c.complete(msgs).catch(() => undefined);
+  expect(f.seen).toEqual(["terra", "gemini-a"]);
+  const err = await c.complete(msgs).catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect((err as LLMError).status).toBe(429);
+  expect((err as LLMError).message).toContain("sem cota");
+  expect(f.seen).toEqual(["terra", "gemini-a"]);
+});
+
+test("C2: o corpo do 429 é lido inteiro antes do corte de 500 caracteres da mensagem", async () => {
+  // reset_seconds no fim de um corpo longo (o detalhe do erro é cortado em 500)
+  const body = `{"error":{"code":"model_cooldown","message":"${"x".repeat(800)}","reset_seconds":60}}`;
+  const f = fake({ terra: body });
+  let now = 0;
+  const c = new LLMClient({
+    defaultModel: "terra",
+    fallbackModels: { terra: ["b"] },
+    transport: f.transport,
+    now: () => now,
+  });
+  await c.complete(msgs);
+  now += 61_000; // 60 s de reset, não os 15 min padrão
+  await c.complete(msgs);
+  expect(f.seen).toEqual(["terra", "b", "terra", "b"]);
+});

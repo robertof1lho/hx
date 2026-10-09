@@ -9,6 +9,7 @@ import type { DeclarativeHook } from "../hooks/declarative.ts";
 import type { Budget } from "../kernel/budget.ts";
 import type { CompactionConfig } from "../kernel/compaction.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
+import type { FamilyGuardMode } from "../kernel/model-family.ts";
 import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
@@ -141,6 +142,12 @@ export interface Config {
    * família derivada do prefixo (`claude-*` anthropic, `gpt-*` openai, `gemini-*` google…).
    */
   modelFamilies: Record<string, string>;
+  /**
+   * ADR-0030 (emenda 2026-10-09): `[models] family_guard`. `strict` = juiz sem modelo de outra
+   * família falha fechado; `prefer` (padrão) = esgotada a outra família, usa um modelo diferente
+   * da família do implementador e marca o run (`model_family_degraded`, `familyDegraded`).
+   */
+  familyGuard: FamilyGuardMode;
   gates: GateSpec[];
   /**
    * SPEC-0014 R1: `[validation] allow_no_gates`. Falso (padrão) = o `commit` agêntico recusa
@@ -466,6 +473,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},
     modelFamilies: stringMap(raw.model_families, "[model_families]"),
+    familyGuard: modelsCfg.familyGuard,
     gates: raw.validation?.gates ?? [],
     allowNoGates: raw.validation?.allow_no_gates === true,
     allowCommands: raw.tools?.allow_commands ?? defaultAllow(raw.validation?.gates ?? []),

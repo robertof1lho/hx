@@ -87,3 +87,52 @@ família que serviu o main entra na guarda) aos padrões.
   em uso, em paralelo; diz `ok`, `sem cota` (com a data de volta), `não servido` ou `erro`, e qual
   reserva o hx vai usar (respeitando esta guarda). Cadeia sem nenhum modelo utilizável reprova.
   `--no-probe`/`--offline` pulam.
+
+## Emenda (2026-10-09): `family_guard = "strict" | "prefer"`
+
+**Contexto.** No run `20261009T002344-b53543` (projeto pessoal, `hx run --agentic`) a cota Codex
+estava esgotada até 31/10 e a do Gemini por ~157 h. O `completion-judge` (`gpt-5.6-terra`) caiu
+para o `gpt-oss-120b-medium`, que respondeu 14 vezes sem chamar ferramenta nem `complete_task`; o
+loop cutucava sem fim, e cada chamada repedia os dois Gemini em 429. Com as duas famílias fora
+de cota por dias, a regra do item 4 (falha fechado) para **todo** run com juiz até a cota voltar.
+
+**Decisão.**
+
+1. **`[models] family_guard`**, `"strict"` ou `"prefer"`. `strict` é o comportamento acima.
+   `prefer` tenta antes todos os modelos de outra família da cadeia; só quando todos estão
+   inutilizáveis (cooldown lembrado, 429, não servido, recusado) aceita um modelo da família do
+   implementador recusado por `same_family`, na ordem da cadeia, **nunca** o modelo que serve o
+   `main`/`implementer` neste run (o default e os que de fato o serviram). Família desconhecida
+   continua recusada. Não há ranking de força: a cadeia diz qual é o mais forte (o
+   `claude-opus-5-5` quando o main é `claude-sonnet-5-5`).
+2. **Sinal.** Cada modelo degradado escolhido sai em `model_family_degraded` (`agent`,
+   `requested`, `model`, `family`, `implementerFamilies`, `reason`, `unusable`). O run grava
+   `familyDegraded` (agente, pedido, modelo, motivo) no `report.json` (agentic, workflow e
+   legado) e o aviso `julgamento sem independência de família: <agente> julgou com <modelo> (…)`
+   em `warnings`, que o resumo final imprime. Os evals excluem ou marcam esses runs pelo campo.
+3. **Padrões.** O padrão embutido (`DEFAULT_FAMILY_GUARD`) e o template do `hx init` são
+   `prefer`: o operador valoriza que o run siga de pé, e a perda de independência fica visível no
+   report em vez de virar um `halted_llm_error` por dias. O `.hx/config.toml` deste repositório
+   fixa `strict`: os evals do hx medem o juiz e não podem misturar famílias. O `LLMClient` sem a
+   opção continua `strict` (quem o monta fora da config não degrada por acidente).
+4. **Cadeia dos juízes.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent",
+   "claude-opus-5-5"]`. Saem `gpt-oss-120b-medium` (provou não agir como juiz com ferramentas) e
+   `gemini-3.1-flash-lite`. O `claude-opus-5-5` só é alcançável com `prefer`; com `strict` a
+   guarda o recusa e a chamada falha fechado sem esperar. A cadeia do leitor fica como está.
+5. **`hx doctor`** mostra o modo em pt-BR na linha `juízes:` (e `familyGuard` no `--json`); com
+   `prefer`, a reserva degradada aparece como `o hx vai usar <modelo> (julgamento sem
+   independência de família)` em vez de reprovar.
+
+Junto, sem decisão nova, dois consertos do mesmo run: o loop para um perfil que exige
+`complete_task` depois de 2 cutucadas seguidas sem ferramenta (`stalled_no_tool_calls`,
+`agent_stalled`; juiz que trava não conclui, e o turno final de veredito não roda para ele), e a
+memória de cota do `LLMClient` (SPEC-0013 Q60) passa a reconhecer `model_cooldown` e
+`RESOURCE_EXHAUSTED`, lembra o modelo até o reset dito pelo proxy (`reset_seconds`,
+`reset_time`, `Resets in …`; teto de 6 h por processo; sem reset, 15 min) e pula os lembrados
+sem chamada de rede (`model_cooldown_skip`, um por modelo lembrado), com a mesma regra
+(`src/kernel/cooldown.ts`) que a sonda do doctor usa para `sem cota até <data>`.
+
+**Alternativa recusada:** manter `strict` como padrão embutido. Protege a invariante do ADR-0013
+em todo projeto, mas um operador sozinho, com duas assinaturas sem cota, fica dias sem run
+agêntico concluído; a marca no report preserva a auditoria sem parar o trabalho, e quem precisa
+da invariante (este repo, evals) declara `strict`.

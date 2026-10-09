@@ -1,5 +1,6 @@
 // Modelos na config: papéis e remapeamento por perfil (`[models]`, `[models.profiles]`) e as
 // cadeias de fallback (`[fallback_models]`, com as cadeias padrão dos perfis vanilla).
+import type { FamilyGuardMode } from "../kernel/model-family.ts";
 import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { stringMap } from "./toml.ts";
 
@@ -36,19 +37,17 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * `fallbackOrder`, viraria a 3ª reserva do `main`). O leitor (reader/researcher) não tem
  * guarda de família: cai no Gemini barato e depois no haiku.
  * Em 2026-10-08 a cota Codex (~22 dias) e a do Gemini Pro (~6,5 dias) esgotaram juntas e o
- * revisor ficou sem modelo fora do Claude: todo run parava na revisão. A cadeia dos juízes
- * termina em modelos de outra cota (`gpt-oss-120b-medium`, canal antigravity, lento;
- * `gemini-3.1-flash-lite`, fraco) — revisão mais fraca, mas fora da família do implementador.
+ * revisor ficou sem modelo fora do Claude. A cadeia chegou a terminar em `gpt-oss-120b-medium` e
+ * `gemini-3.1-flash-lite`; no run 20261009T002344-b53543 o gpt-oss serviu o completion-judge e
+ * respondeu 14 vezes sem chamar ferramenta nenhuma — não age como juiz com ferramentas. Desde a
+ * emenda de 2026-10-09 do ADR-0030 a cadeia termina em `claude-opus-5-5`: só alcançável com
+ * `family_guard = "prefer"` (juiz degradado, marcado no report); com `strict` a guarda o recusa e
+ * a chamada falha fechado sem esperar.
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
   "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
   "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": [
-    "gemini-3.1-pro-low",
-    "gemini-pro-agent",
-    "gpt-oss-120b-medium",
-    "gemini-3.1-flash-lite",
-  ],
+  "gpt-5.6-terra": ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5"],
   "gpt-oss-120b-medium": ["gemini-3-flash", "claude-haiku-4-5-20251001"],
 };
 
@@ -59,6 +58,13 @@ export function withDefaultChains(own: Record<string, string[]>): Record<string,
 }
 
 /**
+ * ADR-0030 (emenda 2026-10-09): padrão de `[models] family_guard`. `prefer` mantém o run de pé
+ * quando a outra família inteira está sem cota (juiz degradado, marcado no report); o repo do hx
+ * fixa `strict` no próprio `.hx/config.toml`, porque os evals não podem misturar famílias.
+ */
+export const DEFAULT_FAMILY_GUARD: FamilyGuardMode = "prefer";
+
+/**
  * SPEC-0014 G4: `[models]` guarda papéis (`main`, `strong`, `reviewer` → modelo) e a subtabela
  * `[models.profiles]` (perfil → modelo). Separa as duas; valor de papel que não é texto é
  * recusado (nome com ponto sem aspas vira tabela no TOML, como em `[fallback_models]`).
@@ -66,13 +72,30 @@ export function withDefaultChains(own: Record<string, string[]>): Record<string,
 export function modelsTable(raw: Record<string, unknown> | undefined): {
   models: Record<string, string>;
   profiles: Record<string, string>;
+  familyGuard: FamilyGuardMode;
 } {
-  if (raw === undefined) return { models: { main: DEFAULT_MAIN_MODEL }, profiles: {} };
+  if (raw === undefined) {
+    return {
+      models: { main: DEFAULT_MAIN_MODEL },
+      profiles: {},
+      familyGuard: DEFAULT_FAMILY_GUARD,
+    };
+  }
   const models: Record<string, string> = {};
   let profiles: Record<string, string> = {};
+  let familyGuard = DEFAULT_FAMILY_GUARD;
   for (const [role, value] of Object.entries(raw)) {
     if (role === "profiles") {
       profiles = stringMap(value, "[models.profiles]");
+      continue;
+    }
+    if (role === "family_guard") {
+      if (value !== "strict" && value !== "prefer") {
+        throw new Error(
+          `[models] family_guard: esperado "strict" ou "prefer", veio ${JSON.stringify(value)}`,
+        );
+      }
+      familyGuard = value;
       continue;
     }
     if (typeof value !== "string") {
@@ -84,7 +107,7 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
   }
   // `[models]` sem `main` (só reviewer, por exemplo): o main padrão; valor explícito fica.
   if (models.main === undefined) models.main = DEFAULT_MAIN_MODEL;
-  return { models, profiles };
+  return { models, profiles, familyGuard };
 }
 
 /**
