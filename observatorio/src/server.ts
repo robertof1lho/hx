@@ -6,7 +6,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
+import { startReceiver } from "./otel/receiver.ts";
+import { DEFAULT_OTEL_PORT, DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
 import { discoverProjects, hiddenListPath, hxRunsIndexPath, parseHidden, type ProjectsView } from "./sources/hx-index.ts";
 import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
@@ -15,7 +16,7 @@ import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
-import { gastosReport, isPeriodo, type Periodo } from "./gastos/report.ts";
+import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
 import { resolveGastosLlm, resolveResumoConfig } from "./gastos/llm-config.ts";
 import { ccSessionDetail, hxHome, listCcSessions, readCcSessionBlock } from "./sources/cc-sessions.ts";
@@ -245,10 +246,14 @@ export function createServer(
     const p = new URL(req.url).searchParams.get("period") ?? "today";
     return isPeriodo(p) ? p : null;
   };
-  const relatorio = (periodo: Periodo) =>
-    gastosReport({ periodo, now: now(), home: ccHome, projects: allProjects(), git, cache: aggCache });
-  async function resumoResponse(periodo: Periodo, modo: "auto" | "pedido" | "forcado"): Promise<Response> {
-    const dados = relatorio(periodo);
+  const sinceDe = (req: Request): SinceRef | null => {
+    const v = new URL(req.url).searchParams.get("since") ?? "change";
+    return isSinceRef(v) ? v : null;
+  };
+  const relatorio = (periodo: Periodo, since: SinceRef = "change") =>
+    gastosReport({ periodo, since, now: now(), home: ccHome, projects: allProjects(), git, cache: aggCache });
+  async function resumoResponse(periodo: Periodo, modo: "auto" | "pedido" | "forcado", since: SinceRef = "change"): Promise<Response> {
+    const dados = relatorio(periodo, since);
     const llm = resolveGastosLlm(config.gastos, resolveHx(config).root, env, readText);
     const resDeps = { home: ccHome, fetch: fetchFn, llm, config: resolveResumoConfig(config.gastos), now };
     let r: ResumoResult;
@@ -311,7 +316,28 @@ export function createServer(
       if (req.method === "POST" && pathOnly.replace(/\/$/, "") === "/api/gastos/resumo") {
         const periodo = periodoDe(req);
         if (periodo === null) return fail(400, "period deve ser today, 24h, 7d ou all");
-        return resumoResponse(periodo, new URL(req.url).searchParams.get("force") === "1" ? "forcado" : "pedido");
+        const since = sinceDe(req);
+        if (since === null) return fail(400, "since deve ser change, period, yesterday ou visit");
+        return resumoResponse(periodo, new URL(req.url).searchParams.get("force") === "1" ? "forcado" : "pedido", since);
+      }
+      if (req.method === "POST" && pathOnly.replace(/\/$/, "") === "/api/gastos/visita") {
+        // A TUI manda o total de cada período ao sair: é a "última vez que abri" da próxima.
+        return req.text().then((txt) => {
+          let body: unknown;
+          try {
+            body = JSON.parse(txt);
+          } catch {
+            return fail(400, "JSON inválido");
+          }
+          const totais: Partial<Record<Periodo, number>> = {};
+          const src = isRecord(body) && isRecord(body.totais) ? body.totais : {};
+          for (const p of PERIODOS) {
+            const t = src[p];
+            if (typeof t === "number") totais[p] = t;
+          }
+          saveVisitas(ccHome, totais, now());
+          return json({ ok: true });
+        });
       }
       const raw = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
       let p: string[];
@@ -432,8 +458,10 @@ export function createServer(
       if (more.length > 0) return fail(404, "rota não encontrada");
       const periodo = periodoDe(req);
       if (periodo === null) return fail(400, "period deve ser today, 24h, 7d ou all");
-      if (sub === undefined) return json(relatorio(periodo));
-      if (sub === "resumo") return resumoResponse(periodo, "auto");
+      const since = sinceDe(req);
+      if (since === null) return fail(400, "since deve ser change, period, yesterday ou visit");
+      if (sub === undefined) return json(relatorio(periodo, since));
+      if (sub === "resumo") return resumoResponse(periodo, "auto", since);
       if (sub === "resumos") {
         const hist = readHistorico(ccHome);
         return json({ memoria: memoriaDe(hist, periodo), resumos: resumosDe(hist, periodo).reverse() });
@@ -492,8 +520,21 @@ export function createServer(
 
 export function startServer(config: Config): Bun.Server<undefined> {
   const handler = createServer(config);
+  // Receptor OTLP do Claude Code (porta própria, só localhost). Porta ocupada não derruba a API.
+  let receiver: Bun.Server<undefined> | null = null;
+  try {
+    receiver = startReceiver(config.otel?.port ?? DEFAULT_OTEL_PORT, { home: hxHome(process.env, homedir()) });
+  } catch (e) {
+    console.warn(`aviso: receptor OTel não subiu (${String(e)})`);
+  }
   // Só na própria máquina: a API pausa e apaga runs (ações pelo CLI do hx).
-  return Bun.serve({ hostname: "127.0.0.1", port: config.port, fetch: (req) => handler.fetch(req) });
+  const server = Bun.serve({ hostname: "127.0.0.1", port: config.port, fetch: (req) => handler.fetch(req) });
+  const stop = server.stop.bind(server);
+  server.stop = async (force?: boolean) => {
+    await receiver?.stop(true);
+    await stop(force);
+  };
+  return server;
 }
 
 if (import.meta.main) {

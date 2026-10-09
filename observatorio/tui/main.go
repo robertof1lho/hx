@@ -33,7 +33,12 @@ func main() {
 
 	// Mouse: o botão "Gerar resumo" da tela de gastos. Só cliques e arrasto (cell motion), não o
 	// movimento livre; nas outras telas os eventos de mouse são ignorados.
-	if _, err := tea.NewProgram(m, tea.WithMouseCellMotion()).Run(); err != nil {
+	final, err := tea.NewProgram(m, tea.WithMouseCellMotion()).Run()
+	// A "última vez que abri" da tela Gastos: o total visto de cada período, gravado ao sair.
+	if fm, ok := final.(model); ok {
+		_ = fm.salvaVisita()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

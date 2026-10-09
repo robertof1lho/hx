@@ -429,6 +429,22 @@ describe("config [alertas]", () => {
   });
 });
 
+describe("config [otel]", () => {
+  test("port lida do TOML; ausente = sem seção; inválida = 4318 com aviso", () => {
+    const dir = mkdtempSync(join(root, "cfg-otel-"));
+    const write = (name: string, body: string): string => {
+      const p = join(dir, name);
+      writeFileSync(p, body);
+      return p;
+    };
+    expect(loadConfig(write("a.toml", "[otel]\nport = 4999\n")).otel?.port).toBe(4999);
+    expect(loadConfig(write("b.toml", "port = 1\n")).otel).toBeUndefined();
+    const bad = loadConfig(write("c.toml", "[otel]\nport = 99999\n"));
+    expect(bad.otel?.port).toBe(4318);
+    expect(bad.warnings?.length).toBe(1);
+  });
+});
+
 describe("rotas /api/aggregates e /api/alerts", () => {
   const fixCfg = (): Config => ({ port: 0, projects: [{ name: "fix", root: fixRoot }] });
   const app = (config: Config): Handler =>

@@ -8,6 +8,8 @@ import {
   ccStatusline,
   ensureCcSettings,
   installLines,
+  otelEnv,
+  parseOtelPort,
   userStatusLine,
 } from "../../src/cli-commands/cc.ts";
 import { readSnapshot } from "../../src/observability/cc-session.ts";
@@ -164,5 +166,61 @@ describe("hx cc install / onboard --handoff (C3)", () => {
     expect(ensureCcSettings(root, HX, { userSettings: userSettings({}) }).status).toBe("invalid");
     expect(readFileSync(path, "utf8")).toBe("{ lixo");
     expect(existsSync(path)).toBe(true);
+  });
+});
+
+describe("hx cc install --otel", () => {
+  test("mescla o env de telemetria no projeto sem tocar nas outras chaves nem nas do usuário", () => {
+    const root = tmp("hx-cc-root-");
+    mkdirSync(join(root, ".claude"));
+    const path = join(root, ".claude", "settings.json");
+    writeFileSync(
+      path,
+      JSON.stringify({ env: { MINHA_VAR: "1", OTEL_METRIC_EXPORT_INTERVAL: "60000" }, permissions: { allow: ["Bash(ls)"] } }),
+    );
+    const user = userSettings({ env: { USER_VAR: "x" }, theme: "dark" });
+    const userBefore = readFileSync(user, "utf8");
+    const r = ensureCcSettings(root, HX, { userSettings: user, otel: { port: 4999 } });
+    expect(r.status).toBe("updated");
+    expect(r.otelPort).toBe(4999);
+    const doc = JSON.parse(readFileSync(path, "utf8"));
+    expect(doc.env).toEqual({ MINHA_VAR: "1", ...otelEnv(4999) });
+    expect(doc.env.OTEL_METRIC_EXPORT_INTERVAL).toBe("10000");
+    expect(doc.env.OTEL_EXPORTER_OTLP_PROTOCOL).toBe("http/json");
+    expect(doc.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://127.0.0.1:4999");
+    // sem cabeçalhos e sem prompts/conteúdo de ferramentas
+    expect(Object.keys(doc.env).some((k) => /HEADERS|LOG_USER_PROMPTS|LOG_TOOL/.test(k))).toBe(false);
+    expect(doc.permissions).toEqual({ allow: ["Bash(ls)"] });
+    expect(readFileSync(user, "utf8")).toBe(userBefore);
+    const text = installLines(r).join("\n");
+    expect(text).toContain("OpenTelemetry");
+    expect(text).toContain("observatório rodando");
+    // idempotente
+    expect(ensureCcSettings(root, HX, { userSettings: user, otel: { port: 4999 } }).status).toBe("unchanged");
+  });
+
+  test("sem a opção o env não é criado nem mexido", () => {
+    const root = tmp("hx-cc-root-");
+    const r = ensureCcSettings(root, HX, { userSettings: userSettings({}) });
+    expect(r.otelPort).toBeUndefined();
+    expect(JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")).env).toBeUndefined();
+    expect(installLines(r).join("\n")).not.toContain("OpenTelemetry");
+  });
+
+  test("env que não é objeto: o arquivo fica intacto (invalid)", () => {
+    const root = tmp("hx-cc-root-");
+    mkdirSync(join(root, ".claude"));
+    const path = join(root, ".claude", "settings.json");
+    writeFileSync(path, JSON.stringify({ env: "lixo" }));
+    const r = ensureCcSettings(root, HX, { userSettings: userSettings({}), otel: { port: 4318 } });
+    expect(r.status).toBe("invalid");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ env: "lixo" });
+  });
+
+  test("--otel-port valida o número", () => {
+    expect(parseOtelPort(["install", "--otel"])).toBe(4318);
+    expect(parseOtelPort(["install", "--otel", "--otel-port", "4400"])).toBe(4400);
+    expect(parseOtelPort(["install", "--otel", "--otel-port", "x"])).toBeNull();
+    expect(parseOtelPort(["install", "--otel", "--otel-port", "70000"])).toBeNull();
   });
 });

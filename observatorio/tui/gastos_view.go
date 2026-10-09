@@ -92,11 +92,27 @@ func (m model) gastosHeaderBox(w int) []string {
 	cw := w - 3
 	g := m.rel.rep
 	top := fmt.Sprintf("total %s", formatUSD(g.Total.Usd))
-	if g.Delta.Usd != nil && *g.Delta.Usd != 0 {
+	ref := m.rel.since()
+	label := gastosSinceNome[ref]
+	switch {
+	case g.Delta.Usd == nil && ref == "visit":
+		top += dimS("  " + label + ": ainda não há visita anterior gravada")
+	case g.Delta.Usd == nil:
+		top += dimS("  " + label + ": sem referência ainda")
+	case ref == "change" && *g.Delta.Usd != 0:
 		top += "  " + signedUSD(*g.Delta.Usd) + dimS(fmt.Sprintf(" desde %s (às %s)", isoClock(g.Delta.Desde), isoClock(g.Delta.Em)))
-	} else {
+	case ref == "change":
 		top += dimS("  sem mudança desde a última atualização")
+	case *g.Delta.Usd == 0:
+		top += dimS("  sem variação " + label)
+	default:
+		desde := ""
+		if g.Delta.Desde != nil {
+			desde = " (" + formatLocal(g.Delta.Desde) + ")"
+		}
+		top += "  " + signedUSD(*g.Delta.Usd) + dimS(" "+label+desde)
 	}
+	top += dimS("  · referência: " + label + " [b]")
 	effort := "—"
 	if len(g.Cc.Efforts) > 0 {
 		effort = strings.Join(g.Cc.Efforts, "/")
@@ -130,13 +146,13 @@ func (m model) gastosModelosBox(w int) []string {
 	if cw < 80 {
 		spW = 12
 	}
-	fixed := []int{3, 9, 8, 6, spW}
+	fixed := []int{7, 9, 8, 6, spW}
 	fw := flexWidth(cw, fixed)
-	head := dimS(tableRow(cw, fw, "modelo", []string{"   ", padLeftW("US$", 9), padLeftW("tokens", 8), padLeftW("cache", 6), padRight("por hora", spW)}))
+	head := dimS(tableRow(cw, fw, "modelo", []string{padRight("fonte", 7), padLeftW("US$", 9), padLeftW("tokens", 8), padLeftW("cache", 6), padRight("por hora", spW)}))
 	body := []string{head}
-	temCC := false
+	temStat := false
 	for _, mo := range g.PorModelo {
-		tok, cache, orig := "—", "—", "hx "
+		tok, cache, orig := "—", "—", "hx     "
 		if mo.Tokens != nil {
 			tok = formatTokens(*mo.Tokens)
 		}
@@ -144,8 +160,11 @@ func (m model) gastosModelosBox(w int) []string {
 			cache = formatCachePct(*mo.CacheHitRate)
 		}
 		if mo.Origem == "cc" {
-			orig = "CC*"
-			temCC = true
+			orig = "CC otel"
+			if mo.Fonte != "otel" {
+				orig = "CC stat"
+				temStat = true
+			}
 		}
 		body = append(body, tableRow(cw, fw, mo.Modelo, []string{orig, cell(formatUSD(mo.Usd), 9, true),
 			cell(tok, 8, true), cell(cache, 6, true), Sparkline(mo.SerieHoras, spW)}))
@@ -153,8 +172,8 @@ func (m model) gastosModelosBox(w int) []string {
 	if len(g.PorModelo) == 0 {
 		body = append(body, dimS("sem gasto no período"))
 	}
-	if temCC {
-		body = append(body, dimS("* Claude Code: a sessão inteira no modelo dela; tokens por modelo só via OpenTelemetry"))
+	if temStat {
+		body = append(body, dimS("stat = statusline: a sessão inteira no modelo dela; tokens por modelo só via OpenTelemetry (hx cc install --otel)"))
 	}
 	return m.gastosBox("por modelo", "", body, w)
 }
@@ -330,7 +349,7 @@ func (m model) renderGastos() string {
 		footer = " Esc volta ─ r atualiza ─ t relatório ─ a alertas ─ q sai"
 	default:
 		lines, _ = m.gastosLayout()
-		footer = " Esc volta ─ ←/→ período ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ t 7 dias ─ q sai"
+		footer = " Esc volta ─ ←/→ período ─ b referência do delta ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ t 7 dias ─ q sai"
 	}
 	if m.rel.nota != "" {
 		footer = " " + m.rel.nota

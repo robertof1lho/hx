@@ -16,6 +16,7 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 | Langfuse | `http://localhost:3000/api/public/health` | 200 = de pé |
 | ai-memory | `http://127.0.0.1:49374/healthz` | 200 = de pé |
 | Sessões do Claude Code (ADR-0040 do hx) | `$HX_HOME/cc-sessions/<sessionId>.json` (retrato gravado por `hx cc statusline`/`hx cc hook`), `<runDir>/cc-session.json` (ligação run ↔ sessão, com o retrato antes e depois) e as linhas `cc_session` do registro central | modelo, effort, custo, duração total e de API, tokens, linhas, série de custo; só metadados, nunca conteúdo |
+| OpenTelemetry do Claude Code (ADR-0040 do hx, emenda de 2026-10-09) | `POST /v1/metrics` e `POST /v1/logs` (OTLP/HTTP JSON) no receptor local `127.0.0.1:4318` (`[otel] port`), gravados em `$HX_HOME/cc-otel/<sessionId>.json` | tokens (`input`/`output`/`cacheRead`/`cacheCreation`) e custo por modelo e `query_source` (principal, subagente, auxiliar); só contadores agregados, atributos fora da lista de permissão são descartados, nunca prompt nem conteúdo de ferramenta |
 | Sistema | `/proc/loadavg`, `/proc/meminfo` | carga e memória disponível |
 | VMs da Oracle | `ssh <alias>` com script de leitura fixo (`[[vms]]` em `observatorio.toml`) | seções `### nome`: `/proc`, `systemctl show`, `ss`, `journalctl`, `docker ps`/`stats`; segredos redigidos |
 
@@ -45,8 +46,16 @@ Um run sem `run_end` está em andamento ou foi morto.
   `$HX_HOME/observatorio/resumos.jsonl` com memória compactada) e `GET /api/gastos/resumos`. O
   hub de sessões ativas usa os projetos configurados mais os do registro central. `[gastos]` no
   `observatorio.toml` escolhe o modelo, as reservas, o limiar, o orçamento e a janela.
+- Receptor OTLP (emenda de 2026-10-09 do ADR-0040): sobe com a API (também no `hx observatorio
+  serve`) em porta própria, só localhost, corpo ≤ 1 MB, sem dependências. `cc-sessions` e `gastos`
+  usam os tokens e o custo por modelo do OTel quando a sessão os tem (`fonte: "otel"`, com a
+  divisão por `query_source`) e a statusline como reserva (`fonte: "statusline"`). `hx cc install
+  --otel` liga a telemetria no `.claude/settings.json` do projeto.
+- Referência do delta de Gastos: `GET /api/gastos?since=change|period|yesterday|visit` (última
+  mudança, início do período, ontem 00:00, última vez que abri) e `POST /api/gastos/visita` (a TUI
+  grava o total de cada período ao sair, em `$HX_HOME/observatorio/ultima-visita.json`).
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
-  j/k e Enter abrem um run caro, `t` os agregados de 7 dias); `C` abre as sessões do Claude Code; o
+  j/k e Enter abrem um run caro, `t` os agregados de 7 dias, `b` troca a referência do delta); `C` abre as sessões do Claude Code; o
   detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do

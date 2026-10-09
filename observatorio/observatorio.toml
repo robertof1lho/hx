@@ -41,6 +41,11 @@ name = "vitrine"
 vm = "vitrine"                     # log e gerenciamento lidos pelo ssh da F5a
 journal = "system:cliproxy"
 
+# Receptor OTLP/HTTP-JSON do Claude Code (tokens e custo por modelo; só localhost). `hx cc install
+# --otel` aponta o Claude Code do projeto para esta porta.
+# [otel]
+# port = 4318
+
 # Relatório de gastos: resumo por um modelo barato pelo proxy do hx (`[llm]` do .hx/config.toml
 # da raiz do hx; a chave só pela variável `api_key_env`). Só números agregados vão ao modelo.
 # [gastos]

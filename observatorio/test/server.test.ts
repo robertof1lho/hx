@@ -215,7 +215,7 @@ describe("sem interface web", () => {
 
 describe("servidor (HTTP real, request-target cru)", () => {
   test("400 para runId `.`, `..` e codificados no servidor em execução", async () => {
-    const server = startServer(config);
+    const server = startServer({ ...config, otel: { port: 0 } });
     try {
       for (const id of ["..", ".", "%2E%2E", "%2e", "a%2Fb", "a%00b", "a$b"]) {
         const res = await rawStatus(server.port as number, `/api/projects/real/runs/${id}`);
@@ -230,7 +230,7 @@ describe("servidor (HTTP real, request-target cru)", () => {
 
 describe("servidor", () => {
   test("startServer sobe numa porta livre e responde /api/projects", async () => {
-    const server = startServer(config);
+    const server = startServer({ ...config, otel: { port: 0 } });
     try {
       const res = await fetch(`http://localhost:${server.port}/api/projects`);
       expect(res.status).toBe(200);

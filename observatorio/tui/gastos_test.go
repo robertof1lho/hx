@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,8 @@ type gastosFake struct {
 	forced    atomic.Int32
 	falha     atomic.Bool
 	lastPerid atomic.Value
+	lastSince atomic.Value
+	visitas   atomic.Value
 }
 
 func newGastosFake(t *testing.T) *gastosFake {
@@ -34,7 +37,17 @@ func newGastosFake(t *testing.T) *gastosFake {
 	}
 	mux.HandleFunc("/api/gastos", func(w http.ResponseWriter, r *http.Request) {
 		f.lastPerid.Store(r.URL.Query().Get("period"))
+		f.lastSince.Store(r.URL.Query().Get("since"))
 		file(w, "gastos.json")
+	})
+	mux.HandleFunc("/api/gastos/visita", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.Header.Get("x-observatorio-acao") != "1" {
+			w.WriteHeader(403)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		f.visitas.Store(string(b))
+		w.Write([]byte(`{"ok":true}`))
 	})
 	mux.HandleFunc("/api/gastos/resumo", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
@@ -135,7 +148,7 @@ func TestGastosRelatorioMostraTotaisModelosCarosEResumo(t *testing.T) {
 	for _, want := range []string{
 		"gastos — hoje", "total US$4.95", "▲ US$1.25", "Claude Code", "1 sess.", "effort high",
 		"hx ", "4 runs", "✓2 ✗1 ⟳1", "desperdício US$0.50 (20%)",
-		"por modelo", "claude-sonnet-5", "CC*", "OpenTelemetry", "50%",
+		"por modelo", "claude-sonnet-5", "CC stat", "CC otel", "claude-haiku-4-5", "OpenTelemetry", "50%", "80%",
 		"mais caros", "aaa111", "halted_max_iterations",
 		"Resumo do LLM (claude-haiku-4-5-20251001 · só números agregados)", botaoResumo,
 		"O gasto subiu US$ 1,25", "1. Revise o run bbb222", "20% do gasto do hx",
@@ -307,5 +320,52 @@ func TestTelaSessoesDoClaudeCode(t *testing.T) {
 	m, _ = press1(m, "esc")
 	if m.screen != screenPainel {
 		t.Fatalf("Esc volta ao painel")
+	}
+}
+
+func TestGastosBCicliaAReferenciaDoDelta(t *testing.T) {
+	m, f := gastosModel(t, 140, 50)
+	if got := f.lastSince.Load(); got != "change" {
+		t.Fatalf("referência inicial = %v, queria change", got)
+	}
+	if !strings.Contains(m.View(), "referência: desde a última mudança") {
+		t.Fatalf("o cabeçalho deveria mostrar a referência ativa:\n%s", m.View())
+	}
+	want := []string{"period", "yesterday", "visit", "change"}
+	nomes := []string{"desde o início do período", "desde ontem 00:00", "desde a última vez que abri", "desde a última mudança"}
+	for i, w := range want {
+		tm, cmd := m.Update(keyMsg("b"))
+		m = drain(t, tm.(model), cmd)
+		if got := f.lastSince.Load(); got != w {
+			t.Fatalf("depois de %d b: since = %v, queria %s", i+1, got, w)
+		}
+		if !strings.Contains(m.View(), "referência: "+nomes[i]) {
+			t.Fatalf("cabeçalho sem %q:\n%s", nomes[i], m.View())
+		}
+	}
+}
+
+func TestGastosSalvaOTotalVistoAoSair(t *testing.T) {
+	m, f := gastosModel(t, 140, 50)
+	if err := m.salvaVisita(); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.visitas.Load().(string)
+	if !strings.Contains(got, `"today":4.95`) {
+		t.Fatalf("a visita deveria levar o total de hoje: %q", got)
+	}
+}
+
+func TestCCMostraModelosComAFonteESplit(t *testing.T) {
+	f := newGastosFake(t)
+	m := newPainelModel(NewClient(f.srv.URL), fixedClock(time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)))
+	m.width, m.height = 140, 50
+	tm, cmd := m.Update(keyMsg("C"))
+	m = drain(t, tm.(model), cmd)
+	v := m.View()
+	for _, want := range []string{"claude-opus-4-1", "fonte otel", "cache 90%", "principal US$2.00", "subagentes US$0.20"} {
+		if !strings.Contains(v, want) {
+			t.Fatalf("tela C sem %q:\n%s", want, v)
+		}
 	}
 }

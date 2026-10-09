@@ -162,6 +162,7 @@ func (m model) ccRunsBox(s CcSession, w int) []string {
 	info := fmt.Sprintf("%s · %s · effort %s · CC %s · %s · linhas +%d −%d", s.ID, strOr(s.Modelo, "—"), strOr(s.Effort, "—"),
 		strOr(s.Version, "?"), "API "+formatDuration(s.DuracaoApiM/1000), s.Linhas.Adicionadas, s.Linhas.Removidas)
 	body := []string{dimS(truncate(info, cw))}
+	body = append(body, ccModelosLines(s, cw)...)
 	for i, r := range s.Runs {
 		mark := "  "
 		if m.cc.focoRuns && i == m.cc.runIdx {
@@ -220,4 +221,29 @@ func (m model) ccStrip() []string {
 		}
 	}
 	return box
+}
+
+// ccModelosLines: o uso por modelo da sessão, com a divisão principal × subagentes × auxiliares
+// quando vem do OpenTelemetry; sem ele, uma linha da statusline avisando de onde veio.
+func ccModelosLines(s CcSession, cw int) []string {
+	var out []string
+	for _, mo := range s.Modelos {
+		if mo.Fonte != "otel" {
+			out = append(out, fit(dimS(fmt.Sprintf("modelo %s · %s · fonte statusline (sem tokens por modelo: hx cc install --otel)",
+				mo.Modelo, formatUSD(mo.Usd))), cw))
+			continue
+		}
+		cache := "—"
+		if mo.CacheHitRate != nil {
+			cache = formatCachePct(*mo.CacheHitRate)
+		}
+		tok := mo.Tokens.Entrada + mo.Tokens.Saida
+		line := fmt.Sprintf("%s %s · %s tok · cache %s · fonte otel", padRight(truncate(mo.Modelo, 28), 28), padLeftW(formatUSD(mo.Usd), 9), formatTokens(tok), cache)
+		if mo.PorOrigem != nil {
+			po := mo.PorOrigem
+			line += dimS(fmt.Sprintf(" · principal %s · subagentes %s · aux. %s", formatUSD(po.Main.Usd), formatUSD(po.Subagent.Usd), formatUSD(po.Auxiliary.Usd)))
+		}
+		out = append(out, fit(line, cw))
+	}
+	return out
 }
