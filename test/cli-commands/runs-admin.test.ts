@@ -7,9 +7,11 @@ import {
   OBSERVATORIO_SEM_FONTE,
   observatorioCommand,
   observatorioServe,
+  projectsAdminCommand,
   runsAdminCommand,
 } from "../../src/cli-commands/runs-admin.ts";
-import { runIndexPath } from "../../src/observability/run-index.ts";
+import { readHidden } from "../../src/observability/project-admin.ts";
+import { readRunIndex, runIndexPath } from "../../src/observability/run-index.ts";
 
 const tmp = (p: string): string => mkdtempSync(join(tmpdir(), p));
 const HX_ROOT = resolve(import.meta.dir, "..", "..");
@@ -164,4 +166,42 @@ test("a CLI despacha pause/continue/runs (processo real)", () => {
   );
   expect(p.exitCode).toBe(1);
   expect(p.stderr.toString()).toContain("não está pausado");
+});
+
+test("hx projects rm|show: uso sai com 2; rm esquece (--runs apaga os runs) e show traz de volta", async () => {
+  const home = tmp("hx-pr-home-");
+  const project = tmp("hx-pr-proj-");
+  const id = "20261008T000000-aabbcc";
+  const runDir = join(project, ".ai", "runs", id);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, "report.json"), "{}");
+  writeFileSync(join(project, "codigo.ts"), "x");
+  mkdirSync(join(home, "runs"), { recursive: true });
+  writeFileSync(
+    runIndexPath(home),
+    `${JSON.stringify({ v: 1, event: "start", runId: id, projectRoot: project, runDir, mode: "agentic", task: "t", startedAt: "x" })}\n`,
+  );
+  const u = io();
+  expect(await projectsAdminCommand([], { home }, u.io)).toBe(2);
+  expect(await projectsAdminCommand(["rm"], { home }, u.io)).toBe(2);
+  expect(await projectsAdminCommand(["ls", project], { home }, u.io)).toBe(2);
+  expect(u.err.join()).toContain("uso: hx projects rm <raiz> [--runs] [--force]");
+
+  const a = io();
+  expect(await projectsAdminCommand(["rm", project], { home }, a.io)).toBe(0);
+  expect(a.out.join()).toContain("esquecido");
+  expect(existsSync(runDir)).toBe(true);
+  expect(readRunIndex(home)).toEqual([]);
+  expect(readHidden(home).map((h) => h.root)).toEqual([project]);
+
+  const b = io();
+  expect(await projectsAdminCommand(["show", project], { home }, b.io)).toBe(0);
+  expect(readRunIndex(home).map((r) => r.runId)).toEqual([id]);
+  expect(readHidden(home)).toEqual([]);
+
+  const c = io();
+  expect(await projectsAdminCommand(["rm", "--runs", project], { home }, c.io)).toBe(0);
+  expect(c.out.join()).toContain("1 run apagado");
+  expect(existsSync(runDir)).toBe(false);
+  expect(readFileSync(join(project, "codigo.ts"), "utf8")).toBe("x");
 });

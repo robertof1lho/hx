@@ -1,11 +1,13 @@
-// Servidor HTTP do observatório. Leitura, mais três ações sobre um run que passam pelo CLI do hx
-// (`hx pause|continue|runs rm`, argv explícito, nunca shell): POST …/runs/<id>/pause,
-// POST …/runs/<id>/continue e DELETE …/runs/<id>[?force=1]. `bun src/server.ts` abre a porta.
+// Servidor HTTP do observatório. Leitura, mais ações que passam pelo CLI do hx (argv explícito,
+// nunca shell): sobre um run (`hx pause|continue|runs rm`) POST …/runs/<id>/pause,
+// POST …/runs/<id>/continue e DELETE …/runs/<id>[?force=1]; sobre um projeto (`hx projects rm|show`)
+// DELETE /api/projects/<nome>[?runs=1&force=1] e POST /api/projects/<nome>/show. Os ocultos saem
+// em GET /api/projects?hidden=1. `bun src/server.ts` abre a porta.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
-import { discoveredProjects, hxRunsIndexPath } from "./sources/hx-index.ts";
+import { discoverProjects, hiddenListPath, hxRunsIndexPath, parseHidden, type ProjectsView } from "./sources/hx-index.ts";
 import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
 import { createSessionHub } from "./sessions/hub.ts";
@@ -173,26 +175,34 @@ export function createServer(
   // Projetos do observatorio.toml mais os que o registro central do hx revela (runs headless em
   // qualquer pasta). Recalculado por requisição, com cache pela mtime do índice.
   const env = deps.env ?? process.env;
+  // Esquecidos (`project_forgotten`) e ocultos (`ocultos.json`) ficam de fora (ADR-0039 do hx).
   const indexPath = hxRunsIndexPath(env, homedir());
-  let indexCache: { mtimeMs: number; list: ProjectConfig[] } | null = null;
-  const allProjects = (): ProjectConfig[] => {
-    let mtimeMs = -1;
+  const hiddenPath = hiddenListPath(env, homedir());
+  const stamp = (p: string): string => {
     try {
-      mtimeMs = statSync(indexPath).mtimeMs;
+      const st = statSync(p);
+      return `${st.mtimeMs}:${st.size}`;
     } catch {
-      return config.projects;
+      return "-";
     }
-    if (indexCache?.mtimeMs !== mtimeMs) {
-      let text = "";
-      try {
-        text = readFileSync(indexPath, "utf8");
-      } catch {
-        text = "";
-      }
-      indexCache = { mtimeMs, list: discoveredProjects(text, config.projects, existsSync) };
-    }
-    return [...config.projects, ...indexCache.list];
   };
+  const readOr = (p: string): string => {
+    try {
+      return readFileSync(p, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  let viewCache: { key: string; view: ProjectsView } | null = null;
+  const projectsView = (): ProjectsView => {
+    const key = `${stamp(indexPath)}|${stamp(hiddenPath)}`;
+    if (viewCache?.key !== key) {
+      const view = discoverProjects(readOr(indexPath), config.projects, existsSync, parseHidden(readOr(hiddenPath)));
+      viewCache = { key, view };
+    }
+    return viewCache.view;
+  };
+  const allProjects = (): ProjectConfig[] => projectsView().visible;
   const ccHome = hxHome(env, homedir());
   const readIndexText = (): string => {
     try {
@@ -276,6 +286,22 @@ export function createServer(
     return json({ ok: r.code === 0, message }, status);
   }
 
+  /**
+   * Ação sobre um projeto: esquecer (DELETE, `hx projects rm <raiz> [--runs] [--force]`) ou mostrar
+   * de novo (POST …/show, `hx projects show <raiz>`). O nome vira a raiz aqui: o hx recebe caminho.
+   */
+  async function projectAction(projectName: string, action: "rm" | "show", runs: boolean, force: boolean): Promise<Response> {
+    const { visible, hidden } = projectsView();
+    const pool = action === "show" ? [...hidden, ...visible] : [...visible, ...hidden];
+    const root = pool.find((p) => p.name === projectName)?.root;
+    if (root === undefined) return fail(404, `projeto não encontrado: ${projectName}`);
+    const args = action === "show" ? ["projects", "show", root] : ["projects", "rm", root, ...(runs ? ["--runs", ...(force ? ["--force"] : [])] : [])];
+    const r = await hxCli(args);
+    const message = (r.code === 0 ? r.stdout : r.stderr || r.stdout).trim().replace(/^hx: /, "");
+    const status = r.code === 0 ? 200 : r.code === 1 ? 409 : r.code === 2 ? 400 : 500;
+    return json({ ok: r.code === 0, message }, status);
+  }
+
   function handle(req: Request): Response | Promise<Response> {
     if (req.method === "POST" || req.method === "DELETE") {
       // Cabeçalho próprio obrigatório: um site aberto no navegador não manda um POST "simples"
@@ -295,6 +321,12 @@ export function createServer(
         return fail(400, "caminho inválido");
       }
       const [api, projects, name, runsSeg, runId, verb, ...more] = p;
+      if (api === "api" && projects === "projects" && name !== undefined && runId === undefined) {
+        const q = new URL(req.url).searchParams;
+        if (req.method === "DELETE" && runsSeg === undefined) return projectAction(name, "rm", q.get("runs") === "1", q.get("force") === "1");
+        if (req.method === "POST" && runsSeg === "show") return projectAction(name, "show", false, false);
+        if (runsSeg === undefined || runsSeg === "show") return fail(405, "método não permitido");
+      }
       if (api !== "api" || projects !== "projects" || runsSeg !== "runs" || name === undefined || runId === undefined || more.length > 0) {
         return fail(404, "rota não encontrada");
       }
@@ -427,6 +459,9 @@ export function createServer(
     if (seqSeg !== undefined && runsSeg !== "runs") return fail(404, "rota não encontrada");
 
     if (name === undefined) {
+      if (new URL(req.url).searchParams.get("hidden") === "1") {
+        return json(projectsView().hidden.map((p) => ({ name: p.name, root: p.root, runs: listRuns(p.root, git).length })));
+      }
       return json(allProjects().map((p) => ({ name: p.name, runs: listRuns(p.root, git).length })));
     }
     const root = allProjects().find((p) => p.name === name)?.root;

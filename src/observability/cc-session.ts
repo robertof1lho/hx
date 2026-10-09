@@ -406,7 +406,11 @@ function resolveRunDir(home: string, ref: RunRef, toolInput: Rec): string | null
   return (
     validRunDir(ref.runDir, ref.runId) ??
     (projectDir ? validRunDir(join(projectDir, ".ai", "runs", ref.runId), ref.runId) : null) ??
-    validRunDir(readRunIndex(home).find((r) => r.runId === ref.runId)?.runDir ?? null, ref.runId)
+    validRunDir(
+      readRunIndex(home, { includeForgotten: true }).find((r) => r.runId === ref.runId)?.runDir ??
+        null,
+      ref.runId,
+    )
   );
 }
 

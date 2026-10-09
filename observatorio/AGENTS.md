@@ -15,6 +15,7 @@ Leia `docs/PRODUTO.md` antes de começar: fontes, arquitetura, regras e roteiro.
   Go; rode-os sempre que mexer em `tui/`. `bun run check` aqui roda tudo junto.
 - Abrir: `hx observatorio` (do checkout do hx) ou `bun run tui` aqui. Sem `[hx] root` no
   `observatorio.toml`, a raiz do hx é a pasta pai de `observatorio/`.
-- Ações sobre runs (pausar, continuar, apagar) passam pelo CLI do hx (`hx pause|continue|runs rm`)
+- Ações sobre runs (pausar, continuar, apagar) e projetos (esquecer, mostrar) passam pelo CLI do hx
+  (`hx pause|continue|runs rm`, `hx projects rm|show`)
   chamado com argv explícito, nunca por shell; o observatório não apaga nem congela nada sozinho.
 - Nunca leia `.env` nem o `config.yaml` do proxy; a chave do proxy só via `HX_PROXY_KEY`.

@@ -168,6 +168,8 @@ type Alert struct {
 type Project struct {
 	Name string `json:"name"`
 	Runs int    `json:"runs"`
+	// Root: só na lista de ocultos (`GET /api/projects?hidden=1`).
+	Root string `json:"root,omitempty"`
 }
 
 // RunSummary é um item de `GET /api/projects/:name/runs` (e o campo `summary` de

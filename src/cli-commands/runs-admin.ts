@@ -1,12 +1,14 @@
 // decisão: ADR-0039 (hx pause/continue/runs rm e hx observatorio)
 // decisão: ADR-0041 (TUI do observatório embutida no binário; hx observatorio serve)
 // `hx pause <runId>` · `hx continue <runId>` · `hx runs rm <runId> [--force]` · `hx observatorio`.
+// `hx projects rm <raiz> [--runs] [--force]` · `hx projects show <raiz>` (src/observability/project-admin.ts).
 // Pausar/continuar/apagar moram em src/observability/run-admin.ts (o MCP usa o mesmo módulo); aqui
 // só o argv, a pasta do run (`--root` ou o registro central) e o código de saída.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Config as ObservatorioConfig } from "../../observatorio/src/config.ts";
 import { globalConfigDir } from "../config/index.ts";
+import { forgetProject, showProject } from "../observability/project-admin.ts";
 import {
   type AdminDeps,
   type AdminResult,
@@ -73,6 +75,33 @@ export async function runsAdminCommand(
   }
   const dir = locateRunDir(id, root, deps.home);
   return report(cmd === "pause" ? pauseRun(dir, deps) : continueRun(dir, deps), io);
+}
+
+const PROJECTS_USAGE = "uso: hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>";
+
+/**
+ * `hx projects rm <raiz> [--runs] [--force]` esquece o projeto no observatório (com `--runs`, apaga
+ * antes os runs dele); `hx projects show <raiz>` o mostra de novo. Pede caminho, não nome: nomes de
+ * projeto colidem. Código de saída: 0 ok, 1 recusado, 2 uso.
+ */
+export async function projectsAdminCommand(
+  args: string[],
+  deps: AdminDeps,
+  io: RunsAdminIo = defaultIo,
+): Promise<number> {
+  const [sub, ...rest] = args;
+  const root = firstPositional(rest);
+  if ((sub !== "rm" && sub !== "show") || !root) {
+    io.err(PROJECTS_USAGE);
+    return 2;
+  }
+  if (sub === "show") return report(showProject(resolve(root), deps), io);
+  const r = await forgetProject(
+    resolve(root),
+    { deleteRuns: rest.includes("--runs"), force: rest.includes("--force") },
+    deps,
+  );
+  return report(r, io);
 }
 
 /** `port` do observatorio.toml (padrão 4317). */

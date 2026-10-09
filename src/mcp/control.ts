@@ -18,6 +18,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { globalConfigDir } from "../config/index.ts";
 import { mergeProcessInfo, readPause, readProcessInfo } from "../kernel/pause.ts";
 import { type CcSessionBlock, readCcSessionBlock } from "../observability/cc-session.ts";
+import { forgetProject } from "../observability/project-admin.ts";
 import {
   type AdminDeps,
   continueRun,
@@ -494,6 +495,17 @@ export class RunControl {
   /** `hx_delete_run`: apaga a pasta do run e marca `deleted` no registro central. */
   async deleteRun(ref: RunRef, force: boolean): Promise<{ ok: boolean; message: string }> {
     const r = await deleteRun(this.runDir(ref), { force }, this.admin);
+    return { ok: r.ok, message: r.message };
+  }
+
+  /** `hx_forget_project`: esquece o projeto (e, com `deleteRuns`, apaga só os `.ai/runs/<id>` dele). */
+  async forgetProject(
+    projectDir: string,
+    opts: { deleteRuns: boolean; force: boolean },
+  ): Promise<{ ok: boolean; message: string }> {
+    if (!isAbsolute(projectDir))
+      return { ok: false, message: `project_dir deve ser absoluto: ${projectDir}` };
+    const r = await forgetProject(projectDir, opts, this.admin);
     return { ok: r.ok, message: r.message };
   }
 

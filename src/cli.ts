@@ -39,6 +39,7 @@ import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
 // hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx observatorio [serve]
+// hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
@@ -229,6 +230,7 @@ const COMMANDS = [
   "pause",
   "continue",
   "runs",
+  "projects",
   "observatorio",
   "cc",
   "run",
@@ -991,7 +993,7 @@ if (cmd === "init") {
       `mcp server: fora do jail (plano de controle, Q56); comandos rodam pelo backend de cada run (operations: backend=${cfg.operations.backend})`,
     );
     console.log(
-      "mcp runs: destacados (hx_start) — sobrevivem à sessão; hx_status/hx_wait/hx_report/hx_interrupt/hx_pause/hx_continue/hx_delete_run",
+      "mcp runs: destacados (hx_start) — sobrevivem à sessão; hx_status/hx_wait/hx_report/hx_interrupt/hx_pause/hx_continue/hx_delete_run/hx_forget_project",
     );
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
@@ -1034,6 +1036,11 @@ if (cmd === "init") {
   // apagar um run de fora dele (src/observability/run-admin.ts; o MCP e o observatório usam o mesmo).
   const { runsAdminCommand } = await import("./cli-commands/runs-admin.ts");
   process.exit(await runsAdminCommand(cmd, rest, root, { home: globalConfigDir() }));
+} else if (cmd === "projects") {
+  // hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz> — esquecer/mostrar um projeto
+  // no observatório e, com --runs, apagar só os .ai/runs/<id> dele (src/observability/project-admin.ts).
+  const { projectsAdminCommand } = await import("./cli-commands/runs-admin.ts");
+  process.exit(await projectsAdminCommand(rest, { home: globalConfigDir() }));
 } else if (cmd === "cc") {
   // hx cc statusline | hook | install [--root] — ADR-0040: metadados da sessão do Claude Code.
   const { ccCommand } = await import("./cli-commands/cc.ts");

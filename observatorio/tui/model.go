@@ -77,8 +77,12 @@ type model struct {
 
 	// confirmDelete: `d` apertado, esperando y/N (tui/run_actions.go).
 	confirmDelete *pendingDelete
-	// actionNote: resultado da última ação sobre um run (pausar, continuar, apagar).
+	// actionNote: resultado da última ação sobre um run (pausar, continuar, apagar) ou projeto.
 	actionNote string
+	// confirmProject: `d`/`D` na lista de projetos, esperando y/N (tui/project_actions.go).
+	confirmProject *pendingProject
+	// hidden: a lista de projetos ocultos aberta com `H` (nil = fechada).
+	hidden *hiddenState
 
 	apiErr error // erro inicial de conexão com a API (critério 6)
 
@@ -295,6 +299,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAlerts(msg)
 	case runActionMsg:
 		return m.onRunAction(msg)
+	case projectActionMsg:
+		return m.onProjectAction(msg)
+	case hiddenProjectsMsg:
+		return m.onHiddenProjects(msg)
 	case gastosMsg:
 		return m.onGastos(msg)
 	case resumoMsg:
@@ -471,6 +479,12 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
+	if m.confirmProject != nil {
+		return m.onConfirmProjectKey(key)
+	}
+	if m.hidden != nil {
+		return m.onHiddenKey(key)
+	}
 	if m.confirmDelete != nil {
 		return m.onConfirmDeleteKey(key)
 	}
@@ -505,9 +519,22 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "p", "d":
 		if m.focus != focusRuns {
+			if key == "d" {
+				mm, cmd, _ := m.onProjectActionKey(key)
+				return mm, cmd
+			}
 			return m, nil
 		}
 		mm, cmd, _ := m.onRunActionKey(key)
+		return mm, cmd
+	case "D":
+		if m.focus != focusProjects {
+			return m, nil
+		}
+		mm, cmd, _ := m.onProjectActionKey(key)
+		return mm, cmd
+	case "H":
+		mm, cmd, _ := m.onProjectActionKey(key)
 		return mm, cmd
 	case "r":
 		var cmds []tea.Cmd

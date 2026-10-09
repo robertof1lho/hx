@@ -38,6 +38,9 @@ func (m model) View() string {
 	if m.screen == screenCC {
 		return m.renderCC()
 	}
+	if m.hidden != nil && m.screen == screenMain && m.apiErr == nil {
+		return m.renderHidden()
+	}
 	if !m.projectsLoaded && m.projectsErr == nil && m.apiErr == nil {
 		return "observatório — carregando…"
 	}
@@ -77,7 +80,7 @@ func (m model) renderSetupHelp() string {
 		"  name = \"meu-projeto\"",
 		"  root = \"/caminho/para/meu-projeto\"",
 		"",
-		"Depois rode `bun run tui` de novo.",
+		"Depois rode `bun run tui` de novo. (H lista os projetos ocultos.)",
 	}, "\n")
 }
 
@@ -115,7 +118,7 @@ func (m model) renderFooter() string {
 	case m.filtering:
 		keys = "digite para filtrar · Enter confirma · Esc cancela"
 	case m.focus == focusProjects:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · r recarregar · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · r recarregar · espaço congelar tela · ? ajuda · q sair"
 	default:
 		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
 	}
@@ -144,6 +147,9 @@ func (m model) renderMainHelp() string {
 		"r             recarrega os dados agora",
 		"p             (num run) pausa/continua o run no hx (congela o processo)",
 		"d             (num run) apaga o run: pasta, trace e snapshot (pede y/N)",
+		"d             (num projeto) remove o projeto do observatório; os runs ficam no disco (y/N)",
+		"D             (num projeto) remove e APAGA os runs (só .ai/runs; o código não é tocado; y/N)",
+		"H             lista os projetos ocultos; Enter mostra de novo",
 		"espaço        congela/retoma a atualização automática da tela (2s)",
 		"?             abre/fecha esta ajuda",
 		"Enter         (num run) abre o detalhe do run",
