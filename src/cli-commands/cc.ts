@@ -4,7 +4,8 @@
 //     operador (a de `~/.claude/settings.json`, nunca a do projeto: evita recursão), ou uma linha
 //     curta do hx. Rápido, nunca lança, nunca imprime erro na statusline.
 //   - hook: SessionStart/SessionEnd/PostToolUse (`mcp__hx__.*`); sai 0 sempre, sem saída.
-//   - install: grava a statusline e os hooks no `.claude/settings.json` do projeto (mescla).
+//   - install: grava a statusline e os hooks no `.claude/settings.json` do projeto (mescla); com
+//     `--otel [--otel-port N]` liga também a telemetria do CC para o receptor do observatório.
 // As configurações do usuário (`~/.claude/settings.json`) só são lidas, nunca escritas.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -126,12 +127,35 @@ export const HOOK_EVENTS: { event: string; matcher?: string }[] = [
   { event: "PostToolUse", matcher: "mcp__hx__.*" },
 ];
 
+/** Porta padrão do receptor OTLP do observatório (`[otel] port` do observatorio.toml). */
+export const DEFAULT_OTEL_PORT = 4318;
+
+/**
+ * Variáveis de ambiente que ligam a telemetria do Claude Code para o receptor local do observatório
+ * (nomes de code.claude.com/docs/en/monitoring-usage): exportador OTLP http/json, sem cabeçalhos
+ * (o receptor só aceita localhost), exportação de métricas a cada 10 s (padrão do CC: 60 s) e de
+ * eventos a cada 5 s. Prompts e conteúdo de ferramentas não são ligados (`OTEL_LOG_*` ficam fora).
+ */
+export function otelEnv(port: number): Record<string, string> {
+  return {
+    CLAUDE_CODE_ENABLE_TELEMETRY: "1",
+    OTEL_METRICS_EXPORTER: "otlp",
+    OTEL_LOGS_EXPORTER: "otlp",
+    OTEL_EXPORTER_OTLP_PROTOCOL: "http/json",
+    OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${port}`,
+    OTEL_METRIC_EXPORT_INTERVAL: "10000",
+    OTEL_LOGS_EXPORT_INTERVAL: "5000",
+  };
+}
+
 export interface CcInstallResult {
   status: "created" | "updated" | "unchanged" | "invalid";
   path: string;
   /** O comando de statusline do projeto que o do hx substituiu (não era do hx). */
   replacedStatusLine: string | null;
   refreshInterval: number;
+  /** Porta do receptor OTel configurada com `--otel`; ausente sem a opção. */
+  otelPort?: number;
 }
 
 /**
@@ -142,7 +166,7 @@ export interface CcInstallResult {
 export function ensureCcSettings(
   root: string,
   hx: string[],
-  opts: { userSettings: string },
+  opts: { userSettings: string; otel?: { port: number } },
 ): CcInstallResult {
   const path = join(root, ".claude", "settings.json");
   const user = userStatusLine(opts.userSettings);
@@ -188,11 +212,24 @@ export function ensureCcSettings(
     hooks[event] = kept;
   }
   doc.hooks = hooks;
+  // `--otel`: só o bloco `env` do projeto, chave a chave (as outras variáveis ficam como estão).
+  if (opts.otel) {
+    if (doc.env !== undefined && !isRec(doc.env))
+      return { status: "invalid", path, replacedStatusLine: null, refreshInterval };
+    doc.env = { ...((doc.env as Rec | undefined) ?? {}), ...otelEnv(opts.otel.port) };
+  }
+  const otelPort = opts.otel?.port;
   if (JSON.stringify(doc) === before)
-    return { status: "unchanged", path, replacedStatusLine: null, refreshInterval };
+    return { status: "unchanged", path, replacedStatusLine: null, refreshInterval, otelPort };
   mkdirSync(join(root, ".claude"), { recursive: true });
   writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
-  return { status: existed ? "updated" : "created", path, replacedStatusLine, refreshInterval };
+  return {
+    status: existed ? "updated" : "created",
+    path,
+    replacedStatusLine,
+    refreshInterval,
+    otelPort,
+  };
 }
 
 /** Linhas em pt-BR do que a instalação fez (para o `hx cc install` e o `hx onboard --handoff`). */
@@ -212,7 +249,22 @@ export function installLines(r: CcInstallResult): string[] {
     lines.push(
       `   ⚠ Troquei a statusline que este projeto tinha (${r.replacedStatusLine}); o hx repassa só a de usuário (~/.claude/settings.json).`,
     );
+  if (r.otelPort !== undefined)
+    lines.push(
+      `   OpenTelemetry: ligado no env do projeto (exportador http/json para http://127.0.0.1:${r.otelPort}, métricas a cada 10s e eventos a cada 5s);`,
+      "   o Claude Code passa a mandar tokens e custo por modelo (inclusive de subagentes) ao observatório. Não envia prompts nem conteúdo de ferramentas.",
+      "   Precisa do observatório rodando (`hx observatorio` ou `hx observatorio serve`): sem ele o Claude Code só ignora a exportação; os dados voltam a vir da statusline.",
+      "   Reinicie as sessões do Claude Code abertas neste projeto para valer.",
+    );
   return lines;
+}
+
+/** `--otel-port N` válido (1–65535), ou o padrão; null quando o valor é inválido. */
+export function parseOtelPort(args: string[]): number | null {
+  const i = args.indexOf("--otel-port");
+  if (i < 0) return DEFAULT_OTEL_PORT;
+  const n = Number(args[i + 1]);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : null;
 }
 
 async function readStdin(): Promise<string> {
@@ -243,11 +295,21 @@ export async function ccCommand(
     return 0;
   }
   if (sub === "install") {
-    const r = ensureCcSettings(root, deps.hx, { userSettings: userSettingsPath() });
+    const port = parseOtelPort(args);
+    if (port === null) {
+      console.error("hx cc install: --otel-port deve ser um número de 1 a 65535");
+      return 2;
+    }
+    const r = ensureCcSettings(root, deps.hx, {
+      userSettings: userSettingsPath(),
+      ...(args.includes("--otel") ? { otel: { port } } : {}),
+    });
     console.log("Claude Code ↔ hx:");
     for (const l of installLines(r)) console.log(l);
     return r.status === "invalid" ? 1 : 0;
   }
-  console.error("uso: hx cc statusline | hx cc hook | hx cc install [--root <projeto>]");
+  console.error(
+    "uso: hx cc statusline | hx cc hook | hx cc install [--otel [--otel-port N]] [--root <projeto>]",
+  );
   return 2;
 }

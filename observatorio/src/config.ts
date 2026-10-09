@@ -40,8 +40,17 @@ export interface GastosConfig {
   apiKeyEnv?: string;
 }
 
+/** `[otel] port`: o receptor OTLP/HTTP-JSON local do Claude Code (ADR-0040 do hx). */
+export interface OtelConfig {
+  port: number;
+}
+
+export const DEFAULT_OTEL_PORT = 4318;
+
 export interface Config {
   port: number;
+  // `[otel]`; ausente = porta padrão.
+  otel?: OtelConfig;
   // `[gastos]`; só presente quando a tabela existe.
   gastos?: GastosConfig;
   projects: ProjectConfig[];
@@ -100,6 +109,7 @@ export function loadConfig(path: string): Config {
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
   if (table.alertas !== undefined) config.alertas = parseAlertas(table.alertas, warnings);
   if (table.gastos !== undefined) config.gastos = parseGastos(table.gastos, warnings);
+  if (table.otel !== undefined) config.otel = parseOtel(table.otel, warnings);
   if (vms.length > 0) config.vms = vms;
   if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
@@ -117,6 +127,20 @@ function parseAlertas(raw: unknown, warnings: string[]): AlertasConfig {
   if (v === undefined) return out;
   if (typeof v === "number" && Number.isFinite(v) && v >= 0) out.usdDia = v;
   else warnings.push(`alertas.usd_dia malformado: padrão ${DEFAULT_USD_DIA} aplicado`);
+  return out;
+}
+
+// `[otel]`: porta inválida vira aviso e o padrão (4318) vale.
+function parseOtel(raw: unknown, warnings: string[]): OtelConfig {
+  const out: OtelConfig = { port: DEFAULT_OTEL_PORT };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[otel] malformado: esperava uma tabela; padrões aplicados");
+    return out;
+  }
+  const v = (raw as Record<string, unknown>).port;
+  if (v === undefined) return out;
+  if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 65535) out.port = v;
+  else warnings.push(`otel.port malformado: padrão ${DEFAULT_OTEL_PORT} aplicado`);
   return out;
 }
 

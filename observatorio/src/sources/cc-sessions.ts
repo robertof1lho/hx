@@ -4,6 +4,7 @@
 // `$HX_HOME/runs/index.jsonl`. O observatório não importa o hx: o formato dos arquivos é o contrato.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { type OtelModelo, modelUsage, readOtel } from "../otel/store.ts";
 import { readRun } from "./runs.ts";
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -89,6 +90,20 @@ export interface CcLinkedRun {
   ccDeltaUsd: number | null;
 }
 
+/** De onde vêm os tokens e o custo por modelo: o OTel do Claude Code, ou só o retrato da statusline. */
+export type CcFonte = "otel" | "statusline";
+
+export interface CcModeloUso {
+  modelo: string;
+  fonte: CcFonte;
+  usd: number;
+  tokens: { entrada: number; saida: number; cacheLeitura: number; cacheCriacao: number };
+  /** null sem tokens por modelo (statusline). */
+  cacheHitRate: number | null;
+  /** Principal × subagentes × auxiliares (`query_source`); só com OTel. */
+  porOrigem: OtelModelo["porOrigem"] | null;
+}
+
 export interface CcSessionItem {
   id: string;
   nome: string | null;
@@ -109,6 +124,10 @@ export interface CcSessionItem {
   motivoFim: string | null;
   atualizadoEm: string;
   runs: CcLinkedRun[];
+  /** Fonte das linhas de `modelos`: `otel` quando o OTel da sessão chegou, senão `statusline`. */
+  fonte: CcFonte;
+  /** Uso por modelo (reais com OTel; uma linha com o modelo da sessão e os totais sem ele). */
+  modelos: CcModeloUso[];
   /** Soma do custo dos runs do hx ligados. */
   hxUsd: number;
   /** Custo do CC + custo dos runs do hx. */
@@ -269,7 +288,44 @@ function projectOf(runDir: string, projects: { name: string; root: string }[]): 
   return hit?.name ?? null;
 }
 
-function itemOf(s: CcSnapshot, runs: CcLinkedRun[]): CcSessionItem {
+/** Uso por modelo da sessão: do OTel quando há, senão uma linha do retrato da statusline. */
+export function sessionModels(home: string, s: CcSnapshot): { fonte: CcFonte; modelos: CcModeloUso[] } {
+  const otel = modelUsage(readOtel(home, s.sessionId));
+  if (otel !== null) {
+    return {
+      fonte: "otel",
+      modelos: otel.map((m) => ({
+        modelo: m.modelo,
+        fonte: "otel" as const,
+        usd: m.usd,
+        tokens: { entrada: m.entrada, saida: m.saida, cacheLeitura: m.cacheLeitura, cacheCriacao: m.cacheCriacao },
+        cacheHitRate: m.cacheHitRate,
+        porOrigem: m.porOrigem,
+      })),
+    };
+  }
+  return {
+    fonte: "statusline",
+    modelos: [
+      {
+        modelo: s.model.id ?? "?",
+        fonte: "statusline",
+        usd: num(s.cost.totalUsd),
+        tokens: {
+          entrada: num(s.tokens.totalInput),
+          saida: num(s.tokens.totalOutput),
+          cacheLeitura: num(s.tokens.cacheRead),
+          cacheCriacao: num(s.tokens.cacheCreation),
+        },
+        cacheHitRate: null,
+        porOrigem: null,
+      },
+    ],
+  };
+}
+
+function itemOf(s: CcSnapshot, runs: CcLinkedRun[], home: string): CcSessionItem {
+  const uso = sessionModels(home, s);
   const hxUsd = runs.reduce((a, r) => a + r.usd, 0);
   return {
     id: s.sessionId,
@@ -297,6 +353,8 @@ function itemOf(s: CcSnapshot, runs: CcLinkedRun[]): CcSessionItem {
     motivoFim: s.endReason,
     atualizadoEm: s.updatedAt,
     runs,
+    fonte: uso.fonte,
+    modelos: uso.modelos,
     hxUsd,
     totalUsd: num(s.cost.totalUsd) + hxUsd,
   };
@@ -328,12 +386,12 @@ function linkedRuns(sessionId: string, links: Map<string, { runId: string; runDi
 
 export function listCcSessions(src: CcSources): CcSessionItem[] {
   const links = ccLinksFromIndex(src.indexText);
-  return listSnapshots(src.home).map((s) => itemOf(s, linkedRuns(s.sessionId, links, src)));
+  return listSnapshots(src.home).map((s) => itemOf(s, linkedRuns(s.sessionId, links, src), src.home));
 }
 
 export function ccSessionDetail(src: CcSources, id: string): CcSessionDetail | null {
   const s = readSnapshot(src.home, id);
   if (s === null) return null;
   const links = ccLinksFromIndex(src.indexText);
-  return { ...itemOf(s, linkedRuns(id, links, src)), primeiraVez: s.firstSeenAt, transcriptPath: s.transcriptPath, serie: s.series };
+  return { ...itemOf(s, linkedRuns(id, links, src), src.home), primeiraVez: s.firstSeenAt, transcriptPath: s.transcriptPath, serie: s.series };
 }

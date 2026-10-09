@@ -305,7 +305,7 @@ describe("resumo: cache, limiar e histórico (C8, C11)", () => {
     const { home, projects } = fixture();
     const g = report(home, projects);
     // 8 modelos para o corte de modelos ter o que cortar
-    for (let i = 0; i < 6; i++) g.porModelo.push({ modelo: `m${i}`, origem: "hx", usd: 0.01, chamadas: 1, tokens: 1, cacheHitRate: 0, serieHoras: new Array(24).fill(0.001) });
+    for (let i = 0; i < 6; i++) g.porModelo.push({ modelo: `m${i}`, origem: "hx", fonte: "hx", usd: 0.01, chamadas: 1, tokens: 1, cacheHitRate: 0, serieHoras: new Array(24).fill(0.001) });
     const anterior = (id: number): ResumoEntry => ({
       tipo: "resumo",
       id,

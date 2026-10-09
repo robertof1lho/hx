@@ -92,3 +92,38 @@ depende de a statusline rodar: com o CC fechado, o fim do run usa o último pont
 statusline do usuário dentro da do hx soma um processo por atualização. O resumo custa uma chamada
 barata por pedido e só usa a rede do proxy local. Revisar quando o CC passar o id da sessão ao MCP,
 quando o OTel do CC for ligado (tokens por modelo) ou se a statusline do CC mudar de formato.
+
+## Emenda de 2026-10-09: tokens por modelo via OpenTelemetry e referência do delta
+O OpenTelemetry do Claude Code, que a tabela de alternativas deixou como fonte futura, entra como
+fonte opcional; a decisão acima continua valendo sem ele.
+
+- **Nomes conferidos** em code.claude.com (monitoring-usage): métricas `claude_code.token.usage`
+  (atributo `type` = `input`|`output`|`cacheRead`|`cacheCreation`) e `claude_code.cost.usage`, ambas
+  com `session.id`, `model`, `query_source`, `effort`; evento `claude_code.api_request`
+  (`event.name` = `api_request`, `cost_usd`, `input_tokens`, `output_tokens`, `cache_read_tokens`,
+  `cache_creation_tokens`, `model`, `query_source`, `effort`, `session.id`). Diferenças do que se
+  supunha: o `query_source` das métricas é `main`|`subagent`|`auxiliary`, mas o do evento é livre
+  (`repl_main_thread`, `compact`, nome do subagente) e o receptor o normaliza; a temporalidade padrão
+  do exportador é **delta** (cumulativa só por `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE`),
+  e os intervalos padrão são 60 s (métricas) e 5 s (eventos).
+- **Receptor.** A API do observatório sobe também um receptor OTLP/HTTP-JSON sem dependências
+  (`POST /v1/metrics` e `/v1/logs`) em `127.0.0.1:4318` (`[otel] port`): recusa quem não é loopback,
+  corpo maior que 1 MB (também depois de gunzip) e tipo que não seja JSON; responde `{}`. Grava
+  `$HX_HOME/cc-otel/<sessionId>.json` de forma atômica: contadores por modelo, `query_source` e
+  effort (teto de 200 linhas por sessão), mais o último valor cumulativo por série para somar só o
+  incremento (série reiniciada ou valor menor soma de novo). Só uma lista de permissão de atributos
+  é lida; prompt, conteúdo de ferramenta, e-mail e ids de conta nunca chegam ao disco. Os eventos
+  `api_request` ficam em contadores à parte e só valem quando as métricas não chegaram (sem somar
+  duas vezes).
+- **Uso.** `cc-sessions` e `gastos` usam o OTel por sessão quando existe (`fonte: "otel"`: tokens,
+  taxa de acerto do cache, divisão principal × subagentes × auxiliares) e a statusline senão
+  (`fonte: "statusline"`, uma linha com o modelo da sessão). O total em dólares do CC segue sendo o
+  da statusline; em janela parcial as parcelas do OTel seguem a fração do custo da sessão.
+- **Instalação opt-in.** `hx cc install --otel [--otel-port N]` mescla no `env` do
+  `.claude/settings.json` do projeto (nunca no do usuário) `CLAUDE_CODE_ENABLE_TELEMETRY=1`,
+  exportadores `otlp`, protocolo `http/json`, endpoint `http://127.0.0.1:<porta>`, sem cabeçalhos,
+  métricas a cada 10 s. Sem a opção nada muda. Precisa do observatório rodando.
+- **Referência do delta.** `GET /api/gastos?since=change|period|yesterday|visit`: última mudança do
+  total (o comportamento anterior, padrão), início do período, ontem 00:00 (hora local) ou a última
+  visita, cujo total por período a TUI grava ao sair (`POST /api/gastos/visita` →
+  `$HX_HOME/observatorio/ultima-visita.json`). Na TUI `b` alterna e o cabeçalho mostra a ativa.

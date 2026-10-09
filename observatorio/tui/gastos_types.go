@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,17 +13,31 @@ import (
 	"time"
 )
 
-// GastosModelo: uma linha da tabela por modelo. Origem "cc" é o Claude Code inteiro no modelo da
-// sessão (sem tokens por modelo sem OpenTelemetry).
+// OrigemUso: o gasto de um modelo dividido por query_source do Claude Code (OpenTelemetry).
+type OrigemUso struct {
+	Usd    float64 `json:"usd"`
+	Tokens float64 `json:"tokens"`
+}
+
+type PorOrigem struct {
+	Main      OrigemUso `json:"main"`
+	Subagent  OrigemUso `json:"subagent"`
+	Auxiliary OrigemUso `json:"auxiliary"`
+}
+
+// GastosModelo: uma linha da tabela por modelo. Origem "cc" com fonte "otel" traz tokens reais por
+// modelo do OpenTelemetry; com fonte "statusline" é o Claude Code inteiro no modelo da sessão.
 type GastosModelo struct {
-	Modelo       string    `json:"modelo"`
-	Origem       string    `json:"origem"`
-	Usd          float64   `json:"usd"`
-	Chamadas     *int      `json:"chamadas"`
-	Tokens       *int      `json:"tokens"`
-	CacheHitRate *float64  `json:"cacheHitRate"`
-	SerieHoras   []float64 `json:"serieHoras"`
-	Nota         string    `json:"nota"`
+	Modelo       string     `json:"modelo"`
+	Origem       string     `json:"origem"`
+	Fonte        string     `json:"fonte"`
+	PorOrigem    *PorOrigem `json:"porOrigem"`
+	Usd          float64    `json:"usd"`
+	Chamadas     *int       `json:"chamadas"`
+	Tokens       *int       `json:"tokens"`
+	CacheHitRate *float64   `json:"cacheHitRate"`
+	SerieHoras   []float64  `json:"serieHoras"`
+	Nota         string     `json:"nota"`
 }
 
 type RunCaro struct {
@@ -45,6 +60,7 @@ type GastosReport struct {
 		Usd   *float64 `json:"usd"`
 		Desde *string  `json:"desde"`
 		Em    *string  `json:"em"`
+		Ref   string   `json:"ref"`
 	} `json:"delta"`
 	Cc struct {
 		Sessoes   int      `json:"sessoes"`
@@ -144,6 +160,21 @@ type CcLinkedRun struct {
 	CcDeltaUsd *float64 `json:"ccDeltaUsd"`
 }
 
+// CcModeloUso: uso de um modelo numa sessão do Claude Code (OTel: real; statusline: totais da sessão).
+type CcModeloUso struct {
+	Modelo string  `json:"modelo"`
+	Fonte  string  `json:"fonte"`
+	Usd    float64 `json:"usd"`
+	Tokens struct {
+		Entrada      int `json:"entrada"`
+		Saida        int `json:"saida"`
+		CacheLeitura int `json:"cacheLeitura"`
+		CacheCriacao int `json:"cacheCriacao"`
+	} `json:"tokens"`
+	CacheHitRate *float64   `json:"cacheHitRate"`
+	PorOrigem    *PorOrigem `json:"porOrigem"`
+}
+
 type CcSession struct {
 	ID          string  `json:"id"`
 	Nome        *string `json:"nome"`
@@ -165,6 +196,8 @@ type CcSession struct {
 		Adicionadas int `json:"adicionadas"`
 		Removidas   int `json:"removidas"`
 	} `json:"linhas"`
+	Fonte        string        `json:"fonte"`
+	Modelos      []CcModeloUso `json:"modelos"`
 	Fim          *string       `json:"fim"`
 	AtualizadoEm string        `json:"atualizadoEm"`
 	Runs         []CcLinkedRun `json:"runs"`
@@ -177,16 +210,40 @@ type CcSession struct {
 // resumoTimeout: gerar o resumo chama um modelo (com reservas e uma segunda tentativa).
 const resumoTimeout = 150 * time.Second
 
-func (c *Client) Gastos(periodo string) (GastosReport, error) {
+func (c *Client) Gastos(periodo, since string) (GastosReport, error) {
 	var out GastosReport
-	err := c.get("/api/gastos?period="+url.QueryEscape(periodo), &out)
+	err := c.get("/api/gastos?period="+url.QueryEscape(periodo)+"&since="+url.QueryEscape(since), &out)
 	return out, err
+}
+
+// SaveVisita grava o total de cada período na saída da TUI (a "última vez que abri" da próxima).
+func (c *Client) SaveVisita(totais map[string]float64) error {
+	body, err := json.Marshal(map[string]any{"totais": totais})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/gastos/visita", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("x-observatorio-acao", "1")
+	req.Header.Set("content-type", "application/json")
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, resp.Body)
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("visita: status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // Resumo: GET (automático: o servidor só chama o modelo quando o total andou mais que o limiar)
 // ou POST (`r`; `force` = `R`, ignora o cache por hash).
-func (c *Client) Resumo(periodo string, gerar, force bool) (ResumoResp, error) {
-	path := "/api/gastos/resumo?period=" + url.QueryEscape(periodo)
+func (c *Client) Resumo(periodo, since string, gerar, force bool) (ResumoResp, error) {
+	path := "/api/gastos/resumo?period=" + url.QueryEscape(periodo) + "&since=" + url.QueryEscape(since)
 	if !gerar {
 		var out ResumoResp
 		slow := &http.Client{Timeout: resumoTimeout, Transport: c.HTTP.Transport}

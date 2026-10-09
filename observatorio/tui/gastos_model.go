@@ -11,6 +11,15 @@ import (
 var gastosPeriodos = []string{"today", "24h", "7d", "all"}
 var gastosPeriodoNome = map[string]string{"today": "hoje", "24h": "24h", "7d": "7 dias", "all": "tudo"}
 
+// Referências do delta (`b` alterna; GET /api/gastos?since=).
+var gastosSinces = []string{"change", "period", "yesterday", "visit"}
+var gastosSinceNome = map[string]string{
+	"change":    "desde a última mudança",
+	"period":    "desde o início do período",
+	"yesterday": "desde ontem 00:00",
+	"visit":     "desde a última vez que abri",
+}
+
 type gastosMsg struct {
 	periodo string
 	rep     GastosReport
@@ -33,8 +42,12 @@ type resumosMsg struct {
 // relState: a tela Gastos.
 type relState struct {
 	periodoIdx int
-	rep        *GastosReport
-	err        error
+	// sinceIdx: a referência do delta do total (índice em gastosSinces).
+	sinceIdx int
+	// totais: o último total visto por período, gravado na saída (ultima-visita.json).
+	totais map[string]float64
+	rep    *GastosReport
+	err    error
 
 	resumo  *ResumoEntry
 	memoria *MemoriaEntry
@@ -64,16 +77,20 @@ func (r relState) periodo() string {
 	return gastosPeriodos[clampIdx(r.periodoIdx, len(gastosPeriodos))]
 }
 
-func fetchGastosCmd(c *Client, periodo string) tea.Cmd {
+func (r relState) since() string {
+	return gastosSinces[clampIdx(r.sinceIdx, len(gastosSinces))]
+}
+
+func fetchGastosCmd(c *Client, periodo, since string) tea.Cmd {
 	return func() tea.Msg {
-		rep, err := c.Gastos(periodo)
+		rep, err := c.Gastos(periodo, since)
 		return gastosMsg{periodo: periodo, rep: rep, err: err}
 	}
 }
 
-func fetchResumoCmd(c *Client, periodo string, gerar, force bool) tea.Cmd {
+func fetchResumoCmd(c *Client, periodo, since string, gerar, force bool) tea.Cmd {
 	return func() tea.Msg {
-		resp, err := c.Resumo(periodo, gerar, force)
+		resp, err := c.Resumo(periodo, since, gerar, force)
 		return resumoMsg{periodo: periodo, resp: resp, err: err, gerado: gerar}
 	}
 }
@@ -93,9 +110,17 @@ func (m model) onGastos(msg gastosMsg) (tea.Model, tea.Cmd) {
 	if msg.err == nil {
 		r := msg.rep
 		m.rel.rep = &r
+		m.rel.guardaTotal(msg.periodo, r.Total.Usd)
 		m.rel.topIdx = clampIdx(m.rel.topIdx, len(r.MaisCaros))
 	}
 	return m, nil
+}
+
+func (r *relState) guardaTotal(periodo string, usd float64) {
+	if r.totais == nil {
+		r.totais = map[string]float64{}
+	}
+	r.totais[periodo] = usd
 }
 
 func (m model) onResumo(msg resumoMsg) (tea.Model, tea.Cmd) {
@@ -112,6 +137,7 @@ func (m model) onResumo(msg resumoMsg) (tea.Model, tea.Cmd) {
 	r := msg.resp
 	d := r.Dados
 	m.rel.rep = &d
+	m.rel.guardaTotal(msg.periodo, d.Total.Usd)
 	m.rel.err = nil
 	m.rel.resumo, m.rel.memoria, m.rel.cache = r.Resumo, r.Memoria, r.Cache
 	m.rel.motivo = ""
@@ -142,7 +168,7 @@ func (m model) openGastos() (tea.Model, tea.Cmd) {
 	m.showHelp = false
 	m.rel.historico, m.rel.histOpen, m.rel.nota = false, nil, ""
 	p := m.rel.periodo()
-	return m, tea.Batch(fetchGastosCmd(m.client, p), fetchResumoCmd(m.client, p, false, false), fetchAggregatesCmd(m.client))
+	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false), fetchAggregatesCmd(m.client))
 }
 
 // gerarResumo: `r`, `R` ou clique no botão. Com um pedido no ar, nada (sem clique duplo).
@@ -152,7 +178,7 @@ func (m model) gerarResumo(force bool) (tea.Model, tea.Cmd) {
 	}
 	m.rel.gerando = true
 	m.rel.motivo = ""
-	return m, fetchResumoCmd(m.client, m.rel.periodo(), true, force)
+	return m, fetchResumoCmd(m.client, m.rel.periodo(), m.rel.since(), true, force)
 }
 
 func (m model) mudaPeriodo(dir int) (tea.Model, tea.Cmd) {
@@ -164,11 +190,26 @@ func (m model) mudaPeriodo(dir int) (tea.Model, tea.Cmd) {
 	m.rel.rep, m.rel.err, m.rel.resumo, m.rel.memoria, m.rel.motivo = nil, nil, nil, nil, ""
 	m.rel.hist, m.rel.histIdx, m.rel.histOpen, m.rel.topIdx = nil, 0, nil, 0
 	p := m.rel.periodo()
-	cmds := []tea.Cmd{fetchGastosCmd(m.client, p), fetchResumoCmd(m.client, p, false, false)}
+	cmds := []tea.Cmd{fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false)}
 	if m.rel.historico {
 		cmds = append(cmds, fetchResumosCmd(m.client, p))
 	}
 	return m, tea.Batch(cmds...)
+}
+
+// mudaSince: `b` passa para a próxima referência do delta e refaz o relatório com ela.
+func (m model) mudaSince() (tea.Model, tea.Cmd) {
+	m.rel.sinceIdx = (clampIdx(m.rel.sinceIdx, len(gastosSinces)) + 1) % len(gastosSinces)
+	p := m.rel.periodo()
+	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false))
+}
+
+// salvaVisita: na saída da TUI, grava o total de cada período visto (a referência `visit`).
+func (m model) salvaVisita() error {
+	if len(m.rel.totais) == 0 || m.client == nil {
+		return nil
+	}
+	return m.client.SaveVisita(m.rel.totais)
 }
 
 // abrirRunCaro: Enter num dos mais caros abre o detalhe do run (Esc volta a Gastos).
@@ -296,6 +337,8 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 		}
 	case "a":
 		return m.openAlertas()
+	case "b":
+		return m.mudaSince()
 	}
 	return m, nil
 }
