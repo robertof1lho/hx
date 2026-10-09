@@ -3,6 +3,8 @@
 package main
 
 import (
+	"strings"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -76,8 +78,36 @@ func (m model) onAgregadosKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q", "ctrl+c":
 		return m, tea.Quit
+	case "?":
+		if m.screen == screenAlertas {
+			m.showHelp = !m.showHelp
+		}
 	case "esc", "backspace":
+		if m.showHelp {
+			m.showHelp = false
+			return m, nil
+		}
 		m.screen = screenPainel
+	case "j", "down":
+		if m.screen == screenAlertas && len(m.painel.alerts) > 0 {
+			m.alertIdx = clampIdx(m.alertIdx+1, len(m.painel.alerts))
+		}
+	case "k", "up":
+		if m.screen == screenAlertas && len(m.painel.alerts) > 0 {
+			m.alertIdx = clampIdx(m.alertIdx-1, len(m.painel.alerts))
+		}
+	case "y":
+		if m.screen == screenAlertas && len(m.painel.alerts) > 0 {
+			return m, m.clipCopyCmd(alertCopyText(m.painel.alerts[clampIdx(m.alertIdx, len(m.painel.alerts))]))
+		}
+	case "Y":
+		if m.screen == screenAlertas && len(m.painel.alerts) > 0 {
+			parts := make([]string, len(m.painel.alerts))
+			for i, a := range m.painel.alerts {
+				parts[i] = alertCopyText(a)
+			}
+			return m, m.clipCopyCmd(strings.Join(parts, "\n"))
+		}
 	case "r":
 		return m, fetchAlertsCmd(m.client)
 	case "g":
@@ -90,4 +120,22 @@ func (m model) onAgregadosKey(key string) (tea.Model, tea.Cmd) {
 		}
 	}
 	return m, nil
+}
+
+// alertCopyText: o alerta completo (tipo, nível, projeto, run, motivo, desde) em texto.
+func alertCopyText(a Alert) string {
+	var b strings.Builder
+	b.WriteString("tipo: " + a.Tipo + "\n")
+	b.WriteString("nível: " + a.Nivel + "\n")
+	proj, run, ok := strings.Cut(a.Alvo, "/")
+	if ok {
+		b.WriteString("projeto: " + proj + "\n")
+		b.WriteString("run: " + run + "\n")
+	} else {
+		b.WriteString("alvo: " + a.Alvo + "\n")
+	}
+	b.WriteString("mensagem: " + a.Motivo + "\n")
+	iso := a.Desde
+	b.WriteString("desde: " + formatLocal(&iso) + " (" + a.Desde + ")\n")
+	return b.String()
 }

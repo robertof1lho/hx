@@ -205,12 +205,17 @@ func (m model) renderAlertas() string {
 		fixed := []int{9, 15, aw, 11}
 		fw := flexWidth(cw, fixed)
 		// colunas: nível, tipo, alvo, motivo (flexível), desde
-		for _, a := range alerts {
+		sel := clampIdx(m.alertIdx, len(alerts))
+		for i, a := range alerts {
 			label, col := nivelLabel(a.Nivel)
 			iso := a.Desde
 			desde := formatLocal(&iso)
-			body = append(body, colorS(col, cell(label, 9, false))+"  "+cell(a.Tipo, 15, false)+"  "+
-				cell(a.Alvo, aw, false)+"  "+cell(a.Motivo, fw, false)+"  "+cell(desde, 11, false))
+			rest := cell(a.Tipo, 15, false) + "  " + cell(a.Alvo, aw, false) + "  " + cell(a.Motivo, fw, false) + "  " + cell(desde, 11, false)
+			if i == sel {
+				body = append(body, styleSelected.Render(cell(label, 9, false)+"  "+rest))
+				continue
+			}
+			body = append(body, colorS(col, cell(label, 9, false))+"  "+rest)
 		}
 	}
 	right := ""
@@ -221,7 +226,18 @@ func (m model) renderAlertas() string {
 	if len(lines) > h-1 && h > 2 {
 		lines = lines[:h-1]
 	}
-	lines = append(lines, dimS(" Esc volta ─ r atualiza ─ g gastos ─ q sai"))
+	if m.actionNote != "" {
+		lines = append(lines, " "+m.actionNote)
+	}
+	lines = append(lines, dimS(" Esc volta ─ j/k ─ r atualiza ─ g gastos ─ y copiar ─ Y copiar tudo ─ ? ajuda ─ q sai"))
+	if m.showHelp {
+		lines = append(lines,
+			" Ajuda — alertas",
+			" j/k, ↑/↓  move a seleção",
+			" y         copia o alerta selecionado completo (tipo, projeto, run, mensagem, hora)",
+			" Y         copia todos os alertas visíveis",
+			" r         recarrega · g gastos · Esc volta ao painel · q sai")
+	}
 	for i := range lines {
 		lines[i] = fit(lines[i], w)
 	}

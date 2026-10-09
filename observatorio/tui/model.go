@@ -124,6 +124,15 @@ type model struct {
 	detailFromGastos bool
 	// cc: tela das sessões do Claude Code (`C` no painel; cc_sessions.go).
 	cc ccState
+
+	// clip: área de transferência (clipboard.go); nil = a padrão (OSC 52 + wl-copy/xclip).
+	clip *clipboard
+	// detailFocusErrors: o foco do detalhe está no painel "Erros agrupados" (Tab alterna);
+	// detailErrIdx é o grupo selecionado nele.
+	detailFocusErrors bool
+	detailErrIdx      int
+	// alertIdx: alerta selecionado na tela de alertas.
+	alertIdx int
 }
 
 func newModel(client *Client, clock func() time.Time) model {
@@ -311,6 +320,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onResumos(msg)
 	case ccSessionsMsg:
 		return m.onCcSessions(msg)
+	case copyDoneMsg:
+		return m.onCopyDone(msg)
 	case tea.MouseMsg:
 		return m.onMouse(msg)
 	case tickMsg:

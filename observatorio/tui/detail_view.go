@@ -24,13 +24,7 @@ func (m model) renderDetailScreen() string {
 	if m.payload.open {
 		return m.renderPayloadScreen()
 	}
-	header := m.renderDetailHeader()
-	if strip := m.nowStrip(); len(strip) > 0 {
-		header += "\n" + strings.Join(strip, "\n")
-	}
-	if cc := m.ccStrip(); len(cc) > 0 {
-		header += "\n" + strings.Join(cc, "\n")
-	}
+	header := m.detailHeaderBlock()
 	footer := m.renderDetailFooter()
 	var body string
 	switch {
@@ -48,6 +42,18 @@ func (m model) renderDetailScreen() string {
 		out += "\n\n" + m.renderHelp()
 	}
 	return out
+}
+
+// detailHeaderBlock: cabeçalho mais as faixas "agora" e do Claude Code, tudo acima do corpo.
+func (m model) detailHeaderBlock() string {
+	header := m.renderDetailHeader()
+	if strip := m.nowStrip(); len(strip) > 0 {
+		header += "\n" + strings.Join(strip, "\n")
+	}
+	if cc := m.ccStrip(); len(cc) > 0 {
+		header += "\n" + strings.Join(cc, "\n")
+	}
+	return header
 }
 
 // renderDetailHeader: trilha "observatório › <projeto> › <tarefa truncada>" seguida do
@@ -85,9 +91,9 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · n/N erros · / filtrar · p pausar/continuar · d apagar · ? ajuda · q sair"
+	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · Tab foco · n/N erros · / filtrar · p pausar/continuar · d apagar · y copiar · Y copiar tudo · ? ajuda · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
-		keys = "Esc voltar · j/k · ctrl+d/u · [/] 1-7 abas · n/N erros · / filtrar · p pausar · d apagar · ? ajuda · q sair"
+		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}
 	if line := m.actionLine(); line != "" {
 		return line + "\n" + styleDim.Render(truncate(keys, m.width))
@@ -152,7 +158,7 @@ func (m model) tabExtraLines(width, max int) []string {
 
 // sideLowerPanel: caixa de baixo à direita: "Ferramentas" na aba tools, senão erros agrupados.
 func (m model) sideLowerPanel(width, rows int) string {
-	if detailTabs[m.detailTab] != "tools" || m.detail == nil {
+	if detailTabs[m.detailTab] != "tools" || m.detail == nil || m.detailFocusErrors {
 		return m.renderDetailErrorsPanel(width, rows)
 	}
 	var b strings.Builder
@@ -186,9 +192,9 @@ func (m model) renderDetailWideBody() string {
 	parts := splitRows(rows-3, 2)
 	eventRows, errRows := parts[0], parts[1]
 
-	left := m.boxHeight(m.renderDetailTimelinePanel(leftW-2, rows), leftW, true, rows)
+	left := m.boxHeight(m.renderDetailTimelinePanel(leftW-2, rows), leftW, !m.detailFocusErrors, rows)
 	eventBox := m.boxHeight(m.renderDetailEventPanel(rightW-2, eventRows), rightW, false, eventRows)
-	errBox := m.boxHeight(m.sideLowerPanel(rightW-2, errRows), rightW, false, errRows)
+	errBox := m.boxHeight(m.sideLowerPanel(rightW-2, errRows), rightW, m.detailFocusErrors, errRows)
 	right := lipgloss.JoinVertical(lipgloss.Left, eventBox, errBox)
 
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, right)
@@ -207,9 +213,9 @@ func (m model) renderDetailNarrowBody() string {
 	parts := splitRows(rows-6, 3)
 	timelineRows, eventRows, errRows := parts[0], parts[1], parts[2]
 
-	timeline := m.boxHeight(m.renderDetailTimelinePanel(m.width-2, timelineRows), m.width, true, timelineRows)
+	timeline := m.boxHeight(m.renderDetailTimelinePanel(m.width-2, timelineRows), m.width, !m.detailFocusErrors, timelineRows)
 	event := m.boxHeight(m.renderDetailEventPanel(m.width-2, eventRows), m.width, false, eventRows)
-	errs := m.boxHeight(m.sideLowerPanel(m.width-2, errRows), m.width, false, errRows)
+	errs := m.boxHeight(m.sideLowerPanel(m.width-2, errRows), m.width, m.detailFocusErrors, errRows)
 	return lipgloss.JoinVertical(lipgloss.Left, timeline, event, errs)
 }
 
@@ -372,26 +378,32 @@ func (m model) renderDetailEventPanel(width, rows int) string {
 // última ocorrência (contrato F3d-2, item 6).
 func (m model) renderDetailErrorsPanel(width, rows int) string {
 	var b strings.Builder
-	b.WriteString(styleTitle.Render(truncate("Erros agrupados", width)) + "\n")
+	title := "Erros agrupados"
+	if m.detailFocusErrors {
+		title = "▶ " + title
+	}
+	b.WriteString(styleTitle.Render(truncate(title, width)) + "\n")
 	if m.detail == nil {
 		return strings.TrimRight(b.String(), "\n")
 	}
-	groups := groupErrors(m.detail.Timeline)
+	groups := m.detailErrorGroups()
 	if len(groups) == 0 {
 		b.WriteString(styleDim.Render("(nenhum erro ou bloqueio)"))
 		return strings.TrimRight(b.String(), "\n")
 	}
 	// Dois linhas por grupo (rótulo; depois 1ª e última ocorrência), para caber em painéis
 	// estreitos sem cortar os horários.
-	max := (rows - 1) / 2
-	if max < 1 {
-		max = 1
-	}
-	for i, g := range groups {
-		if i >= max {
-			break
+	sel := m.errSelIndex(len(groups))
+	start, end := errWindow(len(groups), sel, rows)
+	for i := start; i < end; i++ {
+		g := groups[i]
+		label := truncate(g.String(), width)
+		if m.detailFocusErrors && i == sel {
+			label = styleSelected.Render(padRight(label, width))
+		} else {
+			label = styleFailed.Render(label)
 		}
-		b.WriteString(styleFailed.Render(truncate(g.String(), width)) + "\n")
+		b.WriteString(label + "\n")
 		b.WriteString(truncate(fmt.Sprintf("  1ª %s · última %s", eventLocalTime(g.First), eventLocalTime(g.Last)), width) + "\n")
 	}
 	return strings.TrimRight(b.String(), "\n")
