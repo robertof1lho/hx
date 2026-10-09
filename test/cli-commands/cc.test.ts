@@ -176,7 +176,10 @@ describe("hx cc install --otel", () => {
     const path = join(root, ".claude", "settings.json");
     writeFileSync(
       path,
-      JSON.stringify({ env: { MINHA_VAR: "1", OTEL_METRIC_EXPORT_INTERVAL: "60000" }, permissions: { allow: ["Bash(ls)"] } }),
+      JSON.stringify({
+        env: { MINHA_VAR: "1", OTEL_METRIC_EXPORT_INTERVAL: "60000" },
+        permissions: { allow: ["Bash(ls)"] },
+      }),
     );
     const user = userSettings({ env: { USER_VAR: "x" }, theme: "dark" });
     const userBefore = readFileSync(user, "utf8");
@@ -189,21 +192,27 @@ describe("hx cc install --otel", () => {
     expect(doc.env.OTEL_EXPORTER_OTLP_PROTOCOL).toBe("http/json");
     expect(doc.env.OTEL_EXPORTER_OTLP_ENDPOINT).toBe("http://127.0.0.1:4999");
     // sem cabeçalhos e sem prompts/conteúdo de ferramentas
-    expect(Object.keys(doc.env).some((k) => /HEADERS|LOG_USER_PROMPTS|LOG_TOOL/.test(k))).toBe(false);
+    expect(Object.keys(doc.env).some((k) => /HEADERS|LOG_USER_PROMPTS|LOG_TOOL/.test(k))).toBe(
+      false,
+    );
     expect(doc.permissions).toEqual({ allow: ["Bash(ls)"] });
     expect(readFileSync(user, "utf8")).toBe(userBefore);
     const text = installLines(r).join("\n");
     expect(text).toContain("OpenTelemetry");
     expect(text).toContain("observatório rodando");
     // idempotente
-    expect(ensureCcSettings(root, HX, { userSettings: user, otel: { port: 4999 } }).status).toBe("unchanged");
+    expect(ensureCcSettings(root, HX, { userSettings: user, otel: { port: 4999 } }).status).toBe(
+      "unchanged",
+    );
   });
 
   test("sem a opção o env não é criado nem mexido", () => {
     const root = tmp("hx-cc-root-");
     const r = ensureCcSettings(root, HX, { userSettings: userSettings({}) });
     expect(r.otelPort).toBeUndefined();
-    expect(JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")).env).toBeUndefined();
+    expect(
+      JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")).env,
+    ).toBeUndefined();
     expect(installLines(r).join("\n")).not.toContain("OpenTelemetry");
   });
 

@@ -223,7 +223,13 @@ export function ensureCcSettings(
     return { status: "unchanged", path, replacedStatusLine: null, refreshInterval, otelPort };
   mkdirSync(join(root, ".claude"), { recursive: true });
   writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`);
-  return { status: existed ? "updated" : "created", path, replacedStatusLine, refreshInterval, otelPort };
+  return {
+    status: existed ? "updated" : "created",
+    path,
+    replacedStatusLine,
+    refreshInterval,
+    otelPort,
+  };
 }
 
 /** Linhas em pt-BR do que a instalação fez (para o `hx cc install` e o `hx onboard --handoff`). */
@@ -302,6 +308,8 @@ export async function ccCommand(
     for (const l of installLines(r)) console.log(l);
     return r.status === "invalid" ? 1 : 0;
   }
-  console.error("uso: hx cc statusline | hx cc hook | hx cc install [--otel [--otel-port N]] [--root <projeto>]");
+  console.error(
+    "uso: hx cc statusline | hx cc hook | hx cc install [--otel [--otel-port N]] [--root <projeto>]",
+  );
   return 2;
 }
