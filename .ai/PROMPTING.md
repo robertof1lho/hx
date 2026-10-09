@@ -41,6 +41,7 @@ generic one. Profiles and skills refer to it by name and never restate its facts
 | `gates` | each validation gate name and command, verbatim |
 | `budget` | iteration, LLM-call, time and USD limits for this agent |
 | `handoff` | on resume or correction: what already happened (phase history, diff summary, failing gate output) |
+| `merge_in_progress` | only when the run starts inside a `git merge` stopped on conflicts (KIT X7): the conflicted files and every commit message of each side since the merge base, read by hx so the agent does not need `git log` in the allowlist |
 
 The existing `<budget>` reminder (Q18) and gate list keep working; they are fields of this
 contract, not separate conventions.
