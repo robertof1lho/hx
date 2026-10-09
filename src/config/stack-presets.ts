@@ -203,17 +203,44 @@ const FAMILY: Record<StackId, string> = {
   rust: "rust",
 };
 
-/** Texto das decisões de pilha: os ADRs primeiro (é onde a pilha é decidida), depois o AGENTS.md. */
-function docsText(root: string): string[] {
+/** Seção de alternativas (rejeitadas) de um ADR: o nome dela não decide a pilha. */
+const ALTERNATIVES = /^#{2,}\s*(alternativas|alternatives|op[çc][õo]es|options|considered)/i;
+
+/**
+ * O ADR sem o que ele rejeita: tira as seções de alternativas e as linhas de tabela. O ADR-0001 do
+ * finance-plan ("TypeScript sobre Bun") listava Python numa tabela de alternativas e a detecção
+ * escolheu Python (2026-10-08).
+ */
+export function decidedText(adr: string): string {
   const out: string[] = [];
+  let skipping = false;
+  for (const line of adr.split("\n")) {
+    if (/^#{1,6}\s/.test(line)) skipping = ALTERNATIVES.test(line);
+    if (skipping || line.trimStart().startsWith("|")) continue;
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+/**
+ * Texto das decisões de pilha, do mais forte ao mais fraco: os títulos dos ADRs (o que foi
+ * decidido), o corpo deles sem as alternativas, e o AGENTS.md.
+ */
+function docsText(root: string): string[] {
+  const titles: string[] = [];
+  const bodies: string[] = [];
   const adrDir = join(root, "docs", "adr");
   try {
-    for (const f of readdirSync(adrDir).sort())
-      if (f.endsWith(".md")) out.push(read(join(adrDir, f)));
+    for (const f of readdirSync(adrDir).sort()) {
+      if (!f.endsWith(".md")) continue;
+      const text = read(join(adrDir, f));
+      titles.push(text.split("\n").find((l) => l.startsWith("# ")) ?? f);
+      bodies.push(decidedText(text));
+    }
   } catch {
     // sem docs/adr
   }
-  return [out.join("\n"), read(join(root, "AGENTS.md"))];
+  return [titles.join("\n"), bodies.join("\n"), read(join(root, "AGENTS.md"))];
 }
 
 /**

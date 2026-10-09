@@ -124,3 +124,32 @@ describe("detecção", () => {
     expect(parseStackId("cobol")).toBeNull();
   });
 });
+
+describe("detecção pela decisão, não pelas alternativas", () => {
+  test("ADR 'TypeScript sobre Bun' que rejeita Python numa tabela → bun (regressão do finance-plan)", () => {
+    const root = tmp();
+    put(
+      root,
+      "docs/adr/ADR-0001-typescript-sobre-bun.md",
+      [
+        "# ADR-0001: TypeScript sobre Bun como linguagem e runtime",
+        "",
+        "## Decisão",
+        "Usar TypeScript rodando com Bun.",
+        "",
+        "## Alternativas consideradas",
+        "| Opção | Por que não |",
+        "|---|---|",
+        "| Python | Fora da escolha do dono. |",
+        "Python com FastAPI também foi visto.",
+      ].join("\n"),
+    );
+    expect(detectProjectStack(root)).toEqual({ id: "bun", source: "docs" });
+  });
+
+  test("Python decidido no título continua Python", () => {
+    const root = tmp();
+    put(root, "docs/adr/ADR-0001-python-com-uv.md", "# ADR-0001: Python 3.12 com uv\n\nUsar uv.\n");
+    expect(detectProjectStack(root)?.id).toBe("python-uv");
+  });
+});

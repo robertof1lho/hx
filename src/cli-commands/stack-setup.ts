@@ -14,6 +14,7 @@ import {
   type StackId,
   type StackPreset,
   detectProjectStack,
+  parseStackId,
 } from "../config/stack-presets.ts";
 
 export interface PresetApplied {
@@ -34,6 +35,17 @@ export interface ApplyOptions {
   /** Troca os portões declarados pelos do preset (a pessoa confirmou no `--handoff`). */
   replaceGates?: boolean;
   print?: (s: string) => void;
+}
+
+/** Tira do TOML a tabela `[name]` inteira (cabeçalho até o próximo cabeçalho). */
+export function removeTable(text: string, name: string): string {
+  const out: string[] = [];
+  let skipping = false;
+  for (const line of text.split("\n")) {
+    if (ANY_HEADER.test(line)) skipping = HEADER.exec(line)?.[1]?.trim() === name;
+    if (!skipping) out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /** Tira do TOML todo bloco `[[validation.gates]]` (cabeçalho até o próximo cabeçalho). */
@@ -177,14 +189,24 @@ export function applyStackPreset(cfg: Config, opts: ApplyOptions = {}): PresetAp
   const declared = Array.isArray(raw.tools?.allow_commands)
     ? (raw.tools?.allow_commands as unknown[]).map(String)
     : null;
-  const base = declared ?? [...DEFAULT_ALLOW];
+  // pilha trocada (a pessoa confirmou): sai o que era da pilha antiga (allowlist e portões dela)
+  const oldId = parseStackId((raw.setup as { stack?: unknown } | undefined)?.stack);
+  const swapping = opts.replaceGates === true && oldId !== null && oldId !== preset.id;
+  const oldOnly = swapping && oldId ? new Set([...STACK_PRESETS[oldId].allow]) : new Set<string>();
+  const oldGates = opts.replaceGates
+    ? (raw.validation?.gates ?? []).map((g) => String(g.cmd ?? "").trim())
+    : [];
+  const base = (declared ?? [...DEFAULT_ALLOW]).filter(
+    (a) => !oldOnly.has(a) && !oldGates.includes(a),
+  );
   const gateCmds = [...existing, ...gatesWritten.map((g) => g.cmd)].filter(Boolean);
   const allow = [...new Set([...base, ...preset.allow, ...gateCmds])];
   const allowAdded = allow.filter((a) => !(declared ?? []).includes(a));
-  if (declared === null || allowAdded.length)
+  if (declared === null || allowAdded.length || allow.length !== declared.length)
     text = setTomlValue(text, "tools", "allow_commands", tomlList(allow));
-  // 3. setup: só quando o usuário ainda não declarou o seu
-  const setupWritten = raw.setup === undefined;
+  // 3. setup: quando o usuário ainda não declarou o seu, ou quando a pilha foi trocada
+  if (swapping) text = removeTable(text, "setup");
+  const setupWritten = raw.setup === undefined || swapping;
   if (setupWritten) {
     const sep = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
     text = `${text}${sep}# Dependências (hx, ADR-0038): o hx roda estes comandos, com rede, antes dos portões e de novo
