@@ -76,17 +76,20 @@ export interface HxCliResult {
 export type HxCli = (args: string[]) => Promise<HxCliResult>;
 
 /**
- * Executável do hx a partir da raiz configurada: do checkout, `bun <raiz>/src/cli.ts`; sem o
- * fonte, o binário que subiu a API (`HX_EXE`, posto por `hx observatorio serve`) ou o `hx` do PATH.
+ * Executável do hx: o binário que subiu a API (`HX_EXE`, posto por `hx observatorio serve`) vence;
+ * sem ele, do checkout, `bun <raiz>/src/cli.ts`; senão o `hx` do PATH. A ordem importa: na API
+ * subida pelo binário compilado, `process.execPath` é o próprio hx, não o bun, e o checkout
+ * configurado existir não quer dizer que dá para rodá-lo com esse executável.
  */
 export function hxCommand(
   hxRoot: string,
   exists: (p: string) => boolean = existsSync,
   env: Record<string, string | undefined> = process.env,
 ): string[] {
+  if (env.HX_EXE) return [env.HX_EXE];
   const cli = join(hxRoot, "src", "cli.ts");
   if (exists(cli)) return [process.execPath, cli];
-  return env.HX_EXE ? [env.HX_EXE] : ["hx"];
+  return ["hx"];
 }
 
 export function realHxCli(hxRoot: string): HxCli {
