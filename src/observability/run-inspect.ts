@@ -4,6 +4,7 @@
 // alvo (caminho/comando) e a primeira linha do resultado.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { pausedMsOf, readPause } from "../kernel/pause.ts";
 
 type Json = Record<string, unknown>;
 
@@ -49,6 +50,10 @@ export interface RunInspection {
   outcome: string | null;
   elapsedS: number;
   lastEventAgeS: number;
+  /** `hx pause`: o run está congelado agora (`pause.json`). */
+  paused: boolean;
+  /** Tempo pausado no total (s), a pausa aberta incluída. */
+  pausedS: number;
   totals: { llmCalls: number; inTokens: number; outTokens: number; usd: number };
   agents: AgentActivity[];
   children: ChildActivity[];
@@ -233,6 +238,7 @@ export function inspectRun(runDir: string, opts: InspectOptions = {}): RunInspec
   const scoped = opts.agent ? events.filter((e) => e.agent === opts.agent) : events;
   const firstTs = num(events[0]?.ts);
   const lastTs = num(events.at(-1)?.ts);
+  const pause = readPause(runDir);
   return {
     runId: basename(runDir),
     events: events.length,
@@ -241,6 +247,8 @@ export function inspectRun(runDir: string, opts: InspectOptions = {}): RunInspec
     lastEventAgeS: events.length
       ? Math.max(0, Math.round((opts.now ?? Date.now()) / 1000 - lastTs))
       : 0,
+    paused: pause.paused,
+    pausedS: Math.round(pausedMsOf(pause, opts.now ?? Date.now()) / 1000),
     totals,
     agents: [...agents.values()],
     children,

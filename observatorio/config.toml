@@ -1,0 +1,78 @@
+# Config do hx para o observatório (projeto-alvo de teste do hx). Backend padrão: jail.
+
+[llm]
+base_url = "http://127.0.0.1:8317/v1"
+api_key_env = "HX_PROXY_KEY"
+# Respostas grandes (um módulo inteiro num write_file) passam dos 300 s padrão sem streaming:
+# a F3d-1 perdeu uma resposta cortada em 5 min (499 no proxy).
+timeout_s = 900
+
+[models]
+main = "claude-sonnet-5-5"
+
+[fallback_models]
+claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
+# Modelos dos perfis do hx (manager, reviewer, reader/researcher): sem cadeia aqui não há fallback
+# (o [fallback_models] do projeto substitui o do hx). O revisor caiu em 429 no run da F5a.
+claude-opus-5-5 = ["claude-opus-5"]
+"gpt-5.6-terra" = ["claude-sonnet-5"]
+gpt-oss-120b-medium = ["claude-haiku-4-5-20251001"]
+
+[budget]
+max_llm_calls = 80
+max_wall_seconds = 10800   # 3 h no total; parado 1 h sem atividade (max_idle_seconds)
+max_idle_seconds = 3600
+max_correction_loops = 2
+
+[budget_agentic]
+# Modo agêntico (hx run --agentic; manager no Opus 5.5): teto de custo e tempo por run.
+max_usd = 5.0
+max_wall_seconds = 10800
+max_idle_seconds = 3600
+max_subagent_depth = 3
+warn_usd = 2.0
+
+[context]
+# Tarefas que criam um módulo do zero (ex.: a TUI em Go) precisam ler mais antes de escrever:
+# o padrão (aviso em 12, parada em 20 leituras sem escrita) cortou a F3d-1 antes da 1ª escrita.
+exploration_nudge_after = 20
+exploration_stop_after = 40
+
+[tools]
+allow_commands = ["bun test", "bun run typecheck", "bunx tsc", "bun src/cli.ts", "bun run tui:test", "bun run tui:vet", "bun run tui:build", "scripts/go.sh", "git diff", "git status", "ls", "cat", "grep", "head", "tail", "wc"]
+
+[validation]
+review_enabled = true
+
+[[validation.gates]]
+name = "testes"
+cmd = "bun test"
+
+[[validation.gates]]
+name = "tipos"
+cmd = "bun run typecheck"
+
+[[validation.gates]]
+name = "tui-vet"
+cmd = "bun run tui:vet"
+
+[[validation.gates]]
+name = "tui-testes"
+cmd = "bun run tui:test"
+
+[observability]
+enabled = false
+# Langfuse parado (2026-10-05): o trace fica no events.jsonl, lido pelo observatório.
+# log_payloads guarda prompts e respostas (redigidos) no próprio run.
+log_payloads = true
+
+[resources]
+# Runs em paralelo (worktrees separados): cada run limitado a 4 GB e 4 núcleos.
+allow_parallel = true
+max_memory_mb = 4096
+cpu_quota_pct = 400
+
+[permissions]
+# Modo auto (hx Q55/ADR-0024): o gerente e quem ele autoriza rodam o necessário; a barreira é o
+# ai-jail mais o piso que ninguém libera (fora da raiz, segredos, sudo, push --force/main).
+mode = "auto"

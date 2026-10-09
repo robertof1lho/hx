@@ -24,6 +24,7 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 | `.hx/` | this repo's hx config, as in every project created by `hx init`: `config.toml` (models, gates, backend, budget), `workers.toml` (worker policy) |
 | `.ai/` | agents, skills, hooks, `CONTEXT.md` (glossary), `PROMPTING.md`, `runs/` (traces, not versioned) |
 | `docs/` | the LLM wiki: `adr/`, `spec/`, `concepts/`, `research/`, `debts/`, `raw/`, `templates/` |
+| `observatorio/` | the observatório (ADR-0039): Bun API (`src/server.ts`) over runs, VMs and CLIProxy plus the Go TUI in `tui/`; own `AGENTS.md`, tests and `package.json`. `hx observatorio` opens it; `bun run check` runs its `bun test` and typecheck, `go test` stays out (`bun run tui:test` there) |
 | `evals/` | eval suites with hidden oracles; `baselines/` (versioned `hx eval` baselines), `tools/` (measurement scripts) |
 | `scripts/` | build and release |
 
@@ -64,4 +65,5 @@ Dependencies always point inward.
   (history, never instruction) > tool result.
 
 ## Done means
-`bun run check` is green: tests, `tsc`, `biome` and `hx wiki lint`. No new test marked as skip.
+`bun run check` is green: tests, `tsc`, `biome`, `hx wiki lint` and the observatório's tests and
+typecheck. No new test marked as skip.

@@ -238,6 +238,48 @@ test("Q07.5: stream com chunk a cada 1 s por 5 s não aborta com timeout 2 s", a
   expect(r.content).toBe("01234");
 }, 15_000);
 
+// ADR-0039: o run congelado por `hx pause` volta com o timeout já vencido no meio do streaming;
+// a chamada repete uma vez em vez de virar erro fatal.
+test("timeout no meio do streaming repete o pedido uma vez", async () => {
+  const enc = new TextEncoder();
+  let hits = 0;
+  const server = Bun.serve({
+    port: 0,
+    idleTimeout: 30,
+    fetch() {
+      hits += 1;
+      const first = hits === 1;
+      const stream = new ReadableStream({
+        async start(ctl) {
+          const chunk = { choices: [{ delta: { content: "ok" } }] };
+          ctl.enqueue(enc.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          if (first) {
+            await Bun.sleep(1500); // mudo além do timeout: o cliente aborta
+            ctl.close();
+            return;
+          }
+          ctl.enqueue(enc.encode("data: [DONE]\n\n"));
+          ctl.close();
+        },
+      });
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    },
+  });
+  const events: Record<string, unknown>[] = [];
+  const c = new LLMClient({
+    baseUrl: `http://127.0.0.1:${server.port}/v1`,
+    apiKey: "k",
+    defaultModel: "m",
+    timeout: 300,
+    onEvent: (type, data) => events.push({ type, ...data }),
+  });
+  const r = await c.complete([{ role: "user", content: "oi" }], null, null, () => {});
+  server.stop(true);
+  expect(hits).toBe(2);
+  expect(r.content).toBe("ok");
+  expect(events).toContainEqual(expect.objectContaining({ type: "llm_retry", reason: "timeout" }));
+}, 15_000);
+
 function usageServer(usage: Record<string, unknown>) {
   return fakeServer(() => Response.json({ choices: [{ message: { content: "ok" } }], usage }));
 }

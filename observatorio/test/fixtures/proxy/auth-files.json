@@ -1,0 +1,6 @@
+{
+  "files": [
+    { "id": "conta-a.json", "auth_index": "a1b2c3d4e5f67890", "name": "conta-a.json", "provider": "claude", "status": "ready", "status_message": "ok", "disabled": false, "unavailable": false, "success": 612, "failed": 3, "recent_requests": [ { "time": "16:00-16:10", "success": 41, "failed": 0 }, { "time": "16:10-16:20", "success": 52, "failed": 2 }, { "time": "16:20-16:30", "success": 38, "failed": 0 }, { "time": "16:30-16:40", "success": 60, "failed": 1 }, { "time": "16:40-16:50", "success": 47, "failed": 0 } ], "email": "pessoa@exemplo.invalid", "account_type": "anthropic", "account": "workspace-1", "created_at": "2026-09-30T12:00:00Z", "updated_at": "2026-10-05T19:37:58Z", "last_refresh": "2026-10-05T19:37:58Z" },
+    { "id": "conta-b.json", "auth_index": "0f9e8d7c6b5a4321", "name": "conta-b.json", "provider": "codex", "status": "cooldown", "status_message": "quota exceeded", "disabled": false, "unavailable": true, "success": 88, "failed": 9, "recent_requests": [ { "time": "16:30-16:40", "success": 4, "failed": 5 }, { "time": "16:40-16:50", "success": 0, "failed": 4 } ], "email": "outra@exemplo.invalid", "account_type": "openai", "account": "pessoal", "created_at": "2026-09-30T12:00:00Z", "updated_at": "2026-10-05T19:40:00Z", "last_refresh": "2026-10-05T18:00:00Z" }
+  ]
+}

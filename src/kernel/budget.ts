@@ -157,6 +157,23 @@ export class Spend {
   /** Cai para `false` na primeira chamada de modelo sem preço (SPEC-0013 Q06). */
   usdKnown = true;
   private readonly startedAt = Date.now();
+  /** Relógio de pausa do run (`kernel/pause.ts`): ms pausados; o tempo de parede o desconta. */
+  private pauseClock: () => number = () => 0;
+  private pauseBase = 0;
+
+  /**
+   * Liga o relógio de pausa (`hx pause`/`hx continue`). Só conta o que for pausado daqui em
+   * diante: um `hx resume` que reabre a pasta não desconta pausas da sessão anterior.
+   */
+  setPauseClock(clock: () => number): void {
+    this.pauseClock = clock;
+    this.pauseBase = clock();
+  }
+
+  /** Milissegundos pausados desde que o relógio foi ligado. */
+  pausedMs(): number {
+    return Math.max(0, this.pauseClock() - this.pauseBase);
+  }
 
   /**
    * Custo EQUIVALENTE DE API do run inteiro (SPEC-0013 D1): `usd` (chamadas de
@@ -172,8 +189,9 @@ export class Spend {
     return this.inputTokens + this.outputTokens;
   }
 
+  /** Tempo de parede do run SEM o tempo pausado (o que `maxWallSeconds` limita). */
   get elapsedSeconds(): number {
-    return (Date.now() - this.startedAt) / 1000;
+    return (Date.now() - this.startedAt - this.pausedMs()) / 1000;
   }
 
   addLlm(u: Usage): void {
@@ -258,6 +276,8 @@ export class Spend {
       correctionLoops: this.correctionLoops,
       escalations: this.escalations,
       elapsedS: Math.round(this.elapsedSeconds * 100) / 100,
+      // `hx pause`: tempo congelado, fora do `elapsedS` (só aparece em run que foi pausado).
+      ...(this.pausedMs() > 0 ? { pausedS: Math.round(this.pausedMs() / 100) / 10 } : {}),
     };
   }
 }

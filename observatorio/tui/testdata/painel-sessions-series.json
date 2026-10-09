@@ -1,0 +1,304 @@
+{
+  "pontos": [
+    {
+      "t": 1791233122089,
+      "ativas": 3,
+      "tokensPorMin": 1438377.8,
+      "usdPorMin": 0.61396884,
+      "cpuPct": null,
+      "memMb": 411.30078125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 420927.2,
+          "cpuPct": null,
+          "memMb": 117.1875
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 1017230.6,
+          "cpuPct": null,
+          "memMb": 146.484375
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": null,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233132089,
+      "ativas": 3,
+      "tokensPorMin": 1415794.6,
+      "usdPorMin": 0.60518228,
+      "cpuPct": 120.99999999999999,
+      "memMb": 412.08203125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 398344,
+          "cpuPct": 32.99999999999999,
+          "memMb": 117.48046875
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 1017230.6,
+          "cpuPct": 57.99999999999999,
+          "memMb": 146.97265625
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233142089,
+      "ativas": 3,
+      "tokensPorMin": 1229591.4,
+      "usdPorMin": 0.5402945199999999,
+      "cpuPct": 120.99999999999999,
+      "memMb": 412.86328125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 283942.8,
+          "cpuPct": 32.99999999999999,
+          "memMb": 117.7734375
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 945428.6,
+          "cpuPct": 57.99999999999999,
+          "memMb": 147.4609375
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233152089,
+      "ativas": 3,
+      "tokensPorMin": 1087748.2,
+      "usdPorMin": 0.4976709199999999,
+      "cpuPct": 120.99999999999999,
+      "memMb": 413.64453125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 214042,
+          "cpuPct": 32.99999999999999,
+          "memMb": 118.06640625
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 873486.2,
+          "cpuPct": 57.99999999999999,
+          "memMb": 147.94921875
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233162089,
+      "ativas": 3,
+      "tokensPorMin": 884603.2000000001,
+      "usdPorMin": 0.4352885999999999,
+      "cpuPct": 120.99999999999999,
+      "memMb": 414.42578125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 119595.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 118.359375
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 764787.8,
+          "cpuPct": 57.99999999999999,
+          "memMb": 148.4375
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233172089,
+      "ativas": 3,
+      "tokensPorMin": 752367.8,
+      "usdPorMin": 0.3907316799999999,
+      "cpuPct": 120.99999999999999,
+      "memMb": 415.20703125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 118.65234375
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 728086.4,
+          "cpuPct": 57.99999999999999,
+          "memMb": 148.92578125
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233182089,
+      "ativas": 3,
+      "tokensPorMin": 715666.4,
+      "usdPorMin": 0.37380331999999994,
+      "cpuPct": 120.99999999999999,
+      "memMb": 415.98828125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 118.9453125
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 691385,
+          "cpuPct": 57.99999999999999,
+          "memMb": 149.4140625
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233192089,
+      "ativas": 3,
+      "tokensPorMin": 715666.4,
+      "usdPorMin": 0.37380331999999994,
+      "cpuPct": 120.99999999999999,
+      "memMb": 416.76953125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 119.23828125
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 691385,
+          "cpuPct": 57.99999999999999,
+          "memMb": 149.90234375
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233202089,
+      "ativas": 3,
+      "tokensPorMin": 604564.6,
+      "usdPorMin": 0.3328182,
+      "cpuPct": 120.99999999999999,
+      "memMb": 417.55078125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 119.53125
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 580283.2,
+          "cpuPct": 57.99999999999999,
+          "memMb": 150.390625
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233212089,
+      "ativas": 3,
+      "tokensPorMin": 604564.6,
+      "usdPorMin": 0.3328182,
+      "cpuPct": 120.99999999999999,
+      "memMb": 418.33203125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 119.82421875
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 580283.2,
+          "cpuPct": 57.99999999999999,
+          "memMb": 150.87890625
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233222089,
+      "ativas": 3,
+      "tokensPorMin": 529437.8,
+      "usdPorMin": 0.29303548,
+      "cpuPct": 120.99999999999999,
+      "memMb": 419.11328125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 120.1171875
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 505156.4,
+          "cpuPct": 57.99999999999999,
+          "memMb": 151.3671875
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    },
+    {
+      "t": 1791233232089,
+      "ativas": 3,
+      "tokensPorMin": 415272.2,
+      "usdPorMin": 0.24449044,
+      "cpuPct": 120.99999999999999,
+      "memMb": 419.89453125,
+      "porSessao": {
+        "e2d6f874-b636-491a-885c-02003aeaa111": {
+          "tokensPorMin": 24061.4,
+          "cpuPct": 32.99999999999999,
+          "memMb": 120.41015625
+        },
+        "47437637-5261-4018-b716-db5d9a5f6bda": {
+          "tokensPorMin": 390990.8,
+          "cpuPct": 57.99999999999999,
+          "memMb": 151.85546875
+        },
+        "R1": {
+          "tokensPorMin": 220,
+          "cpuPct": 30,
+          "memMb": 147.62890625
+        }
+      }
+    }
+  ]
+}

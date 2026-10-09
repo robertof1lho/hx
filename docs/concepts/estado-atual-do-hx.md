@@ -2,10 +2,10 @@
 title: Estado atual do hx
 type: concept
 status: vigente
-updated: 2026-10-08
+updated: 2026-10-09
 confidence: high
 summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
-sources: docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
+sources: docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
 ---
 
 # Estado atual do hx
@@ -82,7 +82,7 @@ envelhece a cada merge.
   ou `HX_LOG_PAYLOADS=0` desligam.
 - **Registro central de runs** em `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
   o observatório acha runs de projetos fora da sua configuração; o `report.json` agêntico guarda a
-  `finalMessage` do manager, que o `hx_report` devolve.
+  `finalMessage` do manager, que o `hx_report` devolve. ADR-0039: `observatorio/` no repo, `hx observatorio`, `hx pause|continue|runs rm`.
 
 ## MCP, workers, wiki e memória
 

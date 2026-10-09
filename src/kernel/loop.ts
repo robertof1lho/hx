@@ -258,6 +258,8 @@ export class AgentLoop {
   private nudged = false;
   readonly signal?: AbortSignal;
   readonly deadline?: number;
+  /** Pausa (`hx pause`) já contada quando o prazo herdado foi dado. */
+  private readonly pausedAtStart: number;
   /** SPEC-0013 Q55: modo `auto` — a política decide cada chamada (nenhum humano no caminho). */
   readonly permissions?: PermissionGate;
   private repetition = new RepetitionDetector();
@@ -298,11 +300,14 @@ export class AgentLoop {
     this.signal = opts.signal ?? (opts.cancel instanceof AbortSignal ? opts.cancel : undefined);
     this.deadline = opts.deadline;
     this.permissions = opts.permissions;
+    this.pausedAtStart = spend.pausedMs();
   }
 
   /** Q20: prazo efetivo — o dado, ou o que resta de `maxWallSeconds`. */
   private effectiveDeadline(): number | undefined {
-    if (this.deadline !== undefined) return this.deadline;
+    // `hx pause`: o prazo herdado do pai (absoluto) anda junto com a pausa ocorrida desde então.
+    if (this.deadline !== undefined)
+      return this.deadline + (this.spend.pausedMs() - this.pausedAtStart);
     const wall = this.budget.maxWallSeconds;
     if (wall > 0) return Date.now() + (wall - this.spend.elapsedSeconds) * 1000;
     return undefined;

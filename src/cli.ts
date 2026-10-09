@@ -9,6 +9,7 @@ import { statsCommand } from "./cli-commands/stats.ts";
 import { showHarnessVersion, upgradeHarness } from "./cli-commands/upgrade.ts";
 import {
   type Config,
+  globalConfigDir,
   loadConfig,
   memoryActive,
   modelsWithoutFallback,
@@ -37,6 +38,7 @@ import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 // hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
+// hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx observatorio
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
@@ -224,6 +226,10 @@ const COMMANDS = [
   "check",
   "doctor",
   "resume",
+  "pause",
+  "continue",
+  "runs",
+  "observatorio",
   "run",
   "pr",
   "fix-ci",
@@ -984,7 +990,7 @@ if (cmd === "init") {
       `mcp server: fora do jail (plano de controle, Q56); comandos rodam pelo backend de cada run (operations: backend=${cfg.operations.backend})`,
     );
     console.log(
-      "mcp runs: destacados (hx_start) — sobrevivem à sessão; hx_status/hx_wait/hx_report/hx_interrupt",
+      "mcp runs: destacados (hx_start) — sobrevivem à sessão; hx_status/hx_wait/hx_report/hx_interrupt/hx_pause/hx_continue/hx_delete_run",
     );
     console.log(
       `operations: backend=${cfg.operations.backend} root=${cfg.operations.root || cfg.projectRoot}`,
@@ -1022,6 +1028,15 @@ if (cmd === "init") {
   }
   if (problemas.length) process.exitCode = 1;
   if (eagerAusentes.length) process.exit(1);
+} else if (cmd === "pause" || cmd === "continue" || cmd === "runs") {
+  // hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] — congelar/descongelar e
+  // apagar um run de fora dele (src/observability/run-admin.ts; o MCP e o observatório usam o mesmo).
+  const { runsAdminCommand } = await import("./cli-commands/runs-admin.ts");
+  process.exit(await runsAdminCommand(cmd, rest, root, { home: globalConfigDir() }));
+} else if (cmd === "observatorio") {
+  // hx observatorio — TUI + API do observatório a partir do checkout do hx (observatorio/).
+  const { observatorioCommand } = await import("./cli-commands/runs-admin.ts");
+  process.exit(await observatorioCommand(join(import.meta.dir, "..")));
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
   // Trilha S4: `--force` segue mesmo com o HEAD diferente do gravado no run de origem.

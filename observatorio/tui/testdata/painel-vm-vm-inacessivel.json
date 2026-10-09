@@ -1,0 +1,23 @@
+{
+  "name": "vm-inacessivel",
+  "estado": "inacessível",
+  "motivo": "ssh saiu com código 255: ssh: connect to host x port 22: Connection refused",
+  "recursos": {
+    "cpuPct": null,
+    "memTotal": null,
+    "memDisponivel": null,
+    "load1": null,
+    "discoPct": null,
+    "uptime": null
+  },
+  "projetos": {
+    "total": 0,
+    "porEstado": {}
+  },
+  "conteineres": {
+    "total": 0,
+    "porEstado": {}
+  },
+  "coletadoEm": "2026-10-05T20:02:01.000Z",
+  "snapshot": null
+}

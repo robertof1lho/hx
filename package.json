@@ -20,7 +20,8 @@
   },
   "private": true,
   "scripts": {
-    "check": "bun test && tsc --noEmit && biome check src test .ai/hooks && bun src/cli.ts wiki lint",
+    "check": "bun test && tsc --noEmit && biome check src test .ai/hooks && bun src/cli.ts wiki lint && bun run check:observatorio",
+    "check:observatorio": "cd observatorio && bun test && bun run typecheck",
     "wiki": "bun src/cli.ts wiki",
     "clean:tmp": "node scripts/clean-tmp.mjs",
     "lint": "biome check src test .ai/hooks",

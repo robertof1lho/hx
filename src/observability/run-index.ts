@@ -2,6 +2,7 @@
 // e uma de fim em `$HX_HOME/runs/index.jsonl`. O observatório lê este arquivo para achar runs de
 // projetos que não estão na sua configuração; o trace continua em `<projeto>/.ai/runs/<id>/`.
 // Só acrescenta, nunca reescreve; uma falha ao gravar avisa no stderr e não derruba o run.
+// `hx runs rm` acrescenta uma linha `deleted`: quem lê o índice (aqui e no observatório) pula o run.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventLog } from "../kernel/events.ts";
@@ -103,11 +104,22 @@ export function attachRunIndex(
   });
 }
 
-/** Estado atual de cada run do registro, do mais novo para o mais antigo. */
+/** Marca o run como apagado no registro (append-only: uma linha `deleted`, nunca reescrita). */
+export function appendRunIndexDeleted(home: string, rec: { runId: string; runDir: string }): void {
+  mkdirSync(join(home, "runs"), { recursive: true });
+  appendFileSync(
+    runIndexPath(home),
+    `${JSON.stringify({ v: 1, event: "deleted", ...rec, deletedAt: new Date().toISOString() })}\n`,
+    "utf8",
+  );
+}
+
+/** Estado atual de cada run do registro (sem os apagados), do mais novo para o mais antigo. */
 export function readRunIndex(home: string): RunIndexEntry[] {
   const path = runIndexPath(home);
   if (!existsSync(path)) return [];
   const runs = new Map<string, RunIndexEntry>();
+  const deleted = new Set<string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -129,6 +141,8 @@ export function readRunIndex(home: string): RunIndexEntry[] {
         endedAt: runs.get(id)?.endedAt ?? null,
         outcome: runs.get(id)?.outcome ?? null,
       });
+    } else if (r.event === "deleted") {
+      deleted.add(id);
     } else if (r.event === "end") {
       const cur = runs.get(id);
       if (cur) {
@@ -137,5 +151,7 @@ export function readRunIndex(home: string): RunIndexEntry[] {
       }
     }
   }
-  return [...runs.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  return [...runs.values()]
+    .filter((r) => !deleted.has(r.runId))
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }

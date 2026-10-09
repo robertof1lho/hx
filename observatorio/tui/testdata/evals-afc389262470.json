@@ -1,0 +1,311 @@
+{
+  "id": "afc389262470",
+  "hx": "f05ae73",
+  "suite": "smoke",
+  "repeat": 3,
+  "ts": "2026-10-03T15:52:19.926Z",
+  "summary": {
+    "attempts": 15,
+    "excluded": {
+      "provider": 0,
+      "config": 0,
+      "total": 0
+    },
+    "valid": 15,
+    "invalid": false,
+    "pass1": 1,
+    "expectedSolved": 5,
+    "passK": 5,
+    "usdTotal": 0,
+    "usdPerResolved": 0,
+    "tokensUncached": 488036,
+    "cacheHitRate": 0.9357267556100609,
+    "iterationsMean": 27.8,
+    "wallMean": 173.94266666666664,
+    "failureClasses": {
+      "agent": 8
+    },
+    "editFileError": {
+      "calls": 92,
+      "count": 0,
+      "rate": 0
+    },
+    "runCommandBlocked": {
+      "calls": 127,
+      "count": 20,
+      "rate": 0.15748031496062992
+    },
+    "cases": [
+      {
+        "case": "01-visao-geral",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "usdMean": 0
+      },
+      {
+        "case": "02-programa",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "usdMean": 0
+      },
+      {
+        "case": "03-sessoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "usdMean": 0
+      },
+      {
+        "case": "04-revisoes",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "usdMean": 0
+      },
+      {
+        "case": "05-simulados",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "usdMean": 0
+      }
+    ]
+  },
+  "casos": [
+    {
+      "case": "01-visao-geral",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0,
+      "iteracoesMedia": 16,
+      "falhas": {},
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 16,
+          "tokens": 250312
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 16,
+          "tokens": 290106
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 16,
+          "tokens": 285037
+        }
+      ]
+    },
+    {
+      "case": "02-programa",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0,
+      "iteracoesMedia": 20,
+      "falhas": {
+        "agent": 2
+      },
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 22,
+          "tokens": 289815
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 19,
+          "tokens": 237656
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 19,
+          "tokens": 264157
+        }
+      ]
+    },
+    {
+      "case": "03-sessoes",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0,
+      "iteracoesMedia": 37.666666666666664,
+      "falhas": {
+        "agent": 1
+      },
+      "ferramentasComErro": 3,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 30,
+          "tokens": 711947
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 52,
+          "tokens": 1083491
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 31,
+          "tokens": 533728
+        }
+      ]
+    },
+    {
+      "case": "04-revisoes",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0,
+      "iteracoesMedia": 27.666666666666668,
+      "falhas": {
+        "agent": 3
+      },
+      "ferramentasComErro": 0,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 36,
+          "tokens": 681354
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 25,
+          "tokens": 411036
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 22,
+          "tokens": 361187
+        }
+      ]
+    },
+    {
+      "case": "05-simulados",
+      "tentativas": 3,
+      "passes": 3,
+      "pass1": 1,
+      "custoMedio": 0,
+      "iteracoesMedia": 37.666666666666664,
+      "falhas": {
+        "agent": 2
+      },
+      "ferramentasComErro": 1,
+      "tentativasDetalhe": [
+        {
+          "attempt": 1,
+          "pass": true,
+          "outcome": "completed",
+          "failureClass": null,
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 38,
+          "tokens": 862100
+        },
+        {
+          "attempt": 2,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 31,
+          "tokens": 623652
+        },
+        {
+          "attempt": 3,
+          "pass": true,
+          "outcome": "completed_unreviewed",
+          "failureClass": "agent",
+          "oracleExit": 0,
+          "usd": 0,
+          "iterations": 44,
+          "tokens": 910414
+        }
+      ]
+    }
+  ]
+}

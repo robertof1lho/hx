@@ -20,9 +20,10 @@ import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { DEFAULT_MAIN_MODEL, selectExecutorModel } from "../kernel/models.ts";
+import { mergeProcessInfo, pauseClock, procStartOf } from "../kernel/pause.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
 import { setLogPayloads } from "../kernel/redact.ts";
-import { type ResourceGuard, admitRun } from "../kernel/resources.ts";
+import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/resources.ts";
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { LspHub } from "../lsp/client.ts";
 import { McpHub } from "../mcp/client.ts";
@@ -106,6 +107,29 @@ import { workflowCtx } from "./workflow-ctx.ts";
 
 export type { AgenticSummary, RunSummary } from "./types.ts";
 export { fitSpecificFirst } from "./project-context.ts";
+
+/**
+ * `process.json` do run (src/kernel/pause.ts): pid, `starttime` (pid reciclado não é o run) e o
+ * scope próprio, gravados no primeiro evento — a pasta do run nasce nele (Q09.6).
+ */
+function recordRunProcess(log: EventLog, resources: ResourcesReport): void {
+  const off = log.subscribe(() => {
+    off();
+    try {
+      const procStart = procStartOf(process.pid);
+      mergeProcessInfo(log.runDir, {
+        pid: process.pid,
+        ...(procStart !== undefined ? { procStart } : {}),
+        ...(resources.cgroup && !resources.nested && resources.unit
+          ? { unit: resources.unit }
+          : {}),
+        ...(resources.nested ? { nested: true } : {}),
+      });
+    } catch (e) {
+      process.stderr.write(`[run] não gravou process.json: ${String(e)}\n`);
+    }
+  });
+}
 
 export class Orchestrator {
   readonly cfg: Config;
@@ -199,6 +223,11 @@ export class Orchestrator {
       operations: () => buildOperations(cfg.projectRoot, cfg.operations),
     });
     this.spend = new Spend();
+    // `hx pause`/`hx continue`: o tempo pausado sai da parede (maxWallSeconds) e da ociosidade.
+    this.spend.setPauseClock(pauseClock(this.runDir));
+    // Run governado roda no próprio processo (hx run/resume/onboard): grava pid e scope para quem
+    // pausa ou interrompe de fora. O servidor MCP e a TUI não: congelá-los levaria o terminal junto.
+    if (opts.resources) recordRunProcess(this.log, opts.resources.report);
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
     // Q31.1: backend efetivo local = ferramentas do agente sem sandbox.
@@ -396,11 +425,17 @@ export class Orchestrator {
    * grupos de processo), com o motivo que vira `halted_idle`. Devolve o desarme.
    */
   private armIdle(limitSeconds: number): () => void {
-    return watchIdle(this.log, limitSeconds, (info) => {
-      if (this.interruption.signal.aborted) return;
-      this.log.emit("idle_limit", { ...info });
-      this.interruption.abort(IDLE_ABORT_REASON);
-    });
+    return watchIdle(
+      this.log,
+      limitSeconds,
+      (info) => {
+        if (this.interruption.signal.aborted) return;
+        this.log.emit("idle_limit", { ...info });
+        this.interruption.abort(IDLE_ABORT_REASON);
+      },
+      // `hx pause`: o relógio do watchdog não anda enquanto o run está pausado.
+      { now: () => Date.now() - this.spend.pausedMs() },
+    );
   }
 
   /**
