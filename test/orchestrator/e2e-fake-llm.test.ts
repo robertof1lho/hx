@@ -212,8 +212,9 @@ test("Orchestrator.create com memória opt-in registra exporter e tools", async 
     `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\nproject = "hx"\n`,
   );
   const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
-  // O registro central de runs (observatório) assina todo log; o exporter de memória é o segundo.
-  expect(orch.log.subscribers).toHaveLength(2);
+  // O registro central de runs (observatório) e o fim da sessão do Claude Code (ADR-0040) assinam
+  // todo log; o exporter de memória é o terceiro.
+  expect(orch.log.subscribers).toHaveLength(3);
   expect(orch.memoryExporter).toBeDefined();
   for (const name of ["memory_search", "memory_handoff_create", "memory_handoff_claim"]) {
     expect(orch.registry.names()).toContain(name);
@@ -228,8 +229,8 @@ test("Q49.5 memória ligada sem [memory].project: sem exporter nem tools, com me
     `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\n`,
   );
   const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
-  // Só o registro central de runs: sem exporter de memória.
-  expect(orch.log.subscribers).toHaveLength(1);
+  // Só o registro central de runs e o da sessão do Claude Code: sem exporter de memória.
+  expect(orch.log.subscribers).toHaveLength(2);
   expect(orch.memoryExporter).toBeUndefined();
   expect(orch.registry.names()).not.toContain("memory_search");
   const events = readFileSync(join(orch.runDir, "events.jsonl"), "utf8");

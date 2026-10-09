@@ -168,6 +168,7 @@ async function handoff(root: string, answers: string, launcher?: ClaudeLauncher)
       asker: asker as typeof file,
       print: (s) => lines.push(s),
       hxHost: { execPath: "/opt/hx/hx-exe", argv1: "/$bunfs/root/hx-exe" },
+      ccUserSettings: join(root, "nao-existe-settings-do-usuario.json"),
       ...(launcher ? { claude: launcher } : {}),
     },
   );
@@ -191,6 +192,17 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     const mcp = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8"));
     expect(mcp.mcpServers.hx.command).toBe("/opt/hx/hx-exe");
     expect(mcp.mcpServers.hx.args).toEqual(["mcp", "--root", root]);
+    // ADR-0040: statusline e hooks do hx no .claude/settings.json do projeto
+    const cc = JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8"));
+    expect(cc.statusLine).toEqual({
+      type: "command",
+      command: "/opt/hx/hx-exe cc statusline",
+      refreshInterval: 5,
+    });
+    expect(cc.hooks.PostToolUse).toEqual([
+      { matcher: "mcp__hx__.*", hooks: [{ type: "command", command: "/opt/hx/hx-exe cc hook" }] },
+    ]);
+    expect(out).toContain("a sua statusline de usuário continua aparecendo");
     // CLAUDE.md importa o brief, e o brief aponta as páginas e a primeira tarefa
     const claude = readFileSync(join(root, "CLAUDE.md"), "utf8");
     expect(claude).toContain("@AGENTS.md");

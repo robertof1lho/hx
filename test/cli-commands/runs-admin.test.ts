@@ -56,8 +56,11 @@ test("hx runs rm acha o run pelo registro central quando ele não está na raiz 
 
 test("hx observatorio do checkout abre a TUI (bun run tui em observatorio/); sem a pasta, explica", async () => {
   const calls: { argv: string[]; cwd: string }[] = [];
+  const quiet = io();
   const code = await observatorioCommand(HX_ROOT, {
     bun: "bun",
+    io: quiet.io,
+    portBusy: async () => false,
     spawn: async (argv, cwd) => {
       calls.push({ argv, cwd });
       return 0;
@@ -65,6 +68,24 @@ test("hx observatorio do checkout abre a TUI (bun run tui em observatorio/); sem
   });
   expect(code).toBe(0);
   expect(calls).toEqual([{ argv: ["bun", "run", "tui"], cwd: join(HX_ROOT, "observatorio") }]);
+  expect(quiet.err).toEqual([]);
+
+  // porta ocupada: uma linha de aviso e segue
+  const busy = io();
+  const ports: number[] = [];
+  expect(
+    await observatorioCommand(HX_ROOT, {
+      io: busy.io,
+      portBusy: async (p) => {
+        ports.push(p);
+        return true;
+      },
+      spawn: async () => 0,
+    }),
+  ).toBe(0);
+  expect(ports).toEqual([4317]);
+  expect(busy.err.length).toBe(1);
+  expect(busy.err[0]).toContain("porta 4317 já está em uso");
 
   const a = io();
   // binário compilado: a raiz embutida (`/$bunfs/...`) não tem observatorio/

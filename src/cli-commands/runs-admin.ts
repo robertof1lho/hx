@@ -2,7 +2,7 @@
 // `hx pause <runId>` · `hx continue <runId>` · `hx runs rm <runId> [--force]` · `hx observatorio`.
 // Pausar/continuar/apagar moram em src/observability/run-admin.ts (o MCP usa o mesmo módulo); aqui
 // só o argv, a pasta do run (`--root` ou o registro central) e o código de saída.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   type AdminDeps,
@@ -72,6 +72,30 @@ export async function runsAdminCommand(
   return report(cmd === "pause" ? pauseRun(dir, deps) : continueRun(dir, deps), io);
 }
 
+/** `port` do observatorio.toml (padrão 4317). */
+export function observatorioPort(dir: string): number {
+  try {
+    const m = /^\s*port\s*=\s*(\d+)/m.exec(readFileSync(join(dir, "observatorio.toml"), "utf8"));
+    return m?.[1] ? Number(m[1]) : 4317;
+  } catch {
+    return 4317;
+  }
+}
+
+async function tcpPortBusy(port: number): Promise<boolean> {
+  try {
+    const socket = await Bun.connect({
+      hostname: "127.0.0.1",
+      port,
+      socket: { data() {}, error() {} },
+    });
+    socket.end();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Pasta do observatório no checkout do hx (`<raiz>/observatorio`), ou `null` no binário compilado. */
 export function observatorioDir(hxRoot: string): string | null {
   const dir = join(hxRoot, "observatorio");
@@ -96,6 +120,8 @@ export async function observatorioCommand(
     bun?: string;
     spawn?: (argv: string[], cwd: string) => Promise<number>;
     io?: RunsAdminIo;
+    /** A porta da API já tem alguém escutando (injetável nos testes). */
+    portBusy?: (port: number) => Promise<boolean>;
   } = {},
 ): Promise<number> {
   const io = deps.io ?? defaultIo;
@@ -104,6 +130,13 @@ export async function observatorioCommand(
     io.err(OBSERVATORIO_SEM_FONTE);
     return 2;
   }
+  // `bun run tui` recompila a TUI (go build incremental) a cada abertura; a API, não: se já há uma
+  // na porta (de outro checkout ou de uma versão anterior), a TUI usa aquela.
+  const port = observatorioPort(dir);
+  if (await (deps.portBusy ?? tcpPortBusy)(port))
+    io.err(
+      `hx observatorio: a porta ${port} já está em uso; a TUI vai usar a API que responde nela (pode ser de outro checkout). Para subir a deste repositório: fuser -k ${port}/tcp`,
+    );
   const spawn =
     deps.spawn ??
     (async (argv: string[], cwd: string) => {

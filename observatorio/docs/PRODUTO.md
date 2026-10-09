@@ -15,6 +15,7 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 | CLIProxy | `http://127.0.0.1:8317/v1/models` | 200 com `Authorization: Bearer $HX_PROXY_KEY` = autenticado; 401 = chave errada; erro de conexão = parado |
 | Langfuse | `http://localhost:3000/api/public/health` | 200 = de pé |
 | ai-memory | `http://127.0.0.1:49374/healthz` | 200 = de pé |
+| Sessões do Claude Code (ADR-0040 do hx) | `$HX_HOME/cc-sessions/<sessionId>.json` (retrato gravado por `hx cc statusline`/`hx cc hook`), `<runDir>/cc-session.json` (ligação run ↔ sessão, com o retrato antes e depois) e as linhas `cc_session` do registro central | modelo, effort, custo, duração total e de API, tokens, linhas, série de custo; só metadados, nunca conteúdo |
 | Sistema | `/proc/loadavg`, `/proc/meminfo` | carga e memória disponível |
 | VMs da Oracle | `ssh <alias>` com script de leitura fixo (`[[vms]]` em `observatorio.toml`) | seções `### nome`: `/proc`, `systemctl show`, `ss`, `journalctl`, `docker ps`/`stats`; segredos redigidos |
 
@@ -36,6 +37,17 @@ Um run sem `run_end` está em andamento ou foi morto.
 - `src/server.ts` — rotas `GET /api/...` (backend da TUI); porta padrão `4317`. Três ações sobre
   um run passam pelo CLI do hx (ADR-0039 do hx): `POST /api/projects/<p>/runs/<id>/pause`,
   `POST …/continue` e `DELETE /api/projects/<p>/runs/<id>[?force=1]`, com resposta `{ ok, message }`.
+- Sessões do Claude Code e gastos (ADR-0040 do hx): `GET /api/cc-sessions[/<id>]` (sessões com os
+  runs do hx que começaram e o total CC + hx; o detalhe do run traz `ccSession`), `GET
+  /api/gastos?period=today|24h|7d|all` (total, delta, CC, hx por desfecho, por modelo com série
+  horária, mais caros, desperdício), `GET|POST /api/gastos/resumo[?force=1]` (resumo e até 3
+  sugestões por um modelo barato pelo proxy do hx; só números agregados; histórico em
+  `$HX_HOME/observatorio/resumos.jsonl` com memória compactada) e `GET /api/gastos/resumos`. O
+  hub de sessões ativas usa os projetos configurados mais os do registro central. `[gastos]` no
+  `observatorio.toml` escolhe o modelo, as reservas, o limiar, o orçamento e a janela.
+- TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
+  j/k e Enter abrem um run caro, `t` os agregados de 7 dias); `C` abre as sessões do Claude Code; o
+  detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.
@@ -43,6 +55,8 @@ Um run sem `run_end` está em andamento ou foi morto.
 ## Regras
 
 - **Nunca** ler `.env`, `config.yaml` do proxy nem imprimir/servir a chave.
+- O resumo de gastos manda ao modelo só números agregados, ids curtos de run, desfechos, nomes de
+  projeto e os resumos anteriores: nunca tarefa, prompt, código, caminho ou conteúdo de arquivo.
 - Só leitura: o observatório nunca escreve nas fontes. Pausar, continuar e apagar um run é o hx
   que faz (`hx pause|continue|runs rm`, argv explícito); a TUI usa `p` e `d` (com `y/N`).
 - Arquivo malformado (linha JSON quebrada, run sem `report.json`) não derruba nada: vira um

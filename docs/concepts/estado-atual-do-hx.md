@@ -82,7 +82,7 @@ envelhece a cada merge.
   ou `HX_LOG_PAYLOADS=0` desligam.
 - **Registro central de runs** em `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
   o observatório acha runs de projetos fora da sua configuração; o `report.json` agêntico guarda a
-  `finalMessage` do manager, que o `hx_report` devolve. ADR-0039: `observatorio/` no repo, `hx observatorio`, `hx pause|continue|runs rm`.
+  `finalMessage` do manager, que o `hx_report` devolve. ADR-0039: `observatorio/` no repo, `hx observatorio`, `hx pause|continue|runs rm`. [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` ligam cada run à sessão do Claude Code (`ccSession` no MCP; sessões e Gastos no observatório).
 
 ## MCP, workers, wiki e memória
 
