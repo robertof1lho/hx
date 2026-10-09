@@ -170,6 +170,21 @@ export class Spend {
     this.pauseBase = clock();
   }
 
+  private gate: { checkpoint(agent?: string): Promise<void> } | null = null;
+
+  /** Liga a pausa cooperativa (`kernel/pause-gate.ts`) deste run. */
+  setGate(gate: { checkpoint(agent?: string): Promise<void> } | null): void {
+    this.gate = gate;
+  }
+
+  /**
+   * Fronteira do laço do agente: bloqueia enquanto o run está em pausa cooperativa (sem chamar o
+   * modelo nem gastar orçamento). Sem gate (run governado, congelado de fora), não faz nada.
+   */
+  async checkpoint(agent?: string): Promise<void> {
+    if (this.gate) await this.gate.checkpoint(agent);
+  }
+
   /** Milissegundos pausados desde que o relógio foi ligado. */
   pausedMs(): number {
     return Math.max(0, this.pauseClock() - this.pauseBase);

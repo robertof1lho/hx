@@ -155,7 +155,7 @@ test("linha `deleted` (hx runs rm) tira o run da leitura do registro", () => {
   expect(readRunIndex(home).map((r) => r.runId)).toEqual(["b"]);
 });
 
-test("run governado (hx run/resume/onboard) grava pid e starttime no process.json; sem guard, não", async () => {
+test("run governado (hx run/resume/onboard) grava pid e starttime no process.json; sem guard, cooperativo", async () => {
   const prev = process.env.HX_HOME;
   process.env.HX_HOME = tmp("hx-ri-proc-home-");
   try {
@@ -173,10 +173,12 @@ test("run governado (hx run/resume/onboard) grava pid e starttime no process.jso
     expect(info?.pid).toBe(process.pid);
     if (existsSync("/proc/self/stat")) expect(info?.procStart).toMatch(/^\d+$/);
     expect(info?.unit).toBeUndefined();
+    expect(info?.cooperative).toBeUndefined();
 
     const free = await Orchestrator.create(cfg, { echo: false });
     free.log.emit("agentic_run_start", { task: "t" });
-    expect(readProcessInfo(free.runDir)).toBeNull();
+    // Processo hospedeiro (MCP em processo, sessão interativa): pausa só cooperativa.
+    expect(readProcessInfo(free.runDir)).toMatchObject({ pid: process.pid, cooperative: true });
   } finally {
     if (prev === undefined) Reflect.deleteProperty(process.env, "HX_HOME");
     else process.env.HX_HOME = prev;

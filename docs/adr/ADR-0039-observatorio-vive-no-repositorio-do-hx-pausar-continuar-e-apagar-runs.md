@@ -102,3 +102,42 @@ O operador quer tirar do observatório um projeto que não acompanha mais, em do
   (200, 409 na recusa, 400 no uso). Na lista de projetos da TUI, `d` esquece, `D` esquece e apaga os
   runs (com runs vivos, uma segunda confirmação antes de mandar `force=1`) e `H` lista os ocultos,
   onde Enter mostra de novo. Toda pergunta tem padrão não.
+
+## Adendo (2026-10-09): pausa cooperativa para runs em processo hospedeiro
+`hx pause` só sabia congelar o processo do run, o que exige um processo que seja só do run. Há dois
+tipos de run que não têm isso, e a investigação mostrou onde cada um mora:
+
+- **`hx_start` (MCP) é destacado.** O servidor lança `hx run --run-id <id>` como processo próprio
+  (sessão nova), governado como qualquer `hx run`: ele mesmo grava o `process.json` (pid,
+  `starttime`, scope systemd). Pausar, continuar e apagar já funcionavam pelo caminho de sempre;
+  um teste com processo real e o Orchestrator real (`test/mcp/governed-run.test.ts`) fixa isso.
+- **Os `hx__<workflow>` síncronos do MCP e a sessão interativa (TUI) rodam dentro do processo
+  hospedeiro** (servidor MCP ou `hx`), que também hospeda outros runs, o terminal e o transporte.
+  Congelá-lo congelaria tudo isso, então não se congela e não se manda SIGINT ao pid dele.
+
+Decisão: o Orchestrator sem guard de recursos (o que não é `hx run`/`resume`/`onboard`) grava o
+`process.json` com `cooperative: true` (pid do hospedeiro) e liga um `PauseGate`
+(`src/kernel/pause-gate.ts`) no `Spend`, o ponto de contabilidade de limites que o laço já consulta.
+
+- **Pausa.** `hx pause` escreve `paused` com `method: "cooperative"` no `pause.json` (rename
+  atômico) e volta na hora. O laço do agente chama `spend.checkpoint()` no início de cada
+  iteração e antes de cada ferramenta; pausado, ele grava `run_paused` e `run_pause_ack` (com o
+  `since` do pedido) e espera sem chamar o modelo nem gastar orçamento. `hx continue` fecha o
+  intervalo; o run sai da espera e grava `run_continued`. Quem escreve os eventos é o próprio run
+  (não está congelado), nunca o `hx pause`.
+- **O que não para.** Uma chamada de modelo ou um comando já em voo termina antes; a pausa vale na
+  próxima fronteira. Trabalho fora do laço do agente (portões, setup, snapshot) também termina.
+- **Estado.** Até o `run_pause_ack`, `hx_status` devolve `state: running` com `pausing: true`
+  ("pausando…"); depois, `paused`. O intervalo pausado conta desde o pedido, então os limites de
+  parede e ociosidade (que já descontam o `pause.json`) o excluem inteiro.
+- **Parar e apagar.** SIGINT no pid de um run cooperativo mataria o hospedeiro, então
+  `hx_interrupt` e `hx runs rm --force` escrevem `interrupt.json`; o run o vê na fronteira (ou em
+  até 300 ms, por um vigia, durante uma chamada longa), aborta pelo caminho do Ctrl+C
+  (`halted_user`) e só então a pasta é apagada. Sem `--force`, run cooperativo vivo (rodando,
+  pausando ou pausado) é recusado como qualquer outro. Numa sessão interativa o fim é "nenhum turno
+  em curso" depois do `run_interrupted`.
+- **Fim do run.** O hospedeiro segue vivo depois do fim de um run cooperativo; por isso, para ele,
+  o evento de fim vale mais que o pid vivo (`finished` e `alive: false`).
+
+Revisar se um hospedeiro passar a rodar trabalho longo fora do laço do agente (então a fronteira
+precisa de novos pontos de checagem).

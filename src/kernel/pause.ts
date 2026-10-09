@@ -10,7 +10,14 @@
 // 2. sem scope próprio (cgroup desligado, run filho que divide o scope do pai, outra plataforma):
 //    SIGSTOP/SIGCONT no grupo de processos do run, ou na árvore de processos dele quando o run não
 //    lidera o próprio grupo (um grupo alheio levaria o terminal ou o pai junto).
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 export const PAUSE_FILE = "pause.json";
@@ -23,12 +30,18 @@ export interface PauseInterval {
 }
 
 export type FreezeMethod = "freezer" | "signals";
+/**
+ * `cooperative`: o run vive num processo que hospeda outras coisas (servidor MCP em processo,
+ * sessão interativa); não dá para congelá-lo. O laço do próprio run lê o `pause.json` e espera.
+ */
+export type PauseMethod = FreezeMethod | "cooperative";
+export const INTERRUPT_FILE = "interrupt.json";
 
 export interface PauseState {
   paused: boolean;
   /** Epoch ms do início da pausa aberta; `null` sem pausa aberta. */
   since: number | null;
-  method: FreezeMethod | null;
+  method: PauseMethod | null;
   /** freezer: unidade systemd; signals: `pgid:<n>` ou `pids:<a,b,…>`. */
   target: string | null;
   /** Caminho do cgroup (sem a raiz `/sys/fs/cgroup`) quando congelado pelo `cgroup.freeze`. */
@@ -55,7 +68,10 @@ export function readPause(runDir: string): PauseState {
   } catch {
     return emptyPause();
   }
-  const method = raw.method === "freezer" || raw.method === "signals" ? raw.method : null;
+  const method =
+    raw.method === "freezer" || raw.method === "signals" || raw.method === "cooperative"
+      ? raw.method
+      : null;
   return {
     paused: raw.paused === true,
     since: typeof raw.since === "number" ? raw.since : null,
@@ -67,7 +83,19 @@ export function readPause(runDir: string): PauseState {
 }
 
 export function writePause(runDir: string, state: PauseState): void {
-  writeFileSync(join(runDir, PAUSE_FILE), `${JSON.stringify(state)}\n`, "utf8");
+  // Atômico: o laço cooperativo do run lê este arquivo enquanto o `hx pause` o reescreve.
+  const tmp = join(runDir, `${PAUSE_FILE}.${process.pid}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(state)}\n`, "utf8");
+  renameSync(tmp, join(runDir, PAUSE_FILE));
+}
+
+/** Pedido de parada ordeira a um run cooperativo (não dá SIGINT no processo que hospeda outros). */
+export function requestInterrupt(runDir: string, by: string): void {
+  writeFileSync(join(runDir, INTERRUPT_FILE), `${JSON.stringify({ at: Date.now(), by })}\n`);
+}
+
+export function interruptRequested(runDir: string): boolean {
+  return existsSync(join(runDir, INTERRUPT_FILE));
 }
 
 /** Milissegundos pausados no total: pausas fechadas mais a aberta até `now`. */
@@ -78,18 +106,24 @@ export function pausedMsOf(state: PauseState, now: number): number {
   return ms;
 }
 
+/** Chave de cache do arquivo: mtime, tamanho e inode (o `writePause` troca o arquivo por rename). */
+export function statKey(path: string): string {
+  const st = statSync(path);
+  return `${st.mtimeMs}:${st.size}:${st.ino}`;
+}
+
 /**
  * Relógio de pausa do run, lido pelo próprio processo do run: milissegundos pausados até agora.
  * Relê o `pause.json` só quando a mtime muda (as checagens de limite rodam a cada iteração).
  */
 export function pauseClock(runDir: string, now: () => number = Date.now): () => number {
   const path = join(runDir, PAUSE_FILE);
-  let mtime = -1;
+  let mtime = "";
   let state = emptyPause();
   return () => {
-    let m = -1;
+    let m = "";
     try {
-      m = statSync(path).mtimeMs;
+      m = statKey(path);
     } catch {
       return 0;
     }
@@ -112,6 +146,8 @@ export interface RunProcessInfo {
   unit?: string;
   /** Run filho de um run governado: divide o scope do pai, que não pode ser congelado. */
   nested?: boolean;
+  /** Run dentro de um processo que hospeda outras coisas: pausa e parada só cooperativas. */
+  cooperative?: boolean;
   startedAt?: string;
   mode?: string;
 }
@@ -127,6 +163,7 @@ export function readProcessInfo(runDir: string): RunProcessInfo | null {
     if (typeof raw.procStart === "string") out.procStart = raw.procStart;
     if (typeof raw.unit === "string") out.unit = raw.unit;
     if (raw.nested === true) out.nested = true;
+    if (raw.cooperative === true) out.cooperative = true;
     if (typeof raw.startedAt === "string") out.startedAt = raw.startedAt;
     if (typeof raw.mode === "string") out.mode = raw.mode;
     return out;
@@ -387,5 +424,6 @@ export function thawRun(
       ? { ok: false, error: "SIGCONT não alcançou nenhum processo do run" }
       : { ok: true };
   }
+  if (state.method === "cooperative") return { ok: true }; // o laço do run lê o pause.json
   return { ok: false, error: "pause.json sem método de congelamento" };
 }

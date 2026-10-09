@@ -20,6 +20,7 @@ import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
 import { DEFAULT_MAIN_MODEL, selectExecutorModel } from "../kernel/models.ts";
+import { PauseGate } from "../kernel/pause-gate.ts";
 import { mergeProcessInfo, pauseClock, procStartOf } from "../kernel/pause.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
 import { setLogPayloads } from "../kernel/redact.ts";
@@ -115,24 +116,54 @@ export { fitSpecificFirst } from "./project-context.ts";
  * `process.json` do run (src/kernel/pause.ts): pid, `starttime` (pid reciclado não é o run) e o
  * scope próprio, gravados no primeiro evento — a pasta do run nasce nele (Q09.6).
  */
-function recordRunProcess(log: EventLog, resources: ResourcesReport): void {
-  const off = log.subscribe(() => {
-    off();
-    try {
-      const procStart = procStartOf(process.pid);
-      mergeProcessInfo(log.runDir, {
-        pid: process.pid,
-        ...(procStart !== undefined ? { procStart } : {}),
-        ...(resources.cgroup && !resources.nested && resources.unit
-          ? { unit: resources.unit }
-          : {}),
-        ...(resources.nested ? { nested: true } : {}),
-      });
-    } catch (e) {
-      process.stderr.write(`[run] não gravou process.json: ${String(e)}\n`);
+function writeRunProcess(log: EventLog, resources?: ResourcesReport): void {
+  try {
+    const procStart = procStartOf(process.pid);
+    mergeProcessInfo(log.runDir, {
+      pid: process.pid,
+      ...(procStart !== undefined ? { procStart } : {}),
+      // Sem governo de recursos o run vive num processo que hospeda outras coisas (servidor MCP
+      // em processo, sessão interativa): só pausa e parada cooperativas, nunca sinal no pid.
+      ...(resources === undefined ? { cooperative: true } : {}),
+      ...(resources?.cgroup && !resources.nested && resources.unit ? { unit: resources.unit } : {}),
+      ...(resources?.nested ? { nested: true } : {}),
+    });
+  } catch (e) {
+    process.stderr.write(`[run] não gravou process.json: ${String(e)}\n`);
+  }
+}
+
+/** Governado: grava no primeiro evento e sai. Cooperativo: um assinante só, que também vigia. */
+function recordRunProcess(
+  log: EventLog,
+  resources?: ResourcesReport,
+  watch?: () => () => void,
+): void {
+  if (resources !== undefined || !watch) {
+    const off = log.subscribe(() => {
+      off();
+      writeRunProcess(log, resources);
+    });
+    return;
+  }
+  let disarm: (() => void) | null = null;
+  log.subscribe((rec) => {
+    if (disarm === null) {
+      writeRunProcess(log);
+      disarm = watch();
     }
+    const k = String(rec.kind);
+    if (END_RUN_KINDS.has(k)) disarm();
   });
 }
+
+const END_RUN_KINDS = new Set([
+  "run_end",
+  "agentic_run_end",
+  "workflow_end",
+  "session_end",
+  "session_close",
+]);
 
 export class Orchestrator {
   readonly cfg: Config;
@@ -234,7 +265,11 @@ export class Orchestrator {
     this.spend.setPauseClock(pauseClock(this.runDir));
     // Run governado roda no próprio processo (hx run/resume/onboard): grava pid e scope para quem
     // pausa ou interrompe de fora. O servidor MCP e a TUI não: congelá-los levaria o terminal junto.
-    if (opts.resources) recordRunProcess(this.log, opts.resources.report);
+    recordRunProcess(
+      this.log,
+      opts.resources?.report,
+      opts.resources ? undefined : () => this.armCooperativePause(),
+    );
     this.budget = cfg.budget;
     this.yolo = opts.yolo ?? false;
     // Q31.1: backend efetivo local = ferramentas do agente sem sandbox.
@@ -413,6 +448,22 @@ export class Orchestrator {
       noteGatesEmpty: (workflow) => this.noteGatesEmpty(workflow),
     };
     return this.wiringCache;
+  }
+
+  /**
+   * Run em processo hospedeiro (sem `resources`): `hx pause` escreve o `pause.json` e o laço do
+   * agente espera no `checkpoint` (kernel/pause-gate.ts); `hx runs rm --force` e `hx_interrupt`
+   * pedem a parada por `interrupt.json`, vigiado enquanto o run não termina.
+   */
+  private armCooperativePause(): () => void {
+    const gate = new PauseGate({
+      runDir: this.runDir,
+      log: this.log,
+      onInterrupt: () => this.interrupt("hx-interrupt"),
+      aborted: () => this.interruption.signal.aborted,
+    });
+    this.spend.setGate(gate);
+    return gate.watch();
   }
 
   /**

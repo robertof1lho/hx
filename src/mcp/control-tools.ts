@@ -51,7 +51,7 @@ export const CONTROL_TOOLS = [
   {
     name: "hx_status",
     description:
-      "Report a run's state (running, paused, finished, stopped), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
+      "Report a run's state (running, paused, finished, stopped; `pausing: true` while a cooperative pause is requested but the run has not reached its next boundary yet), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
   {
@@ -110,7 +110,7 @@ export const CONTROL_TOOLS = [
   {
     name: "hx_pause",
     description:
-      "Freeze a running run so it uses no CPU, model calls or wall time until hx_continue. The run's processes are frozen in place (cgroup freezer, or SIGSTOP when the run has no scope of its own); paused time does not count toward its wall-clock or idle limits. Safe to repeat. Returns a plain message.",
+      "Freeze a running run so it uses no CPU, model calls or wall time until hx_continue. The run's processes are frozen in place (cgroup freezer, or SIGSTOP when the run has no scope of its own); paused time does not count toward its wall-clock or idle limits. Runs hosted inside another process (in-process MCP workflows, the interactive session) are never frozen: the pause is cooperative and takes effect at the next iteration or tool boundary, after any model call or command already in flight finishes; hx_status shows pausing until then. Safe to repeat. Returns a plain message.",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
   {
