@@ -1,0 +1,6 @@
+[
+  {"nivel":"critico","tipo":"vm_inacessivel","alvo":"vm-inacessivel","motivo":"sem resposta por ssh há mais de 10 minutos","desde":"2026-10-05T14:02:11.000Z"},
+  {"nivel":"critico","tipo":"run_falhou","alvo":"observatorio/run-20261005-1342","motivo":"fase IMPLEMENT falhou: validação vermelha após 3 tentativas","desde":"2026-10-05T13:58:40.000Z"},
+  {"nivel":"atencao","tipo":"custo_diario","alvo":"projeto observatorio","motivo":"gasto de hoje (US$ 41,20) acima de 2x a média dos 7 dias","desde":"2026-10-05T12:30:00.000Z"},
+  {"nivel":"atencao","tipo":"cache_baixo","alvo":"claude-sonnet-4-5","motivo":"cache hit de 18% nas últimas 50 chamadas","desde":"2026-10-04T22:15:09.000Z"}
+]

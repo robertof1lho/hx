@@ -1,0 +1,399 @@
+{
+  "name": "planner",
+  "estado": "ok",
+  "motivo": "tudo em ordem",
+  "recursos": {
+    "cpuPct": 52.12765957446809,
+    "memTotal": 1000349696,
+    "memDisponivel": 504160256,
+    "load1": 0.04,
+    "discoPct": 13,
+    "uptime": 109430.51
+  },
+  "projetos": {
+    "total": 2,
+    "porEstado": {
+      "ok": 2
+    }
+  },
+  "conteineres": {
+    "total": 6,
+    "porEstado": {
+      "running": 6
+    }
+  },
+  "coletadoEm": "2026-10-05T20:02:01.000Z",
+  "snapshot": {
+    "host": "planner",
+    "arch": "x86_64",
+    "cores": 2,
+    "load": {
+      "l1": 0.04,
+      "l5": 0.01,
+      "l15": 0
+    },
+    "mem": {
+      "total": 1000349696,
+      "available": 504160256
+    },
+    "swap": {
+      "total": 2147479552,
+      "free": 2120417280
+    },
+    "uptimeS": 109430.51,
+    "disk": {
+      "total": 47321268224,
+      "used": 5756731392,
+      "pct": 13
+    },
+    "runningUnits": [
+      "cliproxy.service",
+      "cron.service",
+      "dbus.service",
+      "fwupd.service",
+      "<email>",
+      "iscsid.service",
+      "ModemManager.service",
+      "multipathd.service",
+      "os-study-planner.service",
+      "polkit.service",
+      "rpcbind.service",
+      "rsyslog.service",
+      "<email>",
+      "snap.oracle-cloud-agent.oracle-cloud-agent-updater.service",
+      "snap.oracle-cloud-agent.oracle-cloud-agent.service",
+      "snapd.service",
+      "ssh.service",
+      "systemd-journald.service",
+      "systemd-logind.service",
+      "systemd-networkd.service",
+      "systemd-resolved.service",
+      "systemd-timesyncd.service",
+      "systemd-udevd.service",
+      "tailscaled.service",
+      "udisks2.service",
+      "unattended-upgrades.service",
+      "<email>"
+    ],
+    "services": [
+      {
+        "name": "os-study-planner.service",
+        "loadState": null,
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-05T19:24:09Z",
+        "restarts": 0,
+        "memoryBytes": 176349184,
+        "cpuNs": 35915090000,
+        "cpuSeconds": 35.91509,
+        "dir": "/home/ubuntu/os-study-planner",
+        "mainPid": null
+      },
+      {
+        "name": "cliproxy.service",
+        "loadState": null,
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-04T18:12:31Z",
+        "restarts": 0,
+        "memoryBytes": 67862528,
+        "cpuNs": 5261204000,
+        "cpuSeconds": 5.261204,
+        "dir": "/home/ubuntu/cliproxy",
+        "mainPid": null
+      },
+      {
+        "name": "tailscaled.service",
+        "loadState": null,
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-04T13:20:34Z",
+        "restarts": 0,
+        "memoryBytes": 49250304,
+        "cpuNs": 71656564000,
+        "cpuSeconds": 71.656564,
+        "dir": null,
+        "mainPid": null
+      }
+    ],
+    "ports": [
+      {
+        "address": "0.0.0.0",
+        "port": 111,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "0.0.0.0",
+        "port": 22,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "127.0.0.54",
+        "port": 53,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "127.0.0.1",
+        "port": 8317,
+        "process": "cli-proxy-api",
+        "pid": 7392
+      },
+      {
+        "address": "127.0.0.53%lo",
+        "port": 53,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "127.0.0.1",
+        "port": 3001,
+        "process": "bun",
+        "pid": 30994
+      },
+      {
+        "address": "100.79.36.31",
+        "port": 443,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "100.79.36.31",
+        "port": 65468,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "fd7a:115c:a1e0::bd01:24dc",
+        "port": 443,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "::",
+        "port": 111,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "::",
+        "port": 22,
+        "process": null,
+        "pid": null
+      },
+      {
+        "address": "fd7a:115c:a1e0::bd01:24dc",
+        "port": 52348,
+        "process": null,
+        "pid": null
+      }
+    ],
+    "projects": [
+      {
+        "name": "os-study-planner",
+        "service": "os-study-planner",
+        "unit": {
+          "name": "os-study-planner.service",
+          "loadState": null,
+          "active": "active",
+          "sub": "running",
+          "since": "2026-10-05T19:24:09Z",
+          "restarts": 0,
+          "memoryBytes": 176349184,
+          "cpuNs": 35915090000,
+          "cpuSeconds": 35.91509,
+          "dir": "/home/ubuntu/os-study-planner",
+          "mainPid": null
+        },
+        "pid": 30994,
+        "ports": [
+          {
+            "address": "127.0.0.1",
+            "port": 3001,
+            "process": "bun",
+            "pid": 30994
+          }
+        ],
+        "log": [
+          "2026-10-04T19:12:12+00:00 planner systemd[1]: os-study-planner.service: Consumed 8.831s CPU time.",
+          "2026-10-04T19:12:12+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).",
+          "2026-10-04T19:12:13+00:00 planner bun[10179]: API da Estante rodando em http://127.0.0.1:3001/",
+          "2026-10-04T19:13:50+00:00 planner bun[10179]: ✅ Content index initialized: 20 PDFs indexed",
+          "2026-10-04T20:25:26+00:00 planner systemd[1]: Stopping os-study-planner.service - OS Study Planner (API + frontend)...",
+          "2026-10-04T20:25:26+00:00 planner systemd[1]: os-study-planner.service: Deactivated successfully.",
+          "2026-10-04T20:25:26+00:00 planner systemd[1]: Stopped os-study-planner.service - OS Study Planner (API + frontend).",
+          "2026-10-04T20:25:26+00:00 planner systemd[1]: os-study-planner.service: Consumed 7.993s CPU time.",
+          "2026-10-04T20:25:26+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).",
+          "2026-10-04T20:25:27+00:00 planner bun[11434]: API da Estante rodando em http://127.0.0.1:3001/",
+          "2026-10-05T15:43:12+00:00 planner bun[11434]: ✅ Content index initialized: 20 PDFs indexed",
+          "2026-10-05T19:24:09+00:00 planner systemd[1]: Stopping os-study-planner.service - OS Study Planner (API + frontend)...",
+          "2026-10-05T19:24:09+00:00 planner systemd[1]: os-study-planner.service: Deactivated successfully.",
+          "2026-10-05T19:24:09+00:00 planner systemd[1]: Stopped os-study-planner.service - OS Study Planner (API + frontend).",
+          "2026-10-05T19:24:09+00:00 planner systemd[1]: os-study-planner.service: Consumed 11.916s CPU time, 51.3M memory peak, 20.2M memory swap peak.",
+          "2026-10-05T19:24:09+00:00 planner systemd[1]: Started os-study-planner.service - OS Study Planner (API + frontend).",
+          "2026-10-05T19:24:10+00:00 planner bun[30994]: API da Estante rodando em http://127.0.0.1:3001/",
+          "2026-10-05T19:25:52+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed",
+          "2026-10-05T19:26:04+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed",
+          "2026-10-05T19:26:05+00:00 planner bun[30994]: ✅ Content index initialized: 20 PDFs indexed"
+        ],
+        "commit": null,
+        "health": 200,
+        "estado": "ok",
+        "motivo": "ativo"
+      },
+      {
+        "name": "cliproxy",
+        "service": "cliproxy",
+        "unit": {
+          "name": "cliproxy.service",
+          "loadState": null,
+          "active": "active",
+          "sub": "running",
+          "since": "2026-10-04T18:12:31Z",
+          "restarts": 0,
+          "memoryBytes": 67862528,
+          "cpuNs": 5261204000,
+          "cpuSeconds": 5.261204,
+          "dir": "/home/ubuntu/cliproxy",
+          "mainPid": null
+        },
+        "pid": 7392,
+        "ports": [
+          {
+            "address": "127.0.0.1",
+            "port": 8317,
+            "process": "cli-proxy-api",
+            "pid": 7392
+          }
+        ],
+        "log": [
+          "2026-10-05T19:35:34+00:00 planner env[7392]: [2026-10-05 19:35:34] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:35:36+00:00 planner env[7392]: [2026-10-05 19:35:36] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:35:38+00:00 planner env[7392]: [2026-10-05 19:35:38] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:35:38+00:00 planner env[7392]: [2026-10-05 19:35:38] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:35:41+00:00 planner env[7392]: [2026-10-05 19:35:41] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:04+00:00 planner env[7392]: [2026-10-05 19:36:04] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:05+00:00 planner env[7392]: [2026-10-05 19:36:05] [--------] [info ] [gin_logger.go:108] 200 |           2ms |       127.0.0.1 | POST    \"/v0/management/oauth-callback\"",
+          "2026-10-05T19:36:06+00:00 planner env[7392]: [2026-10-05 19:36:06] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:07+00:00 planner env[7392]: Saving credentials to /home/ubuntu/cliproxy/auth/<redigido>",
+          "2026-10-05T19:36:07+00:00 planner env[7392]: [2026-10-05 19:36:07] [--------] [info ] [events.go:141] auth file changed (CREATE): <email>, processing incrementally",
+          "2026-10-05T19:36:07+00:00 planner env[7392]: Authentication successful! Token saved to /home/ubuntu/cliproxy/auth/<redigido>",
+          "2026-10-05T19:36:07+00:00 planner env[7392]: You can now use Claude services through this CLI",
+          "2026-10-05T19:36:07+00:00 planner env[7392]: [2026-10-05 19:36:07] [--------] [info ] [auth_files_oauth_callback.go:131] callback forwarder on port 54545 stopped",
+          "2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/get-auth-status?state=a6ab765aa615e55430c5308ec5ef2175\"",
+          "2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [--------] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v0/management/auth-files\"",
+          "2026-10-05T19:36:08+00:00 planner env[7392]: [2026-10-05 19:36:08] [1d18a381] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v1/models?limit=1\"",
+          "2026-10-05T19:36:10+00:00 planner env[7392]: [2026-10-05 19:36:10] [f09611a5] [info ] [gin_logger.go:108] 200 |         1.92s |       127.0.0.1 | POST    \"/v1/messages\"",
+          "2026-10-05T19:36:19+00:00 planner env[7392]: [2026-10-05 19:36:19] [7e615149] [info ] [gin_logger.go:108] 200 |            0s |       127.0.0.1 | GET     \"/v1/models\""
+        ],
+        "commit": null,
+        "health": null,
+        "estado": "ok",
+        "motivo": "ativo"
+      }
+    ],
+    "containers": [
+      {
+        "name": "langfuse-local-langfuse-web-1",
+        "image": "docker.langfuse.com/langfuse/langfuse:4",
+        "state": "running",
+        "health": "none",
+        "status": "Up 7 seconds",
+        "cpuPct": 105.08,
+        "memBytes": 169240166,
+        "memPct": 1.03,
+        "rxBytes": 114000,
+        "txBytes": 12000,
+        "project": "langfuse-local"
+      },
+      {
+        "name": "langfuse-local-langfuse-worker-1",
+        "image": "docker.langfuse.com/langfuse/langfuse-worker:4",
+        "state": "running",
+        "health": "none",
+        "status": "Up 7 seconds",
+        "cpuPct": 138.93,
+        "memBytes": 342360064,
+        "memPct": 2.08,
+        "rxBytes": 6130,
+        "txBytes": 126,
+        "project": "langfuse-local"
+      },
+      {
+        "name": "langfuse-local-postgres-1",
+        "image": "postgres:17",
+        "state": "running",
+        "health": "healthy",
+        "status": "Up 7 seconds (healthy)",
+        "cpuPct": 0.03,
+        "memBytes": 38126223,
+        "memPct": 0.23,
+        "rxBytes": 13300,
+        "txBytes": 99200,
+        "project": "langfuse-local"
+      },
+      {
+        "name": "langfuse-local-redis-1",
+        "image": "redis:7",
+        "state": "running",
+        "health": "healthy",
+        "status": "Up 7 seconds (healthy)",
+        "cpuPct": 0.52,
+        "memBytes": 18601738,
+        "memPct": 0.11,
+        "rxBytes": 5940,
+        "txBytes": 126,
+        "project": "langfuse-local"
+      },
+      {
+        "name": "langfuse-local-clickhouse-1",
+        "image": "clickhouse/clickhouse-server:25.12",
+        "state": "running",
+        "health": "healthy",
+        "status": "Up 7 seconds (healthy)",
+        "cpuPct": 5.47,
+        "memBytes": 354523546,
+        "memPct": 2.16,
+        "rxBytes": 7250,
+        "txBytes": 1590,
+        "project": "langfuse-local"
+      },
+      {
+        "name": "langfuse-local-minio-1",
+        "image": "cgr.dev/chainguard/minio",
+        "state": "running",
+        "health": "healthy",
+        "status": "Up 7 seconds (healthy)",
+        "cpuPct": 13.87,
+        "memBytes": 145647206,
+        "memPct": 0.89,
+        "rxBytes": 6010,
+        "txBytes": 126,
+        "project": "langfuse-local"
+      }
+    ],
+    "cpu": {
+      "total": 22142992,
+      "idle": 21937021,
+      "iowait": 16631
+    },
+    "net": {
+      "lo": {
+        "rx": 204203092,
+        "tx": 204203092
+      },
+      "ens3": {
+        "rx": 708572008,
+        "tx": 356146904
+      },
+      "tailscale0": {
+        "rx": 1516,
+        "tx": 2637
+      }
+    }
+  }
+}

@@ -1,0 +1,318 @@
+{
+  "a": {
+    "id": "afc389262470",
+    "hx": "f05ae73",
+    "ts": "2026-10-03T15:52:19.926Z"
+  },
+  "b": {
+    "id": "9cceeb2800c8",
+    "hx": "df34c2d",
+    "ts": "2026-10-03T22:26:54.800Z"
+  },
+  "resumo": {
+    "pass1": {
+      "a": 1,
+      "b": 0.875,
+      "delta": -0.125
+    },
+    "passK": {
+      "a": 5,
+      "b": 7,
+      "delta": 2
+    },
+    "usdPerResolved": {
+      "a": 0,
+      "b": 0.546351,
+      "delta": 0.546351
+    },
+    "tokensPerResolved": {
+      "a": null,
+      "b": 463921,
+      "delta": null
+    },
+    "cacheHitRate": {
+      "a": 0.9357267556100609,
+      "b": 0.9023216702011766,
+      "delta": -0.033405085408884316
+    },
+    "iterationsMean": {
+      "a": 27.8,
+      "b": 22.541666666666668,
+      "delta": -5.258333333333333
+    }
+  },
+  "casos": [
+    {
+      "case": "01-visao-geral",
+      "piorou": false,
+      "pass1": {
+        "a": 1,
+        "b": 1,
+        "delta": 0
+      },
+      "custoMedio": {
+        "a": 0,
+        "b": 0.35634499999999997,
+        "delta": 0.35634499999999997
+      },
+      "custoPorResolvido": {
+        "a": 0,
+        "b": 0.35634499999999997,
+        "delta": 0.35634499999999997
+      },
+      "tokensPorResolvido": {
+        "a": 275151.6666666667,
+        "b": 381618.6666666667,
+        "delta": 106467
+      },
+      "cacheHitRate": {
+        "a": 0.9157931080434427,
+        "b": 0.885509618676934,
+        "delta": -0.03028348936650871
+      },
+      "iteracoesMedia": {
+        "a": 16,
+        "b": 21.333333333333332,
+        "delta": 5.333333333333332
+      }
+    },
+    {
+      "case": "02-programa",
+      "piorou": false,
+      "pass1": {
+        "a": 1,
+        "b": 1,
+        "delta": 0
+      },
+      "custoMedio": {
+        "a": 0,
+        "b": 0.22243033333333337,
+        "delta": 0.22243033333333337
+      },
+      "custoPorResolvido": {
+        "a": 0,
+        "b": 0.22243033333333337,
+        "delta": 0.22243033333333337
+      },
+      "tokensPorResolvido": {
+        "a": 263876,
+        "b": 228415,
+        "delta": -35461
+      },
+      "cacheHitRate": {
+        "a": 0.9004052408454476,
+        "b": 0.8668607578311407,
+        "delta": -0.0335444830143069
+      },
+      "iteracoesMedia": {
+        "a": 20,
+        "b": 14.666666666666666,
+        "delta": -5.333333333333334
+      }
+    },
+    {
+      "case": "03-sessoes",
+      "piorou": false,
+      "pass1": {
+        "a": 1,
+        "b": 1,
+        "delta": 0
+      },
+      "custoMedio": {
+        "a": 0,
+        "b": 0.5674783333333333,
+        "delta": 0.5674783333333333
+      },
+      "custoPorResolvido": {
+        "a": 0,
+        "b": 0.5674783333333333,
+        "delta": 0.5674783333333333
+      },
+      "tokensPorResolvido": {
+        "a": 776388.6666666666,
+        "b": 541413.3333333334,
+        "delta": -234975.33333333326
+      },
+      "cacheHitRate": {
+        "a": 0.9075428715686216,
+        "b": 0.8788202482391765,
+        "delta": -0.028722623329445085
+      },
+      "iteracoesMedia": {
+        "a": 37.666666666666664,
+        "b": 24.333333333333332,
+        "delta": -13.333333333333332
+      }
+    },
+    {
+      "case": "04-revisoes",
+      "piorou": false,
+      "pass1": {
+        "a": 1,
+        "b": 1,
+        "delta": 0
+      },
+      "custoMedio": {
+        "a": 0,
+        "b": 0.7109556666666667,
+        "delta": 0.7109556666666667
+      },
+      "custoPorResolvido": {
+        "a": 0,
+        "b": 0.7109556666666667,
+        "delta": 0.7109556666666667
+      },
+      "tokensPorResolvido": {
+        "a": 484525.6666666667,
+        "b": 572219.6666666666,
+        "delta": 87693.99999999994
+      },
+      "cacheHitRate": {
+        "a": 0.8966308630364955,
+        "b": 0.8572046049914398,
+        "delta": -0.03942625804505573
+      },
+      "iteracoesMedia": {
+        "a": 27.666666666666668,
+        "b": 29.333333333333332,
+        "delta": 1.6666666666666643
+      }
+    },
+    {
+      "case": "05-simulados",
+      "piorou": false,
+      "pass1": {
+        "a": 1,
+        "b": 1,
+        "delta": 0
+      },
+      "custoMedio": {
+        "a": 0,
+        "b": 0.6544113333333333,
+        "delta": 0.6544113333333333
+      },
+      "custoPorResolvido": {
+        "a": 0,
+        "b": 0.6544113333333333,
+        "delta": 0.6544113333333333
+      },
+      "tokensPorResolvido": {
+        "a": 798722,
+        "b": 766891.3333333334,
+        "delta": -31830.666666666628
+      },
+      "cacheHitRate": {
+        "a": 0.9261612091983611,
+        "b": 0.9055098636312663,
+        "delta": -0.020651345567094803
+      },
+      "iteracoesMedia": {
+        "a": 37.666666666666664,
+        "b": 33,
+        "delta": -4.666666666666664
+      }
+    },
+    {
+      "case": "06-plano-diario",
+      "piorou": false,
+      "pass1": {
+        "a": null,
+        "b": 1,
+        "delta": null
+      },
+      "custoMedio": {
+        "a": null,
+        "b": 0.5758740000000001,
+        "delta": null
+      },
+      "custoPorResolvido": {
+        "a": null,
+        "b": 0.5758740000000001,
+        "delta": null
+      },
+      "tokensPorResolvido": {
+        "a": null,
+        "b": 261381.66666666666,
+        "delta": null
+      },
+      "cacheHitRate": {
+        "a": null,
+        "b": 0.7633664692116892,
+        "delta": null
+      },
+      "iteracoesMedia": {
+        "a": null,
+        "b": 19.666666666666668,
+        "delta": null
+      }
+    },
+    {
+      "case": "07-fila-desempate",
+      "piorou": false,
+      "pass1": {
+        "a": null,
+        "b": 1,
+        "delta": null
+      },
+      "custoMedio": {
+        "a": null,
+        "b": 0.23061166666666666,
+        "delta": null
+      },
+      "custoPorResolvido": {
+        "a": null,
+        "b": 0.23061166666666666,
+        "delta": null
+      },
+      "tokensPorResolvido": {
+        "a": null,
+        "b": 160825.33333333334,
+        "delta": null
+      },
+      "cacheHitRate": {
+        "a": null,
+        "b": 0.8190542120229815,
+        "delta": null
+      },
+      "iteracoesMedia": {
+        "a": null,
+        "b": 14.333333333333334,
+        "delta": null
+      }
+    },
+    {
+      "case": "08-fila-resumo",
+      "piorou": false,
+      "pass1": {
+        "a": null,
+        "b": 0,
+        "delta": null
+      },
+      "custoMedio": {
+        "a": null,
+        "b": 0.5063526666666667,
+        "delta": null
+      },
+      "custoPorResolvido": {
+        "a": null,
+        "b": null,
+        "delta": null
+      },
+      "tokensPorResolvido": {
+        "a": null,
+        "b": null,
+        "delta": null
+      },
+      "cacheHitRate": {
+        "a": null,
+        "b": 0.8297316085955365,
+        "delta": null
+      },
+      "iteracoesMedia": {
+        "a": null,
+        "b": 23.666666666666668,
+        "delta": null
+      }
+    }
+  ]
+}

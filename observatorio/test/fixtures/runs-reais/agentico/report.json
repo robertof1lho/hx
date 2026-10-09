@@ -1,0 +1,38 @@
+{
+  "runId": "20261005T195827-4daede",
+  "outcome": "completed",
+  "managerIterations": 19,
+  "spend": {
+    "usd": 2.44945,
+    "usdSubscription": 0,
+    "usdEquivalent": 2.44945,
+    "usdKnown": true,
+    "tokensCached": 2940523,
+    "tokensCacheCreation": 0,
+    "tokensUncached": 271763,
+    "cacheHitRate": 0.9153988779330359,
+    "inputTokens": 3212286,
+    "outputTokens": 104009,
+    "tokens": 3316295,
+    "llmCalls": 103,
+    "toolCalls": 185,
+    "subscriptionCalls": {},
+    "correctionLoops": 0,
+    "escalations": 0,
+    "elapsedS": 1104.62
+  },
+  "runDir": "/home/robertof1lho/Documents/hrnx/observatorio/.ai/runs/20261005T195827-4daede",
+  "resources": {
+    "maxMemoryMb": 6267,
+    "swapMaxMb": 0,
+    "cpuQuotaPct": 600,
+    "maxTasks": 4096,
+    "minAvailableMb": 1566,
+    "maxLoad": 0,
+    "allowParallel": false,
+    "cgroup": true,
+    "unit": "hx-run-170725-5a46f759.scope",
+    "reason": null,
+    "nested": false
+  }
+}

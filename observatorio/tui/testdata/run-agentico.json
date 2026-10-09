@@ -1,0 +1,202 @@
+{
+  "summary": {
+    "runId": "agentico",
+    "task": "Tarefa F3d-2b: TUI Go — tela de detalhe do run (integração)",
+    "outcome": "completed",
+    "phases": [],
+    "usdEquivalent": 2.44945,
+    "tokens": 3316295,
+    "cacheHitRate": 0.9153988779330359,
+    "elapsedS": 1104.62,
+    "startedAt": "2026-10-05T19:58:27.720Z",
+    "endedAt": "2026-10-05T20:16:52.330Z",
+    "lastEventAt": "2026-10-05T20:16:52.330Z",
+    "failureClass": null,
+    "warnings": [],
+    "worktree": "test",
+    "branch": null
+  },
+  "timeline": [
+    {
+      "seq": 1,
+      "ts": "2026-10-05T19:58:27.720Z",
+      "kind": "agentic_run_start",
+      "detail": ""
+    },
+    {
+      "seq": 3,
+      "ts": "2026-10-05T19:58:27.740Z",
+      "kind": "agent_start",
+      "detail": "model=claude-opus-5-5",
+      "agent": "manager",
+      "model": "claude-opus-5-5"
+    },
+    {
+      "seq": 4,
+      "ts": "2026-10-05T19:58:30.360Z",
+      "kind": "llm_call",
+      "detail": "claude-opus-5-5 in=9509 out=204 usd=0.0060",
+      "agent": "manager",
+      "model": "claude-opus-5-5",
+      "inTokens": 9509,
+      "outTokens": 204,
+      "usd": 0.005989
+    },
+    {
+      "seq": 14,
+      "ts": "2026-10-05T19:58:52.300Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5-5",
+      "agent": "implementer",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "seq": 109,
+      "ts": "2026-10-05T20:04:34.920Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "implementer",
+      "ok": true,
+      "target": "implementer",
+      "reason": "completed"
+    },
+    {
+      "seq": 116,
+      "ts": "2026-10-05T20:04:46.160Z",
+      "kind": "agent_start",
+      "detail": "model=gpt-5.6-terra",
+      "agent": "reviewer",
+      "model": "gpt-5.6-terra"
+    },
+    {
+      "seq": 141,
+      "ts": "2026-10-05T20:06:30.730Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "reviewer",
+      "ok": true,
+      "target": "reviewer",
+      "reason": "completed"
+    },
+    {
+      "seq": 145,
+      "ts": "2026-10-05T20:06:44.880Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5-5",
+      "agent": "implementer",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "seq": 197,
+      "ts": "2026-10-05T20:11:13.900Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "implementer",
+      "ok": true,
+      "target": "implementer",
+      "reason": "completed"
+    },
+    {
+      "seq": 204,
+      "ts": "2026-10-05T20:11:22.950Z",
+      "kind": "agent_start",
+      "detail": "model=gpt-5.6-terra",
+      "agent": "reviewer",
+      "model": "gpt-5.6-terra"
+    },
+    {
+      "seq": 228,
+      "ts": "2026-10-05T20:13:35.590Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "reviewer",
+      "ok": true,
+      "target": "reviewer",
+      "reason": "completed"
+    },
+    {
+      "seq": 235,
+      "ts": "2026-10-05T20:13:51.140Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5-5",
+      "agent": "implementer",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "seq": 269,
+      "ts": "2026-10-05T20:14:58.410Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "implementer",
+      "ok": true,
+      "target": "implementer",
+      "reason": "completed"
+    },
+    {
+      "seq": 275,
+      "ts": "2026-10-05T20:15:05.930Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5-5",
+      "agent": "implementer",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "seq": 286,
+      "ts": "2026-10-05T20:15:19.060Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "implementer",
+      "ok": true,
+      "target": "implementer",
+      "reason": "completed"
+    },
+    {
+      "seq": 295,
+      "ts": "2026-10-05T20:15:31.450Z",
+      "kind": "agent_start",
+      "detail": "model=claude-sonnet-5-5",
+      "agent": "implementer",
+      "model": "claude-sonnet-5-5"
+    },
+    {
+      "seq": 304,
+      "ts": "2026-10-05T20:15:37.910Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "implementer",
+      "ok": true,
+      "target": "implementer",
+      "reason": "completed"
+    },
+    {
+      "seq": 308,
+      "ts": "2026-10-05T20:15:43.590Z",
+      "kind": "agent_start",
+      "detail": "model=gpt-5.6-terra",
+      "agent": "reviewer",
+      "model": "gpt-5.6-terra"
+    },
+    {
+      "seq": 329,
+      "ts": "2026-10-05T20:16:31.360Z",
+      "kind": "delegate_done",
+      "detail": "reason=completed ok=true",
+      "agent": "reviewer",
+      "ok": true,
+      "target": "reviewer",
+      "reason": "completed"
+    },
+    {
+      "seq": 333,
+      "ts": "2026-10-05T20:16:35.320Z",
+      "kind": "commit_done",
+      "detail": ""
+    },
+    {
+      "seq": 337,
+      "ts": "2026-10-05T20:16:52.330Z",
+      "kind": "agentic_run_end",
+      "detail": "outcome=completed"
+    }
+  ]
+}

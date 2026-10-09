@@ -1,0 +1,604 @@
+// Modelo da tela principal: projetos, runs e resumo lado a lado. Bubble Tea puro (sem
+// bubbles/table): as listas e o layout são desenhados à mão para controlar truncamento,
+// filtro e o recolhimento em telas estreitas (critério 9).
+package main
+
+import (
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+type focusTarget int
+
+const (
+	focusProjects focusTarget = iota
+	focusRuns
+)
+
+// screenTarget: a TUI tem duas telas — a principal (projetos/runs/resumo) e o detalhe de um
+// run (F3d-2/F3d-2b), aberta com Enter e fechada com Esc/Backspace.
+type screenTarget int
+
+const (
+	screenMain screenTarget = iota
+	screenDetail
+	// screenPainel: o painel btop (tui/painel_*.go), tela inicial de newPainelModel.
+	screenPainel
+	// screenEvals: baselines de evals (tui/evals_*.go), aberta com `e` no painel.
+	screenEvals
+	// screenGastos / screenAlertas: telas da F6 (tui/agregados_*.go), abertas do painel com
+	// `g` e `a`; Esc volta ao painel.
+	screenGastos
+	screenAlertas
+)
+
+const refreshInterval = 2 * time.Second
+const spawnWait = 5 * time.Second
+
+// model é o estado completo da tela principal. Os campos são todos não exportados: os
+// testes deste pacote constroem o modelo diretamente com literais de struct.
+type model struct {
+	client *Client
+	clock  func() time.Time
+
+	width, height int
+
+	projects []Project
+	// projectsLoaded: a 1ª resposta de /api/projects já chegou (antes disso, "carregando…").
+	projectsLoaded bool
+	projectsErr    error
+	projectIdx     int
+	projectFilter  string
+
+	// runsByProject é o cache de runs por projeto; alimenta tanto o painel de runs do
+	// projeto selecionado quanto as contagens por desfecho do painel de projetos.
+	runsByProject map[string][]RunSummary
+	runsErr       map[string]error
+	runIdx        int
+	runFilter     string
+	onlyFailures  bool
+
+	detail    *RunDetail
+	detailFor string // runId do detalhe carregado (para não aplicar um detalhe desatualizado)
+	detailErr error
+
+	focus       focusTarget
+	filtering   bool
+	filterDraft string
+
+	showHelp bool
+	paused   bool
+
+	apiErr error // erro inicial de conexão com a API (critério 6)
+
+	// --- tela de detalhe do run (F3d-2/F3d-2b) ------------------------------------------
+	screen            screenTarget
+	detailTab         int    // índice em detailTabs (tui/detail_logic.go)
+	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
+	detailFiltering   bool
+	detailFilterDraft string
+	// detailSelectedSeq: seq do evento selecionado na linha do tempo do detalhe; sobrevive à
+	// troca de aba, ao filtro e à recarga automática (critérios 4 e 7). 0 = nenhum ainda
+	// escolhido (resolveDetailSelection cai no último evento visível).
+	detailSelectedSeq int
+	// detailRequestedAt: horário (m.clock) da última busca do detalhe feita pela tela de
+	// detalhe; o tick só recarrega quando passaram ≥ refreshInterval desde então.
+	detailRequestedAt time.Time
+
+	// payload: tela de entrada/saída de um llm_call/tool_call aberta do detalhe (F3d-3).
+	payload payloadState
+
+	activity *activityTracker
+
+	// --- painel btop (F5b) ---------------------------------------------------------------
+	// now: relógio do painel (borda superior da 1ª caixa); injetável nos testes. nil = m.clock.
+	now func() time.Time
+	// painelHome: o painel é a tela inicial (Esc na tela de runs volta a ele).
+	painelHome bool
+	painel     painelState
+	// detailFromPainel: o detalhe do run foi aberto da caixa ⁴; Esc volta ao painel (não à tela de runs).
+	detailFromPainel bool
+
+	// evals: estado da tela de evals (tui/evals_model.go).
+	evals evalsState
+	// gastos: dados da tela de gastos (F6).
+	gastos gastosState
+}
+
+func newModel(client *Client, clock func() time.Time) model {
+	return model{
+		client:        client,
+		clock:         clock,
+		now:           clock,
+		width:         120,
+		height:        40,
+		runsByProject: map[string][]RunSummary{},
+		runsErr:       map[string]error{},
+		activity:      newActivityTracker(),
+		painel:        newPainelState(),
+		evals:         newEvalsState(),
+	}
+}
+
+// newPainelModel é o modelo da TUI real: abre no painel; a tela de runs (e o detalhe) ficam
+// acessíveis com `r` ou Enter na caixa ⁴ e Esc volta ao painel. newModel abre direto na tela de
+// runs (usado pelos testes dessa tela).
+func newPainelModel(client *Client, clock func() time.Time) model {
+	m := newModel(client, clock)
+	m.screen = screenPainel
+	m.painelHome = true
+	return m
+}
+
+func (m model) Init() tea.Cmd {
+	if m.painelHome {
+		return tea.Batch(m.painelInitCmds()...)
+	}
+	return tea.Batch(fetchProjectsCmd(m.client), tickCmd())
+}
+
+// --- seleção atual -----------------------------------------------------------------
+
+func (m model) currentProject() (Project, bool) {
+	ps := m.visibleProjects()
+	if m.projectIdx < 0 || m.projectIdx >= len(ps) {
+		return Project{}, false
+	}
+	return ps[m.projectIdx], true
+}
+
+func (m model) currentRuns() []RunSummary {
+	p, ok := m.currentProject()
+	if !ok {
+		return nil
+	}
+	return m.runsByProject[p.Name]
+}
+
+func (m model) currentRun() (RunSummary, bool) {
+	rs := m.visibleRuns()
+	if m.runIdx < 0 || m.runIdx >= len(rs) {
+		return RunSummary{}, false
+	}
+	return rs[m.runIdx], true
+}
+
+// --- filtros -------------------------------------------------------------------------
+
+func (m model) effectiveProjectFilter() string {
+	if m.filtering && m.focus == focusProjects {
+		return m.filterDraft
+	}
+	return m.projectFilter
+}
+
+func (m model) effectiveRunFilter() string {
+	if m.filtering && m.focus == focusRuns {
+		return m.filterDraft
+	}
+	return m.runFilter
+}
+
+func matchesFilter(text, filter string) bool {
+	if filter == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(text), strings.ToLower(filter))
+}
+
+func (m model) visibleProjects() []Project {
+	f := m.effectiveProjectFilter()
+	out := make([]Project, 0, len(m.projects))
+	for _, p := range m.projects {
+		if matchesFilter(p.Name, f) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func isFailureOutcome(outcome string) bool {
+	return outcome != "completed" && outcome != "running" && outcome != "empty"
+}
+
+func (m model) visibleRuns() []RunSummary {
+	f := m.effectiveRunFilter()
+	runs := m.currentRuns()
+	out := make([]RunSummary, 0, len(runs))
+	for _, r := range runs {
+		if m.onlyFailures && !isFailureOutcome(r.Outcome) {
+			continue
+		}
+		if !matchesFilter(r.Task, f) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// --- contagens por desfecho (painel de projetos) --------------------------------------
+
+type outcomeCounts struct {
+	completed, failed, running, empty int
+}
+
+func countOutcomes(runs []RunSummary) outcomeCounts {
+	var c outcomeCounts
+	for _, r := range runs {
+		switch r.Outcome {
+		case "completed":
+			c.completed++
+		case "empty":
+			c.empty++
+		case "running":
+			c.running++
+		default:
+			c.failed++
+		}
+	}
+	return c
+}
+
+// --- Update ----------------------------------------------------------------------------
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+	case projectsMsg:
+		return m.onProjects(msg)
+	case runsMsg:
+		return m.onRuns(msg)
+	case runDetailMsg:
+		return m.onRunDetail(msg)
+	case payloadMsg:
+		return m.onPayload(msg)
+	case vmsMsg:
+		return m.onVms(msg)
+	case vmDetailMsg:
+		return m.onVmDetail(msg)
+	case proxiesMsg:
+		return m.onProxies(msg)
+	case proxyDetailMsg:
+		return m.onProxyDetail(msg)
+	case sessionsMsg:
+		return m.onSessions(msg)
+	case evalsMsg:
+		return m.onEvals(msg)
+	case evalDetailMsg:
+		return m.onEvalDetail(msg)
+	case evalCompareMsg:
+		return m.onEvalCompare(msg)
+	case aggregatesMsg:
+		return m.onAggregates(msg)
+	case alertsMsg:
+		return m.onAlerts(msg)
+	case tickMsg:
+		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas {
+			return m.onPainelTick()
+		}
+		return m.onTick()
+	case tea.KeyMsg:
+		return m.onKey(msg)
+	}
+	return m, nil
+}
+
+func (m model) onProjects(msg projectsMsg) (tea.Model, tea.Cmd) {
+	m.projectsErr = msg.err
+	if msg.err != nil {
+		return m, nil
+	}
+	m.projectsLoaded = true
+	m.projects = msg.projects
+	if len(m.projects) == 0 {
+		return m, nil
+	}
+	if m.projectIdx >= len(m.visibleProjects()) {
+		m.projectIdx = 0
+	}
+	var cmds []tea.Cmd
+	for _, p := range m.projects {
+		if _, cached := m.runsByProject[p.Name]; !cached {
+			cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+		}
+	}
+	return m, tea.Batch(cmds...)
+}
+
+func (m model) onRuns(msg runsMsg) (tea.Model, tea.Cmd) {
+	prevID := ""
+	if r, ok := m.currentRun(); ok {
+		prevID = r.RunID
+	}
+	p, selected := m.currentProject()
+	if msg.err != nil {
+		m.runsErr[msg.project] = msg.err
+		return m, nil
+	}
+	delete(m.runsErr, msg.project)
+	m.runsByProject[msg.project] = msg.runs
+	m.activity.observe(msg.runs, m.clock())
+	if !selected || p.Name != msg.project {
+		return m, nil
+	}
+	rs := m.visibleRuns()
+	m.runIdx = indexOfRunID(rs, prevID)
+	if r, ok := m.currentRun(); ok {
+		if m.screen == screenDetail {
+			// Na tela de detalhe a recarga é só do onTick, e só para run `running` (item 7 do
+			// contrato F3d-2): a lista de runs nunca dispara busca de detalhe, nem na transição
+			// de `running` para terminal.
+			return m, nil
+		}
+		// Tela principal: o resumo do run selecionado vem do detalhe; busca quando ainda não
+		// foi carregado ou enquanto o run está em andamento (run terminal não muda).
+		if m.detailFor != r.RunID || m.detail == nil || r.Outcome == "running" {
+			return m, fetchDetailCmd(m.client, msg.project, r.RunID)
+		}
+		return m, nil
+	}
+	m.detail = nil
+	m.detailFor = ""
+	return m, nil
+}
+
+func (m model) onRunDetail(msg runDetailMsg) (tea.Model, tea.Cmd) {
+	r, ok := m.currentRun()
+	if !ok || r.RunID != msg.runID {
+		return m, nil // seleção mudou antes da resposta chegar: descarta
+	}
+	m.detailFor = msg.runID
+	m.detailErr = msg.err
+	if msg.err == nil {
+		d := msg.detail
+		m.detail = &d
+	} else {
+		m.detail = nil
+	}
+	return m, nil
+}
+
+func (m model) onTick() (tea.Model, tea.Cmd) {
+	if m.paused {
+		return m, tickCmd()
+	}
+	cmds := []tea.Cmd{tickCmd(), fetchProjectsCmd(m.client)}
+	for _, p := range m.projects {
+		cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+	}
+	// Com o detalhe aberto, recarrega o detalhe só se o run está `running` e se já passaram
+	// ≥ refreshInterval (relógio injetável m.clock) desde a última busca (item 7 do contrato
+	// F3d-2). A seleção segue guardada pelo seq (detailSelectedSeq). Pausado, nada é buscado.
+	if m.screen == screenDetail {
+		if r, ok := m.currentRun(); ok && r.Outcome == "running" {
+			now := m.clock()
+			if now.Sub(m.detailRequestedAt) >= refreshInterval {
+				if cmd := m.fetchDetailForSelection(); cmd != nil {
+					m.detailRequestedAt = now
+					cmds = append(cmds, cmd)
+				}
+			}
+		}
+	}
+	return m, tea.Batch(cmds...)
+}
+
+func indexOfRunID(runs []RunSummary, runID string) int {
+	if runID == "" {
+		return 0
+	}
+	for i, r := range runs {
+		if r.RunID == runID {
+			return i
+		}
+	}
+	return 0
+}
+
+func clampIdx(idx, n int) int {
+	if n == 0 {
+		return 0
+	}
+	if idx < 0 {
+		return 0
+	}
+	if idx >= n {
+		return n - 1
+	}
+	return idx
+}
+
+func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.screen == screenPainel {
+		return m.onPainelKey(key)
+	}
+	if m.screen == screenEvals {
+		if m.showHelp {
+			switch key {
+			case "q", "ctrl+c":
+				return m, tea.Quit
+			case "?", "esc":
+				m.showHelp = false
+			}
+			return m, nil
+		}
+		if key == "?" {
+			m.showHelp = true
+			return m, nil
+		}
+		return m.onEvalsKey(key)
+	}
+	if m.screen == screenGastos || m.screen == screenAlertas {
+		return m.onAgregadosKey(key)
+	}
+	if m.filtering {
+		return m.onFilterKey(key)
+	}
+	if m.showHelp {
+		switch key {
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "?", "esc":
+			m.showHelp = false
+		}
+		return m, nil
+	}
+	if m.screen == screenDetail {
+		return m.onDetailKey(key)
+	}
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case "esc":
+		if m.painelHome {
+			m.screen = screenPainel
+		}
+		return m, nil
+	case "?":
+		m.showHelp = true
+		return m, nil
+	case "p":
+		m.paused = !m.paused
+		return m, nil
+	case "r":
+		var cmds []tea.Cmd
+		cmds = append(cmds, fetchProjectsCmd(m.client))
+		for _, p := range m.projects {
+			cmds = append(cmds, fetchRunsCmd(m.client, p.Name))
+		}
+		return m, tea.Batch(cmds...)
+	case "tab", "l", "right":
+		m.focus = otherFocus(m.focus)
+		return m, nil
+	case "h", "left":
+		m.focus = otherFocus(m.focus)
+		return m, nil
+	case "/":
+		m.filtering = true
+		if m.focus == focusProjects {
+			m.filterDraft = m.projectFilter
+		} else {
+			m.filterDraft = m.runFilter
+		}
+		return m, nil
+	case "!":
+		m.onlyFailures = !m.onlyFailures
+		m.runIdx = clampIdx(m.runIdx, len(m.visibleRuns()))
+		return m, m.fetchDetailForSelection()
+	case "j", "down":
+		return m.moveCursor(1)
+	case "k", "up":
+		return m.moveCursor(-1)
+	case "g":
+		return m.moveCursorTo(0)
+	case "G":
+		return m.moveCursorTo(-1)
+	case "enter":
+		if m.focus == focusRuns {
+			if _, ok := m.currentRun(); ok {
+				m.screen = screenDetail
+				m.detailTab = 0
+				m.detailFilter = ""
+				m.detailFiltering = false
+				m.detailFilterDraft = ""
+				m.detailSelectedSeq = 0
+				m.detailRequestedAt = m.clock()
+				return m, m.fetchDetailForSelection()
+			}
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
+func otherFocus(f focusTarget) focusTarget {
+	if f == focusProjects {
+		return focusRuns
+	}
+	return focusProjects
+}
+
+func (m model) onFilterKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "esc":
+		m.filtering = false
+		m.filterDraft = ""
+		return m, nil
+	case "enter":
+		if m.focus == focusProjects {
+			m.projectFilter = m.filterDraft
+			m.projectIdx = 0
+		} else {
+			m.runFilter = m.filterDraft
+			m.runIdx = 0
+		}
+		m.filtering = false
+		m.filterDraft = ""
+		return m, m.fetchDetailForSelection()
+	case "backspace":
+		if len(m.filterDraft) > 0 {
+			r := []rune(m.filterDraft)
+			m.filterDraft = string(r[:len(r)-1])
+		}
+		return m, nil
+	default:
+		if len([]rune(key)) == 1 {
+			m.filterDraft += key
+		}
+		return m, nil
+	}
+}
+
+func (m model) moveCursor(delta int) (tea.Model, tea.Cmd) {
+	switch m.focus {
+	case focusProjects:
+		n := len(m.visibleProjects())
+		m.projectIdx = clampIdx(m.projectIdx+delta, n)
+		m.runIdx = 0
+		return m, m.fetchDetailForSelection()
+	case focusRuns:
+		n := len(m.visibleRuns())
+		m.runIdx = clampIdx(m.runIdx+delta, n)
+		return m, m.fetchDetailForSelection()
+	}
+	return m, nil
+}
+
+func (m model) moveCursorTo(idx int) (tea.Model, tea.Cmd) {
+	switch m.focus {
+	case focusProjects:
+		n := len(m.visibleProjects())
+		if idx < 0 {
+			idx = n - 1
+		}
+		m.projectIdx = clampIdx(idx, n)
+		m.runIdx = 0
+		return m, m.fetchDetailForSelection()
+	case focusRuns:
+		n := len(m.visibleRuns())
+		if idx < 0 {
+			idx = n - 1
+		}
+		m.runIdx = clampIdx(idx, n)
+		return m, m.fetchDetailForSelection()
+	}
+	return m, nil
+}
+
+func (m model) fetchDetailForSelection() tea.Cmd {
+	p, ok := m.currentProject()
+	if !ok {
+		return nil
+	}
+	r, ok := m.currentRun()
+	if !ok {
+		return nil
+	}
+	return fetchDetailCmd(m.client, p.Name, r.RunID)
+}

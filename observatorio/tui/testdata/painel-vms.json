@@ -1,0 +1,99 @@
+[
+  {
+    "name": "planner",
+    "estado": "ok",
+    "motivo": "tudo em ordem",
+    "recursos": {
+      "cpuPct": 52.12765957446809,
+      "memTotal": 1000349696,
+      "memDisponivel": 504160256,
+      "load1": 0.04,
+      "discoPct": 13,
+      "uptime": 109430.51
+    },
+    "projetos": {
+      "total": 2,
+      "porEstado": {
+        "ok": 2
+      }
+    },
+    "conteineres": {
+      "total": 6,
+      "porEstado": {
+        "running": 6
+      }
+    },
+    "coletadoEm": "2026-10-05T20:02:01.000Z"
+  },
+  {
+    "name": "vm-degradada",
+    "estado": "degradada",
+    "motivo": "os-study-planner: saúde HTTP 500",
+    "recursos": {
+      "cpuPct": 52.12765957446809,
+      "memTotal": 1000349696,
+      "memDisponivel": 504160256,
+      "load1": 0.04,
+      "discoPct": 13,
+      "uptime": 109430.51
+    },
+    "projetos": {
+      "total": 2,
+      "porEstado": {
+        "degradada": 1,
+        "ok": 1
+      }
+    },
+    "conteineres": {
+      "total": 6,
+      "porEstado": {
+        "running": 6
+      }
+    },
+    "coletadoEm": "2026-10-05T20:02:01.000Z"
+  },
+  {
+    "name": "vm-inacessivel",
+    "estado": "inacessível",
+    "motivo": "ssh saiu com código 255: ssh: connect to host x port 22: Connection refused",
+    "recursos": {
+      "cpuPct": null,
+      "memTotal": null,
+      "memDisponivel": null,
+      "load1": null,
+      "discoPct": null,
+      "uptime": null
+    },
+    "projetos": {
+      "total": 0,
+      "porEstado": {}
+    },
+    "conteineres": {
+      "total": 0,
+      "porEstado": {}
+    },
+    "coletadoEm": "2026-10-05T20:02:01.000Z"
+  },
+  {
+    "name": "vm-auth",
+    "estado": "erro de autenticação",
+    "motivo": "ssh: permission denied",
+    "recursos": {
+      "cpuPct": null,
+      "memTotal": null,
+      "memDisponivel": null,
+      "load1": null,
+      "discoPct": null,
+      "uptime": null
+    },
+    "projetos": {
+      "total": 0,
+      "porEstado": {}
+    },
+    "conteineres": {
+      "total": 0,
+      "porEstado": {}
+    },
+    "coletadoEm": "2026-10-05T20:02:01.000Z"
+  }
+]

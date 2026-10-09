@@ -1,0 +1,3 @@
+# Preload dos testes: isola o estado do usuário (o registro central de runs do hx em $HX_HOME).
+[test]
+preload = ["./test/preload.ts"]

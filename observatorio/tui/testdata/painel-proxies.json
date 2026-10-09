@@ -1,0 +1,33 @@
+[
+  {
+    "name": "local",
+    "estado": "degradado",
+    "motivo": "conta(s) indisponível(is): Codex (cooldown); 4xx em 41% das gerações (5 min)",
+    "reqPorMin": 5,
+    "p95Ms": 254000,
+    "erroPct": 41.17647058823529,
+    "provedores": [
+      {
+        "provedor": "claude",
+        "contas": 1,
+        "indisponiveis": 0
+      },
+      {
+        "provedor": "codex",
+        "contas": 1,
+        "indisponiveis": 1
+      }
+    ],
+    "coletadoEm": "2026-10-05T19:53:00.000Z"
+  },
+  {
+    "name": "planner",
+    "estado": "sem chave",
+    "motivo": "key_env não configurado: só o log é lido",
+    "reqPorMin": 0.4,
+    "p95Ms": 1000,
+    "erroPct": 0,
+    "provedores": [],
+    "coletadoEm": "2026-10-05T19:53:00.000Z"
+  }
+]
