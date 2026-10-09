@@ -214,13 +214,20 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     expect(brief).toContain("hx_start");
     expect(brief).toContain("hx_wait");
     expect(brief).toContain("hx_interrupt");
+    // gestão de runs: as quatro ferramentas e a política de quando usar
+    expect(brief).toContain("## Managing runs");
+    for (const tool of ["hx_pause", "hx_continue", "hx_delete_run", "hx_forget_project"])
+      expect(brief).toContain(tool);
+    expect(brief).toContain("Pause only when the user asks");
+    expect(brief).toContain("your own failed corrective attempts");
+    expect(brief).toContain("never touches the");
     expect(brief).toContain("proposta");
     expect(brief).toContain("Brazilian Portuguese");
     // ADR-0038: a pilha (Bun) já dá os portões no --handoff; nada fica para o --gates
     expect(brief).not.toContain("onboard --gates");
     // antes do primeiro run, o doctor confirma o ambiente
     expect(brief).toContain("/opt/hx/hx-exe doctor");
-    expect(brief.split("\n").length).toBeLessThanOrEqual(80);
+    expect(brief.split("\n").length).toBeLessThanOrEqual(95);
     // o claude abriu na pasta do projeto com o prompt inicial como argumento
     expect(launcher.launched).toEqual([
       { bin: "/usr/bin/claude", args: [CLAUDE_PROMPT], cwd: root },

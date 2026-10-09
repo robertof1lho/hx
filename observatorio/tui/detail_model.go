@@ -141,6 +141,13 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "enter", "i":
+		if key == "enter" && m.detailFocusErrors {
+			if groups := m.detailErrorGroups(); m.errSelIndex(len(groups)) >= 0 {
+				m.detailErrExpanded = true
+				m.detailOccIdx = 0
+			}
+			return m, nil
+		}
 		return m.openPayload()
 	case "q":
 		return m, tea.Quit
@@ -154,6 +161,10 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 		mm, cmd, _ := m.onRunActionKey(key)
 		return mm, cmd
 	case "esc":
+		if m.detailErrExpanded {
+			m.detailErrExpanded = false
+			return m, nil
+		}
 		if m.detailFilter != "" { // Esc com filtro ativo cancela o filtro; sem filtro, volta
 			m.detailFilter = ""
 			return m, nil
@@ -175,17 +186,24 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "tab", "shift+tab":
 		m.detailFocusErrors = !m.detailFocusErrors
+		m.detailErrExpanded = false
 		return m, nil
 	case "y":
 		return m, m.copyDetailSelection()
 	case "Y":
 		return m, m.copyDetailAllErrors()
 	case "j", "down":
+		if m.detailFocusErrors && m.detailErrExpanded {
+			return m.moveOccSelection(1), nil
+		}
 		if m.detailFocusErrors {
 			return m.moveErrSelection(1), nil
 		}
 		return m.moveDetailSelection(1), nil
 	case "k", "up":
+		if m.detailFocusErrors && m.detailErrExpanded {
+			return m.moveOccSelection(-1), nil
+		}
 		if m.detailFocusErrors {
 			return m.moveErrSelection(-1), nil
 		}
@@ -193,12 +211,14 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	case "g":
 		if m.detailFocusErrors {
 			m.detailErrIdx = 0
+			m.detailErrExpanded = false
 			return m, nil
 		}
 		return m.moveDetailSelectionTo(0), nil
 	case "G":
 		if m.detailFocusErrors {
 			m.detailErrIdx = max(0, len(m.detailErrorGroups())-1)
+			m.detailErrExpanded = false
 			return m, nil
 		}
 		return m.moveDetailSelectionTo(-1), nil

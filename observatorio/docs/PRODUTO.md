@@ -63,7 +63,14 @@ Um run sem `run_end` está em andamento ou foi morto.
   ADR-0039 do hx): na lista de projetos da TUI, `d` tira o projeto do observatório (os runs ficam no
   disco), `D` tira e apaga os runs (só `.ai/runs`; com runs vivos, pede uma segunda confirmação) e
   `H` lista os ocultos (Enter mostra de novo). Esquecidos e ocultos saem de `GET /api/projects`;
-  `GET /api/projects?hidden=1` os lista.
+  `GET /api/projects?hidden=1` os lista. Esquecer um projeto git leva junto os worktrees dele
+  (`git worktree list --porcelain` na raiz, mesmo fora da pasta): somem da lista e, com `--runs`,
+  têm os runs apagados; raiz que não existe mais cai no comportamento de só esconder a raiz.
+- Erros agrupados do detalhe do run: cada grupo guarda a contagem e todas as ocorrências distintas
+  (seq, hora, mensagem completa), no máximo 50 por grupo, com a nota "+N" para o excedente. Com o
+  painel focado (Tab), Enter abre o grupo numa lista de ocorrências (j/k movem), Esc fecha, `y`
+  copia só a ocorrência selecionada; com o grupo fechado, `y` copia o grupo com todas as ocorrências
+  e `Y` copia o run com todos os grupos (cada um com as ocorrências).
 - Arquivo malformado (linha JSON quebrada, run sem `report.json`) não derruba nada: vira um
   aviso no item afetado.
 - Testes com `bun:test` e fixtures congeladas em `test/fixtures/` (sem depender da máquina).

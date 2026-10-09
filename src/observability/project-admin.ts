@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -76,8 +77,18 @@ function projectTrees(root: string): string[] {
       stdout: "pipe",
       stderr: "ignore",
     });
-    if (r.exitCode === 0)
-      for (const m of r.stdout.toString().matchAll(/^worktree (.+)$/gm)) if (m[1]) trees.add(m[1]);
+    if (r.exitCode === 0) {
+      const all = [...r.stdout.toString().matchAll(/^worktree (.+)$/gm)].map((m) => m[1] ?? "");
+      // O primeiro é o worktree principal. Esquecer um worktree ligado não leva o principal junto.
+      const real = (p: string): string => {
+        try {
+          return realpathSync(p);
+        } catch {
+          return p;
+        }
+      };
+      if (all[0] && real(all[0]) === real(root)) for (const t of all) if (t) trees.add(t);
+    }
   } catch {
     // sem git: só a raiz
   }
@@ -145,9 +156,15 @@ export async function forgetProject(
         };
       }
     }
-    appendRunIndexProject(deps.home, "project_forgotten", abs);
-    const hidden = readHidden(deps.home).filter((h) => h.root !== abs);
-    hidden.push({ root: abs, at: new Date((deps.now ?? Date.now)()).toISOString() });
+    // A raiz e os worktrees git dela que vivem fora dela somem juntos.
+    const targets = existsSync(abs) ? projectTrees(abs).map((t) => resolve(t)) : [abs];
+    const at = new Date((deps.now ?? Date.now)()).toISOString();
+    let hidden = readHidden(deps.home);
+    for (const t of targets) {
+      appendRunIndexProject(deps.home, "project_forgotten", t);
+      hidden = hidden.filter((h) => h.root !== t);
+      hidden.push({ root: t, at });
+    }
     writeHidden(deps.home, hidden);
     const what = opts.deleteRuns
       ? `${plural(deleted, "run apagado", "runs apagados")}, 0 recusados`
@@ -168,10 +185,11 @@ export function showProject(root: string, deps: Pick<AdminDeps, "home">): AdminR
   try {
     const abs = normalizeRoot(root);
     if (abs === null) return { ok: false, message: `raiz de projeto inválida: "${root}"` };
+    const targets = existsSync(abs) ? projectTrees(abs).map((t) => resolve(t)) : [abs];
     const hidden = readHidden(deps.home);
-    const rest = hidden.filter((h) => h.root !== abs);
+    const rest = hidden.filter((h) => !targets.includes(h.root));
     if (rest.length !== hidden.length) writeHidden(deps.home, rest);
-    appendRunIndexProject(deps.home, "project_shown", abs);
+    for (const t of targets) appendRunIndexProject(deps.home, "project_shown", t);
     return { ok: true, message: `projeto ${abs} visível de novo no observatório` };
   } catch (e) {
     return { ok: false, message: `falha ao mostrar o projeto: ${String(e)}` };

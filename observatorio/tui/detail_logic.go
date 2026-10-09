@@ -167,6 +167,20 @@ type errorGroup struct {
 	Last   string // ts ISO da última ocorrência
 	// Sample: o detalhe completo (sem normalizar nem truncar) da 1ª ocorrência, para copiar.
 	Sample string
+	// Occurrences: cada ocorrência (seq, hora, mensagem completa), no máximo maxGroupOccurrences;
+	// Extra conta as que passaram do limite e não foram guardadas.
+	Occurrences []errOccurrence
+	Extra       int
+}
+
+// maxGroupOccurrences limita as ocorrências guardadas por grupo de erro.
+const maxGroupOccurrences = 50
+
+// errOccurrence é uma ocorrência de um grupo de erro.
+type errOccurrence struct {
+	Seq     int
+	Ts      string
+	Message string
 }
 
 // String devolve o rótulo do grupo, ex.: "✗×3 run_command bun test" ou
@@ -256,6 +270,11 @@ func groupErrors(events []TimelineEvent) []errorGroup {
 		}
 		g.Count++
 		g.Last = e.Ts
+		if len(g.Occurrences) < maxGroupOccurrences {
+			g.Occurrences = append(g.Occurrences, errOccurrence{Seq: e.Seq, Ts: e.Ts, Message: e.Detail})
+		} else {
+			g.Extra++
+		}
 	}
 	out := make([]errorGroup, 0, len(order))
 	for _, k := range order {
