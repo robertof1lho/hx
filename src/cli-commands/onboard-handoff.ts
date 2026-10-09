@@ -19,7 +19,7 @@ export const BRIEF = ".ai/onboard/claude-code.md";
  * frase vai entre aspas simples no comando que a pessoa copia.
  */
 export const CLAUDE_PROMPT =
-  "Read CLAUDE.md and the onboarding pages it links (the orchestrator brief, the vision or backlog spec, the stack ADRs, the current-state page and the first task). Then summarize the plan for me in Brazilian Portuguese: what the project is, which decisions are still proposals waiting for my approval, and what the first task delivers. Finally, propose starting the first task through the hx MCP tool hx_start, and wait for my ok before you start it.";
+  "Read CLAUDE.md and the onboarding pages it links (the orchestrator brief, the vision or backlog spec, the stack ADRs, the current-state page and the first task). Summarize the plan for me in Brazilian Portuguese in a few lines. Then follow the autonomy policy in the brief: start the first task through the hx MCP tool hx_start right away and keep working through the backlog on your own; stop only for the critical items the brief lists, and leave blocked items in .ai/onboard/pendencias.md for the end.";
 
 // ---------- 1. .mcp.json ----------
 
@@ -134,8 +134,8 @@ export function briefText(b: BriefInput): string {
     "",
     "## Backlog and first task",
     "",
-    "- Backlog: the numbered items under the spec's out-of-scope section (`Fora de escopo`); each",
-    "  becomes its own task once the user picks it.",
+    "- Backlog: the numbered items under the spec's out-of-scope section (`Fora de escopo`); run",
+    "  them in order, each as its own task, unless one depends on a critical decision (see below).",
   );
   if (b.first) {
     const mode = b.first.agentic ? "agentic" : "workflow";
@@ -148,7 +148,7 @@ export function briefText(b: BriefInput): string {
   }
   L.push(
     `- Before the first run, run \`${hx} doctor\`: it must report the environment ready (model`,
-    "  service, sandbox, check commands). If it shows a problem, fix that with the user first.",
+    "  service, sandbox, check commands). Fix what you can yourself; ask only if it needs the user.",
   );
   if (b.gatesPending)
     L.push(
@@ -169,20 +169,48 @@ export function briefText(b: BriefInput): string {
     "3. Follow it: `hx_wait` in a loop (each call waits up to 300 s), `hx_status` for a quick look,",
     "   `hx_report` when it ends. `hx_runs` lists runs; `hx_interrupt` stops one when the user asks.",
     "4. Check it: read the report's criterion table, the diff and the wiki pages the run changed",
-    "   under `docs/`; then tell the user what was done and what is pending.",
+    "   under `docs/`; then give the user a 2-3 line progress note in pt-BR (no question) and go on.",
     "",
-    "## Rules",
+    "## Autonomy policy",
     "",
-    "- Do not write code yourself unless the user asks; plan, write tasks and delegate to hx.",
-    "- A page with status `proposta` (ADR or spec) is a proposal: get the user's approval before a",
-    "  task depends on it, and record the decision in the page.",
-    "- Start a run only after the user agrees: runs write code and spend budget.",
-    `- Project decisions go to the wiki (\`${hx} wiki new\`), not only into the chat.`,
+    "The user wants maximum autonomy: work through the backlog without asking, and interrupt only",
+    "for the critical items below.",
+    "",
+    "Do without asking:",
+    "- Start, follow and chain hx runs, and move to the next task when one ends. Commits happen",
+    '  inside hx runs; never ask "can I commit?" or "can I go on?".',
+    "- When a run fails or leaves criteria pending, read its report and start a corrective task right",
+    "  away: at most 2 corrective attempts per task, each one changing something from the last.",
+    "- Accept the `proposta` pages the work depends on after the decision check below: set the status",
+    "  to `aceito` with one line of rationale.",
+    "- Do not write code yourself; plan, write tasks and delegate to hx.",
+    "",
+    "Decision check, when the spec, the ADRs or the code do not settle a choice:",
+    "1. Decide from the evidence in the repo and the wiki, and record the decision in the wiki",
+    `   (\`${hx} wiki new\`), not only in the chat.`,
+    "2. If two options stay plausible, ask an independent judge: a Claude Code subagent (Agent tool)",
+    "   that gets only the options, the evidence and the criteria, without your preference. Follow",
+    "   its answer and record it.",
+    "3. Go to the user only if the choice is critical, or the judge has low confidence on it.",
+    "",
+    "Critical (stop and ask; never decide alone):",
+    "- Irreversible or destructive actions: deleting data or history, force-push, migrations that",
+    "  drop data.",
+    "- Spending money, creating accounts, credentials or external services, sending the user's data",
+    "  outside their machine, or deploying to their real environment.",
+    "- Security or privacy trade-offs, and changes that contradict an accepted ADR or the spec's goal.",
+    "",
+    "When stuck:",
+    "- If a task still fails after 2 corrective attempts, or needs a critical decision, add it to",
+    "  `.ai/onboard/pendencias.md` (task, what failed, evidence, what you need from the user) and",
+    "  keep going with every task it does not block.",
+    "- When nothing unblocked is left, stop and present the pending list to the user in pt-BR: one",
+    "  question per item, each with your recommendation.",
   );
   if (!existsSync(join(b.root, ".git")))
     L.push(
-      "- This folder is not a git repository yet and `hx_start` needs one: with the user's ok, run",
-      "  `git init` and commit the onboarding files first.",
+      "- This folder is not a git repository yet and `hx_start` needs one: run `git init` and commit",
+      "  the onboarding files first.",
     );
   return `${L.join("\n")}\n`;
 }

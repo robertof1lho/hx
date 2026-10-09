@@ -139,3 +139,7 @@ no `.mcp.json` (vazaria no repositório).
 **Consequências.** O `.mcp.json` tem caminhos absolutos desta máquina: mudar o hx de lugar pede
 `hx onboard --handoff` de novo. Sem `HX_PROXY_KEY` no ambiente em que o Claude Code roda, o
 servidor MCP sobe sem chave e os runs falham na primeira chamada ao modelo (`hx doctor` mostra).
+
+## Emenda (2026-10-09): autonomia máxima do Claude Code
+
+Pedido do operador: o Claude Code orquestra o hx sem pedir ok para rodar, commitar ou seguir à próxima tarefa. O brief troca as "Rules" por uma "Autonomy policy": corrige sozinho (até 2 tentativas por tarefa), decide pelo repositório e pela wiki e, entre duas opções plausíveis, por um subagente juiz do Claude Code; só para no que é crítico (irreversível, dinheiro ou contas externas, dados saindo da máquina, deploy real, segurança/privacidade, contradição com ADR aceito). O que travar vai para `.ai/onboard/pendencias.md` e é perguntado no fim, com recomendação. A mensagem inicial do Claude Code começa a primeira tarefa sem esperar o ok.
