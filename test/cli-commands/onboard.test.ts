@@ -23,6 +23,7 @@ import {
   detectOnboardMode,
   onboardCommand,
   parseOnboardArgs,
+  qaBlock,
 } from "../../src/cli-commands/onboard.ts";
 import { scaffoldProject } from "../../src/cli-commands/project-template.ts";
 import { loadConfig } from "../../src/config/index.ts";
@@ -410,7 +411,7 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     // o curador recebeu as respostas da entrevista (e o padrão para a resposta vazia)
     const curator = fake.calls.at(-2) ?? "";
     expect(curator).toContain("exportar faturas em CSV");
-    expect(curator).toContain("(empty - take the default) nenhuma");
+    expect(curator).toContain("(accepted the suggestion) nenhuma");
     expect(readFileSync(join(root, "docs/index.md"), "utf8")).toContain("SPEC-0001");
   });
 
@@ -542,4 +543,24 @@ test("C4: os próximos passos do hx init começam pelo hx onboard e explicam os 
   expect(steps[0]).toContain("projeto em andamento");
   expect(steps[0]).toContain("do zero");
   expect(steps[1]).toContain("abre o Claude Code");
+});
+
+describe("qaBlock: a sugestão chega ao modelo junto da resposta", () => {
+  test("'pode ser com a sugestao' leva o texto da sugestão (regressão do finance-plan: virou Python)", () => {
+    const text = qaBlock([
+      {
+        question: "Você tem preferência de linguagem?",
+        default: "TypeScript, com SQLite",
+        answer: "pode ser com a sugestao",
+      },
+      { question: "Onde roda?", default: "No seu computador", answer: "Numa VM pessoal" },
+      { question: "Quem usa?", default: "Só você", answer: "" },
+    ]);
+    expect(text).toContain("Suggested: TypeScript, com SQLite");
+    expect(text).toContain("refers to the suggestion above: TypeScript, com SQLite");
+    // resposta própria fica como veio, com a sugestão só como contexto
+    expect(text).toContain("A: Numa VM pessoal\n");
+    expect(text).not.toContain("refers to the suggestion above: No seu computador");
+    expect(text).toContain("A: (accepted the suggestion) Só você");
+  });
 });
