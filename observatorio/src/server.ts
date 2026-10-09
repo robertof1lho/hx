@@ -13,6 +13,7 @@ import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
+import { ccSessionDetail, hxHome, listCcSessions, readCcSessionBlock } from "./sources/cc-sessions.ts";
 import { realSsh } from "./vms/collect.ts";
 import { createProxyHub, defaultStateDir, realJournal, type JournalReader } from "./proxy/hub.ts";
 import type { FetchFn } from "./proxy/mgmt.ts";
@@ -181,10 +182,21 @@ export function createServer(
     }
     return [...config.projects, ...indexCache.list];
   };
+  const ccHome = hxHome(env, homedir());
+  const readIndexText = (): string => {
+    try {
+      return readFileSync(indexPath, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const ccSources = () => ({ home: ccHome, indexText: readIndexText(), projects: allProjects() });
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
   const git = deps.sessions?.git ?? realGit;
-  const sessionHub = createSessionHub(config.projects, resolveSessions(config), { ...deps.sessions, git }, now);
+  // Configurados + descobertos pelo registro central (o mesmo `allProjects` da API): um projeto
+  // que só aparece no índice também tem sessões ativas.
+  const sessionHub = createSessionHub(allProjects, resolveSessions(config), { ...deps.sessions, git }, now);
   const proxyHub = createProxyHub(config.proxies ?? [], config.vms ?? [], {
     ssh: deps.ssh ?? realSsh,
     fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
@@ -330,6 +342,14 @@ export function createServer(
       if (found === null) return fail(404, `baseline não encontrado: ${sub}`);
       return json(baselineDetail(found));
     }
+    if (parts[0] === "api" && parts[1] === "cc-sessions") {
+      // ADR-0040 do hx: sessões do Claude Code (statusline/hooks) com os runs do hx que começaram.
+      const [, , id, ...more] = parts;
+      if (more.length > 0) return fail(404, "rota não encontrada");
+      if (id === undefined) return json(listCcSessions(ccSources()));
+      const d = ccSessionDetail(ccSources(), id);
+      return d === null ? fail(404, `sessão não encontrada: ${id}`) : json(d);
+    }
     if (parts[0] === "api" && parts[1] === "sessions") {
       const [, , sub, ...more] = parts;
       if (more.length > 0 || (sub !== undefined && sub !== "series")) return fail(404, "rota não encontrada");
@@ -359,7 +379,11 @@ export function createServer(
       const full = new URL(req.url).searchParams.get("full") === "1";
       return eventResponse(join(runDir, "events.jsonl"), Number(seqSeg), full);
     }
-    return json({ summary: withWorktree(readRun(runDir), found.worktree, found.branch), timeline: readTimeline(runDir) });
+    return json({
+      summary: withWorktree(readRun(runDir), found.worktree, found.branch),
+      timeline: readTimeline(runDir),
+      ccSession: readCcSessionBlock(runDir, ccHome),
+    });
   }
 
   return { fetch: handle };

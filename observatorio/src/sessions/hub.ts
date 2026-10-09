@@ -7,13 +7,14 @@ import { createMachineReader } from "./machine.ts";
 import { createProcReader } from "./proc.ts";
 import { realFs, realRunner } from "./real.ts";
 import { realGit } from "../sources/runs.ts";
+import { projectsOf } from "./types.ts";
 import type {
   Recursos,
   SeriesPoint,
   Sessao,
   SessaoColetada,
   SessionDeps,
-  SessionProject,
+  SessionProjects,
   SessionsResponse,
   SessionsSettings,
   Tokens,
@@ -36,7 +37,7 @@ function sumNullable(values: (number | null)[]): number | null {
 }
 
 export function createSessionHub(
-  projects: SessionProject[],
+  projects: SessionProjects,
   settings: SessionsSettings,
   deps: SessionDeps,
   now: () => number,
@@ -59,6 +60,7 @@ export function createSessionHub(
     const maquina = machine.read();
     const coletadas: SessaoColetada[] = [];
     const wallProcs = procs.scan();
+    const known = projectsOf(projects);
 
     for (const run of hx.collect(t)) {
       const rec = cgroups.read(run.unit, run.cgroup, t);
@@ -84,7 +86,7 @@ export function createSessionHub(
 
     for (const c of claude?.collect(t) ?? []) {
       const rec = procs.resources(wallProcs, c.id, c.cwd, t);
-      const proj = projects.find((p) => c.cwd !== null && (c.cwd === p.root || c.cwd.startsWith(`${p.root}/`)));
+      const proj = known.find((p) => c.cwd !== null && (c.cwd === p.root || c.cwd.startsWith(`${p.root}/`)));
       const sessao: Sessao = {
         tipo: "claude",
         id: c.id,

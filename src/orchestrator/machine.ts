@@ -27,6 +27,7 @@ import { type ResourceGuard, type ResourcesReport, admitRun } from "../kernel/re
 import { ApiClaudeRunner, ClaudeAgentRunner, type Runner } from "../kernel/runners.ts";
 import { LspHub } from "../lsp/client.ts";
 import { McpHub } from "../mcp/client.ts";
+import { attachCcSession } from "../observability/cc-session.ts";
 import { attachRunIndex } from "../observability/run-index.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
@@ -218,6 +219,8 @@ export class Orchestrator {
     });
     // Registro central (observatório): todo run, headless ou não, fica achável fora do projeto.
     attachRunIndex(this.log, { home: globalConfigDir(), projectRoot: cfg.projectRoot });
+    // ADR-0040: run começado por uma sessão do Claude Code grava o retrato dela no fim.
+    attachCcSession(this.log, { home: globalConfigDir() });
     // SPEC-0015 H1/H2: `[[hooks]]` declarativos observam o EventLog (shell pelas operações do run).
     attachDeclarativeHooks(this.log, cfg.declarativeHooks ?? [], {
       operations: () => buildOperations(cfg.projectRoot, cfg.operations),

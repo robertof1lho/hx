@@ -128,6 +128,16 @@ export interface SessionProject {
   root: string;
 }
 
+/**
+ * Projetos observados: lista fixa ou função chamada a cada coleta (os configurados mais os que o
+ * registro central do hx revela; um projeto novo entra sem reiniciar a API).
+ */
+export type SessionProjects = SessionProject[] | (() => SessionProject[]);
+
+export function projectsOf(p: SessionProjects): SessionProject[] {
+  return typeof p === "function" ? p() : p;
+}
+
 export const ZERO_TOKENS: Tokens = { entrada: 0, saida: 0, cacheLeitura: 0, cacheCriacao: 0 };
 
 export function sumTokens(t: Tokens): number {
