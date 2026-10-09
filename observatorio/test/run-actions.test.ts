@@ -73,8 +73,9 @@ test("o hx sai do checkout configurado (bun <raiz>/src/cli.ts) ou do PATH sem o 
 
 test("no binário do hx (sem o fonte), a API chama o próprio executável que a subiu (HX_EXE)", () => {
   expect(hxCommand("/$bunfs/root", () => false, { HX_EXE: "/usr/local/bin/hx" })).toEqual(["/usr/local/bin/hx"]);
-  // o checkout configurado continua valendo mesmo com HX_EXE
-  expect(hxCommand("/r", (p) => p === "/r/src/cli.ts", { HX_EXE: "/x/hx" })).toEqual([process.execPath, "/r/src/cli.ts"]);
+  // com HX_EXE (API subida pelo binário) o binário vence mesmo havendo checkout: no binário compilado
+  // process.execPath é o próprio hx, e `hx <raiz>/src/cli.ts runs rm …` virava "comando desconhecido"
+  expect(hxCommand("/r", (p) => p === "/r/src/cli.ts", { HX_EXE: "/x/hx" })).toEqual(["/x/hx"]);
 });
 
 test("realHxCli roda o CLI do hx do repositório que contém o observatório (argv, sem shell)", async () => {
