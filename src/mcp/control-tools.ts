@@ -136,6 +136,31 @@ export const CONTROL_TOOLS = [
       required: ["run_id", "project_dir"],
     },
   },
+  {
+    name: "hx_forget_project",
+    description:
+      "Forget a project in hx's run index and the observatório, so it stops being listed; its runs stay on disk unless delete_runs is true, which first deletes every run directory (.ai/runs/<run_id>) of the project and its git worktrees. Project files, .git and docs are never touched. A running or paused run is refused unless force is true, and then nothing is forgotten. A newer run in the project brings it back. Returns a plain message.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_dir: {
+          type: "string",
+          description: "Absolute path of the project root to forget.",
+        },
+        delete_runs: {
+          type: "boolean",
+          default: false,
+          description: "Also delete the project's run directories (cannot be undone).",
+        },
+        force: {
+          type: "boolean",
+          default: false,
+          description: "With delete_runs, interrupt running or paused runs, then delete them.",
+        },
+      },
+      required: ["project_dir"],
+    },
+  },
 ] as const;
 
 export const CONTROL_TOOL_NAMES: ReadonlySet<string> = new Set(CONTROL_TOOLS.map((t) => t.name));
@@ -220,6 +245,13 @@ export async function callControlTool(
       return plain(() => control.resume(ref(args)));
     case "hx_delete_run":
       return plain(() => control.deleteRun(ref(args), args.force === true));
+    case "hx_forget_project":
+      return plain(() =>
+        control.forgetProject(requireString(args, "project_dir"), {
+          deleteRuns: args.delete_runs === true,
+          force: args.force === true,
+        }),
+      );
     default:
       throw new Error(`unknown control tool: ${name}`);
   }

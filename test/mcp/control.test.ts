@@ -165,6 +165,39 @@ test("hx_pause / hx_continue / hx_delete_run nunca lançam: argumento ruim vira 
   }
 });
 
+test("hx_forget_project nunca lança: esquece, apaga só os runs com delete_runs e recusa caminho ruim", async () => {
+  const home = mkdtempSync(join(tmpdir(), "hx-mcp-forget-home-"));
+  dirs.push(home);
+  const ctl = new RunControl({ admin: { home } });
+  const semArgs = await callControlTool(ctl, "hx_forget_project", {});
+  expect(semArgs.ok).toBe(false);
+  expect(String(semArgs.message)).toContain("project_dir");
+  const relativo = await callControlTool(ctl, "hx_forget_project", { project_dir: "x" });
+  expect(relativo).toMatchObject({ ok: false });
+  expect(String(relativo.message)).toContain("absoluto");
+  const sumiu = await callControlTool(ctl, "hx_forget_project", {
+    project_dir: join(home, "nao-existe"),
+    delete_runs: true,
+  });
+  expect(sumiu.ok).toBe(false);
+
+  const dir = projeto();
+  const run = join(dir, ".ai", "runs", "20261008T000000-abcdef");
+  mkdirSync(run, { recursive: true });
+  writeFileSync(join(run, "report.json"), "{}");
+  const esquecido = await callControlTool(ctl, "hx_forget_project", { project_dir: dir });
+  expect(esquecido).toMatchObject({ ok: true });
+  expect(Object.keys(esquecido).sort()).toEqual(["message", "ok"]);
+  expect(existsSync(run)).toBe(true);
+  const apagado = await callControlTool(ctl, "hx_forget_project", {
+    project_dir: dir,
+    delete_runs: true,
+  });
+  expect(apagado).toMatchObject({ ok: true });
+  expect(existsSync(run)).toBe(false);
+  expect(readFileSync(join(dir, "README.md"), "utf8")).toBe("x\n");
+});
+
 test("Q56.6: pasta inválida, run que morre antes de começar e tarefa com metacaracteres", async () => {
   const relativa = await control().start({ project_dir: "observatorio", task: "x" });
   expect(relativa).toMatchObject({ ok: false, error: expect.stringContaining("absoluto") });

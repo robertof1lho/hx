@@ -204,6 +204,7 @@ test("Q56.3: tools/list expõe as 6 ferramentas de controle com descrição em i
     "hx_pause",
     "hx_continue",
     "hx_delete_run",
+    "hx_forget_project",
   ]) {
     const t = byName.get(n);
     expect(t?.inputSchema.type).toBe("object");

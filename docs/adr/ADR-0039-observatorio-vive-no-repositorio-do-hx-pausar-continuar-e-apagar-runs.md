@@ -78,3 +78,27 @@ do hx. Pausa longa pode fazer o proxy fechar conexões e timeouts de ferramentas
 pausa (comando com prazo absoluto, runner externo) podem vencer logo ao continuar: viram observação
 de erro para o modelo, não fim do run. No Windows não há pausa. Revisar se o hx ganhar outro
 backend de recursos que não o systemd, ou se a TUI do observatório sair do repositório.
+
+## Adendo (2026-10-09): remover projetos do observatório
+O operador quer tirar do observatório um projeto que não acompanha mais, em dois níveis: esquecer
+(os runs ficam no disco) ou esquecer e apagar os runs. O código do projeto nunca é tocado.
+
+- **`hx projects rm <raiz> [--runs] [--force]`, MCP `hx_forget_project`.** Recebe caminho, não
+  nome (nomes colidem); o substantivo segue `hx runs rm`. Esquecer acrescenta
+  `{"event":"project_forgotten","projectRoot":…,"at":…}` ao registro central e põe a raiz em
+  `$HX_HOME/observatorio/ocultos.json`. `readRunIndex` e a descoberta do observatório escondem o
+  projeto e o que está dentro dele (worktrees em `.claude/worktrees/`); um `start` mais novo de
+  dentro dele o traz de volta. Quem só localiza a pasta de um run (`hx runs rm`, sessão do Claude
+  Code) ainda o acha (`includeForgotten`).
+- **`--runs`.** Antes de esquecer, apaga cada `.ai/runs/<id>` do projeto e dos worktrees git dele
+  (e os do registro sob a raiz) por `deleteRun`, com as mesmas travas: só pasta de run de verdade,
+  run vivo ou pausado recusado sem `--force`. Havendo recusa, nada é esquecido e o comando sai com 1,
+  dizendo quantos runs apagou e quantos recusou.
+- **Configurados.** Um projeto do `observatorio.toml` não some pelo registro (não depende de runs):
+  a lista de ocultos vale para ele até `hx projects show <raiz>`, que também desfaz o esquecimento
+  no registro (`project_shown`). Para um descoberto, a lista vale até um run mais novo.
+- **API e TUI.** `DELETE /api/projects/<nome>[?runs=1&force=1]`, `POST /api/projects/<nome>/show` e
+  `GET /api/projects?hidden=1`; as ações exigem o mesmo cabeçalho e respondem `{ ok, message }`
+  (200, 409 na recusa, 400 no uso). Na lista de projetos da TUI, `d` esquece, `D` esquece e apaga os
+  runs (com runs vivos, uma segunda confirmação antes de mandar `force=1`) e `H` lista os ocultos,
+  onde Enter mostra de novo. Toda pergunta tem padrão não.

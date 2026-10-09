@@ -3,6 +3,8 @@
 // projetos que não estão na sua configuração; o trace continua em `<projeto>/.ai/runs/<id>/`.
 // Só acrescenta, nunca reescreve; uma falha ao gravar avisa no stderr e não derruba o run.
 // `hx runs rm` acrescenta uma linha `deleted`: quem lê o índice (aqui e no observatório) pula o run.
+// `hx projects rm` acrescenta `project_forgotten` (o projeto e o que está dentro dele somem de quem
+// lista); um `start` mais novo de dentro dele, ou `project_shown` (`hx projects show`), o traz de volta.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventLog } from "../kernel/events.ts";
@@ -138,13 +140,40 @@ export function appendRunIndexCcSession(
   );
 }
 
-/** Estado atual de cada run do registro (sem os apagados), do mais novo para o mais antigo. */
-export function readRunIndex(home: string): RunIndexEntry[] {
+/** Evento de projeto no registro (append-only): esquecer (`hx projects rm`) ou mostrar de novo. */
+export function appendRunIndexProject(
+  home: string,
+  event: "project_forgotten" | "project_shown",
+  projectRoot: string,
+): void {
+  mkdirSync(join(home, "runs"), { recursive: true });
+  appendFileSync(
+    runIndexPath(home),
+    `${JSON.stringify({ v: 1, event, projectRoot, at: new Date().toISOString() })}\n`,
+    "utf8",
+  );
+}
+
+/** `root` é a raiz `base` ou está dentro dela (worktree em `.claude/worktrees/`, por exemplo). */
+export function insideRoot(root: string, base: string): boolean {
+  return root === base || root.startsWith(base.endsWith("/") ? base : `${base}/`);
+}
+
+/**
+ * Estado atual de cada run do registro (sem os apagados), do mais novo para o mais antigo. Runs de
+ * projeto esquecido (`project_forgotten` sem `start`/`project_shown` depois) ficam de fora, salvo
+ * `includeForgotten` — para quem só quer localizar a pasta de um run.
+ */
+export function readRunIndex(
+  home: string,
+  opts: { includeForgotten?: boolean } = {},
+): RunIndexEntry[] {
   const path = runIndexPath(home);
   if (!existsSync(path)) return [];
   const runs = new Map<string, RunIndexEntry>();
   const deleted = new Set<string>();
   const cc = new Map<string, string>();
+  const forgotten = new Set<string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -152,6 +181,13 @@ export function readRunIndex(home: string): RunIndexEntry[] {
       r = JSON.parse(line) as Record<string, unknown>;
     } catch {
       continue; // linha cortada por uma escrita concorrente: ignora
+    }
+    if (typeof r.projectRoot === "string" && r.projectRoot) {
+      const root = r.projectRoot;
+      if (r.event === "project_forgotten") forgotten.add(root);
+      else if (r.event === "project_shown") forgotten.delete(root);
+      else if (r.event === "start")
+        for (const f of forgotten) if (insideRoot(root, f)) forgotten.delete(f);
     }
     const id = typeof r.runId === "string" ? r.runId : "";
     if (!id) continue;
@@ -182,7 +218,9 @@ export function readRunIndex(home: string): RunIndexEntry[] {
     const run = runs.get(id);
     if (run) run.ccSessionId = sessionId;
   }
+  const hidden = (r: RunIndexEntry): boolean =>
+    !opts.includeForgotten && [...forgotten].some((f) => insideRoot(r.projectRoot, f));
   return [...runs.values()]
-    .filter((r) => !deleted.has(r.runId))
+    .filter((r) => !deleted.has(r.runId) && !hidden(r))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 }

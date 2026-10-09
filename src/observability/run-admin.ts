@@ -434,7 +434,7 @@ async function stopRun(runDir: string, live: RunLiveness, deps: AdminDeps): Prom
 export function locateRunDir(runId: string, root: string, home: string): string {
   const local = join(resolve(root), ".ai", "runs", runId);
   if (existsSync(local)) return local;
-  const found = readRunIndex(home).find((r) => r.runId === runId);
+  const found = readRunIndex(home, { includeForgotten: true }).find((r) => r.runId === runId);
   return found && existsSync(found.runDir) ? found.runDir : local;
 }
 

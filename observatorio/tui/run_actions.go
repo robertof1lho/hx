@@ -39,6 +39,11 @@ func (c *Client) RunAction(project, runID, action string, force bool) (ActionRes
 	default:
 		return ActionResult{}, fmt.Errorf("ação desconhecida: %s", action)
 	}
+	return c.action(method, path)
+}
+
+// action manda uma rota de ação (POST/DELETE) com o cabeçalho exigido e lê `{ ok, message }`.
+func (c *Client) action(method, path string) (ActionResult, error) {
 	req, err := http.NewRequest(method, c.BaseURL+path, nil)
 	if err != nil {
 		return ActionResult{}, err
@@ -172,8 +177,12 @@ func (m model) confirmPrompt() string {
 	return "apagar o run " + pd.runID + " (trace, report e snapshot)? (y/N)"
 }
 
-// actionLine: a pergunta pendente ou o resultado da última ação; "" sem nada a mostrar.
+// actionLine: a pergunta pendente (de um run ou de um projeto) ou o resultado da última ação; ""
+// sem nada a mostrar.
 func (m model) actionLine() string {
+	if p := m.projectPrompt(); p != "" {
+		return styleFailed.Render(truncate(p, m.width))
+	}
 	if p := m.confirmPrompt(); p != "" {
 		return styleFailed.Render(truncate(p, m.width))
 	}

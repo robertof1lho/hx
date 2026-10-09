@@ -59,6 +59,11 @@ Um run sem `run_end` está em andamento ou foi morto.
   projeto e os resumos anteriores: nunca tarefa, prompt, código, caminho ou conteúdo de arquivo.
 - Só leitura: o observatório nunca escreve nas fontes. Pausar, continuar e apagar um run é o hx
   que faz (`hx pause|continue|runs rm`, argv explícito); a TUI usa `p` e `d` (com `y/N`).
+- Remover um projeto também é o hx (`hx projects rm <raiz> [--runs] [--force]`, `hx projects show`;
+  ADR-0039 do hx): na lista de projetos da TUI, `d` tira o projeto do observatório (os runs ficam no
+  disco), `D` tira e apaga os runs (só `.ai/runs`; com runs vivos, pede uma segunda confirmação) e
+  `H` lista os ocultos (Enter mostra de novo). Esquecidos e ocultos saem de `GET /api/projects`;
+  `GET /api/projects?hidden=1` os lista.
 - Arquivo malformado (linha JSON quebrada, run sem `report.json`) não derruba nada: vira um
   aviso no item afetado.
 - Testes com `bun:test` e fixtures congeladas em `test/fixtures/` (sem depender da máquina).
