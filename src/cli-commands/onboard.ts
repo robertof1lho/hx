@@ -154,13 +154,26 @@ async function interview(
 
 const answerOf = (x: QA): string => x.answer || x.default;
 
-/** As respostas como texto para o modelo (inglês; perguntas e respostas ficam como vieram). */
+/** Resposta que só aceita a sugestão ("pode ser com a sugestão", "ok", "sim"…). */
+const ACCEPTS_SUGGESTION =
+  /^(ok|sim|s|yes|pode ser|tanto faz|concordo|isso|beleza|perfeito|fechado)\.?$|sugest|sugerid/i;
+
+/**
+ * As respostas como texto para o modelo (inglês; perguntas e respostas ficam como vieram). A
+ * sugestão vai junto de toda resposta: "pode ser com a sugestão" sem o texto dela fez a fundação
+ * do finance-plan escolher Python quando a sugestão aceita era TypeScript (2026-10-08).
+ */
 export function qaBlock(qa: QA[]): string {
   return qa
-    .map(
-      (x, i) =>
-        `${i + 1}. Q: ${x.question}\n   A: ${x.answer || `(empty - take the default) ${x.default}`}`,
-    )
+    .map((x, i) => {
+      const suggested = x.default ? `\n   Suggested: ${x.default}` : "";
+      const a = !x.answer
+        ? `(accepted the suggestion) ${x.default}`
+        : x.default && ACCEPTS_SUGGESTION.test(x.answer.trim())
+          ? `${x.answer} (the person refers to the suggestion above: ${x.default})`
+          : x.answer;
+      return `${i + 1}. Q: ${x.question}${suggested}\n   A: ${a}`;
+    })
     .join("\n");
 }
 
