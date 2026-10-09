@@ -22,11 +22,13 @@ projeto: item "só com gatilho" não se constrói antes do gatilho disparar
 | SPEC-0016 — ciclo de vida DDD que fecha com a página da feature (domínio, modelo, plano, evidência, documentação, changelog) | implementada (2026-10-06) | [SPEC-0016](../spec/SPEC-0016-ciclo-de-vida-ddd-que-fecha-com-a-documentacao-da-feature.md) |
 | SPEC-0015 — GitHub (PR, issue, CI, Action), revisão de PR, imagem, feedback por edição, hooks declarativos, checkpoints por fase, retomada que avisa, cliente MCP | implementada (2026-10-06) | [SPEC-0015](../spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md) |
 | SPEC-0014 — portabilidade, generalização e robustez, em 4 ondas (falhar alto; pilha do projeto e modelos conferidos; binário compilado e distribuição; robustez de execução) | implementada (2026-10-06) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) |
-| Medir os perfis novos: `hx eval observatorio` k=3 antes × depois (falsas aprovações, `halted_unreviewed`, `model_family_blocked`) e taxa de falsa aprovação/rejeição dos juízes contra o `check.sh` | pendente | SPEC-0013 Q61, ADR-0030, ADR-0031 |
-| Release estável `v0.1.0`: o rc exercitou tudo menos o NPM | exige o secret `NPM_TOKEN` | [Publicar uma release estável](publicar-uma-release-estavel.md) |
-| Release nova a partir do `main` (rc2 ou estável): a rc1 está 260+ commits atrás e não traz o piso embutido nem o template do `hx init` | pendente | [Publicar uma release estável](publicar-uma-release-estavel.md), ADR-0026 |
-| Binário autossuficiente (`bun build --compile`): o artefato atual é um bundle com `#!/usr/bin/env bun` e exige Bun na máquina | proposta (onda 3) | [SPEC-0014](../spec/SPEC-0014-portabilidade-generalizacao-e-robustez-do-hx.md) P1 |
-| Repo privado: `hx init`/`hx upgrade` só baixam a release com `GITHUB_TOKEN`; tornar as releases públicas ou documentar o token | decisão do operador | ADR-0018, ADR-0026 |
+| Medir os perfis novos (#48): suíte `observatorio` k=3 no `ff451f3` × `7fd609f`, revisor `gemini-3.1-pro-low` nos dois (falsas aprovações, `halted_unreviewed`, pass@1) | bloqueado pela cota: Gemini Pro sem cota até 15/10/2026 08:53 e Codex (`gpt-5.6-terra`) até 31/10; a rodada de 2026-10-08 parou quando o Gemini esgotou no caso 05 (dados descartados). Worktrees prontos em `~/.local/share/hx-infra/medicao/` | SPEC-0013 Q61, ADR-0030, ADR-0031 |
+| Release `v0.2.0` a partir do `main` (perfis novos, onboarding, presets de pilha, juízes) | decisão do operador: liberar o billing do GitHub Actions (o `release.yml` publica binário, espelho `hx-releases` e npm por Trusted Publishing) ou publicar à mão (binários com `gh release` no `hx-releases`; `npm publish` manual) | [Publicar uma release estável](publicar-uma-release-estavel.md) |
+| VM `oficina` (OCI A1 4 OCPU/24 GB) para rodar o hx em produção com ai-jail | aguardando capacidade da Oracle ("Out of host capacity"); laço `hx-oficina.service` tentando | [VM única, oficina com contêineres](estado-atual-do-hx.md) |
+| Observatório dentro do repo do hx (todo projeto com hx aparece no trace) e pausar/apagar runs pela TUI | em andamento noutra sessão (2026-10-09) | ADR do observatório (a criar) |
+| Mensagens de commit de conflito com prefixo `CONFLICT:` (KIT X7) | decisão do operador | `pesquisas/skills/KIT.md` |
+| Lacunas do hx × outros harnesses (itens 1, 3 e 5 da análise de 2026-10-07) — registrar como página de pesquisa nova | decisão do operador | — |
+| Juízes com independência de família degradada enquanto Gemini e Codex estão sem cota: `family_guard = "prefer"` cai no `claude-opus-5-5` e marca o run | limitação temporária (até 15/10 e 31/10) | ADR-0030 (emenda 2026-10-09) |
 
 Feitos em 2026-10-06 e tirados da fila: a linha `Status:` da SPEC-0013 com o merge de cada item; `.hx/*.toml` e `.hx/lib/**` nos caminhos protegidos (`src/permissions/paths.ts`, `d23378e`); a divisão do `orchestrator/machine.ts` (1.778 → 917 linhas, `00df427`).
 
@@ -51,6 +53,8 @@ Q36, Q41, Q35, Q46 e o LSP (G2) saíram desta lista em 2026-10-07: o operador de
 | Replay; isolamento acima de container | [Lacunas e gatilhos](lacunas-e-gatilhos.md) | — |
 
 ## Fechados com dado (não reabrir sem dado novo)
+
+- **Release `v0.1.0`** publicada (GitHub, `hx-releases` público e npm `@robertof1lho/hx`); binário autossuficiente (`bun build --compile`, ADR-0027); repo privado resolvido pelo espelho público `hx-releases`.
 
 - **Q26 cascata** (edição tolerante): ERRO de `edit_file` 1,47% contra o limiar de 5%.
 - **Q29** (spill de saída grande): o excesso arrastado no histórico é ~3,1%.
