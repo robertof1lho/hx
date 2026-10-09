@@ -58,6 +58,25 @@ export interface RunContext {
   handoff?: string;
   /** SPEC-0013 Q55: no `auto`, o agente sabe o que roda sozinho, o piso e quem autoriza. */
   permissions?: { mode: "auto"; authority: boolean; agentic: boolean };
+  /** KIT X7: o run começou no meio de um `git merge` parado em conflito. */
+  merge?: MergeInProgress;
+}
+
+export interface MergeCommit {
+  sha: string;
+  message: string;
+}
+
+/** KIT X7: o merge parado, lido pelo harness na partida do run (o modelo pode não ter `git log`). */
+export interface MergeInProgress {
+  conflicted: string[];
+  /** Commits de cada lado desde o merge-base, do mais novo ao mais velho, já cortados. */
+  ours: MergeCommit[];
+  theirs: MergeCommit[];
+  omittedOurs: number;
+  omittedTheirs: number;
+  /** Nome do lado que entra (`feature`), ou o sha curto do MERGE_HEAD. */
+  theirsRef: string;
 }
 
 const PIPE_NOTE =
@@ -112,6 +131,24 @@ export function autoPermissionsText(p: { authority: boolean; agentic: boolean })
   return `${head} ${AUTO_DESTRUCTIVE} ${role} ${AUTO_FLOOR}`;
 }
 
+function commitsText(label: string, commits: readonly MergeCommit[], omitted: number): string {
+  const lines = commits.map((c) => `- ${c.sha} ${c.message.trim().replace(/\n(?=.)/g, "\n  ")}`);
+  if (omitted > 0) lines.push(`(${omitted} older commits not shown)`);
+  return `${label}, commits since the merge base, newest first:\n${lines.join("\n") || "(none)"}`;
+}
+
+/** KIT X7: `<merge_in_progress>` com os arquivos em conflito e as mensagens dos dois lados. */
+export function mergeBlock(m: MergeInProgress): string {
+  return [
+    "<merge_in_progress>",
+    "The run started in the middle of a `git merge` stopped on conflicts. hx read both sides at run start; each commit message states what that side was for, and the merged result must keep both intents.",
+    `conflicted files:\n${m.conflicted.map((f) => `- ${f}`).join("\n") || "(none left)"}`,
+    commitsText("ours (HEAD)", m.ours, m.omittedOurs),
+    commitsText(`theirs (${m.theirsRef})`, m.theirs, m.omittedTheirs),
+    "</merge_in_progress>",
+  ].join("\n");
+}
+
 export function buildRunContext(c: RunContext): string {
   // As marcas vêm de `prompt-cache.ts`, que acha nelas o fim da parte estável (Q41.3).
   const parts = [
@@ -130,6 +167,7 @@ export function buildRunContext(c: RunContext): string {
     ...(c.permissions ? [autoPermissionsText(c.permissions)] : []),
     gatesBlock(c.gates),
     budgetBlock(c.budget),
+    ...(c.merge ? [mergeBlock(c.merge)] : []),
   ];
   const handoff = c.handoff?.trim();
   if (handoff) parts.push(`${HANDOFF_OPEN}\n${handoff}\n</handoff>`);

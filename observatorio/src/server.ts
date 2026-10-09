@@ -77,11 +77,16 @@ export type HxCli = (args: string[]) => Promise<HxCliResult>;
 
 /**
  * Executável do hx a partir da raiz configurada: do checkout, `bun <raiz>/src/cli.ts`; sem o
- * fonte, o `hx` do PATH.
+ * fonte, o binário que subiu a API (`HX_EXE`, posto por `hx observatorio serve`) ou o `hx` do PATH.
  */
-export function hxCommand(hxRoot: string, exists: (p: string) => boolean = existsSync): string[] {
+export function hxCommand(
+  hxRoot: string,
+  exists: (p: string) => boolean = existsSync,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
   const cli = join(hxRoot, "src", "cli.ts");
-  return exists(cli) ? [process.execPath, cli] : ["hx"];
+  if (exists(cli)) return [process.execPath, cli];
+  return env.HX_EXE ? [env.HX_EXE] : ["hx"];
 }
 
 export function realHxCli(hxRoot: string): HxCli {

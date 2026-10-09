@@ -34,6 +34,7 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/j
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
 import {
+  type MergeInProgress,
   ONBOARD_GATES,
   type RunContext,
   type RunGate,
@@ -86,6 +87,7 @@ import { type RepoDiff, interruptedToolCall, interruptedToolNote } from "./hando
 import { ensureInitialCommit } from "./initial-commit.ts";
 import { type ManagerSession, openManagerSession } from "./interactive.ts";
 import { runLegacy } from "./legacy.ts";
+import { readMergeInProgress } from "./merge-in-progress.ts";
 import { ProjectContext } from "./project-context.ts";
 import { availableModels, proxyPreflight } from "./proxy.ts";
 import { reviewChange, reviewDiff } from "./review.ts";
@@ -184,6 +186,8 @@ export class Orchestrator {
   private readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   /** Última posição de agente iniciada pelo orquestrador (pai dos filhos de delegate/team). */
   private position: RunPositionState = { workflow: "implement", phase: "IMPLEMENT", agent: "main" };
+  /** KIT X7: merge parado em conflito na partida do run (lido uma vez, vai a todo `<run_context>`). */
+  private merge: MergeInProgress | null = null;
   /** A run tem wiki ativa (o portão `wiki-regressao` roda). */
   private wikiOn = false;
 
@@ -624,6 +628,7 @@ export class Orchestrator {
           }
         : {}),
       ...(handoff ? { handoff } : {}),
+      ...(this.merge ? { merge: this.merge } : {}),
     });
   }
 
@@ -755,6 +760,7 @@ export class Orchestrator {
     });
     this.noteGatesEmpty(opts.workflow ?? "implement");
     this.ensureInitialCommit(opts.workflow ?? "implement");
+    this.merge = readMergeInProgress(this.cfg.projectRoot);
     if (this.eagerPreflight()) {
       const st: RunState = {
         runId: this.runId,
@@ -818,6 +824,7 @@ export class Orchestrator {
       resumedFrom: originRunId,
     });
     this.noteGatesEmpty(opts.workflow ?? "implement");
+    this.merge = readMergeInProgress(this.cfg.projectRoot);
     const workflow = this.workflows.get(opts.workflow ?? "implement");
     seedSpend(this.spend, saved.spend);
     const state: WorkflowRunState = {

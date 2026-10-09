@@ -83,6 +83,13 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # ADR-0041: o build compila a TUI (Go) do observatório e a embute no binário.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: observatorio/tui/go.mod
+          cache: false
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
@@ -133,6 +140,13 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+
+      # ADR-0041: o build compila a TUI (Go) do observatório e a embute no binário.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: observatorio/tui/go.mod
+          cache: false
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
