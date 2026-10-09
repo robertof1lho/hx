@@ -23,7 +23,8 @@ way (task `Context`, `run_inspect`) and name the gap in the report.
 1. **Read each side's intent before editing anything.** Base: `git merge-base HEAD MERGE_HEAD`
    (in a rebase, `HEAD` is the branch you rebase onto and "theirs" is your own commit). Read the
    full message, body included, of every commit on each side:
-   `git log --format='%h %s%n%b' <base>..HEAD` and the same for `MERGE_HEAD`. For a `CONFLICT:`
+   `git log --format='%h %s%n%b' <base>..HEAD` and the same for `MERGE_HEAD`; when
+   `<run_context>` has `<merge_in_progress>`, those messages are already there. For a `CONFLICT:`
    child, read its assignment. With `note_append`, write per side one goal line and every
    constraint quoted verbatim: "no alias", "removed on purpose", "already applied", "do not
    edit", "every caller uses X".
