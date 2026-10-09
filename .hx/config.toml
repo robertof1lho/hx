@@ -16,6 +16,10 @@ strong   = ""
 # reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → gpt-5.6-terra,
 # via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
 reviewer = ""
+# Guarda de família dos juízes (ADR-0030, emenda 2026-10-09): "strict" = sem modelo de outra
+# família, o juiz falha fechado. O padrão do hx é "prefer"; este repo fica strict porque os
+# evals não podem misturar famílias no julgamento.
+family_guard = "strict"
 # planner (fase PLAN, `hx run --plan`, SPEC-0013 Q36): vazio = `model:` do perfil
 # (.ai/agents/planner.md → claude-opus-5-5).
 planner  = ""
@@ -34,9 +38,10 @@ claude-sonnet-5-5 = ["claude-sonnet-5", "claude-haiku-4-5-20251001"]
 claude-opus-5-5 = ["claude-opus-5"]
 # Revisão e juízes (gpt-5.6-terra): família diferente da implementação (ADR-0013, ADR-0030). O
 # fallback também fica fora da família Claude do implementador: Gemini. O gpt-5.5 não entra,
-# divide a cota Codex com o terra. Perfil com `avoid_family: implementer` nunca recebe um
-# claude-* daqui, mesmo que a cadeia o liste: sem alternativa, a chamada falha fechado.
-"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "gpt-oss-120b-medium", "gemini-3.1-flash-lite"]
+# divide a cota Codex com o terra. O gpt-oss saiu (não age como juiz com ferramentas, run
+# 20261009T002344-b53543). O claude-opus-5-5 no fim só vale com family_guard = "prefer"; este repo
+# é strict, então aqui a guarda o recusa e a chamada falha fechado sem esperar.
+"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5"]
 # Papéis de leitura (reader/researcher), sem guarda de família. O gpt-oss é instável no provedor
 # (timeouts e 400 intermitente em 2026-10-04): cai no Gemini barato e depois no haiku.
 gpt-oss-120b-medium = ["gemini-3-flash", "claude-haiku-4-5-20251001"]

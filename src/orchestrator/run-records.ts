@@ -14,7 +14,7 @@ import {
   failureClassOf,
 } from "../workflows/types.ts";
 import type { AgenticIncomplete } from "./agentic-outcome.ts";
-import type { AgenticSummary, RunState, RunSummary } from "./types.ts";
+import type { AgenticSummary, FamilyDegradation, RunState, RunSummary } from "./types.ts";
 
 export class RunRecords {
   /** SPEC-0013 Q24: run de origem quando este é uma retomada. */
@@ -22,6 +22,8 @@ export class RunRecords {
   /** SPEC-0016 L1: `--spec` do run e HEAD no início (gravados no report). */
   spec?: string;
   baseCommit?: string;
+  /** ADR-0030 `prefer`: juízes que julgaram com a família do implementador (um por agente+modelo). */
+  readonly familyDegraded: FamilyDegradation[] = [];
 
   constructor(
     private readonly runId: string,
@@ -33,6 +35,28 @@ export class RunRecords {
     private readonly webAccess: WebAccessLedger,
     private readonly resources?: ResourceGuard,
   ) {}
+
+  /**
+   * ADR-0030 `prefer`: um `model_family_degraded` do LLMClient. O aviso entra no mesmo array dos
+   * avisos do run — todo report (agentic, workflow, legado) e o resumo impresso no fim o mostram.
+   */
+  noteFamilyDegraded(rec: Record<string, unknown>): void {
+    const entry: FamilyDegradation = {
+      agent: String(rec.agent ?? ""),
+      requested: String(rec.requested ?? ""),
+      model: String(rec.model ?? ""),
+      reason: String(rec.reason ?? ""),
+    };
+    if (this.familyDegraded.some((d) => d.agent === entry.agent && d.model === entry.model)) return;
+    this.familyDegraded.push(entry);
+    this.warnings.push(
+      `julgamento sem independência de família: ${entry.agent} julgou com ${entry.model} (${entry.requested} e a outra família sem modelo utilizável)`,
+    );
+  }
+
+  #familyField(): { familyDegraded?: FamilyDegradation[] } {
+    return this.familyDegraded.length ? { familyDegraded: [...this.familyDegraded] } : {};
+  }
 
   /** Grava o `report.json` do run. */
   write(summary: RunSummary | AgenticSummary): void {
@@ -63,6 +87,7 @@ export class RunRecords {
       // A resposta do manager ao operador (critérios e evidência): o headless e o `hx_report`
       // a mostram, e o observatório a lê do report. Saída para humano, não prompt.
       ...(finalMessage?.trim() ? { finalMessage } : {}),
+      ...this.#familyField(),
     };
     this.write(summary);
     this.log.emit("agentic_run_end", { ...summary });
@@ -136,10 +161,13 @@ export class RunRecords {
   /** SPEC-0016 L1: o report de um workflow genérico também leva `spec` e `baseCommit`. */
   writeTraceReport(): void {
     const path = join(this.runDir, "report.json");
-    if ((!this.spec && !this.baseCommit) || !existsSync(path)) return;
+    const family = this.familyDegraded.length > 0;
+    if ((!this.spec && !this.baseCommit && !family) || !existsSync(path)) return;
     const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
     if (this.spec) report.spec = this.spec;
     if (this.baseCommit) report.baseCommit = this.baseCommit;
+    // ADR-0030 `prefer`: o report do workflow também marca o juiz sem independência de família.
+    if (family) report.familyDegraded = [...this.familyDegraded];
     writeFileSync(path, JSON.stringify(report, null, 2), "utf8");
   }
 
@@ -227,6 +255,7 @@ export class RunRecords {
     if (web) summary.webAccess = web;
     if (this.spec) summary.spec = this.spec;
     if (this.baseCommit) summary.baseCommit = this.baseCommit;
+    if (this.familyDegraded.length) summary.familyDegraded = [...this.familyDegraded];
   }
 }
 

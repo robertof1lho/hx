@@ -1,7 +1,8 @@
 // Modelos padrão resilientes: projeto novo (ou sem `[models]`) roda com o `main` na família
 // Claude e toda cadeia padrão tem reserva — a cota Codex esgotada (2026-10-08) não derruba o
-// projeto. ADR-0013/ADR-0030: a cadeia dos juízes nunca entra na família do implementador, e a
-// do `main` fica numa família só (a família que serviu o `main` também bloqueia os juízes).
+// projeto. ADR-0013/ADR-0030: a cadeia dos juízes tenta toda a outra família antes da do
+// implementador (que só vale com `family_guard = "prefer"`, nunca o próprio main), e a do `main`
+// fica numa família só (a família que serviu o `main` também bloqueia os juízes).
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +31,23 @@ function projeto(toml: string): string {
 
 const familias = (model: string, chains: Readonly<Record<string, readonly string[]>>) =>
   new Set(fallbackOrder(model, chains).map((m) => familyOf(m)));
+
+/**
+ * Cadeia de juiz conforme a emenda de 2026-10-09 do ADR-0030: família conhecida em todos; os da
+ * família do main só depois de todos os de outra família; o próprio main nunca.
+ */
+function juizOk(model: string, main: string, chains: Readonly<Record<string, readonly string[]>>) {
+  const order = fallbackOrder(model, chains);
+  const mainFam = familyOf(main);
+  const firstSame = order.findIndex((m) => familyOf(m) === mainFam);
+  const lastOther = order.findLastIndex((m) => familyOf(m) !== mainFam);
+  return (
+    order.every((m) => familyOf(m) !== null) &&
+    !order.includes(main) &&
+    (firstSame === -1 || firstSame > lastOther) &&
+    familyOf(order[0] ?? "") !== mainFam
+  );
+}
 
 test("C1: sem [models], o main é claude-sonnet-5-5", async () => {
   expect(DEFAULT_MAIN_MODEL).toBe("claude-sonnet-5-5");
@@ -60,25 +78,28 @@ test("C1: o config do hx init tem main = claude-sonnet-5-5 e cadeia para todo mo
   expect(modelsWithoutFallback(emUso, cfg.fallbackModels)).toEqual([]);
 });
 
-test("C2: cadeias padrão — main numa família só; juízes nunca na família do main", () => {
+test("C2: cadeias padrão — main numa família só; juízes na família do main só no fim", () => {
   const main = familias(DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS);
   expect([...main]).toEqual(["anthropic"]);
-  const juiz = familias(JUIZ, DEFAULT_FALLBACK_MODELS);
-  expect(juiz.has("anthropic")).toBe(false);
-  expect(juiz.has(null)).toBe(false);
+  expect(juizOk(JUIZ, DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS)).toBe(true);
+  // ADR-0030, emenda 2026-10-09: o gpt-oss não age como juiz com ferramentas
+  expect(DEFAULT_FALLBACK_MODELS[JUIZ]).toEqual([
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "claude-opus-5-5",
+  ]);
   // toda cadeia padrão tem ao menos uma reserva
   for (const [m, alts] of Object.entries(DEFAULT_FALLBACK_MODELS)) {
     expect(alts.length, m).toBeGreaterThan(0);
   }
 });
 
-test("C2: perfis juízes do piso (avoid_family) usam o terra, cuja cadeia fica fora da família do main", async () => {
+test("C2: perfis juízes do piso (avoid_family) tentam toda a outra família antes da do main", async () => {
   const perfis = await loadProfiles(join(REPO, ".ai", "agents"));
   const juizes = Object.values(perfis).filter((p) => p.avoidFamily === "implementer");
   expect(juizes.length).toBeGreaterThan(0);
   for (const p of juizes) {
-    const fams = familias(p.model ?? "", DEFAULT_FALLBACK_MODELS);
-    expect(fams.has(familyOf(DEFAULT_MAIN_MODEL)), p.name).toBe(false);
+    expect(juizOk(p.model ?? "", DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS), p.name).toBe(true);
   }
 });
 
@@ -90,6 +111,7 @@ test("C2: o .hx/config.toml do repo do hx segue as mesmas regras", () => {
   const chains = { ...DEFAULT_FALLBACK_MODELS, ...raw.fallback_models };
   const main = raw.models.main ?? DEFAULT_MAIN_MODEL;
   expect(familias(main, chains).size).toBe(1);
-  const mainFam = familyOf(main);
-  expect(familias(JUIZ, chains).has(mainFam)).toBe(false);
+  expect(juizOk(JUIZ, main, chains)).toBe(true);
+  // os evals do hx não misturam famílias: a reserva da família do main fica recusada aqui
+  expect(raw.models.family_guard).toBe("strict");
 });

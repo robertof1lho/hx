@@ -1,0 +1,51 @@
+// 429 de cota: reconhecer e saber quando a cota volta. Uma regra só para o LLMClient (memória de
+// modelo sem cota, SPEC-0013 Q60) e para a sonda do `hx doctor` (`sem cota até <data>`).
+//
+// Formas vistas no CLIProxy (run 20261009T002344-b53543, 2026-10-09):
+// - `{"error":{"code":"model_cooldown","last_upstream_error":"usage_limit_reached: …",
+//   "reset_seconds":N,"reset_time":"543h31m27s"}}` (Codex);
+// - o mesmo `model_cooldown` com o erro do Gemini aninhado em texto:
+//   `"status": "RESOURCE_EXHAUSTED"`, `"message": "… Resets in 157h36m43s."`.
+// O 429 comum de rate limit ("cooling down" sem código) não é cota: segue sem memória (A46).
+
+const QUOTA_429 =
+  /usage_limit_reached|insufficient_quota|quota exceeded|model_cooldown|RESOURCE_EXHAUSTED/i;
+
+/** 429 de cota esgotada ou de credenciais em cooldown (Codex, OpenAI, Gemini, CLIProxy). */
+export function quotaExhausted(status: number, body: string): boolean {
+  return status === 429 && QUOTA_429.test(body);
+}
+
+/** `reset_time` do CLIProxy (`543h31m27s`, `12m`, `30s`) em segundos; ilegível → null. */
+export function parseResetTime(text: string): number | null {
+  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(text.trim());
+  if (!m || (!m[1] && !m[2] && !m[3])) return null;
+  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60 + Math.round(Number(m[3] ?? 0));
+}
+
+/**
+ * Segundos até a cota voltar, pelo corpo do 429: `reset_seconds` (número) ou `reset_time` do
+ * CLIProxy; sem JSON legível (corpo cortado), os mesmos campos por regex; por fim o
+ * `Resets in 157h36m43s` do Gemini aninhado. Nada disso → null.
+ */
+export function resetSeconds(body: string): number | null {
+  try {
+    const err = (JSON.parse(body) as { error?: Record<string, unknown> }).error;
+    if (err && typeof err === "object") {
+      if (typeof err.reset_seconds === "number" && err.reset_seconds >= 0) return err.reset_seconds;
+      if (typeof err.reset_time === "string") {
+        const s = parseResetTime(err.reset_time);
+        if (s !== null) return s;
+      }
+    }
+  } catch {
+    // corpo não-JSON ou cortado: as regex abaixo
+  }
+  const secs = /"reset_seconds"\s*:\s*(\d+(?:\.\d+)?)/.exec(body);
+  if (secs?.[1]) return Math.round(Number(secs[1]));
+  const time = /"reset_time"\s*:\s*"([^"]+)"/.exec(body);
+  const fromTime = time?.[1] ? parseResetTime(time[1]) : null;
+  if (fromTime !== null) return fromTime;
+  const gemini = /Resets in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/i.exec(body);
+  return gemini?.[1] ? parseResetTime(gemini[1]) : null;
+}

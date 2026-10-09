@@ -49,6 +49,24 @@ const proxy = Bun.serve({
           },
           { status: 400 },
         );
+      case "gemini-esgotado":
+        // CLIProxy 2026-10-09: o erro do Gemini vem aninhado em texto, sem reset_seconds
+        return Response.json(
+          {
+            error: {
+              code: "model_cooldown",
+              last_upstream_error: JSON.stringify({
+                error: {
+                  code: 429,
+                  message: "Individual quota reached. Resets in 157h36m43s.",
+                  status: "RESOURCE_EXHAUSTED",
+                },
+              }),
+              model: "gemini-esgotado",
+            },
+          },
+          { status: 429 },
+        );
       case "lento":
         await Bun.sleep(500);
         return Response.json({ choices: [{ message: { content: "o" } }] });
@@ -131,4 +149,30 @@ test("chainAdvice: primário inutilizável diz qual reserva responde, ou que nã
     },
     { model: "gpt", owners: ["[models].main"], probe: gpt, fallback: null },
   ]);
+});
+
+test("sonda: RESOURCE_EXHAUSTED aninhado é sem cota, com a volta pelo 'Resets in' (mesma regra do LLMClient)", async () => {
+  const [p] = await probeModels(
+    { baseUrl: `http://127.0.0.1:${proxy.port}/v1`, apiKey: KEY, now: () => NOW },
+    ["gemini-esgotado"],
+  );
+  expect(p?.status).toBe("sem cota");
+  expect(p?.resetAt).toBe(NOW + (157 * 3600 + 36 * 60 + 43) * 1000);
+});
+
+test("chainAdvice: prefer — sem outra família ok, a reserva degradada (outro modelo) sai marcada", () => {
+  const down = (model: string): ModelProbe => ({ model, status: "sem cota", detail: "" });
+  const up = (model: string): ModelProbe => ({ model, status: "ok", detail: "" });
+  const probes = new Map<string, ModelProbe>(
+    [down("terra"), down("gemini"), up("opus"), up("sonnet")].map((p) => [p.model, p]),
+  );
+  const chains = [
+    { owner: "perfil reviewer", models: ["terra", "gemini", "sonnet", "opus"], guarded: true },
+  ];
+  const otherFamily = (m: string) => m === "terra" || m === "gemini";
+  // strict: nenhuma reserva
+  expect(chainAdvice(chains, probes, otherFamily)[0]?.fallback).toBeNull();
+  // prefer: o sonnet (modelo do main) nunca; o opus, marcado como degradado
+  const advice = chainAdvice(chains, probes, otherFamily, (m) => m !== "sonnet");
+  expect(advice[0]).toMatchObject({ fallback: "opus", degraded: true });
 });

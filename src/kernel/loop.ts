@@ -53,11 +53,21 @@ const COMPLETE_TASK_SCHEMA = {
     },
   },
 };
+/**
+ * Cutucadas (`completion_nudge`) seguidas toleradas num perfil que exige `complete_task`; a
+ * resposta seguinte sem ferramenta encerra com `stalled_no_tool_calls`. Um modelo que não chama
+ * ferramenta depois de dois avisos não vai chamar no décimo (run 20261009T002344-b53543).
+ */
+export const MAX_STALLED_NUDGES = 2;
+const STALLED = "stalled_no_tool_calls";
 const COMPLETION_NUDGE =
   "[completion] A reply without tool calls does not end your run; only complete_task{summary} does. If the work is done, call complete_task now with the summary; otherwise continue with the next tool call.";
 
 /** Limite que abriu o turno final, como o modelo o lê. */
 function limitLabel(reason: string): string {
+  if (reason === STALLED) {
+    return "the stall limit (several replies in a row without any tool call or complete_task)";
+  }
   return reason === "exploration_limit"
     ? "the exploration limit (too many reads in a row without a write)"
     : "your iteration limit";
@@ -327,6 +337,8 @@ export class AgentLoop {
     this.nudged = false;
     this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
     let truncations = 0;
+    /** Respostas seguidas sem ferramenta num perfil que exige complete_task. */
+    let stalled = 0;
     const requireCompletion = profile.requireCompletion === true;
     // Agente sem ferramenta que escreve arquivo (reviewer, reader, test-runner) não tem "a edição"
     // a fazer — o limite de exploração não se aplica a ele, mesmo com `run_command` (ADR-0031).
@@ -564,11 +576,33 @@ export class AgentLoop {
       if (rep.toolCalls.length === 0 && requireCompletion) {
         // Q17.3: perfil exige complete_task — texto sem tool não encerra.
         messages.push({ role: "assistant", content: rep.content ?? "" });
+        stalled += 1;
+        if (stalled > MAX_STALLED_NUDGES) {
+          // Modelo que não age (run 20261009T002344-b53543: 14 respostas sem ferramenta): para,
+          // sem concluir. Só o final_report ganha o turno final; o final_verdict não — um juiz
+          // que travou não pode virar veredito (ADR-0034: juiz que não decide não conclui).
+          this.log.emit("agent_stalled", {
+            agent: profile.name,
+            model: rep.model ?? model,
+            turns: stalled,
+            iteration: i,
+          });
+          const res: AgentResult = {
+            ok: false,
+            output: `stalled: ${stalled} replies in a row without a tool call or complete_task`,
+            iterations: i,
+            reason: STALLED,
+          };
+          if (profile.finalReport === true) return this.endAtLimit(profile, messages, res);
+          this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });
+          return res;
+        }
         messages.push({ role: "user", content: COMPLETION_NUDGE });
         this.log.emit("completion_nudge", { agent: profile.name, iteration: i });
         continue;
       }
 
+      if (rep.toolCalls.length > 0) stalled = 0;
       if (rep.toolCalls.length === 0) {
         this.log.emit("agent_done", { agent: profile.name, iterations: i });
         const res: AgentResult = {

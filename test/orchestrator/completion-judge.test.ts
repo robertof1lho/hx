@@ -234,6 +234,55 @@ test.skipIf(!hasGit)(
   },
 );
 
+// Run 20261009T002344-b53543: o juiz (gpt-oss no fallback) respondeu 14 vezes sem ferramenta e
+// sem complete_task; o loop cutucava para sempre. Agora: 2 cutucadas e para, sem concluir.
+test.skipIf(!hasGit)(
+  "C1: juiz que só responde texto para no limite (stalled_no_tool_calls) e não conclui",
+  async () => {
+    const dir = projeto();
+    const talk = () => done('{"verdict":"COMPLETE","missing":""}');
+    const { summary, report, events, llm } = await rodar(dir, [
+      ...trabalho(dir),
+      talk(),
+      talk(),
+      talk(),
+      talk(), // sobra: não pode ser consumida
+    ]);
+    expect(summary.outcome).toBe("halted_incomplete");
+    expect(report.incomplete.judge).toMatchObject({
+      verdict: "FAILED",
+      reason: "stalled_no_tool_calls",
+    });
+    expect(judgeCalls(llm)).toHaveLength(3);
+    expect(events.filter((e) => e.kind === "completion_nudge")).toHaveLength(2);
+    expect(events.find((e) => e.kind === "agent_stalled")).toMatchObject({
+      agent: "completion-judge",
+      model: "fake/m",
+      turns: 3,
+    });
+  },
+);
+
+test.skipIf(!hasGit)(
+  "C1: completion-judge delegado pelo gerente que só responde texto → delegação falha, nunca COMPLETE",
+  async () => {
+    const dir = projeto("[agentic]\ncompletion_judge = false\n");
+    const talk = () => done('{"verdict":"COMPLETE","missing":""}');
+    const { summary, events } = await rodar(dir, [
+      ...trabalho(dir).slice(0, 3),
+      call("delegate", { agent: "completion-judge", task: "judge it" }),
+      talk(),
+      talk(),
+      talk(),
+      done(NARRATIVA_GERENTE),
+    ]);
+    const d = events.find((e) => e.kind === "delegate_done" && e.agent === "completion-judge");
+    expect(d).toMatchObject({ ok: false, reason: "stalled_no_tool_calls" });
+    expect(d?.verdict).toBeUndefined();
+    expect(summary.outcome).not.toBe("completed");
+  },
+);
+
 test.skipIf(!hasGit)("[agentic] completion_judge = false → o juiz não roda", async () => {
   const dir = projeto("[agentic]\ncompletion_judge = false\n");
   const { summary, events } = await rodar(dir, trabalho(dir));

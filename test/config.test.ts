@@ -524,8 +524,7 @@ test("Q54.7: cadeias padrão dos modelos dos perfis vanilla ficam sob as do proj
   expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual([
     "gemini-3.1-pro-low",
     "gemini-pro-agent",
-    "gpt-oss-120b-medium",
-    "gemini-3.1-flash-lite",
+    "claude-opus-5-5",
   ]);
   expect(cfg.fallbackModels["claude-opus-5-5"]).toEqual(["claude-opus-5"]);
   // o projeto vence chave a chave; lista vazia desliga a cadeia padrão

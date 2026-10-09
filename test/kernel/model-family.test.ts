@@ -188,7 +188,7 @@ test("Orchestrator: perfil com avoid_family entra na guarda; [model_families] va
     );
     writeFileSync(
       join(d, "config.toml"),
-      `[llm]\nbase_url = "http://127.0.0.1:${server.port}/v1"\n[models]\nmain = "claude-x"\n[model_families]\n"claude-acme-*" = "acme"\n`,
+      `[llm]\nbase_url = "http://127.0.0.1:${server.port}/v1"\n[models]\nmain = "claude-x"\nfamily_guard = "strict"\n[model_families]\n"claude-acme-*" = "acme"\n`,
     );
     const orch = new Orchestrator(await loadConfig(d), { echo: false });
     const blocked = await orch.llm
@@ -198,6 +198,181 @@ test("Orchestrator: perfil com avoid_family entra na guarda; [model_families] va
     const ok = await orch.llm.complete(msgs, null, "claude-acme-1", null, trace("judge"));
     expect(ok.model).toBe("claude-acme-1");
     expect(seen).toEqual(["claude-acme-1"]);
+  } finally {
+    server.stop(true);
+  }
+});
+
+// ADR-0030, emenda 2026-10-09: OpenAI e Gemini sem cota por dias bloqueavam todo run com juiz.
+// `family_guard = "prefer"` tenta toda a outra família primeiro e só então um modelo da família
+// do implementador — nunca o que serve o main —, marcado em `model_family_degraded`.
+const JUDGE_CHAIN = {
+  "gpt-5.6-terra": ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5"],
+};
+const allOthersDown = { "gpt-5.6-terra": 429, "gemini-3.1-pro-low": 429, "gemini-pro-agent": 429 };
+
+test("C3: prefer — outra família esgotada, usa um Claude diferente do main e marca a degradação", async () => {
+  const { c, seen, events } = client(allOthersDown, JUDGE_CHAIN, { familyGuard: "prefer" });
+  const r = await c.complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"));
+  expect(seen).toEqual([
+    "gpt-5.6-terra",
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "claude-opus-5-5",
+  ]);
+  expect(r.model).toBe("claude-opus-5-5");
+  expect(r.familyDegraded).toBe(true);
+  const d = events.find(([t]) => t === "model_family_degraded")?.[1];
+  expect(d).toMatchObject({
+    agent: "reviewer",
+    model: "claude-opus-5-5",
+    family: "anthropic",
+    reason: "no_other_family_available",
+  });
+  expect(events.some(([t]) => t === "model_family_exhausted")).toBe(false);
+});
+
+test("C3: prefer — com outra família disponível, a mesma família nunca é usada (mesmo antes na cadeia)", async () => {
+  const { c, seen, events } = client(
+    { "gpt-5.6-terra": 429 },
+    { "gpt-5.6-terra": ["claude-opus-5-5", "gemini-3.1-pro-low"] },
+    { familyGuard: "prefer" },
+  );
+  const r = await c.complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"));
+  expect(seen).toEqual(["gpt-5.6-terra", "gemini-3.1-pro-low"]);
+  expect(r.model).toBe("gemini-3.1-pro-low");
+  expect(r.familyDegraded).toBeUndefined();
+  expect(events.some(([t]) => t === "model_family_degraded")).toBe(false);
+});
+
+test("C3: prefer — o modelo que serve o main nunca julga; sem outro, falha fechado", async () => {
+  const { c, seen } = client(
+    { "gpt-5.6-terra": 429 },
+    { "gpt-5.6-terra": ["claude-sonnet-5-5"] },
+    { familyGuard: "prefer" },
+  );
+  const err = await c
+    .complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect((err as LLMError).message).toContain("BLOCKED");
+  expect(seen).toEqual(["gpt-5.6-terra"]);
+});
+
+test("C3: prefer — o modelo que de fato serviu o main (fallback) também fica fora", async () => {
+  const { c, seen } = client(
+    { "claude-sonnet-5-5": 429, ...allOthersDown },
+    { "claude-sonnet-5-5": ["claude-opus-5-5"], ...JUDGE_CHAIN },
+    { familyGuard: "prefer" },
+  );
+  const main = await c.complete(msgs, null, null, null, trace("main"));
+  expect(main.model).toBe("claude-opus-5-5");
+  const err = await c
+    .complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect(seen.filter((m) => m === "claude-opus-5-5")).toHaveLength(1);
+});
+
+test("C3: prefer — família desconhecida continua bloqueada na degradação", async () => {
+  const { c, seen } = client(
+    { "gpt-5.6-terra": 429 },
+    { "gpt-5.6-terra": ["modelo-estranho"] },
+    { familyGuard: "prefer" },
+  );
+  const err = await c
+    .complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect(seen).toEqual(["gpt-5.6-terra"]);
+});
+
+test("C3: strict — mesma cadeia, o Claude nunca é chamado e a chamada falha fechado", async () => {
+  const { c, seen, events } = client(allOthersDown, JUDGE_CHAIN, { familyGuard: "strict" });
+  const err = await c
+    .complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect((err as LLMError).message).toContain("BLOCKED");
+  expect(seen).toEqual(["gpt-5.6-terra", "gemini-3.1-pro-low", "gemini-pro-agent"]);
+  expect(events.some(([t]) => t === "model_family_degraded")).toBe(false);
+});
+
+test("C3: prefer com a outra família lembrada sem cota — degrada sem chamar os 429 de novo", async () => {
+  const quota = (model: string) =>
+    new Response(
+      JSON.stringify({ error: { code: "model_cooldown", model, reset_seconds: 3600 } }),
+      {
+        status: 429,
+      },
+    );
+  const seen: string[] = [];
+  const c = new LLMClient({
+    defaultModel: "claude-sonnet-5-5",
+    fallbackModels: JUDGE_CHAIN,
+    avoidFamilyAgents: ["reviewer"],
+    familyGuard: "prefer",
+    transport: async (_u, init) => {
+      const { model } = JSON.parse(String(init?.body)) as { model: string };
+      seen.push(model);
+      if (model.startsWith("claude-")) {
+        return Response.json({ choices: [{ message: { content: "ok" } }] });
+      }
+      return quota(model);
+    },
+  });
+  await c.complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"));
+  const r = await c.complete(msgs, null, "gpt-5.6-terra", null, trace("reviewer"));
+  expect(r.model).toBe("claude-opus-5-5");
+  expect(seen).toEqual([
+    "gpt-5.6-terra",
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "claude-opus-5-5",
+    "claude-opus-5-5",
+  ]);
+});
+
+test("Orchestrator: family_guard padrão é prefer e chega ao LLMClient", async () => {
+  const d = mkdtempSync(join(tmpdir(), "hx-family-mode-"));
+  writeFileSync(join(d, "config.toml"), '[models]\nmain = "claude-x"\n');
+  const cfg = await loadConfig(d);
+  expect(cfg.familyGuard).toBe("prefer");
+  expect(cfg.models).not.toHaveProperty("family_guard");
+  expect((new Orchestrator(cfg, { echo: false }).llm as LLMClient).familyGuard).toBe("prefer");
+});
+
+test("Orchestrator: juiz degradado (prefer) vira aviso do run", async () => {
+  const server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const { model } = (await req.json()) as { model: string };
+      if (model.startsWith("claude-")) {
+        return Response.json({ choices: [{ message: { content: "ok" } }] });
+      }
+      return Response.json(
+        { error: { code: "model_cooldown", reset_seconds: 60 } },
+        { status: 429 },
+      );
+    },
+  });
+  try {
+    const d = mkdtempSync(join(tmpdir(), "hx-family-degraded-"));
+    mkdirSync(join(d, ".ai", "agents"), { recursive: true });
+    writeFileSync(
+      join(d, ".ai", "agents", "judge.md"),
+      "---\nname: judge\navoid_family: implementer\n---\nx\n",
+    );
+    writeFileSync(
+      join(d, "config.toml"),
+      `[llm]\nbase_url = "http://127.0.0.1:${server.port}/v1"\n[models]\nmain = "claude-x"\n[fallback_models]\n"gpt-j" = ["claude-forte"]\n`,
+    );
+    const orch = new Orchestrator(await loadConfig(d), { echo: false });
+    const r = await orch.llm.complete(msgs, null, "gpt-j", null, trace("judge"));
+    expect(r.model).toBe("claude-forte");
+    expect(orch.warnings).toContain(
+      "julgamento sem independência de família: judge julgou com claude-forte (gpt-j e a outra família sem modelo utilizável)",
+    );
   } finally {
     server.stop(true);
   }
