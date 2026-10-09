@@ -14,7 +14,7 @@ import (
 
 func main() {
 	apiURL := flag.String("api", DefaultAPIURL, "URL da API do observatório")
-	spawn := flag.Bool("spawn", true, "sobe `bun src/server.ts` se a API não responder")
+	spawn := flag.Bool("spawn", true, "sobe a API se ela não responder (`bun src/server.ts`; no binário do hx, `hx observatorio serve`)")
 	flag.Parse()
 
 	client := NewClient(*apiURL)
@@ -25,7 +25,7 @@ func main() {
 		repoRoot = repoRootFromTuiDir(filepath.Dir(exe))
 	}
 
-	stop, apiErr := EnsureAPI(client, BunServerLauncher{}, repoRoot, *spawn, spawnWait)
+	stop, apiErr := EnsureAPI(client, serverLauncher(os.Getenv), repoRoot, *spawn, spawnWait)
 	defer stop()
 
 	m := newPainelModel(client, time.Now)

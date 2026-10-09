@@ -40,6 +40,35 @@ func (BunServerLauncher) Stop(handle interface{}) {
 	_, _ = cmd.Process.Wait()
 }
 
+// HxServerLauncher sobe a API pelo binário do hx (`<hx> observatorio serve`): é o caso da TUI
+// embutida no binário, extraída e lançada por `hx observatorio`, sem bun nem o fonte.
+type HxServerLauncher struct{ Exe string }
+
+// Argv é o comando que Start roda.
+func (l HxServerLauncher) Argv() []string {
+	return []string{l.Exe, "observatorio", "serve"}
+}
+
+func (l HxServerLauncher) Start(_ string) (interface{}, error) {
+	argv := l.Argv()
+	cmd := exec.Command(argv[0], argv[1:]...)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	return cmd, nil
+}
+
+func (HxServerLauncher) Stop(handle interface{}) { BunServerLauncher{}.Stop(handle) }
+
+// serverLauncher escolhe o lançador: com HX_OBSERVATORIO_EXE (posto por `hx observatorio` no
+// binário), o próprio hx; sem ele, `bun src/server.ts` do checkout.
+func serverLauncher(getenv func(string) string) ProcessLauncher {
+	if exe := getenv("HX_OBSERVATORIO_EXE"); exe != "" {
+		return HxServerLauncher{Exe: exe}
+	}
+	return BunServerLauncher{}
+}
+
 // repoRootFromTuiDir devolve o diretório pai de tui/ (raiz do repositório), a partir do
 // diretório onde o binário roda.
 func repoRootFromTuiDir(tuiDir string) string {

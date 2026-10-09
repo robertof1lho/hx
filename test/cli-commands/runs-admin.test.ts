@@ -1,11 +1,12 @@
 // `hx pause|continue|runs rm` (argv, pasta do run, código de saída) e `hx observatorio`.
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   OBSERVATORIO_SEM_FONTE,
   observatorioCommand,
+  observatorioServe,
   runsAdminCommand,
 } from "../../src/cli-commands/runs-admin.ts";
 import { runIndexPath } from "../../src/observability/run-index.ts";
@@ -68,9 +69,64 @@ test("hx observatorio do checkout abre a TUI (bun run tui em observatorio/); sem
 
   const a = io();
   // binário compilado: a raiz embutida (`/$bunfs/...`) não tem observatorio/
-  expect(await observatorioCommand("/$bunfs/root", { io: a.io })).toBe(2);
+  expect(await observatorioCommand("/$bunfs/root", { io: a.io, embedded: async () => null })).toBe(
+    2,
+  );
   expect(a.err.join()).toBe(OBSERVATORIO_SEM_FONTE);
   expect(OBSERVATORIO_SEM_FONTE).toContain("bun src/cli.ts observatorio");
+});
+
+test("hx observatorio no binário extrai a TUI embutida uma vez e a abre apontando para o próprio hx", async () => {
+  const home = tmp("hx-obs-home-");
+  const calls: { argv: string[]; cwd: string; env?: Record<string, string> }[] = [];
+  let reads = 0;
+  const deps = {
+    home,
+    exe: "/usr/local/bin/hx",
+    embedded: async () => ({
+      hash: "abc123",
+      name: "observatorio-tui",
+      read: async () => {
+        reads++;
+        return new TextEncoder().encode("#!/bin/sh\n");
+      },
+    }),
+    spawn: async (argv: string[], cwd: string, env?: Record<string, string>) => {
+      calls.push({ argv, cwd, ...(env ? { env } : {}) });
+      return 0;
+    },
+  };
+  expect(await observatorioCommand("/$bunfs/root", deps)).toBe(0);
+  expect(await observatorioCommand("/$bunfs/root", deps)).toBe(0);
+  const tui = join(home, "observatorio", "abc123", "observatorio-tui");
+  expect(readFileSync(tui, "utf8")).toBe("#!/bin/sh\n");
+  if (process.platform !== "win32") expect(statSync(tui).mode & 0o111).not.toBe(0);
+  expect(reads).toBe(1);
+  expect(calls[0]?.argv).toEqual([tui]);
+  expect(calls[0]?.env?.HX_OBSERVATORIO_EXE).toBe("/usr/local/bin/hx");
+});
+
+test("hx observatorio serve sobe a API no processo, com a config do HX_HOME e HX_EXE do binário", async () => {
+  const home = tmp("hx-obs-serve-");
+  writeFileSync(join(home, "observatorio.toml"), "port = 4999\n");
+  const started: { port: number }[] = [];
+  const env: Record<string, string | undefined> = {};
+  const a = io();
+  const code = await observatorioServe([], {
+    home,
+    exe: "/usr/local/bin/hx",
+    env,
+    io: a.io,
+    start: (config) => {
+      started.push({ port: config.port });
+      return { port: config.port };
+    },
+    wait: async () => {},
+  });
+  expect(code).toBe(0);
+  expect(started).toEqual([{ port: 4999 }]);
+  expect(env.HX_EXE).toBe("/usr/local/bin/hx");
+  expect(a.out.join()).toContain("http://localhost:4999");
 });
 
 test("a CLI despacha pause/continue/runs (processo real)", () => {

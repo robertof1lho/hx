@@ -38,7 +38,7 @@ import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
 // hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
-// hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx observatorio
+// hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx observatorio [serve]
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
@@ -1034,9 +1034,11 @@ if (cmd === "init") {
   const { runsAdminCommand } = await import("./cli-commands/runs-admin.ts");
   process.exit(await runsAdminCommand(cmd, rest, root, { home: globalConfigDir() }));
 } else if (cmd === "observatorio") {
-  // hx observatorio — TUI + API do observatório a partir do checkout do hx (observatorio/).
-  const { observatorioCommand } = await import("./cli-commands/runs-admin.ts");
-  process.exit(await observatorioCommand(join(import.meta.dir, "..")));
+  // hx observatorio — TUI + API do observatório (do checkout, ou a TUI embutida no binário);
+  // hx observatorio serve [observatorio.toml] — só a API, neste processo.
+  const m = await import("./cli-commands/runs-admin.ts");
+  if (args[1] === "serve") process.exit(await m.observatorioServe(args.slice(2)));
+  process.exit(await m.observatorioCommand(join(import.meta.dir, "..")));
 } else if (cmd === "resume") {
   // hx resume <runId> [--force] — SPEC-0013 Q24: reabre o run no início da fase gravada.
   // Trilha S4: `--force` segue mesmo com o HEAD diferente do gravado no run de origem.

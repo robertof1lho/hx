@@ -16,6 +16,7 @@ node_modules/
 dist/
 src/_build-info.ts
 src/_builtin-assets.ts
+src/_observatorio-tui.ts
 
 # Config que o ai-jail grava na raiz montada (ADR-0009, adendo 2026-10-03)
 .ai-jail
