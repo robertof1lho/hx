@@ -316,6 +316,25 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     expect(cfg).toMatch(/allow_commands = \[[^\]]*"git status"/);
   });
 
+  test("política de autonomia: segue sem pedir ok, juiz para decidir, pendências no fim", async () => {
+    const root = onboarded();
+    const { code } = await handoff(root, '{"confirm": {"claude": false}}');
+    expect(code).toBe(0);
+    const brief = readFileSync(join(root, BRIEF), "utf8");
+    expect(brief).toContain("## Autonomy policy");
+    expect(brief).toContain('never ask "can I commit?" or "can I go on?"');
+    expect(brief).toContain("at most 2 corrective attempts");
+    expect(brief).toContain("Claude Code subagent (Agent tool)");
+    expect(brief).toContain("Critical (stop and ask; never decide alone)");
+    expect(brief).toContain(".ai/onboard/pendencias.md");
+    expect(brief).not.toContain("Start a run only after the user agrees");
+    // a mensagem inicial do Claude Code começa a primeira tarefa sem esperar o ok
+    expect(CLAUDE_PROMPT).toContain(
+      "start the first task through the hx MCP tool hx_start right away",
+    );
+    expect(CLAUDE_PROMPT).not.toContain("wait for my ok");
+  });
+
   test("--handoff num projeto sem hx init falha com a orientação", async () => {
     const root = mkdtempSync(join(tmpdir(), "hx-handoff-vazio-"));
     put(root, "config.toml", '[operations]\nbackend = "local"\n');
