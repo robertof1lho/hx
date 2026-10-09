@@ -165,6 +165,8 @@ type errorGroup struct {
 	Count  int
 	First  string // ts ISO da primeira ocorrência
 	Last   string // ts ISO da última ocorrência
+	// Sample: o detalhe completo (sem normalizar nem truncar) da 1ª ocorrência, para copiar.
+	Sample string
 }
 
 // String devolve o rótulo do grupo, ex.: "✗×3 run_command bun test" ou
@@ -248,7 +250,7 @@ func groupErrors(events []TimelineEvent) []errorGroup {
 		key := sym + "|" + e.Kind + "|" + tool + "|" + snippet
 		g, ok := byKey[key]
 		if !ok {
-			g = &errorGroup{Symbol: sym, Kind: e.Kind, Tool: tool, Label: snippet, First: e.Ts, Last: e.Ts}
+			g = &errorGroup{Symbol: sym, Kind: e.Kind, Tool: tool, Label: snippet, First: e.Ts, Last: e.Ts, Sample: e.Detail}
 			byKey[key] = g
 			order = append(order, key)
 		}

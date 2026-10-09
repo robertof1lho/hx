@@ -173,13 +173,34 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 			m.detailTab = n
 		}
 		return m, nil
+	case "tab", "shift+tab":
+		m.detailFocusErrors = !m.detailFocusErrors
+		return m, nil
+	case "y":
+		return m, m.copyDetailSelection()
+	case "Y":
+		return m, m.copyDetailAllErrors()
 	case "j", "down":
+		if m.detailFocusErrors {
+			return m.moveErrSelection(1), nil
+		}
 		return m.moveDetailSelection(1), nil
 	case "k", "up":
+		if m.detailFocusErrors {
+			return m.moveErrSelection(-1), nil
+		}
 		return m.moveDetailSelection(-1), nil
 	case "g":
+		if m.detailFocusErrors {
+			m.detailErrIdx = 0
+			return m, nil
+		}
 		return m.moveDetailSelectionTo(0), nil
 	case "G":
+		if m.detailFocusErrors {
+			m.detailErrIdx = max(0, len(m.detailErrorGroups())-1)
+			return m, nil
+		}
 		return m.moveDetailSelectionTo(-1), nil
 	case "ctrl+d":
 		return m.moveDetailSelection(m.detailHalfPage()), nil

@@ -302,6 +302,9 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 
 // onMouse: clique esquerdo no botão "[ ✦ Gerar resumo ]" da caixa do resumo gera o resumo.
 func (m model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.screen == screenDetail {
+		return m.onDetailMouse(msg)
+	}
 	if m.screen != screenGastos || m.rel.historico || m.rel.agregados {
 		return m, nil
 	}
