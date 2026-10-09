@@ -13,6 +13,9 @@ import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { readTimeline } from "./sources/timeline.ts";
+import { gastosReport, isPeriodo, type Periodo } from "./gastos/report.ts";
+import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
+import { resolveGastosLlm, resolveResumoConfig } from "./gastos/llm-config.ts";
 import { ccSessionDetail, hxHome, listCcSessions, readCcSessionBlock } from "./sources/cc-sessions.ts";
 import { realSsh } from "./vms/collect.ts";
 import { createProxyHub, defaultStateDir, realJournal, type JournalReader } from "./proxy/hub.ts";
@@ -208,6 +211,42 @@ export function createServer(
 
   const hxCli = deps.hxCli ?? realHxCli(resolveHx(config).root);
 
+  // --- Gastos (ADR-0040 do hx) ---
+  const fetchFn = deps.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
+  const readText = (p: string): string | null => {
+    try {
+      return readFileSync(p, "utf8");
+    } catch {
+      return null;
+    }
+  };
+  /** Falha recente do resumo automático: o GET não repete a chamada ao modelo antes disto. */
+  const AUTO_BACKOFF_MS = 5 * 60_000;
+  const autoFalhou = new Map<Periodo, number>();
+  const periodoDe = (req: Request): Periodo | null => {
+    const p = new URL(req.url).searchParams.get("period") ?? "today";
+    return isPeriodo(p) ? p : null;
+  };
+  const relatorio = (periodo: Periodo) =>
+    gastosReport({ periodo, now: now(), home: ccHome, projects: allProjects(), git, cache: aggCache });
+  async function resumoResponse(periodo: Periodo, modo: "auto" | "pedido" | "forcado"): Promise<Response> {
+    const dados = relatorio(periodo);
+    const llm = resolveGastosLlm(config.gastos, resolveHx(config).root, env, readText);
+    const resDeps = { home: ccHome, fetch: fetchFn, llm, config: resolveResumoConfig(config.gastos), now };
+    let r: ResumoResult;
+    const falhou = autoFalhou.get(periodo);
+    if (modo === "auto" && falhou !== undefined && now() - falhou < AUTO_BACKOFF_MS) {
+      const hist = readHistorico(ccHome);
+      const ultimo = resumosDe(hist, periodo).at(-1) ?? null;
+      r = { resumo: ultimo, motivo: "o último resumo automático falhou; aperte r para tentar de novo", cache: true, memoria: memoriaDe(hist, periodo) };
+    } else {
+      r = await gerarResumo(dados, resDeps, { auto: modo === "auto", force: modo === "forcado" });
+      if (r.motivo !== null) autoFalhou.set(periodo, now());
+      else autoFalhou.delete(periodo);
+    }
+    return json({ dados, modelo: llm.modelos[0] ?? null, ...r });
+  }
+
   /**
    * Ação sobre um run: `pause`/`continue` (POST) ou apagar (DELETE). O hx decide e responde em
    * texto; código 0 → 200, 1 (recusado: não está rodando, vivo sem force…) → 409, uso → 400.
@@ -234,6 +273,12 @@ export function createServer(
       // Cabeçalho próprio obrigatório: um site aberto no navegador não manda um POST "simples"
       // (sem preflight) que pause ou apague um run; a TUI sempre manda.
       if (req.headers.get(ACTION_HEADER) !== "1") return fail(403, `ação sem o cabeçalho ${ACTION_HEADER}: 1`);
+      const pathOnly = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
+      if (req.method === "POST" && pathOnly.replace(/\/$/, "") === "/api/gastos/resumo") {
+        const periodo = periodoDe(req);
+        if (periodo === null) return fail(400, "period deve ser today, 24h, 7d ou all");
+        return resumoResponse(periodo, new URL(req.url).searchParams.get("force") === "1" ? "forcado" : "pedido");
+      }
       const raw = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
       let p: string[];
       try {
@@ -341,6 +386,19 @@ export function createServer(
       const found = findBaseline(evalsDir, sub);
       if (found === null) return fail(404, `baseline não encontrado: ${sub}`);
       return json(baselineDetail(found));
+    }
+    if (parts[0] === "api" && parts[1] === "gastos") {
+      const [, , sub, ...more] = parts;
+      if (more.length > 0) return fail(404, "rota não encontrada");
+      const periodo = periodoDe(req);
+      if (periodo === null) return fail(400, "period deve ser today, 24h, 7d ou all");
+      if (sub === undefined) return json(relatorio(periodo));
+      if (sub === "resumo") return resumoResponse(periodo, "auto");
+      if (sub === "resumos") {
+        const hist = readHistorico(ccHome);
+        return json({ memoria: memoriaDe(hist, periodo), resumos: resumosDe(hist, periodo).reverse() });
+      }
+      return fail(404, "rota não encontrada");
     }
     if (parts[0] === "api" && parts[1] === "cc-sessions") {
       // ADR-0040 do hx: sessões do Claude Code (statusline/hooks) com os runs do hx que começaram.

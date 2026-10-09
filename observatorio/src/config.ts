@@ -27,8 +27,23 @@ export interface AlertasConfig {
   usdDia: number;
 }
 
+/** `[gastos]`: o resumo dos gastos por um modelo barato (ADR-0040 do hx). */
+export interface GastosConfig {
+  modelo?: string;
+  /** Reservas do modelo; ausente = a cadeia `[fallback_models]` do hx para o modelo. */
+  fallback?: string[];
+  limiarUsd?: number;
+  orcamentoTokens?: number;
+  janela?: number;
+  /** Ausentes = `[llm] base_url` / `api_key_env` do `.hx/config.toml` da raiz do hx. */
+  baseUrl?: string;
+  apiKeyEnv?: string;
+}
+
 export interface Config {
   port: number;
+  // `[gastos]`; só presente quando a tabela existe.
+  gastos?: GastosConfig;
   projects: ProjectConfig[];
   // VMs observadas por ssh; ausente = nenhuma.
   vms?: VmConfig[];
@@ -84,6 +99,7 @@ export function loadConfig(path: string): Config {
   if (table.sessions !== undefined) config.sessions = sessions;
   // `vms` só aparece quando há VMs: ausente = lista vazia (consumidores usam `config.vms ?? []`).
   if (table.alertas !== undefined) config.alertas = parseAlertas(table.alertas, warnings);
+  if (table.gastos !== undefined) config.gastos = parseGastos(table.gastos, warnings);
   if (vms.length > 0) config.vms = vms;
   if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
@@ -101,6 +117,46 @@ function parseAlertas(raw: unknown, warnings: string[]): AlertasConfig {
   if (v === undefined) return out;
   if (typeof v === "number" && Number.isFinite(v) && v >= 0) out.usdDia = v;
   else warnings.push(`alertas.usd_dia malformado: padrão ${DEFAULT_USD_DIA} aplicado`);
+  return out;
+}
+
+// `[gastos]`: campo malformado vira aviso e o padrão vale.
+function parseGastos(raw: unknown, warnings: string[]): GastosConfig {
+  const out: GastosConfig = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[gastos] malformado: esperava uma tabela; padrões aplicados");
+    return out;
+  }
+  const t = raw as Record<string, unknown>;
+  const s = (k: string): string | undefined => {
+    if (t[k] === undefined) return undefined;
+    const v = str(t[k]);
+    if (v === undefined) warnings.push(`gastos.${k} malformado: padrão aplicado`);
+    return v;
+  };
+  const n = (k: string, min: number): number | undefined => {
+    const v = t[k];
+    if (v === undefined) return undefined;
+    if (typeof v === "number" && Number.isFinite(v) && v >= min) return v;
+    warnings.push(`gastos.${k} malformado: padrão aplicado`);
+    return undefined;
+  };
+  const modelo = s("modelo");
+  if (modelo !== undefined) out.modelo = modelo;
+  const baseUrl = s("base_url");
+  if (baseUrl !== undefined) out.baseUrl = baseUrl;
+  const apiKeyEnv = s("api_key_env");
+  if (apiKeyEnv !== undefined) out.apiKeyEnv = apiKeyEnv;
+  if (t.fallback !== undefined) {
+    if (Array.isArray(t.fallback) && t.fallback.every((x) => typeof x === "string")) out.fallback = t.fallback as string[];
+    else warnings.push("gastos.fallback malformado: padrão aplicado");
+  }
+  const limiar = n("limiar_usd", 0);
+  if (limiar !== undefined) out.limiarUsd = limiar;
+  const orc = n("orcamento_tokens", 200);
+  if (orc !== undefined) out.orcamentoTokens = orc;
+  const janela = n("janela_resumos", 0);
+  if (janela !== undefined) out.janela = Math.floor(janela);
   return out;
 }
 
