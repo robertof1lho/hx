@@ -286,6 +286,36 @@ describe("hx onboard --handoff (C3, C4, C5)", () => {
     expect(cfg).toContain('stack     = "python-uv"');
   });
 
+  test("pilha detectada errada antes (Python) num projeto Bun: com sim, troca portões, allowlist e [setup]", async () => {
+    const root = onboarded();
+    put(
+      root,
+      ".hx/config.toml",
+      [
+        "[tools]",
+        'allow_commands = ["git status", "ls", ".venv/bin/python", "pytest", "ruff", "mypy", ".venv/bin/python -m pytest -q"]',
+        "",
+        "[[validation.gates]]",
+        'name = "testes"',
+        'cmd  = ".venv/bin/python -m pytest -q"',
+        "",
+        "[setup]",
+        'stack     = "python-pip"',
+        'commands  = ["python3 -m venv .venv"]',
+        'manifests = ["pyproject.toml"]',
+        "",
+      ].join("\n"),
+    );
+    const { code } = await handoff(root, '{"confirm": {"gates": true}}');
+    expect(code).toBe(0);
+    const cfg = readFileSync(join(root, ".hx/config.toml"), "utf8");
+    expect(cfg).toContain('stack     = "bun"');
+    expect(cfg).not.toContain("python-pip");
+    expect(cfg).not.toContain(".venv/bin/python");
+    expect(cfg).toContain('cmd  = "bun test"');
+    expect(cfg).toMatch(/allow_commands = \[[^\]]*"git status"/);
+  });
+
   test("--handoff num projeto sem hx init falha com a orientação", async () => {
     const root = mkdtempSync(join(tmpdir(), "hx-handoff-vazio-"));
     put(root, "config.toml", '[operations]\nbackend = "local"\n');
