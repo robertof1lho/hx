@@ -448,6 +448,8 @@ func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 		return m.openGastos()
 	case "a":
 		return m.openAlertas()
+	case "C":
+		return m.openCC()
 	}
 	return m, nil
 }

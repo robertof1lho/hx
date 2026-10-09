@@ -31,7 +31,9 @@ func main() {
 	m := newPainelModel(client, time.Now)
 	m.apiErr = apiErr
 
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	// Mouse: o botão "Gerar resumo" da tela de gastos. Só cliques e arrasto (cell motion), não o
+	// movimento livre; nas outras telas os eventos de mouse são ignorados.
+	if _, err := tea.NewProgram(m, tea.WithMouseCellMotion()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

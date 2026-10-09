@@ -273,4 +273,6 @@ type EventPayload struct {
 type RunDetail struct {
 	Summary  RunSummary      `json:"summary"`
 	Timeline []TimelineEvent `json:"timeline"`
+	// CcSession: a sessão do Claude Code que começou o run (ADR-0040 do hx); nil sem ligação.
+	CcSession *CcSessionBlock `json:"ccSession"`
 }
