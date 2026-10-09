@@ -23,6 +23,8 @@ export interface RunIndexEntry {
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
+  /** Sessão do Claude Code que começou o run (linha `cc_session`, ADR-0040); só quando houver. */
+  ccSessionId?: string;
 }
 
 const END = new Set(["run_end", "agentic_run_end", "workflow_end", "session_end"]);
@@ -114,12 +116,35 @@ export function appendRunIndexDeleted(home: string, rec: { runId: string; runDir
   );
 }
 
+/**
+ * ADR-0040: liga o run à sessão do Claude Code que o começou (append-only; quem não conhece o
+ * evento `cc_session` o ignora).
+ */
+export function appendRunIndexCcSession(
+  home: string,
+  rec: {
+    runId: string;
+    runDir: string;
+    sessionId: string;
+    toolUseId: string | null;
+    linkedAt: string;
+  },
+): void {
+  mkdirSync(join(home, "runs"), { recursive: true });
+  appendFileSync(
+    runIndexPath(home),
+    `${JSON.stringify({ v: 1, event: "cc_session", ...rec })}\n`,
+    "utf8",
+  );
+}
+
 /** Estado atual de cada run do registro (sem os apagados), do mais novo para o mais antigo. */
 export function readRunIndex(home: string): RunIndexEntry[] {
   const path = runIndexPath(home);
   if (!existsSync(path)) return [];
   const runs = new Map<string, RunIndexEntry>();
   const deleted = new Set<string>();
+  const cc = new Map<string, string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;
     let r: Record<string, unknown>;
@@ -141,6 +166,8 @@ export function readRunIndex(home: string): RunIndexEntry[] {
         endedAt: runs.get(id)?.endedAt ?? null,
         outcome: runs.get(id)?.outcome ?? null,
       });
+    } else if (r.event === "cc_session" && typeof r.sessionId === "string") {
+      cc.set(id, r.sessionId);
     } else if (r.event === "deleted") {
       deleted.add(id);
     } else if (r.event === "end") {
@@ -150,6 +177,10 @@ export function readRunIndex(home: string): RunIndexEntry[] {
         cur.outcome = typeof r.outcome === "string" ? r.outcome : null;
       }
     }
+  }
+  for (const [id, sessionId] of cc) {
+    const run = runs.get(id);
+    if (run) run.ccSessionId = sessionId;
   }
   return [...runs.values()]
     .filter((r) => !deleted.has(r.runId))

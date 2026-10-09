@@ -28,6 +28,9 @@ func (m model) renderDetailScreen() string {
 	if strip := m.nowStrip(); len(strip) > 0 {
 		header += "\n" + strings.Join(strip, "\n")
 	}
+	if cc := m.ccStrip(); len(cc) > 0 {
+		header += "\n" + strings.Join(cc, "\n")
+	}
 	footer := m.renderDetailFooter()
 	var body string
 	switch {
@@ -115,7 +118,7 @@ func (m model) detailRows() int {
 	if rows == 0 {
 		return 0
 	}
-	rows -= len(m.nowStrip())
+	rows -= len(m.nowStrip()) + len(m.ccStrip())
 	if rows < 3 {
 		rows = 3
 	}

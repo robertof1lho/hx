@@ -40,3 +40,12 @@ usage_queue = false
 name = "vitrine"
 vm = "vitrine"                     # log e gerenciamento lidos pelo ssh da F5a
 journal = "system:cliproxy"
+
+# Relatório de gastos: resumo por um modelo barato pelo proxy do hx (`[llm]` do .hx/config.toml
+# da raiz do hx; a chave só pela variável `api_key_env`). Só números agregados vão ao modelo.
+# [gastos]
+# modelo = "claude-haiku-4-5-20251001"
+# fallback = []              # ausente = a cadeia [fallback_models] do hx para o modelo
+# limiar_usd = 1             # o resumo automático só refaz quando o total andou mais que isto
+# orcamento_tokens = 3000    # teto estimado da entrada (chars/4)
+# janela_resumos = 3         # resumos anteriores na íntegra; os mais antigos viram memória

@@ -1,0 +1,315 @@
+// Estado, mensagens, teclas e mouse da tela "Gastos" (`g` no painel; ADR-0040 do hx): relatório
+// por período (←/→), resumo do LLM (`r` ou clique no botão; `R` força), mais caros (j/k, Enter
+// abre o run), histórico dos resumos (`h`) e os agregados de 7 dias de antes (`t`). O desenho
+// está em gastos_view.go.
+package main
+
+import (
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+var gastosPeriodos = []string{"today", "24h", "7d", "all"}
+var gastosPeriodoNome = map[string]string{"today": "hoje", "24h": "24h", "7d": "7 dias", "all": "tudo"}
+
+type gastosMsg struct {
+	periodo string
+	rep     GastosReport
+	err     error
+}
+
+type resumoMsg struct {
+	periodo string
+	resp    ResumoResp
+	err     error
+	gerado  bool // veio de um pedido (r/R/clique), não do GET automático
+}
+
+type resumosMsg struct {
+	periodo string
+	hist    ResumosHist
+	err     error
+}
+
+// relState: a tela Gastos.
+type relState struct {
+	periodoIdx int
+	rep        *GastosReport
+	err        error
+
+	resumo  *ResumoEntry
+	memoria *MemoriaEntry
+	modelo  string
+	motivo  string
+	cache   bool
+	// gerando: um pedido de resumo está no ar; o botão fica desabilitado (sem clique duplo).
+	gerando bool
+
+	topIdx int
+	// agregados: `t` mostra os agregados de 7 dias (por papel, desfechos, erros).
+	agregados bool
+
+	// histórico (`h`): lista, seleção e o resumo aberto com Enter.
+	historico bool
+	hist      *ResumosHist
+	histErr   error
+	histIdx   int
+	histOpen  *ResumoEntry
+
+	// pendingRun: Enter num run caro cujos runs ainda não chegaram; abre quando chegarem.
+	pendingRun *RunCaro
+	nota       string
+}
+
+func (r relState) periodo() string {
+	return gastosPeriodos[clampIdx(r.periodoIdx, len(gastosPeriodos))]
+}
+
+func fetchGastosCmd(c *Client, periodo string) tea.Cmd {
+	return func() tea.Msg {
+		rep, err := c.Gastos(periodo)
+		return gastosMsg{periodo: periodo, rep: rep, err: err}
+	}
+}
+
+func fetchResumoCmd(c *Client, periodo string, gerar, force bool) tea.Cmd {
+	return func() tea.Msg {
+		resp, err := c.Resumo(periodo, gerar, force)
+		return resumoMsg{periodo: periodo, resp: resp, err: err, gerado: gerar}
+	}
+}
+
+func fetchResumosCmd(c *Client, periodo string) tea.Cmd {
+	return func() tea.Msg {
+		h, err := c.Resumos(periodo)
+		return resumosMsg{periodo: periodo, hist: h, err: err}
+	}
+}
+
+func (m model) onGastos(msg gastosMsg) (tea.Model, tea.Cmd) {
+	if msg.periodo != m.rel.periodo() {
+		return m, nil
+	}
+	m.rel.err = msg.err
+	if msg.err == nil {
+		r := msg.rep
+		m.rel.rep = &r
+		m.rel.topIdx = clampIdx(m.rel.topIdx, len(r.MaisCaros))
+	}
+	return m, nil
+}
+
+func (m model) onResumo(msg resumoMsg) (tea.Model, tea.Cmd) {
+	if msg.gerado {
+		m.rel.gerando = false
+	}
+	if msg.periodo != m.rel.periodo() {
+		return m, nil
+	}
+	if msg.err != nil {
+		m.rel.motivo = "resumo indisponível: " + msg.err.Error()
+		return m, nil
+	}
+	r := msg.resp
+	d := r.Dados
+	m.rel.rep = &d
+	m.rel.err = nil
+	m.rel.resumo, m.rel.memoria, m.rel.cache = r.Resumo, r.Memoria, r.Cache
+	m.rel.motivo = ""
+	if r.Motivo != nil {
+		m.rel.motivo = *r.Motivo
+	}
+	if r.Modelo != nil {
+		m.rel.modelo = *r.Modelo
+	}
+	return m, nil
+}
+
+func (m model) onResumos(msg resumosMsg) (tea.Model, tea.Cmd) {
+	if msg.periodo != m.rel.periodo() {
+		return m, nil
+	}
+	m.rel.histErr = msg.err
+	if msg.err == nil {
+		h := msg.hist
+		m.rel.hist = &h
+		m.rel.histIdx = clampIdx(m.rel.histIdx, len(h.Resumos))
+	}
+	return m, nil
+}
+
+func (m model) openGastos() (tea.Model, tea.Cmd) {
+	m.screen = screenGastos
+	m.showHelp = false
+	m.rel.historico, m.rel.histOpen, m.rel.nota = false, nil, ""
+	p := m.rel.periodo()
+	return m, tea.Batch(fetchGastosCmd(m.client, p), fetchResumoCmd(m.client, p, false, false), fetchAggregatesCmd(m.client))
+}
+
+// gerarResumo: `r`, `R` ou clique no botão. Com um pedido no ar, nada (sem clique duplo).
+func (m model) gerarResumo(force bool) (tea.Model, tea.Cmd) {
+	if m.rel.gerando {
+		return m, nil
+	}
+	m.rel.gerando = true
+	m.rel.motivo = ""
+	return m, fetchResumoCmd(m.client, m.rel.periodo(), true, force)
+}
+
+func (m model) mudaPeriodo(dir int) (tea.Model, tea.Cmd) {
+	i := clampIdx(m.rel.periodoIdx+dir, len(gastosPeriodos))
+	if i == m.rel.periodoIdx {
+		return m, nil
+	}
+	m.rel.periodoIdx = i
+	m.rel.rep, m.rel.err, m.rel.resumo, m.rel.memoria, m.rel.motivo = nil, nil, nil, nil, ""
+	m.rel.hist, m.rel.histIdx, m.rel.histOpen, m.rel.topIdx = nil, 0, nil, 0
+	p := m.rel.periodo()
+	cmds := []tea.Cmd{fetchGastosCmd(m.client, p), fetchResumoCmd(m.client, p, false, false)}
+	if m.rel.historico {
+		cmds = append(cmds, fetchResumosCmd(m.client, p))
+	}
+	return m, tea.Batch(cmds...)
+}
+
+// abrirRunCaro: Enter num dos mais caros abre o detalhe do run (Esc volta a Gastos).
+func (m model) abrirRunCaro() (tea.Model, tea.Cmd) {
+	if m.rel.rep == nil || len(m.rel.rep.MaisCaros) == 0 {
+		return m, nil
+	}
+	r := m.rel.rep.MaisCaros[clampIdx(m.rel.topIdx, len(m.rel.rep.MaisCaros))]
+	if m.runLoaded(r.Projeto, r.RunID) {
+		return m.openFromGastos(r)
+	}
+	m.rel.pendingRun = &r
+	m.rel.nota = "carregando o run " + r.RunID + "…"
+	return m, tea.Batch(fetchProjectsCmd(m.client), fetchRunsCmd(m.client, r.Projeto))
+}
+
+func (m model) runLoaded(project, runID string) bool {
+	found := false
+	for _, p := range m.projects {
+		if p.Name == project {
+			found = true
+		}
+	}
+	if !found {
+		return false
+	}
+	for _, r := range m.runsByProject[project] {
+		if r.RunID == runID {
+			return true
+		}
+	}
+	return false
+}
+
+func (m model) openFromGastos(r RunCaro) (tea.Model, tea.Cmd) {
+	m.rel.pendingRun, m.rel.nota = nil, ""
+	tm, cmd := m.openRunDetailFor(r.Projeto, r.RunID)
+	mm := tm.(model)
+	if mm.screen == screenDetail {
+		mm.detailFromPainel = false
+		mm.detailFromGastos = true
+	}
+	return mm, cmd
+}
+
+// afterRunsForGastos: os runs pedidos por abrirRunCaro chegaram.
+func (m model) afterRunsForGastos(cmd tea.Cmd) (tea.Model, tea.Cmd) {
+	p := m.rel.pendingRun
+	if p == nil || m.screen != screenGastos || !m.runLoaded(p.Projeto, p.RunID) {
+		return m, cmd
+	}
+	tm, c2 := m.openFromGastos(*p)
+	return tm, tea.Batch(cmd, c2)
+}
+
+func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
+	r := &m.rel
+	switch key {
+	case "q", "ctrl+c":
+		return m, tea.Quit
+	}
+	if r.historico {
+		switch key {
+		case "esc", "backspace", "h":
+			if r.histOpen != nil && key != "h" {
+				r.histOpen = nil
+				return m, nil
+			}
+			r.historico, r.histOpen = false, nil
+		case "up", "k":
+			if r.histOpen == nil && r.hist != nil {
+				r.histIdx = clampIdx(r.histIdx-1, len(r.hist.Resumos))
+			}
+		case "down", "j":
+			if r.histOpen == nil && r.hist != nil {
+				r.histIdx = clampIdx(r.histIdx+1, len(r.hist.Resumos))
+			}
+		case "enter":
+			if r.hist != nil && len(r.hist.Resumos) > 0 {
+				e := r.hist.Resumos[clampIdx(r.histIdx, len(r.hist.Resumos))]
+				r.histOpen = &e
+			}
+		case "left":
+			return m.mudaPeriodo(-1)
+		case "right":
+			return m.mudaPeriodo(1)
+		}
+		return m, nil
+	}
+	switch key {
+	case "esc", "backspace":
+		if r.agregados {
+			r.agregados = false
+			return m, nil
+		}
+		m.screen = screenPainel
+	case "r":
+		if r.agregados {
+			return m, fetchAggregatesCmd(m.client)
+		}
+		return m.gerarResumo(false)
+	case "R":
+		return m.gerarResumo(true)
+	case "left":
+		return m.mudaPeriodo(-1)
+	case "right":
+		return m.mudaPeriodo(1)
+	case "up", "k":
+		if r.rep != nil {
+			r.topIdx = clampIdx(r.topIdx-1, len(r.rep.MaisCaros))
+		}
+	case "down", "j":
+		if r.rep != nil {
+			r.topIdx = clampIdx(r.topIdx+1, len(r.rep.MaisCaros))
+		}
+	case "enter":
+		return m.abrirRunCaro()
+	case "h":
+		r.historico, r.histOpen = true, nil
+		return m, fetchResumosCmd(m.client, r.periodo())
+	case "t":
+		r.agregados = !r.agregados
+		if r.agregados {
+			return m, fetchAggregatesCmd(m.client)
+		}
+	case "a":
+		return m.openAlertas()
+	}
+	return m, nil
+}
+
+// onMouse: clique esquerdo no botão "[ ✦ Gerar resumo ]" da caixa do resumo gera o resumo.
+func (m model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.screen != screenGastos || m.rel.historico || m.rel.agregados {
+		return m, nil
+	}
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return m, nil
+	}
+	if m.hitBotaoResumo(msg.X, msg.Y) {
+		return m.gerarResumo(false)
+	}
+	return m, nil
+}

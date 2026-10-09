@@ -171,29 +171,6 @@ func (m model) gastosBoxes(w int) [][]string {
 	return boxes
 }
 
-func (m model) renderGastos() string {
-	w, h := m.painelSize()
-	var lines []string
-	switch {
-	case m.gastos.err != nil && !m.gastos.loaded:
-		lines = m.agregadosBox("gastos", "", []string{" " + colorS(colBad, "erro: "+truncate(m.gastos.err.Error(), w-14))}, w)
-	case !m.gastos.loaded:
-		lines = m.agregadosBox("gastos", "", []string{" carregando…"}, w)
-	default:
-		for _, b := range m.gastosBoxes(w) {
-			lines = append(lines, b...)
-		}
-	}
-	if len(lines) > h-1 && h > 2 {
-		lines = lines[:h-1]
-	}
-	lines = append(lines, dimS(" Esc volta ─ r atualiza ─ a alertas ─ q sai"))
-	for i := range lines {
-		lines[i] = fit(lines[i], w)
-	}
-	return m.centered(lines)
-}
-
 func nivelLabel(nivel string) (string, lipgloss.Color) {
 	if nivel == "critico" {
 		return "✗ crítico", colBad

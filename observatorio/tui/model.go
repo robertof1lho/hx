@@ -32,6 +32,8 @@ const (
 	// `g` e `a`; Esc volta ao painel.
 	screenGastos
 	screenAlertas
+	// screenCC: sessões do Claude Code ligadas aos runs do hx (`C` no painel; ADR-0040 do hx).
+	screenCC
 )
 
 const refreshInterval = 2 * time.Second
@@ -110,8 +112,14 @@ type model struct {
 
 	// evals: estado da tela de evals (tui/evals_model.go).
 	evals evalsState
-	// gastos: dados da tela de gastos (F6).
+	// gastos: os agregados de 7 dias (F6), mostrados na tela de gastos com `t`.
 	gastos gastosState
+	// rel: o relatório da tela de gastos (gastos_model.go, ADR-0040 do hx).
+	rel relState
+	// detailFromGastos: o detalhe do run foi aberto de "mais caros"; Esc volta a Gastos.
+	detailFromGastos bool
+	// cc: tela das sessões do Claude Code (`C` no painel; cc_sessions.go).
+	cc ccState
 }
 
 func newModel(client *Client, clock func() time.Time) model {
@@ -259,7 +267,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case projectsMsg:
 		return m.onProjects(msg)
 	case runsMsg:
-		return m.onRuns(msg)
+		tm, cmd := m.onRuns(msg)
+		return tm.(model).afterRunsForGastos(cmd)
 	case runDetailMsg:
 		return m.onRunDetail(msg)
 	case payloadMsg:
@@ -286,8 +295,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAlerts(msg)
 	case runActionMsg:
 		return m.onRunAction(msg)
+	case gastosMsg:
+		return m.onGastos(msg)
+	case resumoMsg:
+		return m.onResumo(msg)
+	case resumosMsg:
+		return m.onResumos(msg)
+	case ccSessionsMsg:
+		return m.onCcSessions(msg)
+	case tea.MouseMsg:
+		return m.onMouse(msg)
 	case tickMsg:
-		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas {
+		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas || m.screen == screenCC {
 			return m.onPainelTick()
 		}
 		return m.onTick()
@@ -443,7 +462,13 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.onEvalsKey(key)
 	}
-	if m.screen == screenGastos || m.screen == screenAlertas {
+	if m.screen == screenGastos {
+		return m.onGastosKey(key)
+	}
+	if m.screen == screenCC {
+		return m.onCcKey(key)
+	}
+	if m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
 	if m.confirmDelete != nil {

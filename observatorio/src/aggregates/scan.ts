@@ -52,6 +52,8 @@ interface ReportEntry {
   mtimeMs: number;
   outcome: string | null;
   failureClass: string | null;
+  /** `spend.usdEquivalent` (ou `spend.usd`) do report.json; null sem spend. */
+  usd: number | null;
 }
 
 export interface AggCache {
@@ -206,7 +208,10 @@ function readReport(path: string, reader: FileReader, cache: AggCache): ReportEn
   const hit = cache.reports.get(path);
   if (hit !== undefined && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit;
   const o = parseObject(reader.readFrom(path, 0));
+  const spend = o !== null && typeof o.spend === "object" && o.spend !== null ? (o.spend as Record<string, unknown>) : null;
+  const usdRaw = spend === null ? null : (spend.usdEquivalent ?? spend.usd);
   const entry: ReportEntry = {
+    usd: typeof usdRaw === "number" && Number.isFinite(usdRaw) ? usdRaw : null,
     size: stat.size,
     mtimeMs: stat.mtimeMs,
     outcome: o === null ? null : str(o.outcome),
@@ -225,6 +230,8 @@ export interface RunData {
   ended: boolean;
   /** `hx pause`: congelado agora (`pause.json`), sem fim gravado. */
   paused: boolean;
+  /** Custo do report.json (`spend`); null enquanto roda ou sem spend. */
+  reportUsd: number | null;
 }
 
 export interface ScanOpts {
@@ -273,6 +280,7 @@ export function scanRuns(projects: Project[], opts: ScanOpts): RunData[] {
           failureClass: report?.failureClass ?? state.failureClass,
           ended,
           paused,
+          reportUsd: report?.usd ?? null,
         });
       }
     }

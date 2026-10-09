@@ -48,6 +48,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0037](adr/ADR-0037-onboarding-guiado-com-hx-onboard.md) | Onboarding guiado com hx onboard | Um comando `hx onboard [--mode existing\|new] [--answers <arquivo>] [--gates]` (`src/cli-commands/onboard.ts`) que detecta o modo, conduz a entrevista no termin… | proposta |
 | [ADR-0038](adr/ADR-0038-ambiente-do-projeto-pronto-antes-do-primeiro-run-presets-de-pilha-setup-das-dependencias-com-rede-pelo-harness-e-commit-hx-init.md) | Ambiente do projeto pronto antes do primeiro run: presets de pilha, setup das dependências com rede pelo harness e commit hx init | 1. | proposta |
 | [ADR-0039](adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md) | Observatório vive no repositório do hx; pausar, continuar e apagar runs | O observatório é uma parte do repositório do hx, com regras e portões próprios, e o hx ganha pausar, continuar e apagar runs no núcleo; o observatório só chama… | proposta |
+| [ADR-0040](adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md) | Metadados da sessão do Claude Code nos runs do hx e relatório de gastos no observatório | O hx grava um retrato da sessão do CC pela statusline e liga cada run à sessão pelo hook `PostToolUse`; o observatório soma as duas pontas num relatório de gas… | proposta |
 
 ## SPECs
 

@@ -27,6 +27,7 @@ import {
   STATE_PAGE,
 } from "../workflows/onboard.ts";
 import { type Asker, fileAsker, stdinAsker } from "./asker.ts";
+import { ensureCcSettings, installLines, userSettingsPath } from "./cc.ts";
 import {
   CLAUDE_PROMPT,
   type ClaudeLauncher,
@@ -344,6 +345,8 @@ export interface OnboardDeps {
   claude?: ClaudeLauncher;
   /** Executável deste hx (para o `.mcp.json` e o brief); padrão: o processo atual. */
   hxHost?: HxHost;
+  /** `~/.claude/settings.json` (só lido: o `refreshInterval` da statusline do operador). */
+  ccUserSettings?: string;
 }
 
 export interface OnboardOptions {
@@ -594,6 +597,11 @@ async function handoff(c: Ctx, first: FirstTask | null, gatesPending: boolean): 
       "   .mcp.json: liga o hx ao Claude Code (ele passa a começar e acompanhar as tarefas do hx)",
     );
   c.print("   CLAUDE.md: o resumo do projeto e de como trabalhar com o hx");
+  // ADR-0040: statusline + hooks do hx no .claude/settings.json do projeto (nunca no do usuário).
+  const cc = ensureCcSettings(c.root, hxCommand(host), {
+    userSettings: c.deps.ccUserSettings ?? userSettingsPath(),
+  });
+  for (const l of installLines(cc)) c.print(l);
   const yes = await c.asker.confirm(
     "claude",
     "\n   Abrir o Claude Code para seguir com o projeto? [S/n]",

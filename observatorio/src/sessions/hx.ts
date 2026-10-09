@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { deriveTask, listWorktrees, type GitRunner } from "../sources/runs.ts";
 import { createTailer } from "./tail.ts";
 import { addUsage, newUsage, rates, touch, type Usage } from "./usage.ts";
-import type { SessionFs, SessionProject, Tokens } from "./types.ts";
+import { projectsOf, type SessionFs, type SessionProjects, type Tokens } from "./types.ts";
 
 /** Run sem evento de fim mas parado há mais que isto (processo morto) não conta como ativo. */
 export const HX_STALE_S = 1800;
@@ -94,7 +94,7 @@ export interface HxCollector {
   collect(nowMs: number): HxRunData[];
 }
 
-export function createHxCollector(fs: SessionFs, projects: SessionProject[], git: GitRunner): HxCollector {
+export function createHxCollector(fs: SessionFs, projects: SessionProjects, git: GitRunner): HxCollector {
   const tailer = createTailer(fs);
   const states = new Map<string, RunState>();
 
@@ -102,7 +102,7 @@ export function createHxCollector(fs: SessionFs, projects: SessionProject[], git
     collect(nowMs) {
       const out: HxRunData[] = [];
       const live = new Set<string>();
-      for (const project of projects) {
+      for (const project of projectsOf(projects)) {
         for (const wt of listWorktrees(project.root, git)) {
           const runsDir = `${wt.path}/.ai/runs`;
           for (const runId of fs.listDir(runsDir) ?? []) {

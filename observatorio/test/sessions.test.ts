@@ -1,8 +1,9 @@
 // F5d: coleta de sessões ativas. Todo acesso a arquivos, /proc, /sys, systemctl e git é injetado
 // (sistema de arquivos em memória); nenhum teste toca `~/.claude`, `/proc`, `/sys` reais.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { createClaudeCollector } from "../src/sessions/claude.ts";
 import { createSessionHub } from "../src/sessions/hub.ts";
 import { usdDe } from "../src/sessions/precos.ts";
@@ -690,5 +691,40 @@ describe("cache e série", () => {
     const app = createServer({ port: 0, projects: [] }, undefined, { now: () => T0, sessions: deps });
     const res = await app.fetch(new Request("http://localhost/api/sessions/outra"));
     expect(res.status).toBe(404);
+  });
+});
+
+// ---------- projeto só do registro central do hx (bug: sessões ativas sumiam) ----------
+describe("projeto descoberto pelo índice do hx", () => {
+  test("run ativo e sessão do Claude Code de um projeto que só está no índice aparecem", async () => {
+    const home = mkdtempSync(join(tmpdir(), "obs-sess-home-"));
+    const proj = mkdtempSync(join(tmpdir(), "obs-sess-only-index-"));
+    const nome = basename(proj);
+    const { fs, deps } = makeEnv();
+    const config: Config = { port: 0, projects: [], sessions: { claude_projects_dir: "/claude" } };
+    const app = createServer(config, undefined, { now: () => T0, sessions: deps, env: { HX_HOME: home } });
+    // O índice ganha o projeto depois de a API subir: entra sem reiniciar.
+    mkdirSync(join(home, "runs"), { recursive: true });
+    writeFileSync(
+      join(home, "runs", "index.jsonl"),
+      `${JSON.stringify({ v: 1, event: "start", runId: "R9", projectRoot: proj, runDir: `${proj}/.ai/runs/R9`, mode: "agentic", task: "t", startedAt: "2026-10-05T19:50:00Z" })}\n`,
+    );
+    // Run do hx_start: sem process.json, sem fim, atividade recente.
+    fs.set(`${proj}/.ai/runs/R9/events.jsonl`, hxEvents({ cgroup: null }), T0);
+    const cc = [
+      { type: "attachment", timestamp: new Date(T0 - 30_000).toISOString(), sessionId: "cc-9", cwd: proj, gitBranch: "main" },
+      {
+        type: "assistant",
+        timestamp: new Date(T0 - 20_000).toISOString(),
+        sessionId: "cc-9",
+        cwd: proj,
+        message: { model: "claude-opus-4-1", usage: { input_tokens: 10, output_tokens: 5 } },
+      },
+    ];
+    claudeSession(fs, "slug-only-index", "cc-9", `${cc.map((l) => JSON.stringify(l)).join("\n")}\n`, T0);
+    const res = await app.fetch(new Request("http://localhost/api/sessions"));
+    const body = JSON.parse(await res.text()) as SessionsResponse;
+    expect(body.sessoes.find((s) => s.id === "R9")?.projeto).toBe(nome);
+    expect(body.sessoes.find((s) => s.id === "cc-9")?.projeto).toBe(nome);
   });
 });

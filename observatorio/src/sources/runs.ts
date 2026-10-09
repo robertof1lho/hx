@@ -2,6 +2,7 @@
 // Nunca escreve; recebe caminhos por parâmetro (sem caminho fixo da máquina).
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { ccSessionIdOf } from "./cc-sessions.ts";
 
 export interface RunSummary {
   runId: string;
@@ -24,6 +25,8 @@ export interface RunSummary {
   branch: string | null;
   /** Run congelado por `hx pause` (`pause.json`), sem fim gravado: não é run parado nem abandonado. */
   paused: boolean;
+  /** Sessão do Claude Code que começou o run (`cc-session.json`, ADR-0040 do hx); só quando houver. */
+  ccSessionId?: string;
 }
 
 interface RunSpend {
@@ -215,6 +218,7 @@ export function readRun(runDir: string): RunSummary {
   const spend = report?.spend ?? runEnd?.spend ?? partialSpend(events, runStart?.ts);
   const failureClass = report?.failureClass ?? runEnd?.failureClass ?? null;
 
+  const ccSessionId = ccSessionIdOf(runDir);
   return {
     runId,
     task,
@@ -233,6 +237,7 @@ export function readRun(runDir: string): RunSummary {
     worktree: basename(dirname(dirname(dirname(resolve(runDir))))),
     branch: null,
     paused: runEnd === undefined && !hasReport && isPaused(runDir),
+    ...(ccSessionId !== null ? { ccSessionId } : {}),
   };
 }
 

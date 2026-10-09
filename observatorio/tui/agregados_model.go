@@ -64,20 +64,14 @@ func (m model) onAlerts(msg alertsMsg) (tea.Model, tea.Cmd) {
 // alertCount: número de alertas do último /api/alerts (0 enquanto não carregou).
 func (m model) alertCount() int { return len(m.painel.alerts) }
 
-func (m model) openGastos() (tea.Model, tea.Cmd) {
-	m.screen = screenGastos
-	m.showHelp = false
-	return m, fetchAggregatesCmd(m.client)
-}
-
 func (m model) openAlertas() (tea.Model, tea.Cmd) {
 	m.screen = screenAlertas
 	m.showHelp = false
 	return m, fetchAlertsCmd(m.client)
 }
 
-// onAgregadosKey: Esc/Backspace voltam ao painel, `r` recarrega, `g`/`a` alternam entre as duas
-// telas, `q` sai.
+// onAgregadosKey: teclas da tela de alertas — Esc/Backspace voltam ao painel, `r` recarrega, `g`
+// abre a tela de gastos (gastos_model.go), `q` sai.
 func (m model) onAgregadosKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "q", "ctrl+c":
@@ -85,9 +79,6 @@ func (m model) onAgregadosKey(key string) (tea.Model, tea.Cmd) {
 	case "esc", "backspace":
 		m.screen = screenPainel
 	case "r":
-		if m.screen == screenGastos {
-			return m, fetchAggregatesCmd(m.client)
-		}
 		return m, fetchAlertsCmd(m.client)
 	case "g":
 		if m.screen != screenGastos {

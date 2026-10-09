@@ -17,6 +17,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 // recursos e permissões pelo config do projeto (Q31/Q48/Q55).
 import { globalConfigDir } from "../config/index.ts";
 import { mergeProcessInfo, readPause, readProcessInfo } from "../kernel/pause.ts";
+import { type CcSessionBlock, readCcSessionBlock } from "../observability/cc-session.ts";
 import {
   type AdminDeps,
   continueRun,
@@ -90,6 +91,8 @@ export interface RunStatus {
   alive: boolean;
   paused: boolean;
   lastEvents: ShortEvent[];
+  /** ADR-0040: sessão do Claude Code que começou o run (custo dela antes e depois). */
+  ccSession?: CcSessionBlock;
 }
 
 interface ProcessInfo {
@@ -392,6 +395,7 @@ export class RunControl {
           : isAlive || (pid === null && events.length === 0)
             ? "running"
             : "stopped";
+    const ccSession = existsSync(runDir) ? readCcSessionBlock(runDir, this.admin.home) : null;
     return {
       runId: ref.run_id,
       runDir,
@@ -413,6 +417,7 @@ export class RunControl {
       alive: isAlive,
       paused,
       lastEvents: this.short(events),
+      ...(ccSession ? { ccSession } : {}),
     };
   }
 
@@ -432,6 +437,7 @@ export class RunControl {
     state: string;
     report?: Record<string, unknown>;
     finalMessage?: string;
+    ccSession?: CcSessionBlock;
   } {
     const s = this.status(ref);
     const report = readJson(join(s.runDir, "report.json"));
@@ -450,12 +456,13 @@ export class RunControl {
       state: s.state,
       report,
       ...(finalMessage ? { finalMessage: finalMessage.slice(0, FINAL_MESSAGE_MAX) } : {}),
+      ...(s.ccSession ? { ccSession: s.ccSession } : {}),
     };
   }
 
   /** Trace do run resumido por agente, filho e falha (Q63, `src/observability/run-inspect.ts`). */
   inspect(ref: RunRef, opts: InspectOptions = {}): RunInspection {
-    return inspectRun(this.runDir(ref), opts);
+    return inspectRun(this.runDir(ref), { ccHome: this.admin.home, ...opts });
   }
 
   /**

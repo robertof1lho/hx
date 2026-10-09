@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { pausedMsOf, readPause } from "../kernel/pause.ts";
+import { type CcSessionBlock, readCcSessionBlock } from "./cc-session.ts";
 
 type Json = Record<string, unknown>;
 
@@ -59,6 +60,8 @@ export interface RunInspection {
   children: ChildActivity[];
   failures: ToolFailure[];
   recent: RecentEvent[];
+  /** ADR-0040: sessão do Claude Code que começou o run, com o custo dela antes e depois. */
+  ccSession?: CcSessionBlock;
 }
 
 export interface InspectOptions {
@@ -68,6 +71,8 @@ export interface InspectOptions {
   last?: number;
   /** Epoch ms de referência para a idade do último evento (testes). */
   now?: number;
+  /** `$HX_HOME` dos retratos das sessões do Claude Code; padrão: o global. */
+  ccHome?: string;
 }
 
 const FAILED = /^(ERROR|BLOCKED|ERRO|BLOQUEADO|ABORTED)\b/;
@@ -239,6 +244,7 @@ export function inspectRun(runDir: string, opts: InspectOptions = {}): RunInspec
   const firstTs = num(events[0]?.ts);
   const lastTs = num(events.at(-1)?.ts);
   const pause = readPause(runDir);
+  const ccSession = opts.ccHome ? readCcSessionBlock(runDir, opts.ccHome) : null;
   return {
     runId: basename(runDir),
     events: events.length,
@@ -259,6 +265,7 @@ export function inspectRun(runDir: string, opts: InspectOptions = {}): RunInspec
       agent: str(e.agent),
       detail: detailOf(e),
     })),
+    ...(ccSession ? { ccSession } : {}),
   };
 }
 

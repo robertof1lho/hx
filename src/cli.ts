@@ -230,6 +230,7 @@ const COMMANDS = [
   "continue",
   "runs",
   "observatorio",
+  "cc",
   "run",
   "pr",
   "fix-ci",
@@ -1033,6 +1034,17 @@ if (cmd === "init") {
   // apagar um run de fora dele (src/observability/run-admin.ts; o MCP e o observatório usam o mesmo).
   const { runsAdminCommand } = await import("./cli-commands/runs-admin.ts");
   process.exit(await runsAdminCommand(cmd, rest, root, { home: globalConfigDir() }));
+} else if (cmd === "cc") {
+  // hx cc statusline | hook | install [--root] — ADR-0040: metadados da sessão do Claude Code.
+  const { ccCommand } = await import("./cli-commands/cc.ts");
+  const { currentHxHost, hxCommand } = await import("./cli-commands/onboard-handoff.ts");
+  const { resolve } = await import("node:path");
+  process.exit(
+    await ccCommand(rest, resolve(root), {
+      home: globalConfigDir(),
+      hx: hxCommand(currentHxHost()),
+    }),
+  );
 } else if (cmd === "observatorio") {
   // hx observatorio — TUI + API do observatório a partir do checkout do hx (observatorio/).
   const { observatorioCommand } = await import("./cli-commands/runs-admin.ts");
