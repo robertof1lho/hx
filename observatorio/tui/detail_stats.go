@@ -217,12 +217,29 @@ type ganttSpan struct {
 	Start  time.Time
 	End    time.Time
 	Failed bool
+	Calls  int     // llm_call atribuídos ao trecho; 0 = custo "—"
+	Usd    float64 // soma de `usd` desses llm_call
+}
+
+// llmUsd: (true, usd) para um llm_call; usd ausente conta como 0.
+func llmUsd(e TimelineEvent) (bool, float64) {
+	if e.Kind != "llm_call" {
+		return false, 0
+	}
+	if _, _, _, _, usd := evLLM(e); usd != nil {
+		return true, *usd
+	}
+	return true, 0
 }
 
 // ganttSpans: workflow (há phase_done) → uma barra por fase, do fim da anterior (ou do 1º
 // evento) até o phase_done; agêntico (há delegate_done) → uma barra por delegação, de
 // delegate/agent_start do agente alvo até o delegate_done; senão, uma barra por trecho de
 // eventos consecutivos do mesmo `agent`.
+//
+// Custo (Calls/Usd): na fase, todos os llm_call entre o phase_done anterior e o seu, pela
+// ordem da timeline (um llm_call com o mesmo ts do phase_done conta só uma vez); na delegação,
+// os llm_call do agente alvo com ts em [início, fim]; no trecho por agente, os do trecho.
 func ganttSpans(events []TimelineEvent) []ganttSpan {
 	hasKind := func(k string) bool {
 		for _, e := range events {
@@ -237,7 +254,11 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 	case hasKind("phase_done"):
 		var prevEnd time.Time
 		agent := ""
+		calls, usd := 0, 0.0
 		for _, e := range events {
+			if isLLM, v := llmUsd(e); isLLM {
+				calls, usd = calls+1, usd+v
+			}
 			t, ok := parseTs(e.Ts)
 			if !ok {
 				continue
@@ -263,9 +284,10 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 			if a == "" {
 				a = "—"
 			}
-			spans = append(spans, ganttSpan{Name: name, Agent: a, Start: prevEnd, End: t, Failed: known && !ok2})
+			spans = append(spans, ganttSpan{Name: name, Agent: a, Start: prevEnd, End: t, Failed: known && !ok2, Calls: calls, Usd: usd})
 			prevEnd = t
 			agent = ""
+			calls, usd = 0, 0
 		}
 	case hasKind("delegate_done"):
 		pending := map[string]time.Time{}
@@ -303,6 +325,18 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 			}
 			prev = t
 		}
+		for i := range spans {
+			s := &spans[i]
+			for _, e := range events {
+				isLLM, v := llmUsd(e)
+				if !isLLM || e.Agent != s.Agent {
+					continue
+				}
+				if t, ok := parseTs(e.Ts); ok && !t.Before(s.Start) && !t.After(s.End) {
+					s.Calls, s.Usd = s.Calls+1, s.Usd+v
+				}
+			}
+		}
 	default:
 		var cur *ganttSpan
 		for _, e := range events {
@@ -310,14 +344,16 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 			if !ok || e.Agent == "" {
 				continue
 			}
-			if cur != nil && cur.Agent == e.Agent {
-				cur.End = t
-				continue
+			if cur == nil || cur.Agent != e.Agent {
+				if cur != nil {
+					spans = append(spans, *cur)
+				}
+				cur = &ganttSpan{Name: fmt.Sprintf("#%d", len(spans)+1), Agent: e.Agent, Start: t, End: t}
 			}
-			if cur != nil {
-				spans = append(spans, *cur)
+			cur.End = t
+			if isLLM, v := llmUsd(e); isLLM {
+				cur.Calls, cur.Usd = cur.Calls+1, cur.Usd+v
 			}
-			cur = &ganttSpan{Name: fmt.Sprintf("#%d", len(spans)+1), Agent: e.Agent, Start: t, End: t}
 		}
 		if cur != nil {
 			spans = append(spans, *cur)
@@ -327,15 +363,17 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 }
 
 // ganttLines: uma linha por fase: nome, agente, barra proporcional ao deslocamento e à duração
-// dentro da largura, com bordas em oitavo de célula (hSpan), e a duração formatada. Nenhuma
-// linha passa de `width`.
+// dentro da largura, com bordas em oitavo de célula (hSpan), a duração formatada e o custo
+// alinhado à direita (formatUSD; "—" sem llm_call). Nenhuma linha passa de `width`: falta de
+// espaço encolhe a barra e depois nome/agente, nunca duração e custo.
 func ganttLines(spans []ganttSpan, width int) []string {
 	if len(spans) == 0 {
 		return nil
 	}
 	t0, t1 := spans[0].Start, spans[0].End
-	nameW, agentW, durW := 4, 6, 4
+	nameW, agentW, durW, costW := 4, 6, 4, 1
 	durs := make([]string, len(spans))
+	costs := make([]string, len(spans))
 	for i, s := range spans {
 		if s.Start.Before(t0) {
 			t0 = s.Start
@@ -350,13 +388,22 @@ func ganttLines(spans []ganttSpan, width int) []string {
 		nameW = max(nameW, lipgloss.Width(s.Name))
 		agentW = max(agentW, lipgloss.Width(s.Agent))
 		durW = max(durW, lipgloss.Width(durs[i]))
+		costs[i] = "—"
+		if s.Calls > 0 {
+			costs[i] = formatUSD(s.Usd)
+		}
+		costW = max(costW, lipgloss.Width(costs[i]))
 	}
 	nameW = min(nameW, 16)
 	agentW = min(agentW, 14)
-	barW := width - nameW - agentW - durW - 3
+	barW := width - nameW - agentW - durW - costW - 4
 	if barW < 4 {
-		barW = 4
-		// largura muito curta: as linhas serão truncadas ao final
+		cut := min(4-barW, max(0, agentW-4))
+		agentW, barW = agentW-cut, barW+cut
+		cut = min(4-barW, max(0, nameW-4))
+		nameW, barW = nameW-cut, barW+cut
+		// ainda curta demais: barra mínima e a linha é truncada ao final
+		barW = max(barW, 1)
 	}
 	total := t1.Sub(t0).Seconds()
 	out := make([]string, 0, len(spans))
@@ -367,10 +414,38 @@ func ganttLines(spans []ganttSpan, width int) []string {
 			b = s.End.Sub(t0).Seconds() / total
 		}
 		bar := hSpan(a, b, barW)
-		line := padRight(truncate(s.Name, nameW), nameW) + " " + padRight(truncate(s.Agent, agentW), agentW) + " " + bar + " " + durs[i]
+		line := padRight(truncate(s.Name, nameW), nameW) + " " + padRight(truncate(s.Agent, agentW), agentW) + " " + bar + " " +
+			padRight(durs[i], durW) + " " + padLeftW(costs[i], costW)
 		out = append(out, truncate(line, width))
 	}
 	return out
+}
+
+func isReviewAgent(a string) bool {
+	return a == "reviewer" || strings.HasSuffix(a, "judge")
+}
+
+func isImplementAgent(a string) bool { return a == "main" || a == "implementer" }
+
+// ganttRatioLine: custo de revisão (reviewer e agentes terminados em "judge", o que cobre
+// "-judge") sobre o de implementação (main e implementer), somando os llm_call do run inteiro;
+// "" quando um dos lados é 0.
+func ganttRatioLine(events []TimelineEvent, width int) string {
+	var rev, impl float64
+	for _, e := range events {
+		isLLM, v := llmUsd(e)
+		switch {
+		case !isLLM:
+		case isReviewAgent(e.Agent):
+			rev += v
+		case isImplementAgent(e.Agent):
+			impl += v
+		}
+	}
+	if rev <= 0 || impl <= 0 {
+		return ""
+	}
+	return truncate(fmt.Sprintf("revisão/implementação: %s / %s (%.0f%%)", formatUSD(rev), formatUSD(impl), rev*100/impl), width)
 }
 
 // --- tabelas ----------------------------------------------------------------------------
