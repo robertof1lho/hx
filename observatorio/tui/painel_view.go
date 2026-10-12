@@ -282,6 +282,7 @@ func (m model) renderBox(i, w, h int) []string {
 
 // topRowHeight: altura da linha de cima (¹ e ²) = maior conteúdo entre as duas + bordas, no mínimo
 // 6 e no máximo metade da tela; o resto vai para ³ e ⁴. wVms/wProxy são as larguras das caixas.
+// O proxy conta pelo maior de todos, não pelo atual: trocar de proxy (← →) não redimensiona.
 func (m model) topRowHeight(h, wVms, wProxy int) int {
 	need := 0
 	if m.painel.visible[boxVms] {
@@ -290,7 +291,14 @@ func (m model) topRowHeight(h, wVms, wProxy int) int {
 		}
 	}
 	if m.painel.visible[boxProxy] {
-		if n := len(m.proxyLines(wProxy - 3)); n > need {
+		other := m
+		for k := range m.painel.proxies {
+			other.painel.proxyIdx = k
+			if n := len(other.proxyLines(wProxy - 3)); n > need {
+				need = n
+			}
+		}
+		if n := len(m.proxyLines(wProxy - 3)); n > need { // sem proxies: "carregando…"/erro
 			need = n
 		}
 	}

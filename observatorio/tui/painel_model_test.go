@@ -203,6 +203,21 @@ func TestPainelProxyLocalEPlanner(t *testing.T) {
 	}
 }
 
+// Trocar de proxy (← →) não muda a altura da linha de cima: ela cabe o maior proxy, não o atual.
+func TestPainelProxyTrocaMantemAltura(t *testing.T) {
+	m := painelModel(t, 140, 80)
+	if m.painel.proxyIdx != 0 || len(m.painel.proxies) < 2 {
+		t.Fatalf("fixture deveria ter 2 proxies")
+	}
+	m.painel.visible[boxVms] = false // só o proxy decide a altura
+	a := m.topRowHeight(80, 70, 70)
+	m = press(m, "right")
+	b := m.topRowHeight(80, 70, 70)
+	if a != b {
+		t.Fatalf("altura da linha de cima mudou ao trocar de proxy: %d → %d", a, b)
+	}
+}
+
 // C7
 func TestPainelIntervaloPausaRelogio(t *testing.T) {
 	m := painelModel(t, 140, 50)
