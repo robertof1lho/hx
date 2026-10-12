@@ -1,0 +1,30 @@
+#!/bin/sh
+# post-merge: depois de um merge (ou pull) no main, reinstala o ~/.local/bin/hx-exe em segundo
+# plano (scripts/install-local.mjs). Nunca bloqueia nem reprova o merge: tudo vai para o log e o
+# hook sai 0 sempre. Ativado por scripts/git-hooks/install.sh (core.hooksPath só neste clone).
+
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || exit 0
+[ "$branch" = "main" ] || exit 0
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+state="${XDG_STATE_HOME:-$HOME/.local/state}/hx"
+log="$state/install-local.log"
+mkdir -p "$state" 2>/dev/null || exit 0
+
+# o hook pode rodar sem o PATH do shell interativo (editor, GUI): procura o bun nos lugares comuns
+bun="${HX_BUN:-}"
+if [ -z "$bun" ]; then
+  bun=$(command -v bun 2>/dev/null)
+  for c in "$HOME/.bun/bin/bun" "$HOME/.local/share/mise/shims/bun"; do
+    [ -n "$bun" ] && break
+    [ -x "$c" ] && bun="$c"
+  done
+fi
+if [ -z "$bun" ] || [ ! -x "$bun" ]; then
+  echo "$(date -Is) post-merge: bun não encontrado; hx-exe não reinstalado" >>"$log" 2>/dev/null
+  exit 0
+fi
+
+echo "$(date -Is) post-merge em $root ($(git rev-parse --short HEAD 2>/dev/null))" >>"$log" 2>/dev/null
+(cd "$root" && nohup "$bun" scripts/install-local.mjs </dev/null >>"$log" 2>&1 &) >/dev/null 2>&1
+exit 0
