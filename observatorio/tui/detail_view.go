@@ -143,6 +143,8 @@ func (m model) tabExtraLines(width, max int) []string {
 		lines = ganttLines(ganttSpans(m.detail.Timeline), width)
 		if len(lines) == 0 {
 			lines = []string{styleDim.Render("(sem fases ou delegações)")}
+		} else if r := ganttRatioLine(m.detail.Timeline, width); r != "" {
+			lines = append(lines, r)
 		}
 	case "modelos":
 		lines = modelTableLines(m.detail.Timeline, width)

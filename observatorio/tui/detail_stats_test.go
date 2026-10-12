@@ -340,3 +340,150 @@ func TestDetailTabsNeverExceedWidth(t *testing.T) {
 		}
 	}
 }
+
+// --- custo por fase no Gantt e razão revisão/implementação --------------------------------
+
+func approxEq(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+
+func TestGanttSpanCostWorkflowFixture(t *testing.T) {
+	d := loadDetailFixture(t, "run-workflow-fases.json")
+	spans := ganttSpans(d.Timeline)
+	// IMPLEMENT: llm_call seq 6..38 (o seq 38 tem o mesmo ts do phase_done e conta só aqui);
+	// VALIDATE: nenhuma; REVIEW: seq 44..57 do reviewer.
+	want := []struct {
+		calls int
+		usd   float64
+	}{{8, 0.020106 + 0.012761 + 0.007753 + 0.006498 + 0.010899 + 0.190991 + 0.023887 + 0.024948}, {0, 0}, {4, 0.026256 + 0.013671 + 0.012326 + 0.060789}}
+	for i, w := range want {
+		if spans[i].Calls != w.calls || !approxEq(spans[i].Usd, w.usd) {
+			t.Fatalf("%s: calls=%d usd=%f, esperado %d/%f", spans[i].Name, spans[i].Calls, spans[i].Usd, w.calls, w.usd)
+		}
+	}
+	lines := ganttLines(spans, 100)
+	if !strings.HasSuffix(lines[0], formatUSD(want[0].usd)) || !strings.HasSuffix(lines[2], formatUSD(want[2].usd)) {
+		t.Fatalf("custo ausente ou fora da ponta direita:\n%s", strings.Join(lines, "\n"))
+	}
+	if !strings.HasSuffix(lines[1], "—") {
+		t.Fatalf("fase sem llm_call deveria terminar em —: %q", lines[1])
+	}
+}
+
+func TestGanttSpanCostAgenticFixture(t *testing.T) {
+	d := loadDetailFixture(t, "run-agentico.json")
+	spans := ganttSpans(d.Timeline)
+	// a fixture real só tem um llm_call (do manager, antes da 1ª delegação): nenhuma delegação
+	// tem custo próprio.
+	for _, s := range spans {
+		if s.Calls != 0 || s.Usd != 0 {
+			t.Fatalf("delegação %s/%s não deveria ter custo: %+v", s.Name, s.Agent, s)
+		}
+	}
+	for _, l := range ganttLines(spans, 100) {
+		if !strings.HasSuffix(l, "—") {
+			t.Fatalf("delegação sem llm_call deveria terminar em —: %q", l)
+		}
+	}
+	if r := ganttRatioLine(d.Timeline, 100); r != "" {
+		t.Fatalf("sem custo de revisor/implementador a razão deveria ser omitida: %q", r)
+	}
+}
+
+func TestGanttSpanCostDelegationFiltersByAgentAndWindow(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	ev := []TimelineEvent{
+		{Seq: 1, Ts: "2026-10-05T10:00:00Z", Kind: "llm_call", Agent: "manager", Usd: f(1)},
+		{Seq: 2, Ts: "2026-10-05T10:00:01Z", Kind: "agent_start", Agent: "implementer"},
+		{Seq: 3, Ts: "2026-10-05T10:00:02Z", Kind: "llm_call", Agent: "implementer", Usd: f(0.5)},
+		{Seq: 4, Ts: "2026-10-05T10:00:03Z", Kind: "llm_call", Agent: "manager", Usd: f(2)},
+		{Seq: 5, Ts: "2026-10-05T10:00:04Z", Kind: "llm_call", Agent: "implementer", Usd: f(0.25)},
+		{Seq: 6, Ts: "2026-10-05T10:00:04Z", Kind: "delegate_done", Agent: "implementer", Target: "implementer"},
+		{Seq: 7, Ts: "2026-10-05T10:00:05Z", Kind: "agent_start", Agent: "reviewer"},
+		{Seq: 8, Ts: "2026-10-05T10:00:06Z", Kind: "llm_call", Agent: "reviewer", Usd: f(0.375)},
+		{Seq: 9, Ts: "2026-10-05T10:00:07Z", Kind: "delegate_done", Agent: "reviewer", Target: "reviewer"},
+		{Seq: 10, Ts: "2026-10-05T10:00:08Z", Kind: "llm_call", Agent: "implementer", Usd: f(9)},
+	}
+	spans := ganttSpans(ev)
+	if len(spans) != 2 || spans[0].Calls != 2 || !approxEq(spans[0].Usd, 0.75) || spans[1].Calls != 1 || !approxEq(spans[1].Usd, 0.375) {
+		t.Fatalf("custo por delegação: %+v", spans)
+	}
+	// razão sobre o run inteiro: revisão 0,375; implementação 0,5+0,25+9 = 9,75 → 4%.
+	r := ganttRatioLine(ev, 100)
+	if r != "revisão/implementação: "+formatUSD(0.375)+" / "+formatUSD(9.75)+" (4%)" {
+		t.Fatalf("linha da razão: %q", r)
+	}
+}
+
+func TestGanttRatioLineWorkflowAndJudges(t *testing.T) {
+	d := loadDetailFixture(t, "run-workflow-fases.json")
+	impl := 0.020106 + 0.012761 + 0.007753 + 0.006498 + 0.010899 + 0.190991 + 0.023887 + 0.024948
+	rev := 0.026256 + 0.013671 + 0.012326 + 0.060789
+	want := fmt.Sprintf("revisão/implementação: %s / %s (%.0f%%)", formatUSD(rev), formatUSD(impl), rev*100/impl)
+	if r := ganttRatioLine(d.Timeline, 100); r != want {
+		t.Fatalf("razão: %q, esperado %q", r, want)
+	}
+	// juízes contam como revisão; sem um dos lados, a linha some.
+	f := func(v float64) *float64 { return &v }
+	judges := []TimelineEvent{
+		{Seq: 1, Ts: "2026-10-05T10:00:00Z", Kind: "llm_call", Agent: "spec-judge", Usd: f(1)},
+		{Seq: 2, Ts: "2026-10-05T10:00:01Z", Kind: "llm_call", Agent: "judge", Usd: f(1)},
+		{Seq: 3, Ts: "2026-10-05T10:00:02Z", Kind: "llm_call", Agent: "main", Usd: f(4)},
+		{Seq: 4, Ts: "2026-10-05T10:00:03Z", Kind: "llm_call", Agent: "planner", Usd: f(100)},
+	}
+	if r := ganttRatioLine(judges, 100); r != "revisão/implementação: "+formatUSD(2)+" / "+formatUSD(4)+" (50%)" {
+		t.Fatalf("juízes como revisão: %q", r)
+	}
+	if r := ganttRatioLine(judges[:2], 100); r != "" {
+		t.Fatalf("sem implementador a razão deveria ser omitida: %q", r)
+	}
+	if r := ganttRatioLine(judges[2:], 100); r != "" {
+		t.Fatalf("sem revisor a razão deveria ser omitida: %q", r)
+	}
+}
+
+func TestPhasesTabShowsCostAndRatio(t *testing.T) {
+	m := openDetail(t, 160, 50, runApproved)
+	d := loadDetailFixture(t, "run-workflow-fases.json")
+	m.detail = &d
+	view := pressAll(m, "4").View()
+	if !strings.Contains(ganttLine(t, view, "REVIEW"), formatUSD(0.113042)) {
+		t.Fatalf("linha REVIEW sem custo:\n%s", view)
+	}
+	lineWith(t, view, "revisão/implementação:")
+}
+
+func TestGanttLinesWithCostNeverExceedWidth(t *testing.T) {
+	for _, fx := range []string{"run-workflow-fases.json", "run-agentico.json"} {
+		d := loadDetailFixture(t, fx)
+		spans := ganttSpans(d.Timeline)
+		// agente de nome longo força o encolhimento da barra.
+		spans[0].Agent = "um-agente-com-nome-bem-comprido"
+		for _, w := range []int{60, 100, 160} {
+			lines := append(ganttLines(spans, w), ganttRatioLine(d.Timeline, w))
+			for _, l := range lines {
+				if lw := lipgloss.Width(l); lw > w {
+					t.Fatalf("%s @%d: linha com %d colunas: %q", fx, w, lw, l)
+				}
+			}
+			for i, l := range lines[:len(spans)] {
+				cost := "—"
+				if spans[i].Calls > 0 {
+					cost = formatUSD(spans[i].Usd)
+				}
+				if !strings.HasSuffix(l, cost) {
+					t.Fatalf("%s @%d: custo truncado em %q", fx, w, l)
+				}
+			}
+		}
+	}
+	for _, size := range [][2]int{{60, 30}, {100, 40}, {160, 50}} {
+		m := openDetail(t, size[0], size[1], runApproved)
+		d := loadDetailFixture(t, "run-workflow-fases.json")
+		m.detail = &d
+		// a 1ª linha é o cabeçalho do detalhe, fora deste escopo (já passa de 60 colunas).
+		for _, l := range viewLines(pressAll(m, "4").View())[1:] {
+			if w := lipgloss.Width(l); w > size[0] {
+				t.Fatalf("%dx%d: linha com %d colunas: %q", size[0], size[1], w, l)
+			}
+		}
+	}
+}
