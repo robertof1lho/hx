@@ -15,7 +15,7 @@ import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
-import { readTimeline } from "./sources/timeline.ts";
+import { inFlightOf, readTimeline } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
 import { resolveGastosLlm, resolveResumoConfig } from "./gastos/llm-config.ts";
@@ -508,9 +508,13 @@ export function createServer(
       const full = new URL(req.url).searchParams.get("full") === "1";
       return eventResponse(join(runDir, "events.jsonl"), Number(seqSeg), full);
     }
+    const summary = withWorktree(readRun(runDir), found.worktree, found.branch);
+    const timeline = readTimeline(runDir);
     return json({
-      summary: withWorktree(readRun(runDir), found.worktree, found.branch),
-      timeline: readTimeline(runDir),
+      summary,
+      timeline,
+      // Chamada ao modelo em curso (`llm_start` sem resposta): espera longa não parece travamento.
+      inFlight: inFlightOf(summary, timeline),
       ccSession: readCcSessionBlock(runDir, ccHome),
     });
   }

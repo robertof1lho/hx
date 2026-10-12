@@ -216,6 +216,17 @@ type TimelineEvent struct {
 	Reason         string   `json:"reason,omitempty"`
 	FromModel      string   `json:"fromModel,omitempty"`
 	ToModel        string   `json:"toModel,omitempty"`
+	// Slow: llm_call acima do p95 do run (só com ≥ 10 chamadas); false = normal ou ausente.
+	Slow bool `json:"slow,omitempty"`
+}
+
+// InFlight é o campo `inFlight` do detalhe: chamada ao modelo em curso (`llm_start` sem resposta).
+type InFlight struct {
+	Agent string `json:"agent"`
+	// Model: modelo pedido; "" quando a API manda null (run sem modelo fixado).
+	Model string `json:"model"`
+	// Since: horário ISO do `llm_start`.
+	Since string `json:"since"`
 }
 
 // PayloadEventInfo é o campo `event` de `GET /api/projects/:name/runs/:runId/events/:seq`.
@@ -279,6 +290,8 @@ type EventPayload struct {
 type RunDetail struct {
 	Summary  RunSummary      `json:"summary"`
 	Timeline []TimelineEvent `json:"timeline"`
+	// InFlight: chamada ao modelo em curso num run em andamento; nil sem chamada aberta.
+	InFlight *InFlight `json:"inFlight"`
 	// CcSession: a sessão do Claude Code que começou o run (ADR-0040 do hx); nil sem ligação.
 	CcSession *CcSessionBlock `json:"ccSession"`
 }
