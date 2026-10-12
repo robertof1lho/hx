@@ -39,6 +39,30 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+/** `until` ISO → "AAAA-MM-DD HH:MM UTC"; texto que não é data passa como veio. */
+function ateUtc(until: string): string {
+  const ms = Date.parse(until);
+  return Number.isFinite(ms) ? `${iso(ms).slice(0, 16).replace("T", " ")} UTC` : until;
+}
+
+function motivoDegradacao(d: NonNullable<RunStat["degradacao"]>): string {
+  const fora = d.unusable.map((u) => (u.ate !== null ? `${u.model} até ${ateUtc(u.ate)}` : u.model));
+  return `revisão sem independência de família: pediu ${d.requested}, usou ${d.model}${
+    fora.length > 0 ? `; indisponíveis: ${fora.join(", ")}` : ""
+  }`;
+}
+
+function textoSinal(s: NonNullable<RunStat["semProgresso"]>[number]): string {
+  switch (s.sinal) {
+    case "correct_sem_mudanca":
+      return `CORRECT sem mudança (checkpoint ${s.detalhe}, changed=0)`;
+    case "escalonamento_pulado":
+      return `escalonamento pulado: nenhum modelo mais forte que ${s.detalhe}`;
+    case "reprovacoes_seguidas":
+      return "2 revisões seguidas reprovadas";
+  }
+}
+
 export function computeAlerts(input: AlertInput): Alerta[] {
   const { now } = input;
   const out: Alerta[] = [];
@@ -93,6 +117,29 @@ export function computeAlerts(input: AlertInput): Alerta[] {
         motivo: `${r.outcome}${r.failureClass !== null ? ` (${r.failureClass})` : ""}`,
         desde: iso(last),
       });
+    }
+    // Revisão degradada e correção sem progresso: mesma janela das falhas (6 h desde o último evento).
+    if (now - last <= RUN_FALHOU_JANELA_MS) {
+      if (r.degradacao !== undefined) {
+        out.push({
+          nivel: "atencao",
+          tipo: "revisao_degradada",
+          alvo,
+          motivo: motivoDegradacao(r.degradacao),
+          desde: iso(r.degradacao.desde ?? last),
+        });
+      }
+      const sinais = r.semProgresso ?? [];
+      if (sinais.length > 0) {
+        const primeiro = sinais.reduce<number | null>((m, s) => (s.ts !== null && (m === null || s.ts < m) ? s.ts : m), null);
+        out.push({
+          nivel: "atencao",
+          tipo: "correcao_sem_progresso",
+          alvo,
+          motivo: `${sinais.map(textoSinal).join("; ")} — desfecho: ${r.outcome ?? (r.ended ? "desconhecido" : "em andamento")}`,
+          desde: iso(primeiro ?? last),
+        });
+      }
     }
   }
 

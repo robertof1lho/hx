@@ -1,0 +1,5 @@
+{"seq":1,"ts":1791799200,"kind":"run_start","task":"# Tarefa: correção vazia"}
+{"seq":2,"ts":1791799300,"kind":"review","approved":false,"notes":"falta teste"}
+{"seq":3,"ts":1791799400,"kind":"phase_done","workflow":"implement","phase":"CORRECT","next":"REVIEW","ok":true}
+{"seq":4,"ts":1791799401,"kind":"checkpoint","n":3,"phase":"CORRECT","changed":0}
+{"seq":5,"ts":1791799500,"kind":"run_end","outcome":"halted_no_progress"}

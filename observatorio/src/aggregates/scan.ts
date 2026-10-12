@@ -29,6 +29,23 @@ export interface FallbackRec {
   model: string;
 }
 
+/** Juiz sem independência de família (`model_family_degraded`), resumido por run. */
+export interface DegradacaoRec {
+  /** Primeiro evento (início da condição). */
+  ts: number | null;
+  /** Modelo pedido e modelo usado no evento mais recente. */
+  requested: string;
+  model: string;
+  /** União dos `unusable` vistos, na ordem em que apareceram. */
+  unusable: string[];
+}
+
+/** Sinal de correção sem progresso: primeira ocorrência de cada um. */
+export interface SemProgressoRec {
+  ts: number | null;
+  detalhe: string;
+}
+
 /** Estado reduzido de um events.jsonl: só campos curtos, nunca payloads. */
 export interface FileState {
   size: number;
@@ -45,6 +62,17 @@ export interface FileState {
   calls: CallRec[];
   errors: ErrRec[];
   fallbacks: FallbackRec[];
+  degradacao: DegradacaoRec | null;
+  /** Último `until` (ISO) de `model_cooldown_skip` por modelo. */
+  cooldownAte: Record<string, string>;
+  /** `checkpoint` de CORRECT com `changed` = 0. */
+  correctSemMudanca: SemProgressoRec | null;
+  /** `escalation_skipped` (detalhe = modelo que não tinha um mais forte). */
+  escalonamentoPulado: SemProgressoRec | null;
+  /** Duas `review` reprovadas seguidas. */
+  reprovacoesSeguidas: SemProgressoRec | null;
+  /** A última `review` vista reprovou. */
+  ultimaReviewReprovada: boolean;
 }
 
 interface ReportEntry {
@@ -79,6 +107,12 @@ function freshState(): FileState {
     calls: [],
     errors: [],
     fallbacks: [],
+    degradacao: null,
+    cooldownAte: {},
+    correctSemMudanca: null,
+    escalonamentoPulado: null,
+    reprovacoesSeguidas: null,
+    ultimaReviewReprovada: false,
   };
 }
 
@@ -159,6 +193,39 @@ function applyLine(st: FileState, line: string): boolean {
     case "model_fallback":
       st.fallbacks.push({ ts, model: str(o.to) ?? str(o.model) ?? str(o.requestedModel) ?? "?" });
       break;
+    case "model_family_degraded": {
+      const unusable = Array.isArray(o.unusable) ? o.unusable.filter((x): x is string => typeof x === "string") : [];
+      const prev = st.degradacao;
+      st.degradacao = {
+        ts: prev?.ts ?? ts,
+        requested: str(o.requested) ?? prev?.requested ?? "?",
+        model: str(o.model) ?? prev?.model ?? "?",
+        unusable: [...new Set([...(prev?.unusable ?? []), ...unusable])],
+      };
+      break;
+    }
+    case "model_cooldown_skip": {
+      const model = str(o.model);
+      const until = str(o.until);
+      if (model !== null && until !== null) st.cooldownAte[model] = until;
+      break;
+    }
+    case "checkpoint":
+      if (o.phase === "CORRECT" && o.changed === 0 && st.correctSemMudanca === null) {
+        st.correctSemMudanca = { ts, detalhe: typeof o.n === "number" ? String(o.n) : "?" };
+      }
+      break;
+    case "escalation_skipped":
+      if (st.escalonamentoPulado === null) st.escalonamentoPulado = { ts, detalhe: str(o.model) ?? "?" };
+      break;
+    case "review": {
+      const reprovada = o.approved === false;
+      if (reprovada && st.ultimaReviewReprovada && st.reprovacoesSeguidas === null) {
+        st.reprovacoesSeguidas = { ts, detalhe: "" };
+      }
+      st.ultimaReviewReprovada = reprovada;
+      break;
+    }
     case "run_end":
     case "agentic_run_end":
       st.ended = true;

@@ -128,6 +128,42 @@ func TestAlertasAbreComAEVoltaComEsc(t *testing.T) {
 	}
 }
 
+// Revisão sem independência de família e correção sem progresso (runs do finance-plan, 2026-10-12):
+// o tipo cru não cabe nas 15 colunas, então a linha mostra um rótulo curto em português.
+func TestAlertasRevisaoDegradadaECorrecaoSemProgresso(t *testing.T) {
+	m := agModel(t, "testdata/alerts-revisao.json", 140, 40)
+	m, cmd := press1(m, "a")
+	m = apply1(m, runCmd(cmd))
+	v := m.View()
+	for _, want := range []string{"revisão degrad.", "sem progresso", "pediu gpt-5.6-terra", "CORRECT sem mudança", "07b085"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("alertas sem %q:\n%s", want, v)
+		}
+	}
+	for _, cru := range []string{"revisao_degrad", "correcao_sem_pr"} {
+		if strings.Contains(v, cru) {
+			t.Errorf("linha mostra o tipo cru %q em vez do rótulo:\n%s", cru, v)
+		}
+	}
+	agAssertWidths(t, "alertas-revisao", v, 140)
+	// a cópia leva o tipo cru (é o que se procura no código e nos logs)
+	if c := alertCopyText(m.painel.alerts[1]); !strings.Contains(c, "tipo: correcao_sem_progresso") {
+		t.Errorf("cópia sem o tipo cru:\n%s", c)
+	}
+}
+
+func TestAlertTipoLabel(t *testing.T) {
+	for tipo, want := range map[string]string{
+		"revisao_degradada":      "revisão degrad.",
+		"correcao_sem_progresso": "sem progresso",
+		"run_falhou":             "run_falhou",
+	} {
+		if got := alertTipoLabel(tipo); got != want {
+			t.Errorf("alertTipoLabel(%q) = %q, quer %q", tipo, got, want)
+		}
+	}
+}
+
 func TestAlertasVazioMostraNenhumAlerta(t *testing.T) {
 	m := agModel(t, emptyAlertsFile(t), 120, 40)
 	m, cmd := press1(m, "a")

@@ -1,0 +1,4 @@
+[
+  {"nivel":"atencao","tipo":"revisao_degradada","alvo":"finance-plan/20261012T090000-07b085","motivo":"revisão sem independência de família: pediu gpt-5.6-terra, usou claude-sonnet-5; indisponíveis: gpt-5.6-terra até 2026-10-30 08:00 UTC","desde":"2026-10-12T09:01:00.000Z"},
+  {"nivel":"atencao","tipo":"correcao_sem_progresso","alvo":"finance-plan/20261012T100000-a1b2c3","motivo":"CORRECT sem mudança (checkpoint 3, changed=0) — desfecho: halted_user","desde":"2026-10-12T10:05:00.000Z"}
+]
