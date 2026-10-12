@@ -527,7 +527,13 @@ func (m model) vmsLines(cw int) []string {
 		} else if c, ok := lastOf(ser.CPU); ok {
 			cpuTxt = colorS(CargaColor(c/100), pctText(c/100))
 		}
-		out = append(out, "  "+dimS("cpu")+" "+Sparkline(floatsOf(ser.CPU), sw)+" "+cpuTxt)
+		// ↑máximo da janela: a escala do sparkline vai de zero a ele
+		escala := sparkEscala(floatsOf(ser.CPU), func(v float64) string { return fmt.Sprintf("%.0f%%", v) })
+		if escala != "" {
+			sw = max(sw-lipgloss.Width(escala)-1, 4)
+			escala = " " + escala
+		}
+		out = append(out, "  "+dimS("cpu")+" "+Sparkline(floatsOf(ser.CPU), sw)+" "+cpuTxt+escala)
 
 		var memF, swapF, diskF float64
 		var memOk, swapOk, diskOk bool
@@ -653,7 +659,12 @@ func (m model) proxyLines(cw int) []string {
 	d, has := p.proxyDetail[px.Name]
 	ser := p.proxySeries[px.Name]
 	sw := clamp(cw-28, 8, 40)
-	out = append(out, "  "+dimS("req/min")+fmt.Sprintf(" %6.1f ", px.ReqPorMin)+Sparkline(floatsOf(ser.ReqPorMin), sw))
+	escala := sparkEscala(floatsOf(ser.ReqPorMin), func(v float64) string { return fmt.Sprintf("%.0f", v) })
+	if escala != "" {
+		sw = max(sw-lipgloss.Width(escala)-1, 4)
+		escala = " " + escala
+	}
+	out = append(out, "  "+dimS("req/min")+fmt.Sprintf(" %6.1f ", px.ReqPorMin)+Sparkline(floatsOf(ser.ReqPorMin), sw)+escala)
 	erro := dimS("—")
 	if e, ok := fv(px.ErroPct); ok {
 		erro = colorS(CargaColor(e/50), fmt.Sprintf("%.0f%%", e))

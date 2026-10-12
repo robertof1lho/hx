@@ -326,8 +326,9 @@ func ganttSpans(events []TimelineEvent) []ganttSpan {
 	return spans
 }
 
-// ganttLines: uma linha por fase: nome, agente, barra █ proporcional ao deslocamento e à
-// duração dentro da largura, e a duração formatada. Nenhuma linha passa de `width`.
+// ganttLines: uma linha por fase: nome, agente, barra proporcional ao deslocamento e à duração
+// dentro da largura, com bordas em oitavo de célula (hSpan), e a duração formatada. Nenhuma
+// linha passa de `width`.
 func ganttLines(spans []ganttSpan, width int) []string {
 	if len(spans) == 0 {
 		return nil
@@ -360,17 +361,12 @@ func ganttLines(spans []ganttSpan, width int) []string {
 	total := t1.Sub(t0).Seconds()
 	out := make([]string, 0, len(spans))
 	for i, s := range spans {
-		off, n := 0, 1
+		a, b := 0.0, 1.0
 		if total > 0 {
-			off = int(s.Start.Sub(t0).Seconds() / total * float64(barW))
-			n = int((s.End.Sub(s.Start).Seconds())/total*float64(barW) + 0.5)
-		} else {
-			n = barW
+			a = s.Start.Sub(t0).Seconds() / total
+			b = s.End.Sub(t0).Seconds() / total
 		}
-		off = clamp(off, 0, barW-1)
-		n = clamp(n, 1, barW-off)
-		bar := strings.Repeat(" ", off) + strings.Repeat("█", n)
-		bar = padRight(bar, barW)
+		bar := hSpan(a, b, barW)
 		line := padRight(truncate(s.Name, nameW), nameW) + " " + padRight(truncate(s.Agent, agentW), agentW) + " " + bar + " " + durs[i]
 		out = append(out, truncate(line, width))
 	}
