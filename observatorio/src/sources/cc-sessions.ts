@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { type OtelModelo, modelUsage, readOtel } from "../otel/store.ts";
-import { readRun } from "./runs.ts";
+import { readRun, type RunSummary } from "./runs.ts";
 
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -239,6 +239,17 @@ export function ccSessionIdOf(runDir: string): string | null {
   return r !== null && typeof r.sessionId === "string" && SESSION_ID_RE.test(r.sessionId) ? r.sessionId : null;
 }
 
+/** O mesmo de `ccSessionIdOf`, a partir do texto já lido de `cc-session.json` (cache de runs). */
+export function ccSessionIdFromText(text: string): string | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  return isRec(v) && typeof v.sessionId === "string" && SESSION_ID_RE.test(v.sessionId) ? v.sessionId : null;
+}
+
 /** O bloco `ccSession` do run, ou null sem ligação. Nunca lança. */
 export function readCcSessionBlock(runDir: string, home: string): CcSessionBlock | null {
   try {
@@ -364,13 +375,15 @@ export interface CcSources {
   home: string;
   indexText: string;
   projects: { name: string; root: string }[];
+  /** Resumo de um run; o servidor passa o do cache de runs. Padrão: `readRun` (sem cache). */
+  runSummary?: (runDir: string) => RunSummary;
 }
 
 function linkedRuns(sessionId: string, links: Map<string, { runId: string; runDir: string; linkedAt: string }[]>, src: CcSources): CcLinkedRun[] {
   const out: CcLinkedRun[] = [];
   for (const l of links.get(sessionId) ?? []) {
     if (basename(l.runDir) !== l.runId || !existsSync(l.runDir)) continue;
-    const r = readRun(l.runDir);
+    const r = (src.runSummary ?? readRun)(l.runDir);
     out.push({
       runId: l.runId,
       runDir: l.runDir,

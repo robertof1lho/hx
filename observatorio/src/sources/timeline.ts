@@ -132,36 +132,47 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
   }
 }
 
+/** Evento da linha `lineNo` (1-based) de events.jsonl; null para linha vazia, quebrada ou sem `ts`. */
+export function timelineEventOf(line: string, lineNo: number): TimelineEvent | null {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null; // linha quebrada: o aviso já sai no RunSummary.warnings
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const raw = parsed as Raw;
+  // Contrato: todo evento tem `ts` ISO; evento sem data válida é ignorado.
+  const ts = toIso(raw.ts);
+  if (ts === null) return null;
+  const event: TimelineEvent = {
+    seq: typeof raw.seq === "number" ? raw.seq : lineNo,
+    ts,
+    kind: str(raw.kind) ?? "unknown",
+    detail: buildDetail(raw),
+  };
+  const agent = str(raw.agent);
+  if (agent !== null) event.agent = agent;
+  addStructured(event, raw);
+  return event;
+}
+
+/** Eventos já extraídos (com o número da linha) em ordem de `seq`; empate fica na ordem do arquivo. */
+export function sortTimeline(items: { event: TimelineEvent; lineNo: number }[]): TimelineEvent[] {
+  return [...items].sort((a, b) => a.event.seq - b.event.seq || a.lineNo - b.lineNo).map((o) => o.event);
+}
+
+/** Lê o events.jsonl inteiro, sem cache (o servidor usa `createRunCache`). */
 export function readTimeline(runDir: string): TimelineEvent[] {
   const path = join(runDir, "events.jsonl");
   if (!existsSync(path)) return [];
-  const out: { event: TimelineEvent; order: number }[] = [];
+  const out: { event: TimelineEvent; lineNo: number }[] = [];
   const lines = readFileSync(path, "utf8").split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const trimmed = (lines[i] ?? "").trim();
-    if (trimmed.length === 0) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      continue; // linha quebrada: o aviso já sai no RunSummary.warnings
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
-    const raw = parsed as Raw;
-    // Contrato: todo evento tem `ts` ISO; evento sem data válida é ignorado.
-    const ts = toIso(raw.ts);
-    if (ts === null) continue;
-    const event: TimelineEvent = {
-      seq: typeof raw.seq === "number" ? raw.seq : i + 1,
-      ts,
-      kind: str(raw.kind) ?? "unknown",
-      detail: buildDetail(raw),
-    };
-    const agent = str(raw.agent);
-    if (agent !== null) event.agent = agent;
-    addStructured(event, raw);
-    out.push({ event, order: i });
+    const event = timelineEventOf(lines[i] ?? "", i + 1);
+    if (event !== null) out.push({ event, lineNo: i + 1 });
   }
-  out.sort((a, b) => a.event.seq - b.event.seq || a.order - b.order);
-  return out.map((o) => o.event);
+  return sortTimeline(out);
 }
