@@ -542,6 +542,8 @@ export class AgentLoop {
           name: c.name,
           arguments: c.arguments,
         })),
+        // ADR-0042: esforço enviado ao modelo que respondeu; null = padrão do provedor.
+        effort: rep.effort ?? null,
         ...payloadFields(messages, rep.content),
       });
 

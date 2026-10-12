@@ -49,3 +49,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-09] edit | criada docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md
 ## [2026-10-09] edit | criada docs/adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md
 ## [2026-10-09] edit | criada docs/adr/ADR-0041-tui-do-observatorio-embutida-no-binario-do-hx.md
+## [2026-10-12] edit | criada docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md

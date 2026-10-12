@@ -79,6 +79,19 @@ describe("readTimeline: campos estruturados", () => {
     expect(Object.keys(b ?? {}).sort()).toEqual(["detail", "kind", "seq", "ts"]);
   });
 
+  test("llm_call com effort (hx ADR-0042): campo estruturado e effort= no detail; sem ele, nada", () => {
+    const ts = "2026-10-04T10:00:00Z";
+    const dir = runDirWith("effort", [
+      { seq: 1, ts, kind: "llm_call", model: "m", inTokens: 1, outTokens: 1, usd: 0, effort: "high" },
+      { seq: 2, ts, kind: "llm_call", model: "m", inTokens: 1, outTokens: 1, usd: 0, effort: null },
+    ]);
+    const [a, b] = readTimeline(dir);
+    expect(a?.effort).toBe("high");
+    expect(a?.detail).toContain("effort=high");
+    expect("effort" in (b ?? {})).toBe(false);
+    expect(b?.detail).not.toContain("effort");
+  });
+
   test("model_fallback: fromModel/toModel a partir de from/to; delegate traz target", () => {
     const ts = "2026-10-04T10:00:00Z";
     const dir = runDirWith("fb", [

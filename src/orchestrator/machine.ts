@@ -322,6 +322,7 @@ export class Orchestrator {
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,
       quotaMap: cfg.quota,
+      modelEffort: cfg.modelEffort,
       timeout: cfg.llm.timeoutS * 1000,
       // Q54: llm_retry, model_fallback e cost_unknown chegam ao events.jsonl (antes, sem sink,
       // nenhum desses eventos saía do cliente).

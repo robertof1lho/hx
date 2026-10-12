@@ -83,6 +83,16 @@ describe("readEventPayload: llm_call", () => {
     expect(r.messages).toBeUndefined();
   });
 
+  test("event.effort: null sem o campo (run antigo = padrão do provedor); o valor quando gravado", async () => {
+    expect(asLlm(await readEventPayload(FIXTURE, 107, {}, spyReader())).event.effort).toBeNull();
+    const path = tmpFile("effort.jsonl", () => true, (l) => {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (o.seq === 107) o.effort = "xhigh";
+      return JSON.stringify(o);
+    });
+    expect(asLlm(await readEventPayload(path, 107, {}, spyReader())).event.effort).toBe("xhigh");
+  });
+
   test("full devolve as 108 mensagens", async () => {
     const r = asLlm(await readEventPayload(FIXTURE, 107, { full: true }, spyReader()));
     expect(r.messages).toHaveLength(108);

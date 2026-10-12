@@ -70,3 +70,18 @@ func TestPayloadRefreshSoQuandoPendente(t *testing.T) {
 		t.Fatal("tela fechada não rebusca")
 	}
 }
+
+func TestPayloadHeaderEsforco(t *testing.T) {
+	m := newModel(NewClient("http://x"), fixedClock(time.Date(2026, 10, 12, 20, 0, 0, 0, time.UTC)))
+	yes := true
+	high := "high"
+	d := EventPayload{Payload: &yes, Event: PayloadEventInfo{Seq: 5, Agent: "main", Model: "claude-opus-5-5", Effort: &high}}
+	m.payload = payloadState{open: true, seq: 5, kind: "llm_call", data: &d}
+	if h := m.payloadHeaderLine(); !strings.Contains(h, "esforço high") {
+		t.Fatalf("cabeçalho sem o esforço: %q", h)
+	}
+	d.Event.Effort = nil
+	if h := m.payloadHeaderLine(); !strings.Contains(h, "esforço padrão") {
+		t.Fatalf("sem esforço gravado deveria dizer padrão: %q", h)
+	}
+}

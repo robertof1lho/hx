@@ -312,8 +312,13 @@ func (m model) payloadHeaderLine() string {
 	parts = append(parts, eventLocalTime(ev.Ts))
 	line := strings.Join(parts, " · ")
 	if p.kind == "llm_call" && !p.noPayload() {
-		line += fmt.Sprintf("   entrada %s tok · saída %s tok · US$ %.3f",
-			formatTokens(ev.InTokens), formatTokens(ev.OutTokens), ev.Usd)
+		// hx ADR-0042: esforço enviado; sem ele (nil), o modelo rodou no padrão do provedor.
+		effort := "padrão"
+		if ev.Effort != nil && *ev.Effort != "" {
+			effort = *ev.Effort
+		}
+		line += fmt.Sprintf("   entrada %s tok · saída %s tok · US$ %.3f · esforço %s",
+			formatTokens(ev.InTokens), formatTokens(ev.OutTokens), ev.Usd, effort)
 	}
 	return line
 }

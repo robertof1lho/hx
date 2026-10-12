@@ -48,6 +48,8 @@ export interface LlmCallEventInfo {
   ts: number | null;
   agent: string | null;
   model: string | null;
+  /** `reasoning_effort` enviado (hx ADR-0042); null = padrão do provedor (e todo run antigo). */
+  effort: string | null;
   iteration: number | null;
   inTokens: number | null;
   outTokens: number | null;
@@ -235,6 +237,7 @@ function llmEventInfo(raw: Raw, seq: number): LlmCallEventInfo {
     ts: num(raw.ts),
     agent: str(raw.agent),
     model: str(raw.model),
+    effort: str(raw.effort),
     iteration: num(raw.iteration),
     inTokens: num(raw.inTokens),
     outTokens: num(raw.outTokens),
