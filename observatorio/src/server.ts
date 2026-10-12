@@ -14,8 +14,9 @@ import { computeAggregates, computeAlerts, createAggCache, listRunStats, type Al
 import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
-import { findRunDir, listRuns, readRun, realGit, toIso, withWorktree } from "./sources/runs.ts";
-import { inFlightOf, readTimeline } from "./sources/timeline.ts";
+import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from "./sources/runs.ts";
+import { createRunCache } from "./sources/run-cache.ts";
+import { inFlightOf } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
 import { resolveGastosLlm, resolveResumoConfig } from "./gastos/llm-config.ts";
@@ -173,6 +174,11 @@ export function createServer(
   deps: ServerDeps = {},
 ): Handler {
   const aggCache = createAggCache();
+  // Resumos e linhas do tempo por pasta de run: sem mudança no arquivo, nada é relido; run em
+  // andamento é lido só no que cresceu. Sem isto cada consulta da TUI (~2 s) reparseava todos os
+  // events.jsonl e a API travava em projetos com centenas de MB de runs.
+  const runCache = createRunCache();
+  const runSummary = (runDir: string) => runCache.summary(runDir);
   // Projetos do observatorio.toml mais os que o registro central do hx revela (runs headless em
   // qualquer pasta). Recalculado por requisição, com cache pela mtime do índice.
   const env = deps.env ?? process.env;
@@ -212,7 +218,7 @@ export function createServer(
       return "";
     }
   };
-  const ccSources = () => ({ home: ccHome, indexText: readIndexText(), projects: allProjects() });
+  const ccSources = () => ({ home: ccHome, indexText: readIndexText(), projects: allProjects(), runSummary });
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
   const git = deps.sessions?.git ?? realGit;
@@ -488,15 +494,15 @@ export function createServer(
 
     if (name === undefined) {
       if (new URL(req.url).searchParams.get("hidden") === "1") {
-        return json(projectsView().hidden.map((p) => ({ name: p.name, root: p.root, runs: listRuns(p.root, git).length })));
+        return json(projectsView().hidden.map((p) => ({ name: p.name, root: p.root, runs: countRuns(p.root, git) })));
       }
-      return json(allProjects().map((p) => ({ name: p.name, runs: listRuns(p.root, git).length })));
+      return json(allProjects().map((p) => ({ name: p.name, runs: countRuns(p.root, git) })));
     }
     const root = allProjects().find((p) => p.name === name)?.root;
     if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
     if (runsSeg === undefined) return fail(404, "rota não encontrada");
     if (runsSeg !== "runs") return fail(404, "rota não encontrada");
-    if (runId === undefined) return json(listRuns(root, git));
+    if (runId === undefined) return json(listRuns(root, git, runSummary));
 
     if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
     // O run pode estar na raiz ou em qualquer worktree do projeto.
@@ -508,8 +514,8 @@ export function createServer(
       const full = new URL(req.url).searchParams.get("full") === "1";
       return eventResponse(join(runDir, "events.jsonl"), Number(seqSeg), full);
     }
-    const summary = withWorktree(readRun(runDir), found.worktree, found.branch);
-    const timeline = readTimeline(runDir);
+    const summary = withWorktree(runCache.summary(runDir), found.worktree, found.branch);
+    const timeline = runCache.timeline(runDir);
     return json({
       summary,
       timeline,

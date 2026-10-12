@@ -29,14 +29,14 @@ export interface RunSummary {
   ccSessionId?: string;
 }
 
-interface RunSpend {
+export interface RunSpend {
   usdEquivalent?: number;
   tokens?: number;
   cacheHitRate?: number;
   elapsedS?: number;
 }
 
-interface RunEvent {
+export interface RunEvent {
   kind?: string;
   ts?: number | string;
   task?: string;
@@ -46,7 +46,7 @@ interface RunEvent {
   failureClass?: string | null;
 }
 
-interface ReportJson {
+export interface ReportJson {
   outcome?: string;
   spend?: RunSpend;
   failureClass?: string | null;
@@ -77,31 +77,108 @@ export function deriveTask(raw: string): string {
   return "";
 }
 
-function readEvents(runDir: string, warnings: string[]): RunEvent[] {
-  const path = join(runDir, "events.jsonl");
-  if (!existsSync(path)) return [];
-  const raw = readFileSync(path, "utf8");
-  const events: RunEvent[] = [];
-  const lines = raw.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-    try {
-      events.push(JSON.parse(trimmed) as RunEvent);
-    } catch {
-      warnings.push(`events.jsonl: linha ${i + 1} inválida, ignorada`);
-    }
+/**
+ * Estado reduzido dos eventos de um run: só o que o `RunSummary` usa. Acumulável linha a linha, para
+ * o cache (`run-cache.ts`) ler um run em andamento de forma incremental.
+ */
+export interface RunEventsState {
+  /** Avisos de linhas inválidas (`events.jsonl: linha N inválida, ignorada`). */
+  warnings: string[];
+  count: number;
+  firstTs: unknown;
+  lastTs: unknown;
+  runStart: RunEvent | undefined;
+  runEnd: RunEvent | undefined;
+  phases: string[];
+  calls: number;
+  usd: number;
+  inTokens: number;
+  outTokens: number;
+  cachedTokens: number;
+}
+
+export function freshEventsState(): RunEventsState {
+  return {
+    warnings: [],
+    count: 0,
+    firstTs: undefined,
+    lastTs: undefined,
+    runStart: undefined,
+    runEnd: undefined,
+    phases: [],
+    calls: 0,
+    usd: 0,
+    inTokens: 0,
+    outTokens: 0,
+    cachedTokens: 0,
+  };
+}
+
+/** Cópia independente (o cache aplica a linha final provisória numa cópia). */
+export function cloneEventsState(st: RunEventsState): RunEventsState {
+  return { ...st, warnings: [...st.warnings], phases: [...st.phases] };
+}
+
+/** Aplica a linha `lineNo` (1-based) de events.jsonl ao estado. Linha vazia não conta. */
+export function applyRunLine(st: RunEventsState, line: string, lineNo: number): void {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    st.warnings.push(`events.jsonl: linha ${lineNo} inválida, ignorada`);
+    return;
   }
-  return events;
+  // JSON válido que não é objeto conta como evento sem campos (como antes).
+  const e: RunEvent & Record<string, unknown> =
+    typeof parsed === "object" && parsed !== null ? (parsed as RunEvent & Record<string, unknown>) : {};
+  if (st.count === 0) st.firstTs = e.ts;
+  st.lastTs = e.ts;
+  st.count++;
+  // Runs --agentic gravam agentic_run_start/agentic_run_end no lugar de run_start/run_end.
+  if (st.runStart === undefined && (e.kind === "run_start" || e.kind === "agentic_run_start")) {
+    st.runStart = { kind: e.kind, ts: e.ts, task: e.task };
+  }
+  if (st.runEnd === undefined && (e.kind === "run_end" || e.kind === "agentic_run_end")) {
+    st.runEnd = { kind: e.kind, ts: e.ts, outcome: e.outcome, spend: e.spend, failureClass: e.failureClass };
+  }
+  if (e.kind === "phase_done" && typeof e.phase === "string") st.phases.push(e.phase);
+  if (e.kind === "llm_call") {
+    st.calls++;
+    st.usd += num(e.usd);
+    st.inTokens += num(e.inTokens);
+    st.outTokens += num(e.outTokens);
+    st.cachedTokens += num(e.cachedTokens);
+  }
+}
+
+function readEvents(runDir: string): RunEventsState {
+  const st = freshEventsState();
+  const path = join(runDir, "events.jsonl");
+  if (!existsSync(path)) return st;
+  const lines = readFileSync(path, "utf8").split("\n");
+  for (let i = 0; i < lines.length; i++) applyRunLine(st, lines[i] ?? "", i + 1);
+  return st;
 }
 
 function readReport(runDir: string, warnings: string[]): ReportJson | null {
   const path = join(runDir, "report.json");
   if (!existsSync(path)) return null;
+  let text: string;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    text = readFileSync(path, "utf8");
+  } catch {
+    warnings.push("report.json: JSON inválido, ignorado");
+    return null;
+  }
+  return parseReport(text, warnings);
+}
+
+/** report.json já lido; conteúdo inválido vira aviso e null. */
+export function parseReport(text: string, warnings: string[]): ReportJson | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       warnings.push("report.json: conteúdo não é um objeto, ignorado");
       return null;
@@ -165,49 +242,44 @@ function num(v: unknown): number {
 }
 
 /** Gasto parcial de um run sem `spend`: soma dos `llm_call` (cache pelo `cachedTokens` do hx Q54). */
-function partialSpend(events: RunEvent[], startTs: number | string | undefined): RunSpend | undefined {
-  const calls = events.filter((e) => e.kind === "llm_call") as (RunEvent & Record<string, unknown>)[];
-  if (calls.length === 0) return undefined;
-  let usd = 0;
-  let input = 0;
-  let output = 0;
-  let cached = 0;
-  for (const c of calls) {
-    usd += num(c.usd);
-    input += num(c.inTokens);
-    output += num(c.outTokens);
-    cached += num(c.cachedTokens);
-  }
-  const start = typeof startTs === "number" ? startTs : num(events[0]?.ts);
-  const last = num(events[events.length - 1]?.ts);
+function partialSpend(st: RunEventsState): RunSpend | undefined {
+  if (st.calls === 0) return undefined;
+  const startTs = st.runStart?.ts;
+  const start = typeof startTs === "number" ? startTs : num(st.firstTs);
+  const last = num(st.lastTs);
   return {
-    usdEquivalent: usd,
-    tokens: input + output,
-    cacheHitRate: input > 0 ? cached / input : 0,
+    usdEquivalent: st.usd,
+    tokens: st.inTokens + st.outTokens,
+    cacheHitRate: st.inTokens > 0 ? st.cachedTokens / st.inTokens : 0,
     elapsedS: start > 0 && last >= start ? last - start : 0,
   };
 }
 
-export function readRun(runDir: string): RunSummary {
-  const runId = basename(runDir);
-  const warnings: string[] = [];
-  const hasEvents = existsSync(join(runDir, "events.jsonl"));
-  const hasReport = existsSync(join(runDir, "report.json"));
-  const events = readEvents(runDir, warnings);
+/** O que, além dos eventos, entra no resumo de um run (lido direto ou do cache). */
+export interface RunParts {
+  events: RunEventsState;
+  hasEvents: boolean;
+  hasReport: boolean;
+  report: ReportJson | null;
+  /** Avisos da leitura do report.json. */
+  reportWarnings: string[];
+  /** `pause.json` com `paused: true` (só pesa sem fim gravado). */
+  paused: boolean;
+  ccSessionId: string | null;
+}
 
-  // Runs --agentic gravam agentic_run_start/agentic_run_end no lugar de run_start/run_end.
-  const runStart = events.find((e) => e.kind === "run_start" || e.kind === "agentic_run_start");
-  const runEnd = events.find((e) => e.kind === "run_end" || e.kind === "agentic_run_end");
-  const phases = events
-    .filter((e): e is RunEvent & { phase: string } => e.kind === "phase_done" && typeof e.phase === "string")
-    .map((e) => e.phase);
+/** Monta o `RunSummary` a partir das partes já lidas. Pura. */
+export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
+  const { events, hasEvents, hasReport, report } = parts;
+  const warnings = [...events.warnings, ...parts.reportWarnings];
+  const runStart = events.runStart;
+  const runEnd = events.runEnd;
 
   const task = typeof runStart?.task === "string" ? deriveTask(runStart.task) : "";
   const startedAt = toIso(runStart?.ts);
   const endedAt = toIso(runEnd?.ts);
-  const lastEventAt = events.length > 0 ? toIso(events[events.length - 1]?.ts) : null;
+  const lastEventAt = events.count > 0 ? toIso(events.lastTs) : null;
 
-  const report = readReport(runDir, warnings);
   let outcome = report?.outcome ?? runEnd?.outcome ?? "running";
   if (!hasEvents && !hasReport) {
     outcome = "empty";
@@ -215,15 +287,15 @@ export function readRun(runDir: string): RunSummary {
   }
   // Run em andamento ainda não tem `spend` (só sai no run_end/report): soma os llm_call até agora,
   // senão a lista mostra US$ 0,00 e 0 tokens enquanto o run trabalha (visto no terminal real).
-  const spend = report?.spend ?? runEnd?.spend ?? partialSpend(events, runStart?.ts);
+  const spend = report?.spend ?? runEnd?.spend ?? partialSpend(events);
   const failureClass = report?.failureClass ?? runEnd?.failureClass ?? null;
 
-  const ccSessionId = ccSessionIdOf(runDir);
+  const ccSessionId = parts.ccSessionId;
   return {
-    runId,
+    runId: basename(runDir),
     task,
     outcome,
-    phases,
+    phases: [...events.phases],
     usdEquivalent: spend?.usdEquivalent ?? 0,
     tokens: spend?.tokens ?? 0,
     cacheHitRate: spend?.cacheHitRate ?? 0,
@@ -236,9 +308,27 @@ export function readRun(runDir: string): RunSummary {
     // Padrão a partir do caminho `<raiz>/.ai/runs/<runId>`; `listRuns` sobrescreve com o worktree real.
     worktree: basename(dirname(dirname(dirname(resolve(runDir))))),
     branch: null,
-    paused: runEnd === undefined && !hasReport && isPaused(runDir),
+    paused: runEnd === undefined && !hasReport && parts.paused,
     ...(ccSessionId !== null ? { ccSessionId } : {}),
   };
+}
+
+/** Lê a pasta do run inteira, sem cache (o servidor usa `createRunCache`). */
+export function readRun(runDir: string): RunSummary {
+  const reportWarnings: string[] = [];
+  const hasEvents = existsSync(join(runDir, "events.jsonl"));
+  const hasReport = existsSync(join(runDir, "report.json"));
+  const events = readEvents(runDir);
+  const report = readReport(runDir, reportWarnings);
+  return summarizeRun(runDir, {
+    events,
+    hasEvents,
+    hasReport,
+    report,
+    reportWarnings,
+    paused: isPaused(runDir),
+    ccSessionId: ccSessionIdOf(runDir),
+  });
 }
 
 export interface Worktree {
@@ -304,17 +394,25 @@ export function listWorktrees(projectRoot: string, git: GitRunner = realGit): Wo
   return [root, ...rest];
 }
 
-function runsOf(root: string, branch: string | null): RunSummary[] {
+/** Nomes das pastas em `<root>/.ai/runs` (entradas que não são pasta ficam de fora). */
+function runDirNames(root: string): string[] {
   const runsDir = join(root, ".ai", "runs");
   if (!existsSync(runsDir)) return [];
-  const dirs = readdirSync(runsDir).filter((name) => {
+  return readdirSync(runsDir).filter((name) => {
     try {
       return statSync(join(runsDir, name)).isDirectory();
     } catch {
       return false;
     }
   });
-  return dirs.map((name) => ({ ...readRun(join(runsDir, name)), worktree: basename(resolve(root)), branch }));
+}
+
+/** Lê o resumo de uma pasta de run; o servidor injeta o do cache (`run-cache.ts`). */
+export type RunSummaryReader = (runDir: string) => RunSummary;
+
+function runsOf(root: string, branch: string | null, summary: RunSummaryReader): RunSummary[] {
+  const runsDir = join(root, ".ai", "runs");
+  return runDirNames(root).map((name) => ({ ...summary(join(runsDir, name)), worktree: basename(resolve(root)), branch }));
 }
 
 /** Pasta de run `<runId>` em algum worktree do projeto, com o worktree a que pertence. */
@@ -335,11 +433,11 @@ export function findRunDir(
 }
 
 // Inclui as `.ai/runs` de todos os worktrees git do projeto (`git` injetável; falha = só a raiz).
-export function listRuns(projectRoot: string, git: GitRunner = realGit): RunSummary[] {
+export function listRuns(projectRoot: string, git: GitRunner = realGit, summary: RunSummaryReader = readRun): RunSummary[] {
   const summaries: RunSummary[] = [];
   const seen = new Set<string>();
   for (const wt of listWorktrees(projectRoot, git)) {
-    for (const s of runsOf(wt.path, wt.branch)) {
+    for (const s of runsOf(wt.path, wt.branch, summary)) {
       const key = `${s.worktree}/${s.runId}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -352,6 +450,19 @@ export function listRuns(projectRoot: string, git: GitRunner = realGit): RunSumm
     return byStart !== 0 ? byStart : b.runId.localeCompare(a.runId);
   });
   return summaries;
+}
+
+/**
+ * Quantos runs `listRuns` devolveria, sem ler nenhum events.jsonl: só as pastas de cada worktree
+ * (a contagem de `/api/projects` é consultada a cada ~2 s pela TUI).
+ */
+export function countRuns(projectRoot: string, git: GitRunner = realGit): number {
+  const seen = new Set<string>();
+  for (const wt of listWorktrees(projectRoot, git)) {
+    const worktree = basename(resolve(wt.path));
+    for (const name of runDirNames(wt.path)) seen.add(`${worktree}/${name}`);
+  }
+  return seen.size;
 }
 
 /** Aplica worktree/branch a um resumo lido diretamente de `readRun`. */
