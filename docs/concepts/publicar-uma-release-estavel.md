@@ -38,6 +38,10 @@ O workflow `.github/workflows/release.yml` roda ao empurrar uma tag `v*` (ou por
 Tokens clássicos e de automação do npm não existem mais (revogados em dezembro de 2025); o
 secret `NPM_TOKEN` não é usado.
 
+O binário local do operador (`~/.local/bin/hx-exe`) não vem da release: é reconstruído do
+checkout depois de cada merge no main, ver
+[Instalar o hx local depois do merge](instalar-o-hx-local-depois-do-merge.md).
+
 ## Configuração única
 
 1. **Repo `hx-releases`.** Público, com ao menos um commit (um README basta): o

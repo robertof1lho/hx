@@ -452,6 +452,9 @@ export class AgentLoop {
       // para a que o loop de fato continua a .push()-ar (contrato de resume da TUI).
       this.messages = messages;
 
+      // Chamada em voo: sem este marco, uma espera longa (372 s no run de6685) parecia travamento.
+      // O observatório pareia com o llm_call/llm_error seguinte do mesmo agente.
+      this.log.emit("llm_start", { agent: profile.name, iteration: i, model });
       let rep: LLMReply;
       try {
         rep = await this.llm.complete(

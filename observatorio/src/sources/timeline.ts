@@ -2,7 +2,7 @@
 // Campos grandes (inputMessages, toolCallDetails, args, result inteiros) nunca saem daqui.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { toIso } from "./runs.ts";
+import { type RunSummary, toIso } from "./runs.ts";
 
 export interface TimelineEvent {
   seq: number;
@@ -23,6 +23,8 @@ export interface TimelineEvent {
   cachedTokens?: number;
   usd?: number;
   durationMs?: number;
+  /** llm_call: duração acima do p95 do run (só com ≥ `SLOW_MIN_CALLS` chamadas); ausente = normal. */
+  slow?: boolean;
   /** llm_call: `reasoning_effort` enviado (hx ADR-0042); ausente = padrão do provedor. */
   effort?: string;
   /** delegate/delegate_done: agente delegado (campo bruto `agent`). */
@@ -35,6 +37,18 @@ export interface TimelineEvent {
 }
 
 export const DETAIL_MAX_LEN = 200;
+
+/** Chamada ao modelo em voo: `llm_start` sem `llm_call`/`llm_error` posterior do mesmo agente. */
+export interface InFlight {
+  agent: string;
+  /** Modelo pedido no `llm_start`; null quando o run não fixou modelo. */
+  model: string | null;
+  /** Horário (ISO) do `llm_start`. */
+  since: string;
+}
+
+/** Mínimo de `llm_call` com duração para o p95 do run valer como referência de lentidão. */
+export const SLOW_MIN_CALLS = 10;
 
 type Raw = Record<string, unknown>;
 
@@ -132,36 +146,100 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
   }
 }
 
+/** Evento da linha `lineNo` (1-based) de events.jsonl; null para linha vazia, quebrada ou sem `ts`. */
+export function timelineEventOf(line: string, lineNo: number): TimelineEvent | null {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null; // linha quebrada: o aviso já sai no RunSummary.warnings
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+  const raw = parsed as Raw;
+  // Contrato: todo evento tem `ts` ISO; evento sem data válida é ignorado.
+  const ts = toIso(raw.ts);
+  if (ts === null) return null;
+  const event: TimelineEvent = {
+    seq: typeof raw.seq === "number" ? raw.seq : lineNo,
+    ts,
+    kind: str(raw.kind) ?? "unknown",
+    detail: buildDetail(raw),
+  };
+  const agent = str(raw.agent);
+  if (agent !== null) event.agent = agent;
+  addStructured(event, raw);
+  return event;
+}
+
+/** Eventos já extraídos (com o número da linha) em ordem de `seq`; empate fica na ordem do arquivo. */
+export function sortTimeline(items: { event: TimelineEvent; lineNo: number }[]): TimelineEvent[] {
+  return markSlow([...items].sort((a, b) => a.event.seq - b.event.seq || a.lineNo - b.lineNo).map((o) => o.event));
+}
+
+/** Lê o events.jsonl inteiro, sem cache (o servidor usa `createRunCache`). */
 export function readTimeline(runDir: string): TimelineEvent[] {
   const path = join(runDir, "events.jsonl");
   if (!existsSync(path)) return [];
-  const out: { event: TimelineEvent; order: number }[] = [];
+  const out: { event: TimelineEvent; lineNo: number }[] = [];
   const lines = readFileSync(path, "utf8").split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const trimmed = (lines[i] ?? "").trim();
-    if (trimmed.length === 0) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      continue; // linha quebrada: o aviso já sai no RunSummary.warnings
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
-    const raw = parsed as Raw;
-    // Contrato: todo evento tem `ts` ISO; evento sem data válida é ignorado.
-    const ts = toIso(raw.ts);
-    if (ts === null) continue;
-    const event: TimelineEvent = {
-      seq: typeof raw.seq === "number" ? raw.seq : i + 1,
-      ts,
-      kind: str(raw.kind) ?? "unknown",
-      detail: buildDetail(raw),
-    };
-    const agent = str(raw.agent);
-    if (agent !== null) event.agent = agent;
-    addStructured(event, raw);
-    out.push({ event, order: i });
+    const event = timelineEventOf(lines[i] ?? "", i + 1);
+    if (event !== null) out.push({ event, lineNo: i + 1 });
   }
-  out.sort((a, b) => a.event.seq - b.event.seq || a.order - b.order);
-  return out.map((o) => o.event);
+  return sortTimeline(out);
+}
+
+// p95 por interpolação linear entre vizinhos: com o "nearest rank" e poucas amostras o p95 é o
+// próprio máximo, e nenhuma chamada ficaria acima dele.
+function p95(sorted: number[]): number {
+  const pos = 0.95 * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const a = sorted[lo] ?? 0;
+  const b = sorted[Math.min(lo + 1, sorted.length - 1)] ?? a;
+  return a + (b - a) * (pos - lo);
+}
+
+/**
+ * `slow: true` nos `llm_call` com duração acima do p95 do run (≥ `SLOW_MIN_CALLS` chamadas). Devolve
+ * cópias só dos marcados e não muta a entrada: o cache do servidor guarda os eventos, e o p95 muda
+ * enquanto o run cresce.
+ */
+function markSlow(events: TimelineEvent[]): TimelineEvent[] {
+  const durations = events
+    .filter((e) => e.kind === "llm_call" && e.durationMs !== undefined)
+    .map((e) => e.durationMs as number);
+  if (durations.length < SLOW_MIN_CALLS) return events;
+  const limite = p95(durations.sort((a, b) => a - b));
+  return events.map((e) =>
+    e.kind === "llm_call" && e.durationMs !== undefined && e.durationMs > limite ? { ...e, slow: true } : e,
+  );
+}
+
+// Fecham a chamada aberta do agente: a resposta, o erro ou o abort do usuário (que sai sem llm_error).
+const FECHA_CHAMADA = new Set(["llm_call", "llm_error", "interrupted"]);
+
+/**
+ * Chamada ao modelo em voo: o último `llm_start` de cada agente sem fechamento posterior do mesmo
+ * agente. Com mais de uma aberta (filhos em paralelo), vale a mais antiga: é a espera mais longa.
+ */
+export function inFlightCall(timeline: TimelineEvent[]): InFlight | null {
+  const abertas = new Map<string, InFlight>();
+  for (const e of timeline) {
+    if (e.agent === undefined) continue;
+    if (e.kind === "llm_start") abertas.set(e.agent, { agent: e.agent, model: e.model ?? null, since: e.ts });
+    else if (FECHA_CHAMADA.has(e.kind)) abertas.delete(e.agent);
+  }
+  let maisAntiga: InFlight | null = null;
+  for (const a of abertas.values()) {
+    if (maisAntiga === null || Date.parse(a.since) < Date.parse(maisAntiga.since)) maisAntiga = a;
+  }
+  return maisAntiga;
+}
+
+/** `inFlightCall` só para run em andamento (nem terminado nem congelado por `hx pause`). */
+export function inFlightOf(summary: Pick<RunSummary, "outcome" | "paused">, timeline: TimelineEvent[]): InFlight | null {
+  if (summary.outcome !== "running" || summary.paused) return null;
+  return inFlightCall(timeline);
 }

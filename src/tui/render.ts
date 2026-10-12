@@ -19,6 +19,7 @@ const HIDDEN = new Set([
   "context_compacted",
   "interactive_session_state",
   "llm_call",
+  "llm_start",
   "usage_estimated",
 ]);
 

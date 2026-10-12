@@ -1,0 +1,8 @@
+{"seq":1,"ts":1791799200,"kind":"run_start","task":"# Tarefa: plano financeiro"}
+{"seq":2,"ts":1791799260,"kind":"model_cooldown_skip","model":"gpt-5.6-terra","until":"2026-10-12T14:00:00.000Z","agent":"reviewer"}
+{"seq":3,"ts":1791799261,"kind":"model_family_degraded","agent":"reviewer","requested":"gpt-5.6-terra","model":"claude-sonnet-5","family":"anthropic","implementerFamilies":["anthropic"],"reason":"no_other_family_available","unusable":["gpt-5.6-terra"]}
+{"seq":4,"ts":1791799300,"kind":"review","approved":true,"notes":"ok"}
+{"seq":5,"ts":1791800000,"kind":"model_cooldown_skip","model":"gpt-5.6-terra","until":"2026-10-12T16:00:00.000Z","agent":"reviewer"}
+{"seq":6,"ts":1791800001,"kind":"model_family_degraded","agent":"reviewer","requested":"gpt-5.6-terra","model":"claude-sonnet-5","family":"anthropic","implementerFamilies":["anthropic"],"reason":"no_other_family_available","unusable":["gpt-5.6-terra","gemini-3-pro"]}
+{"seq":7,"ts":1791800100,"kind":"review","approved":true,"notes":"ok"}
+{"seq":8,"ts":1791800200,"kind":"run_end","outcome":"completed"}

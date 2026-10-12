@@ -31,6 +31,7 @@
     "build:dev": "bun build --target=bun --outdir=dist --root=src src/cli.ts",
     "build:prod": "bun build --minify --target=bun --outdir=dist --root=src src/cli.ts",
     "build:sign": "node scripts/sign.mjs",
+    "install:local": "bun scripts/install-local.mjs",
     "ci:build-matrix": "node scripts/ci-build-matrix.mjs"
   },
   "type": "module"

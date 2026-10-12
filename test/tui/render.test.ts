@@ -14,6 +14,7 @@ test("eventos ocultos → null", () => {
     "agentic_run_end",
     "context_compacted",
     "llm_call",
+    "llm_start",
     "usage_estimated",
   ]) {
     expect(eventToLine({ kind })).toBeNull();
