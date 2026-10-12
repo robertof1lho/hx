@@ -134,6 +134,57 @@ test("llm_call carrega as tool calls completas (id, nome, argumentos)", async ()
   ]);
 });
 
+test("llm_start: emitido uma vez antes de cada chamada ao modelo, com agente, iteração e modelo pedido", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const reg = new ToolRegistry();
+  reg.add({
+    name: "noop",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    fn: () => "ok",
+  });
+  const llm = new FakeLLM([
+    reply({ toolCalls: [{ id: "c1", name: "noop", arguments: "{}" }], model: "servido-z" }),
+    reply({ content: "fim" }),
+  ]);
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await loop.run({ ...profile(), model: "pedido-y" }, reg, "faça");
+  const starts = seen.filter((e) => e.kind === "llm_start");
+  expect(starts.map((e) => ({ agent: e.agent, iteration: e.iteration, model: e.model }))).toEqual([
+    { agent: "t", iteration: 1, model: "pedido-y" },
+    { agent: "t", iteration: 2, model: "pedido-y" },
+  ]);
+  // Cada llm_start precede o llm_call da mesma iteração.
+  const ordem = seen
+    .filter((e) => e.kind === "llm_start" || e.kind === "llm_call")
+    .map((e) => `${e.kind}:${e.iteration}`);
+  expect(ordem).toEqual(["llm_start:1", "llm_call:1", "llm_start:2", "llm_call:2"]);
+});
+
+test("llm_start: emitido também quando a chamada falha (precede o llm_error)", async () => {
+  const seen: Record<string, unknown>[] = [];
+  const llm = {
+    async complete(): Promise<LLMReply> {
+      throw new LLMError("rate limit");
+    },
+  };
+  const loop = new AgentLoop(
+    llm,
+    new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
+    new Spend(),
+    defaultBudget(),
+  );
+  await expect(loop.run(profile(), new ToolRegistry(), "faça")).rejects.toThrow("rate limit");
+  expect(
+    seen.filter((e) => e.kind === "llm_start" || e.kind === "llm_error").map((e) => e.kind),
+  ).toEqual(["llm_start", "llm_error"]);
+});
+
 test("llm_call registra o modelo que respondeu (fallback), não o pedido", async () => {
   const seen: Record<string, unknown>[] = [];
   const llm = new FakeLLM([reply({ content: "ok", model: "fallback-x" })]);

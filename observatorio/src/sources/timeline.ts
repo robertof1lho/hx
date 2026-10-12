@@ -2,7 +2,7 @@
 // Campos grandes (inputMessages, toolCallDetails, args, result inteiros) nunca saem daqui.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { toIso } from "./runs.ts";
+import { type RunSummary, toIso } from "./runs.ts";
 
 export interface TimelineEvent {
   seq: number;
@@ -23,6 +23,8 @@ export interface TimelineEvent {
   cachedTokens?: number;
   usd?: number;
   durationMs?: number;
+  /** llm_call: duração acima do p95 do run (só com ≥ `SLOW_MIN_CALLS` chamadas); ausente = normal. */
+  slow?: boolean;
   /** llm_call: `reasoning_effort` enviado (hx ADR-0042); ausente = padrão do provedor. */
   effort?: string;
   /** delegate/delegate_done: agente delegado (campo bruto `agent`). */
@@ -35,6 +37,18 @@ export interface TimelineEvent {
 }
 
 export const DETAIL_MAX_LEN = 200;
+
+/** Chamada ao modelo em voo: `llm_start` sem `llm_call`/`llm_error` posterior do mesmo agente. */
+export interface InFlight {
+  agent: string;
+  /** Modelo pedido no `llm_start`; null quando o run não fixou modelo. */
+  model: string | null;
+  /** Horário (ISO) do `llm_start`. */
+  since: string;
+}
+
+/** Mínimo de `llm_call` com duração para o p95 do run valer como referência de lentidão. */
+export const SLOW_MIN_CALLS = 10;
 
 type Raw = Record<string, unknown>;
 
@@ -163,5 +177,54 @@ export function readTimeline(runDir: string): TimelineEvent[] {
     out.push({ event, order: i });
   }
   out.sort((a, b) => a.event.seq - b.event.seq || a.order - b.order);
-  return out.map((o) => o.event);
+  const events = out.map((o) => o.event);
+  markSlow(events);
+  return events;
+}
+
+// p95 por interpolação linear entre vizinhos: com o "nearest rank" e poucas amostras o p95 é o
+// próprio máximo, e nenhuma chamada ficaria acima dele.
+function p95(sorted: number[]): number {
+  const pos = 0.95 * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const a = sorted[lo] ?? 0;
+  const b = sorted[Math.min(lo + 1, sorted.length - 1)] ?? a;
+  return a + (b - a) * (pos - lo);
+}
+
+/** Marca `slow: true` nos `llm_call` com duração acima do p95 do run (≥ `SLOW_MIN_CALLS` chamadas). */
+function markSlow(events: TimelineEvent[]): void {
+  const calls = events.filter(
+    (e): e is TimelineEvent & { durationMs: number } => e.kind === "llm_call" && e.durationMs !== undefined,
+  );
+  if (calls.length < SLOW_MIN_CALLS) return;
+  const limite = p95(calls.map((e) => e.durationMs).sort((a, b) => a - b));
+  for (const e of calls) if (e.durationMs > limite) e.slow = true;
+}
+
+// Fecham a chamada aberta do agente: a resposta, o erro ou o abort do usuário (que sai sem llm_error).
+const FECHA_CHAMADA = new Set(["llm_call", "llm_error", "interrupted"]);
+
+/**
+ * Chamada ao modelo em voo: o último `llm_start` de cada agente sem fechamento posterior do mesmo
+ * agente. Com mais de uma aberta (filhos em paralelo), vale a mais antiga: é a espera mais longa.
+ */
+export function inFlightCall(timeline: TimelineEvent[]): InFlight | null {
+  const abertas = new Map<string, InFlight>();
+  for (const e of timeline) {
+    if (e.agent === undefined) continue;
+    if (e.kind === "llm_start") abertas.set(e.agent, { agent: e.agent, model: e.model ?? null, since: e.ts });
+    else if (FECHA_CHAMADA.has(e.kind)) abertas.delete(e.agent);
+  }
+  let maisAntiga: InFlight | null = null;
+  for (const a of abertas.values()) {
+    if (maisAntiga === null || Date.parse(a.since) < Date.parse(maisAntiga.since)) maisAntiga = a;
+  }
+  return maisAntiga;
+}
+
+/** `inFlightCall` só para run em andamento (nem terminado nem congelado por `hx pause`). */
+export function inFlightOf(summary: Pick<RunSummary, "outcome" | "paused">, timeline: TimelineEvent[]): InFlight | null {
+  if (summary.outcome !== "running" || summary.paused) return null;
+  return inFlightCall(timeline);
 }

@@ -2,7 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readTimeline } from "../src/sources/timeline.ts";
+import { inFlightCall, inFlightOf, readTimeline } from "../src/sources/timeline.ts";
+import type { RunSummary } from "../src/sources/runs.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "runs-reais");
 const tmp = mkdtempSync(join(tmpdir(), "obs-tl-"));
@@ -108,5 +109,92 @@ describe("readTimeline: campos estruturados", () => {
   test("JSON serializado não contém chaves com undefined", () => {
     const tl = readTimeline(fromFixture("agentico2", join(FIX, "agentico", "events.jsonl")));
     for (const e of tl) for (const v of Object.values(e)) expect(v).not.toBeUndefined();
+  });
+});
+
+const T0 = Date.parse("2026-10-12T10:00:00Z");
+const at = (s: number): string => new Date(T0 + s * 1000).toISOString();
+
+describe("inFlightCall: chamada ao modelo em voo", () => {
+  test("llm_start sem llm_call posterior do mesmo agente → em voo, com agente, modelo e desde", () => {
+    const tl = readTimeline(
+      runDirWith("voo-aberto", [
+        { seq: 1, ts: at(0), kind: "run_start", task: "t" },
+        { seq: 2, ts: at(1), kind: "llm_start", agent: "main", iteration: 1, model: "gpt-x" },
+        { seq: 3, ts: at(6), kind: "llm_call", agent: "main", iteration: 1, model: "gpt-x", durationMs: 5000 },
+        { seq: 4, ts: at(7), kind: "tool_call", agent: "main", tool: "read_file", result: "ok" },
+        { seq: 5, ts: at(8), kind: "llm_start", agent: "main", iteration: 2, model: "gpt-x" },
+      ]),
+    );
+    expect(inFlightCall(tl)).toEqual({ agent: "main", model: "gpt-x", since: at(8) });
+  });
+
+  test("chamada fechada por llm_call ou llm_error do mesmo agente → null", () => {
+    const fechada = readTimeline(
+      runDirWith("voo-fechado", [
+        { seq: 1, ts: at(0), kind: "llm_start", agent: "main", iteration: 1, model: "m" },
+        { seq: 2, ts: at(5), kind: "llm_call", agent: "main", iteration: 1, model: "m" },
+      ]),
+    );
+    expect(inFlightCall(fechada)).toBeNull();
+    const erro = readTimeline(
+      runDirWith("voo-erro", [
+        { seq: 1, ts: at(0), kind: "llm_start", agent: "main", iteration: 1, model: "m" },
+        { seq: 2, ts: at(5), kind: "llm_error", agent: "main", iteration: 1, model: "m", message: "x" },
+      ]),
+    );
+    expect(inFlightCall(erro)).toBeNull();
+  });
+
+  test("llm_call de OUTRO agente não fecha a chamada; com várias abertas vale a mais antiga", () => {
+    const tl = readTimeline(
+      runDirWith("voo-dois-agentes", [
+        { seq: 1, ts: at(0), kind: "llm_start", agent: "implementer", iteration: 3, model: "a" },
+        { seq: 2, ts: at(2), kind: "llm_start", agent: "reviewer", iteration: 1, model: "b" },
+        { seq: 3, ts: at(4), kind: "llm_call", agent: "reviewer", iteration: 1, model: "b" },
+        { seq: 4, ts: at(5), kind: "llm_start", agent: "reviewer", iteration: 2, model: "b" },
+      ]),
+    );
+    expect(inFlightCall(tl)).toEqual({ agent: "implementer", model: "a", since: at(0) });
+  });
+
+  test("run sem llm_start (antigo) → null", () => {
+    const tl = readTimeline(runDirWith("voo-antigo", [{ seq: 1, ts: at(0), kind: "llm_call", agent: "main", model: "m" }]));
+    expect(inFlightCall(tl)).toBeNull();
+  });
+});
+
+describe("inFlightOf: só para run em andamento", () => {
+  const tl = readTimeline(
+    runDirWith("voo-estado", [{ seq: 1, ts: at(0), kind: "llm_start", agent: "main", iteration: 1, model: "m" }]),
+  );
+  const resumo = (outcome: string, paused = false): Pick<RunSummary, "outcome" | "paused"> => ({ outcome, paused });
+  test("running → a chamada aberta; terminado ou pausado → null", () => {
+    expect(inFlightOf(resumo("running"), tl)).toEqual({ agent: "main", model: "m", since: at(0) });
+    expect(inFlightOf(resumo("ok"), tl)).toBeNull();
+    expect(inFlightOf(resumo("failed"), tl)).toBeNull();
+    expect(inFlightOf(resumo("running", true), tl)).toBeNull();
+  });
+});
+
+describe("slow: llm_call acima do p95 do run", () => {
+  const chamadas = (duracoes: number[]): unknown[] =>
+    duracoes.map((d, i) => ({ seq: i + 1, ts: at(i), kind: "llm_call", agent: "main", model: "m", durationMs: d }));
+
+  test("com ≥ 10 llm_call, só a chamada acima do p95 ganha slow: true", () => {
+    const tl = readTimeline(runDirWith("lento-10", chamadas([5000, 6000, 5500, 7000, 8000, 6500, 5200, 9000, 10000, 372000])));
+    expect(tl.filter((e) => e.slow === true).map((e) => e.durationMs)).toEqual([372000]);
+    // As demais não carregam a chave.
+    expect(tl.filter((e) => "slow" in e).length).toBe(1);
+  });
+
+  test("com menos de 10 llm_call, nada é marcado", () => {
+    const tl = readTimeline(runDirWith("lento-9", chamadas([5000, 6000, 5500, 7000, 8000, 6500, 5200, 9000, 372000])));
+    expect(tl.some((e) => "slow" in e)).toBe(false);
+  });
+
+  test("durações iguais: nenhuma fica acima do p95", () => {
+    const tl = readTimeline(runDirWith("lento-iguais", chamadas(Array.from({ length: 12 }, () => 5000))));
+    expect(tl.some((e) => "slow" in e)).toBe(false);
   });
 });

@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 )
@@ -47,6 +48,9 @@ func (m model) renderDetailScreen() string {
 // detailHeaderBlock: cabeçalho mais as faixas "agora" e do Claude Code, tudo acima do corpo.
 func (m model) detailHeaderBlock() string {
 	header := m.renderDetailHeader()
+	if line := m.inFlightStrip(); len(line) > 0 {
+		header += "\n" + strings.Join(line, "\n")
+	}
 	if strip := m.nowStrip(); len(strip) > 0 {
 		header += "\n" + strings.Join(strip, "\n")
 	}
@@ -118,13 +122,51 @@ func (m model) nowStrip() []string {
 	return lines
 }
 
+// inFlightLine: "⏳ LLM em voo há <dur> · <agente> · <modelo>", com a duração recalculada do
+// `since` pelo relógio do modelo (a API só manda o início); "" sem chamada ou com `since` inválido.
+func inFlightLine(f *InFlight, now time.Time) string {
+	if f == nil {
+		return ""
+	}
+	since, ok := parseTs(f.Since)
+	if !ok {
+		return ""
+	}
+	secs := now.Sub(since).Seconds()
+	if secs < 0 {
+		secs = 0
+	}
+	model := f.Model
+	if model == "" {
+		model = "?"
+	}
+	return fmt.Sprintf("⏳ LLM em voo há %s · %s · %s", formatDuration(secs), f.Agent, model)
+}
+
+// inFlightStrip: a linha da chamada em voo logo abaixo do cabeçalho; vazia fora de run em
+// andamento, sem chamada aberta ou com o detalhe ainda não carregado.
+func (m model) inFlightStrip() []string {
+	r, ok := m.currentRun()
+	if !ok || m.detail == nil || m.detailFor != r.RunID || m.detailErr != nil {
+		return nil
+	}
+	if m.detail.Summary.Outcome != "running" {
+		return nil
+	}
+	line := inFlightLine(m.detail.InFlight, m.now())
+	if line == "" {
+		return nil
+	}
+	return []string{styleTitle.Render(truncate(line, m.width))}
+}
+
 // detailRows: linhas úteis dos painéis do detalhe (panelRows menos a faixa "agora").
 func (m model) detailRows() int {
 	rows := m.panelRows()
 	if rows == 0 {
 		return 0
 	}
-	rows -= len(m.nowStrip()) + len(m.ccStrip())
+	rows -= len(m.inFlightStrip()) + len(m.nowStrip()) + len(m.ccStrip())
 	if rows < 3 {
 		rows = 3
 	}
@@ -331,6 +373,9 @@ func formatDetailEventLine(e TimelineEvent, width int) string {
 	prefix := fmt.Sprintf("%s %s %s", eventLocalTime(e.Ts), detailEventSymbol(e), e.Kind)
 	if e.Agent != "" {
 		prefix += " " + e.Agent
+	}
+	if e.Slow {
+		prefix += " ⏱" // llm_call acima do p95 do run
 	}
 	if width-lipgloss.Width(prefix)-1 < 4 {
 		return truncate(prefix, width)

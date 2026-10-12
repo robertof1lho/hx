@@ -94,6 +94,24 @@ describe("API", () => {
     expect(text).not.toContain("toolCallDetails");
   });
 
+  test("inFlight: null no run terminado; chamada aberta no run em andamento", async () => {
+    const terminado = (await get(`/api/projects/real/runs/${RUN_ID}`).json()) as { inFlight: unknown };
+    expect(terminado.inFlight).toBeNull();
+
+    const root = join(tmp, "proj-voo");
+    const runId = "20261012T100000-abcdef";
+    const runDir = join(root, ".ai", "runs", runId);
+    mkdirSync(runDir, { recursive: true });
+    const lines = [
+      { seq: 1, ts: "2026-10-12T10:00:00.000Z", kind: "run_start", task: "t" },
+      { seq: 2, ts: "2026-10-12T10:00:01.000Z", kind: "llm_start", agent: "main", iteration: 1, model: "gpt-x" },
+    ];
+    writeFileSync(join(runDir, "events.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const voo = createServer({ port: 0, projects: [{ name: "voo", root }] });
+    const res = (await (await getAsync(`/api/projects/voo/runs/${runId}`, voo)).json()) as { inFlight: unknown };
+    expect(res.inFlight).toEqual({ agent: "main", model: "gpt-x", since: "2026-10-12T10:00:01.000Z" });
+  });
+
   test("404 para projeto e run inexistentes", async () => {
     const p = get("/api/projects/nada/runs");
     expect(p.status).toBe(404);
