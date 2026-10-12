@@ -42,7 +42,7 @@ export function formatReset(at: number): string {
 }
 
 function resetFrom(body: string, now: number): number | undefined {
-  const secs = resetSeconds(body);
+  const secs = resetSeconds(body, now);
   return secs === null ? undefined : now + secs * 1000;
 }
 

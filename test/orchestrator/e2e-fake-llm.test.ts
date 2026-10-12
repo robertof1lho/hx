@@ -356,6 +356,37 @@ test("escalonamento de modelo: 1x, zera o contador, depois halted_max_correction
   expect(fake.modelsUsed).toContain("fake/strong");
 });
 
+// Run finance-plan 20261009T020223-07b085: sem `models.strong` o "escalonamento" zerava o
+// contador e repetia a rodada com o MESMO modelo (5 rejeições até o operador parar).
+for (const [caso, models] of [
+  ["sem models.strong", 'main = "fake/coder"\nreviewer = "fake/reviewer"'],
+  [
+    "strong igual ao main",
+    'main = "fake/coder"\nstrong = "fake/coder"\nreviewer = "fake/reviewer"',
+  ],
+] as const) {
+  test(`escalonamento ${caso}: não repete a rodada — halted_max_corrections`, async () => {
+    const dir = projeto({
+      models,
+      budget: "max_correction_loops = 0\nmax_model_escalations = 1",
+      gateCmd: "false",
+    });
+    const fake = new FakeLLM([reply({ content: "impl" }), reply({ content: "impl2" })]);
+    const orch = await orchWith(dir, fake);
+    const kinds: Record<string, unknown>[] = [];
+    orch.log.subscribe((e) => {
+      kinds.push(e);
+    });
+    const s = await orch.run("x");
+    expect(s.outcome).toBe("halted_max_corrections");
+    expect(s.escalations).toBe(0);
+    expect(fake.modelsUsed).toEqual(["fake/coder"]);
+    expect(kinds.find((e) => e.kind === "escalation_skipped")).toMatchObject({
+      reason: "no_stronger_model",
+    });
+  });
+}
+
 // SPEC-0013 Q10: eager skills ausentes avisam uma vez; strict_eager aborta antes do LLM.
 function projetoEager(strict: boolean): string {
   const dir = projeto({ gateCmd: "true" });

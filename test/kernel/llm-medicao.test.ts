@@ -189,7 +189,10 @@ test("Q60: 429 de cota esgotada não é repedido a cada chamada; a memória expi
     expect(r2.model).toBe("sonnet");
     expect(s.seen).toEqual(["terra", "sonnet", "sonnet"]);
     esgotada = false;
+    // `resets_in_seconds: 9000` vale: passados 16 min (a janela padrão, sem reset) segue fora
     now += 16 * 60_000;
+    expect((await c.complete([{ role: "user", content: "2b" }])).model).toBe("sonnet");
+    now += 9000 * 1000;
     const r3 = await c.complete([{ role: "user", content: "3" }]);
     expect(r3.model).toBe("terra");
   } finally {

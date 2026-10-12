@@ -687,7 +687,7 @@ export class LLMClient {
         const quota = quotaExhausted(resp.status, errBody);
         const unavailable = modelUnavailable(resp.status, detail) || quota;
         const transient = resp.status === 429 || retryable || unavailable || semStream;
-        const reset = quota ? resetSeconds(errBody) : null;
+        const reset = quota ? resetSeconds(errBody, this.#now()) : null;
         throw new LLMError(
           httpMessage(resp.status, detail),
           resp.status,

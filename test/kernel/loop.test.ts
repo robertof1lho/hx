@@ -184,9 +184,9 @@ test("Q54.1: llm_call traz duração, modelo pedido × servido e tokens de cache
   });
 });
 
-test("ADR-0042: llm_call traz o esforço enviado; sem esforço, null (padrão do provedor)", async () => {
+test("ADR-0042: llm_call traz o esforço enviado e o finish_reason; sem esforço, null (padrão do provedor)", async () => {
   const seen: Record<string, unknown>[] = [];
-  const llm = new FakeLLM([reply({ content: "ok", effort: "high" })]);
+  const llm = new FakeLLM([reply({ content: "ok", effort: "high", finishReason: "stop" })]);
   const loop = new AgentLoop(
     llm,
     new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] }),
@@ -195,6 +195,7 @@ test("ADR-0042: llm_call traz o esforço enviado; sem esforço, null (padrão do
   );
   await loop.run(profile(), new ToolRegistry(), "faça");
   expect(seen.find((e) => e.kind === "llm_call")?.effort).toBe("high");
+  expect(seen.find((e) => e.kind === "llm_call")?.finishReason).toBe("stop");
 
   const seen2: Record<string, unknown>[] = [];
   const loop2 = new AgentLoop(
