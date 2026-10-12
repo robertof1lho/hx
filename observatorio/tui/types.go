@@ -268,7 +268,9 @@ type EventPayload struct {
 	Args               string            `json:"args,omitempty"`
 	Result             string            `json:"result,omitempty"`
 	Truncated          bool              `json:"truncated,omitempty"`
-	ToolCallID         string            `json:"toolCallId,omitempty"`
+	// Pending: cortado, mas o run ainda pode trazer o texto completo (próxima llm_call do agente).
+	Pending    bool   `json:"pending,omitempty"`
+	ToolCallID string `json:"toolCallId,omitempty"`
 }
 
 // RunDetail é o corpo de `GET /api/projects/:name/runs/:runId`.

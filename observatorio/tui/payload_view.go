@@ -263,7 +263,10 @@ func (m model) payloadToolBody(d *EventPayload, w int) []string {
 	head := styleHeader.Render(truncate(sanitizePayloadText("⚙ "+name+idSuffix(d.ToolCallID)), w))
 	args := append([]string{styleDim.Render(payloadRule("argumentos", w))}, indentPayload(d.Args, w, m.payload.wrapOn())...)
 	result := []string{styleDim.Render(payloadRule(fmt.Sprintf("resultado · %d chars", len([]rune(d.Result))), w))}
-	if d.Truncated {
+	switch {
+	case d.Pending:
+		result = append(result, styleDim.Render(truncate("⏳ resultado cortado no log: o texto completo chega com a próxima chamada do agente ao modelo", w)))
+	case d.Truncated:
 		result = append(result, styleFailed.Render(truncate("⚠ resultado truncado no log: o texto completo não pôde ser recuperado", w)))
 	}
 	result = append(result, indentPayload(d.Result, w, m.payload.wrapOn())...)

@@ -1,7 +1,9 @@
 // Payload de um evento de events.jsonl por `seq`: lê só o trecho (range de bytes) do evento pedido,
 // usando um índice de offsets por arquivo (construído uma vez; refeito se size/mtime mudam).
 // Para llm_call monta a conversa (mensagens novas); para tool_call recupera o resultado completo
-// a partir da mensagem `tool` no input da próxima llm_call do mesmo agente.
+// a partir da mensagem `tool` no input da próxima llm_call do mesmo agente. Sem essa llm_call, o
+// resultado é o do log: `truncated` só se ele veio cortado (termina em "…", o corte do loop) e
+// `pending` se o agente ainda pode chamar o modelo (run vivo: nem agent_done dele nem run_end).
 import { open, stat } from "node:fs/promises";
 
 export interface FileReader {
@@ -76,7 +78,10 @@ export interface ToolCallPayload {
   toolCallId: string | null;
   args: string;
   result: string;
+  /** O resultado do log veio cortado e o texto completo não foi achado. */
   truncated: boolean;
+  /** Cortado e ainda sem a próxima llm_call do agente: o texto completo chega com ela. */
+  pending: boolean;
 }
 
 export interface OtherEventPayload {
@@ -311,21 +316,26 @@ async function toolCallPayload(
   }
 
   let result = cutResult;
-  let truncated = true;
-  if (id !== null) {
-    for (let i = pos + 1; i < index.entries.length; i++) {
-      const e = index.entries[i]!;
-      if (e.agent !== entry.agent || e.kind !== "llm_call") continue;
-      if (!hasInput(e)) break;
-      const nextRaw = await readEntry(file, e, reader);
-      const msg = nextRaw ? toMessages(nextRaw.input).find((m) => m.role === "tool" && m.tool_call_id === id) : undefined;
-      if (msg) {
-        result = msg.content;
-        truncated = false;
-      }
+  let recovered = false;
+  let ended = false;
+  for (let i = pos + 1; i < index.entries.length; i++) {
+    const e = index.entries[i]!;
+    if (e.kind === "run_end" || (e.agent === entry.agent && e.kind === "agent_done")) {
+      ended = true;
       break;
     }
+    if (e.agent !== entry.agent || e.kind !== "llm_call") continue;
+    ended = true; // a próxima llm_call já existe: o que não veio dela não vem mais
+    if (id === null || !hasInput(e)) break;
+    const nextRaw = await readEntry(file, e, reader);
+    const msg = nextRaw ? toMessages(nextRaw.input).find((m) => m.role === "tool" && m.tool_call_id === id) : undefined;
+    if (msg) {
+      result = msg.content;
+      recovered = true;
+    }
+    break;
   }
+  const truncated = !recovered && cutResult.endsWith("…");
 
   const tool = str(raw.tool);
   return {
@@ -336,6 +346,7 @@ async function toolCallPayload(
     args,
     result,
     truncated,
+    pending: truncated && !ended,
   };
 }
 
