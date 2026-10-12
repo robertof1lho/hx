@@ -178,6 +178,18 @@ func nivelLabel(nivel string) (string, lipgloss.Color) {
 	return "▲ atenção", colWarn
 }
 
+// alertTipoLabel: rótulo curto (cabe nas 15 colunas do tipo) para os tipos de nome longo;
+// os demais passam como vieram. A cópia (y/Y) continua com o tipo cru.
+func alertTipoLabel(tipo string) string {
+	switch tipo {
+	case "revisao_degradada":
+		return "revisão degrad."
+	case "correcao_sem_progresso":
+		return "sem progresso"
+	}
+	return tipo
+}
+
 func (m model) renderAlertas() string {
 	w, h := m.painelSize()
 	cw := w - 3
@@ -210,7 +222,7 @@ func (m model) renderAlertas() string {
 			label, col := nivelLabel(a.Nivel)
 			iso := a.Desde
 			desde := formatLocal(&iso)
-			rest := cell(a.Tipo, 15, false) + "  " + cell(a.Alvo, aw, false) + "  " + cell(a.Motivo, fw, false) + "  " + cell(desde, 11, false)
+			rest := cell(alertTipoLabel(a.Tipo), 15, false) + "  " + cell(a.Alvo, aw, false) + "  " + cell(a.Motivo, fw, false) + "  " + cell(desde, 11, false)
 			if i == sel {
 				body = append(body, styleSelected.Render(cell(label, 9, false)+"  "+rest))
 				continue

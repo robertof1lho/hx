@@ -80,6 +80,16 @@ export interface RunStat {
   tarefa: string;
   /** `hx pause`: congelado de propósito; não vira `run_parado` nem `run_abandonado`. */
   paused?: boolean;
+  /** Revisão sem independência de família (`model_family_degraded`); ausente quando não houve. */
+  degradacao?: {
+    desde: number | null;
+    requested: string;
+    model: string;
+    /** Cada modelo de `unusable` com o último `model_cooldown_skip.until` visto (null sem nenhum). */
+    unusable: { model: string; ate: string | null }[];
+  };
+  /** Sinais de correção sem progresso, na ordem: CORRECT sem mudança, escalonamento pulado, reprovações seguidas. */
+  semProgresso?: { sinal: "correct_sem_mudanca" | "escalonamento_pulado" | "reprovacoes_seguidas"; ts: number | null; detalhe: string }[];
 }
 
 function dayStart(ms: number): number {
@@ -107,18 +117,35 @@ export function errorKey(tipo: string, tool: string, message: string): string {
 /** Resumo por run (usd = soma dos `llm_call`), com o mesmo cache de `computeAggregates`. */
 export function listRunStats(projects: Project[], opts: Omit<AggregatesOpts, "dias" | "now"> = {}): RunStat[] {
   const cache = opts.cache ?? createAggCache();
-  return scanRuns(projects, { ...opts, cache }).map((r) => ({
-    projeto: r.projeto,
-    runId: r.runId,
-    startedAt: r.state.firstTs,
-    lastEventAt: r.state.lastTs,
-    ended: r.ended,
-    outcome: r.outcome,
-    failureClass: r.failureClass,
-    usd: r.state.calls.reduce((s, c) => s + c.usd, 0),
-    tarefa: r.state.tarefa ?? "",
-    paused: r.paused,
-  }));
+  return scanRuns(projects, { ...opts, cache }).map((r) => {
+    const st = r.state;
+    const stat: RunStat = {
+      projeto: r.projeto,
+      runId: r.runId,
+      startedAt: st.firstTs,
+      lastEventAt: st.lastTs,
+      ended: r.ended,
+      outcome: r.outcome,
+      failureClass: r.failureClass,
+      usd: st.calls.reduce((s, c) => s + c.usd, 0),
+      tarefa: st.tarefa ?? "",
+      paused: r.paused,
+    };
+    if (st.degradacao !== null) {
+      stat.degradacao = {
+        desde: st.degradacao.ts,
+        requested: st.degradacao.requested,
+        model: st.degradacao.model,
+        unusable: st.degradacao.unusable.map((model) => ({ model, ate: st.cooldownAte[model] ?? null })),
+      };
+    }
+    const sinais: NonNullable<RunStat["semProgresso"]> = [];
+    if (st.correctSemMudanca !== null) sinais.push({ sinal: "correct_sem_mudanca", ...st.correctSemMudanca });
+    if (st.escalonamentoPulado !== null) sinais.push({ sinal: "escalonamento_pulado", ...st.escalonamentoPulado });
+    if (st.reprovacoesSeguidas !== null) sinais.push({ sinal: "reprovacoes_seguidas", ...st.reprovacoesSeguidas });
+    if (sinais.length > 0) stat.semProgresso = sinais;
+    return stat;
+  });
 }
 
 function bump(rec: Record<string, number>, key: string): void {

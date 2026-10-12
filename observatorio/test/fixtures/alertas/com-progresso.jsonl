@@ -1,0 +1,8 @@
+{"seq":1,"ts":1791799200,"kind":"run_start","task":"# Tarefa: corrigida"}
+{"seq":2,"ts":1791799300,"kind":"review","approved":false,"notes":"a"}
+{"seq":3,"ts":1791799400,"kind":"phase_done","workflow":"implement","phase":"CORRECT","next":"REVIEW","ok":true}
+{"seq":4,"ts":1791799401,"kind":"checkpoint","n":3,"phase":"CORRECT","changed":4}
+{"seq":5,"ts":1791799500,"kind":"review","approved":true,"notes":"ok"}
+{"seq":6,"ts":1791799501,"kind":"review","approved":false,"notes":"segunda revisão"}
+{"seq":7,"ts":1791799502,"kind":"checkpoint","n":4,"phase":"IMPLEMENT","changed":0}
+{"seq":8,"ts":1791799600,"kind":"run_end","outcome":"completed"}
