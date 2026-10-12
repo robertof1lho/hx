@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -182,13 +183,22 @@ func (m model) gastosCarosBox(w int) []string {
 	cw := w - 3
 	g := m.rel.rep
 	var body []string
+	topo := 0.0
+	for _, r := range g.MaisCaros {
+		topo = math.Max(topo, r.Usd)
+	}
 	for i, r := range g.MaisCaros {
 		mark := "  "
 		if i == m.rel.topIdx {
 			mark = colorS(colFocus, "› ")
 		}
 		sym := outcomeSymbol(r.Outcome, false)
-		line := fmt.Sprintf("%s%s %s  %s  %s", mark, padLeftW(formatUSD(r.Usd), 9), sym, truncate(r.Outcome, 22), dimS(r.Projeto+"/"+r.RunID))
+		// barra em oitavos proporcional ao mais caro: a ordem de grandeza de relance
+		bar := ""
+		if topo > 0 {
+			bar = sparkCor.Render(HBar(r.Usd/topo, 10)) + " "
+		}
+		line := fmt.Sprintf("%s%s %s%s  %s  %s", mark, padLeftW(formatUSD(r.Usd), 9), bar, sym, truncate(r.Outcome, 22), dimS(r.Projeto+"/"+r.RunID))
 		body = append(body, fit(line, cw))
 	}
 	if len(body) == 0 {

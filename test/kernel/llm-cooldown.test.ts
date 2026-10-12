@@ -45,6 +45,25 @@ test("cooldown: reconhece model_cooldown, usage_limit_reached aninhado e RESOURC
   expect(quotaExhausted(500, codexCooldown(60))).toBe(false);
 });
 
+// Codex direto (run finance-plan 20261012T200642-0875b1 seq 225): sem `code`, com
+// `resets_in_seconds` e `resets_at` (epoch em segundos). Antes caía na janela padrão de 15 min.
+test("cooldown: usage_limit_reached do Codex por resets_in_seconds e, sem ele, resets_at", () => {
+  const codex =
+    '{"error":{"type":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"free","resets_at":1793452615,"eligible_promo":null,"limit_window_minutes":43200,"resets_in_seconds":1616699}}';
+  expect(quotaExhausted(429, codex)).toBe(true);
+  expect(resetSeconds(codex)).toBe(1616699);
+  const soAt = '{"error":{"type":"usage_limit_reached","resets_at":1793452615}}';
+  expect(resetSeconds(soAt, 1793452615_000 - 3600_000)).toBe(3600);
+  expect(resetSeconds(soAt, 1793452615_000 + 5_000)).toBe(0); // já passou: sem espera negativa
+  // corpo cortado: as mesmas chaves por regex
+  expect(resetSeconds('{"error":{"type":"usage_limit_reached","resets_in_seconds":42,"pla')).toBe(
+    42,
+  );
+  expect(resetSeconds('{"error":{"type":"usage_limit_reached","resets_at":100,"pla', 40_000)).toBe(
+    60,
+  );
+});
+
 test("cooldown: reset por reset_seconds, reset_time, corpo cortado e 'Resets in' do Gemini", () => {
   expect(resetSeconds(codexCooldown(7200))).toBe(7200);
   expect(resetSeconds('{"error":{"code":"model_cooldown","reset_time":"1h2m3s"}}')).toBe(3723);

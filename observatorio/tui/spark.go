@@ -89,6 +89,74 @@ func Gauge(frac float64, width int) string {
 	return strings.Repeat(string(gaugeCheio), cheio) + strings.Repeat(string(gaugeVazio), width-cheio)
 }
 
+// hBlocos: n oitavos de célula preenchidos a partir da esquerda (n = 1..8).
+var hBlocos = []rune("▏▎▍▌▋▊▉█")
+
+// HBar desenha frac ∈ [0,1] em `width` células com resolução de oitavo (▏▎▍▌▋▊▉█): 8x a de
+// Gauge. Vazio é espaço; valor positivo mostra ao menos ▏; NaN conta como 0. Sempre `width` runes.
+func HBar(frac float64, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	if !validoSpark(frac) || frac <= 0 {
+		return strings.Repeat(" ", width)
+	}
+	return hSpan(0, frac, width)
+}
+
+// hSpan desenha o intervalo [a,b] (frações da largura) em oitavos: borda direita em ▏…▉, borda
+// esquerda no meio de uma célula em ▐ (meia) ou ▕ (oitavo) — o Unicode não tem os oitavos da
+// direita. Intervalo vazio ainda ocupa um oitavo. Sempre `width` runes.
+func hSpan(a, b float64, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	clamp01 := func(v float64) float64 { return math.Max(0, math.Min(1, v)) }
+	total := width * 8
+	a8 := int(math.Round(clamp01(a) * float64(total)))
+	b8 := int(math.Round(clamp01(b) * float64(total)))
+	if b8 <= a8 {
+		b8 = a8 + 1
+		if b8 > total {
+			a8, b8 = total-1, total
+		}
+	}
+	var sb strings.Builder
+	for i := 0; i < width; i++ {
+		lo, hi := max(a8, i*8), min(b8, i*8+8)
+		switch {
+		case hi <= lo:
+			sb.WriteRune(' ')
+		case hi-lo == 8:
+			sb.WriteRune('█')
+		case lo == i*8:
+			sb.WriteRune(hBlocos[hi-lo-1])
+		case hi == i*8+8 && hi-lo >= 4:
+			sb.WriteRune('▐')
+		case hi == i*8+8:
+			sb.WriteRune('▕')
+		default:
+			sb.WriteRune(hBlocos[hi-lo-1])
+		}
+	}
+	return sb.String()
+}
+
+// sparkEscala: rótulo "↑<máximo>" da janela de um sparkline (a escala vai de zero a ele), em
+// cinza; "" sem valor positivo. `format` formata o máximo na unidade da série.
+func sparkEscala(values []float64, format func(float64) string) string {
+	hi := 0.0
+	for _, v := range values {
+		if validoSpark(v) && v > hi {
+			hi = v
+		}
+	}
+	if hi <= 0 {
+		return ""
+	}
+	return sparkZero.Render("↑" + format(hi))
+}
+
 // CargaColor devolve a cor da carga: verde (< 0,5), amarelo (< 0,8), vermelho (≥ 0,8).
 func CargaColor(frac float64) lipgloss.Color {
 	switch {

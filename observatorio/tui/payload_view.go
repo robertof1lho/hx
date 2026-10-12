@@ -263,7 +263,10 @@ func (m model) payloadToolBody(d *EventPayload, w int) []string {
 	head := styleHeader.Render(truncate(sanitizePayloadText("⚙ "+name+idSuffix(d.ToolCallID)), w))
 	args := append([]string{styleDim.Render(payloadRule("argumentos", w))}, indentPayload(d.Args, w, m.payload.wrapOn())...)
 	result := []string{styleDim.Render(payloadRule(fmt.Sprintf("resultado · %d chars", len([]rune(d.Result))), w))}
-	if d.Truncated {
+	switch {
+	case d.Pending:
+		result = append(result, styleDim.Render(truncate("⏳ resultado cortado no log: o texto completo chega com a próxima chamada do agente ao modelo", w)))
+	case d.Truncated:
 		result = append(result, styleFailed.Render(truncate("⚠ resultado truncado no log: o texto completo não pôde ser recuperado", w)))
 	}
 	result = append(result, indentPayload(d.Result, w, m.payload.wrapOn())...)
@@ -309,8 +312,13 @@ func (m model) payloadHeaderLine() string {
 	parts = append(parts, eventLocalTime(ev.Ts))
 	line := strings.Join(parts, " · ")
 	if p.kind == "llm_call" && !p.noPayload() {
-		line += fmt.Sprintf("   entrada %s tok · saída %s tok · US$ %.3f",
-			formatTokens(ev.InTokens), formatTokens(ev.OutTokens), ev.Usd)
+		// hx ADR-0042: esforço enviado; sem ele (nil), o modelo rodou no padrão do provedor.
+		effort := "padrão"
+		if ev.Effort != nil && *ev.Effort != "" {
+			effort = *ev.Effort
+		}
+		line += fmt.Sprintf("   entrada %s tok · saída %s tok · US$ %.3f · esforço %s",
+			formatTokens(ev.InTokens), formatTokens(ev.OutTokens), ev.Usd, effort)
 	}
 	return line
 }

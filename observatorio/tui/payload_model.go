@@ -159,6 +159,21 @@ func (m model) openAdjacentCall(dir int) (model, tea.Cmd) {
 	return m.openPayloadEvent(*best, m.payload)
 }
 
+// payloadRefreshCmd: com a tela aberta num tool_call `pending` (run vivo, resultado ainda
+// cortado), rebusca o payload — o texto completo aparece quando a próxima llm_call é gravada.
+func (m model) payloadRefreshCmd() tea.Cmd {
+	p := m.payload
+	if !p.open || p.loading || p.fullLoading || p.data == nil || !p.data.Pending {
+		return nil
+	}
+	pj, okP := m.currentProject()
+	r, okR := m.currentRun()
+	if !okP || !okR {
+		return nil
+	}
+	return payloadCmd(m.client, pj.Name, r.RunID, p.seq, false)
+}
+
 func (m model) onPayload(msg payloadMsg) (tea.Model, tea.Cmd) {
 	if !m.payload.open || msg.seq != m.payload.seq || msg.runID != m.currentRunID() {
 		return m, nil // fechou ou trocou de evento antes da resposta: descarta

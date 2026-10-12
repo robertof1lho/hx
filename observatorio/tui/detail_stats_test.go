@@ -128,6 +128,19 @@ func TestNowStripProjectionDashWithoutHistory(t *testing.T) {
 
 // --- critério 2 -------------------------------------------------------------------------
 
+// ganttLine: linha da view com `name` e algum glyph de barra — as bordas são em oitavos (hSpan),
+// então uma fase curta pode ser só ▏, sem nenhum █.
+func ganttLine(t *testing.T, view, name string) string {
+	t.Helper()
+	for _, l := range viewLines(view) {
+		if strings.Contains(l, name) && strings.ContainsAny(l, "▏▎▍▌▋▊▉█▐▕") {
+			return l
+		}
+	}
+	t.Fatalf("nenhuma linha do Gantt com %q:\n%s", name, view)
+	return ""
+}
+
 func TestPhasesTabGanttWorkflow(t *testing.T) {
 	m := openDetail(t, 160, 50, runApproved)
 	d := loadDetailFixture(t, "run-workflow-fases.json")
@@ -135,12 +148,12 @@ func TestPhasesTabGanttWorkflow(t *testing.T) {
 	m = pressAll(m, "4")
 	view := m.View()
 	for _, name := range []string{"IMPLEMENT", "VALIDATE", "REVIEW"} {
-		l := lineWith(t, view, name, "█")
+		l := ganttLine(t, view, name)
 		if !strings.Contains(l, "s") {
 			t.Fatalf("linha do Gantt sem duração: %q", l)
 		}
 	}
-	if !strings.Contains(lineWith(t, view, "IMPLEMENT", "█"), "main") && !strings.Contains(lineWith(t, view, "IMPLEMENT", "█"), "—") {
+	if !strings.Contains(ganttLine(t, view, "IMPLEMENT"), "main") && !strings.Contains(ganttLine(t, view, "IMPLEMENT"), "—") {
 		t.Fatalf("linha do Gantt sem agente")
 	}
 	spans := ganttSpans(d.Timeline)
@@ -165,10 +178,10 @@ func TestPhasesTabGanttAgenticDelegations(t *testing.T) {
 		t.Fatalf("agentes das delegações: %+v", spans[:2])
 	}
 	l := lineWith(t, view, "implementer", "5m42s")
-	if !strings.Contains(l, "█") {
+	if !strings.ContainsAny(l, "▏▎▍▌▋▊▉█▐▕") {
 		t.Fatalf("barra ausente: %q", l)
 	}
-	lineWith(t, view, "reviewer", "█")
+	ganttLine(t, view, "reviewer")
 }
 
 // --- critério 3 -------------------------------------------------------------------------

@@ -23,6 +23,8 @@ export interface TimelineEvent {
   cachedTokens?: number;
   usd?: number;
   durationMs?: number;
+  /** llm_call: `reasoning_effort` enviado (hx ADR-0042); ausente = padrão do provedor. */
+  effort?: string;
   /** delegate/delegate_done: agente delegado (campo bruto `agent`). */
   target?: string;
   /** delegate_done: motivo (campo bruto `reason`). */
@@ -62,7 +64,10 @@ function buildDetail(e: Raw): string {
       return clip(`${str(e.phase) ?? "?"} ok=${String(e.ok)}`);
     case "llm_call": {
       const usd = typeof e.usd === "number" ? e.usd.toFixed(4) : "?";
-      return clip(`${str(e.model) ?? "?"} in=${String(e.inTokens ?? "?")} out=${String(e.outTokens ?? "?")} usd=${usd}`);
+      const effort = str(e.effort);
+      return clip(
+        `${str(e.model) ?? "?"}${effort ? ` effort=${effort}` : ""} in=${String(e.inTokens ?? "?")} out=${String(e.outTokens ?? "?")} usd=${usd}`,
+      );
     }
     case "run_start":
       return clip(str(e.task) ?? "", 120);
@@ -102,6 +107,8 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
   if (model !== null) event.model = model;
   const requestedModel = str(raw.requestedModel);
   if (requestedModel !== null) event.requestedModel = requestedModel;
+  const effort = str(raw.effort);
+  if (effort !== null) event.effort = effort;
   const inTokens = num(raw.inTokens);
   if (inTokens !== null) event.inTokens = inTokens;
   const outTokens = num(raw.outTokens);

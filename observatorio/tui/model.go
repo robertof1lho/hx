@@ -435,6 +435,9 @@ func (m model) onTick() (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		if cmd := m.payloadRefreshCmd(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
 	}
 	return m, tea.Batch(cmds...)
 }

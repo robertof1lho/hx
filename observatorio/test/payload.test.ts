@@ -83,6 +83,16 @@ describe("readEventPayload: llm_call", () => {
     expect(r.messages).toBeUndefined();
   });
 
+  test("event.effort: null sem o campo (run antigo = padrão do provedor); o valor quando gravado", async () => {
+    expect(asLlm(await readEventPayload(FIXTURE, 107, {}, spyReader())).event.effort).toBeNull();
+    const path = tmpFile("effort.jsonl", () => true, (l) => {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (o.seq === 107) o.effort = "xhigh";
+      return JSON.stringify(o);
+    });
+    expect(asLlm(await readEventPayload(path, 107, {}, spyReader())).event.effort).toBe("xhigh");
+  });
+
   test("full devolve as 108 mensagens", async () => {
     const r = asLlm(await readEventPayload(FIXTURE, 107, { full: true }, spyReader()));
     expect(r.messages).toHaveLength(108);
@@ -147,6 +157,61 @@ describe("readEventPayload: tool_call", () => {
     expect(r.truncated).toBe(true);
     expect(r.result.length).toBeLessThan(3822);
     expect(r.result.startsWith("exit=0\nbun test")).toBe(true);
+  });
+});
+
+describe("readEventPayload: tool_call sem a llm_call seguinte", () => {
+  const cut = `${"x".repeat(300)}…`; // o formato de trim() do loop do hx
+
+  function withResult(name: string, keep: (seq: number) => boolean, result: string, extra: string[] = []): string {
+    const path = tmpFile(name, keep, (l) => {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (o.seq === 105) o.result = result;
+      return JSON.stringify(o);
+    });
+    if (extra.length > 0) appendFileSync(path, `${extra.join("\n")}\n`);
+    return path;
+  }
+
+  test("resultado curto (não cortado no log) → truncated false, pending false", async () => {
+    const path = withResult("curto.jsonl", (s) => s !== 107, "ok: 3 matches");
+    const r = asTool(await readEventPayload(path, 105, {}, spyReader()));
+    expect(r.result).toBe("ok: 3 matches");
+    expect(r.truncated).toBe(false);
+    expect(r.pending).toBe(false);
+  });
+
+  test("cortado e o agente ainda não chamou o modelo de novo → pending true", async () => {
+    const path = withResult("pendente.jsonl", (s) => s !== 107, cut);
+    const r = asTool(await readEventPayload(path, 105, {}, spyReader()));
+    expect(r.truncated).toBe(true);
+    expect(r.pending).toBe(true);
+  });
+
+  test("cortado e o agente terminou (agent_done) → pending false", async () => {
+    const done = JSON.stringify({ seq: 200, kind: "agent_done", agent: "implementer", iterations: 29 });
+    const path = withResult("terminou.jsonl", (s) => s !== 107, cut, [done]);
+    const r = asTool(await readEventPayload(path, 105, {}, spyReader()));
+    expect(r.truncated).toBe(true);
+    expect(r.pending).toBe(false);
+  });
+
+  test("cortado e o run terminou (run_end) → pending false", async () => {
+    const end = JSON.stringify({ seq: 200, kind: "run_end", outcome: "failed" });
+    const path = withResult("run-end.jsonl", (s) => s !== 107, cut, [end]);
+    const r = asTool(await readEventPayload(path, 105, {}, spyReader()));
+    expect(r.truncated).toBe(true);
+    expect(r.pending).toBe(false);
+  });
+
+  test("agent_done de outro agente não encerra este → pending true", async () => {
+    const other = JSON.stringify({ seq: 200, kind: "agent_done", agent: "reviewer", iterations: 3 });
+    const path = withResult("outro-agente.jsonl", (s) => s !== 107, cut, [other]);
+    expect(asTool(await readEventPayload(path, 105, {}, spyReader())).pending).toBe(true);
+  });
+
+  test("recuperado da llm_call seguinte → pending false", async () => {
+    expect(asTool(await readEventPayload(FIXTURE, 105, {}, spyReader())).pending).toBe(false);
   });
 });
 

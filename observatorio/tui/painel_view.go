@@ -282,6 +282,7 @@ func (m model) renderBox(i, w, h int) []string {
 
 // topRowHeight: altura da linha de cima (¹ e ²) = maior conteúdo entre as duas + bordas, no mínimo
 // 6 e no máximo metade da tela; o resto vai para ³ e ⁴. wVms/wProxy são as larguras das caixas.
+// O proxy conta pelo maior de todos, não pelo atual: trocar de proxy (← →) não redimensiona.
 func (m model) topRowHeight(h, wVms, wProxy int) int {
 	need := 0
 	if m.painel.visible[boxVms] {
@@ -290,7 +291,14 @@ func (m model) topRowHeight(h, wVms, wProxy int) int {
 		}
 	}
 	if m.painel.visible[boxProxy] {
-		if n := len(m.proxyLines(wProxy - 3)); n > need {
+		other := m
+		for k := range m.painel.proxies {
+			other.painel.proxyIdx = k
+			if n := len(other.proxyLines(wProxy - 3)); n > need {
+				need = n
+			}
+		}
+		if n := len(m.proxyLines(wProxy - 3)); n > need { // sem proxies: "carregando…"/erro
 			need = n
 		}
 	}
@@ -519,7 +527,13 @@ func (m model) vmsLines(cw int) []string {
 		} else if c, ok := lastOf(ser.CPU); ok {
 			cpuTxt = colorS(CargaColor(c/100), pctText(c/100))
 		}
-		out = append(out, "  "+dimS("cpu")+" "+Sparkline(floatsOf(ser.CPU), sw)+" "+cpuTxt)
+		// ↑máximo da janela: a escala do sparkline vai de zero a ele
+		escala := sparkEscala(floatsOf(ser.CPU), func(v float64) string { return fmt.Sprintf("%.0f%%", v) })
+		if escala != "" {
+			sw = max(sw-lipgloss.Width(escala)-1, 4)
+			escala = " " + escala
+		}
+		out = append(out, "  "+dimS("cpu")+" "+Sparkline(floatsOf(ser.CPU), sw)+" "+cpuTxt+escala)
 
 		var memF, swapF, diskF float64
 		var memOk, swapOk, diskOk bool
@@ -645,7 +659,12 @@ func (m model) proxyLines(cw int) []string {
 	d, has := p.proxyDetail[px.Name]
 	ser := p.proxySeries[px.Name]
 	sw := clamp(cw-28, 8, 40)
-	out = append(out, "  "+dimS("req/min")+fmt.Sprintf(" %6.1f ", px.ReqPorMin)+Sparkline(floatsOf(ser.ReqPorMin), sw))
+	escala := sparkEscala(floatsOf(ser.ReqPorMin), func(v float64) string { return fmt.Sprintf("%.0f", v) })
+	if escala != "" {
+		sw = max(sw-lipgloss.Width(escala)-1, 4)
+		escala = " " + escala
+	}
+	out = append(out, "  "+dimS("req/min")+fmt.Sprintf(" %6.1f ", px.ReqPorMin)+Sparkline(floatsOf(ser.ReqPorMin), sw)+escala)
 	erro := dimS("—")
 	if e, ok := fv(px.ErroPct); ok {
 		erro = colorS(CargaColor(e/50), fmt.Sprintf("%.0f%%", e))

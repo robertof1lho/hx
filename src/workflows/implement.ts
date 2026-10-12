@@ -434,11 +434,22 @@ export const implementWorkflow: Workflow = {
           if (ctx.state.escalations >= ctx.budget.maxModelEscalations) {
             return { ok: false, reason: "halted_max_corrections" };
           }
+          // Escalar só troca de modelo: sem `models.strong` diferente do atual, a rodada seria a
+          // mesma (run finance-plan 07b085 repetiu 5 rejeições até o operador parar).
+          const model = ctx.cfg.models.strong;
+          const current =
+            (ctx.state.data.model as string | null | undefined) ?? ctx.cfg.models.main;
+          if (!model || model === current) {
+            ctx.log.emit("escalation_skipped", {
+              reason: "no_stronger_model",
+              model: current ?? null,
+            });
+            return { ok: false, reason: "halted_max_corrections" };
+          }
           ctx.state.escalations += 1;
           ctx.state.correctionLoops = 0;
-          const model = ctx.cfg.models.strong;
-          if (model) ctx.log.emit("escalate_model", { model });
-          ctx.state.data.model = model ?? null;
+          ctx.log.emit("escalate_model", { model });
+          ctx.state.data.model = model;
           return { ok: true, reason: "escalated" };
         }
         ctx.state.correctionLoops += 1;

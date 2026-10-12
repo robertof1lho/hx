@@ -27,6 +27,7 @@ import {
   compactionFromToml,
   lspServersFromToml,
   mcpServersFromToml,
+  modelEffortFromToml,
   parseDeclarativeHooks,
   parseOnEdit,
   parsePermissionMode,
@@ -142,6 +143,8 @@ export interface Config {
    * família derivada do prefixo (`claude-*` anthropic, `gpt-*` openai, `gemini-*` google…).
    */
   modelFamilies: Record<string, string>;
+  /** ADR-0042: `[model_effort]` — glob no id do modelo → `reasoning_effort` (ordem do arquivo). */
+  modelEffort: Record<string, string>;
   /**
    * ADR-0030 (emenda 2026-10-09): `[models] family_guard`. `strict` = juiz sem modelo de outra
    * família falha fechado; `prefer` (padrão) = esgotada a outra família, usa um modelo diferente
@@ -286,6 +289,7 @@ interface RawConfig {
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
   model_families?: unknown;
+  model_effort?: unknown;
   budget?: Record<string, unknown>;
   validation?: {
     gates?: GateSpec[];
@@ -473,6 +477,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     prices: raw.prices ?? {},
     quota: raw.quota ?? {},
     modelFamilies: stringMap(raw.model_families, "[model_families]"),
+    modelEffort: modelEffortFromToml(raw.model_effort),
     familyGuard: modelsCfg.familyGuard,
     gates: raw.validation?.gates ?? [],
     allowNoGates: raw.validation?.allow_no_gates === true,

@@ -50,6 +50,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0039](adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md) | Observatório vive no repositório do hx; pausar, continuar e apagar runs | O observatório é uma parte do repositório do hx, com regras e portões próprios, e o hx ganha pausar, continuar e apagar runs no núcleo; o observatório só chama… | proposta |
 | [ADR-0040](adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md) | Metadados da sessão do Claude Code nos runs do hx e relatório de gastos no observatório | O hx grava um retrato da sessão do CC pela statusline e liga cada run à sessão pelo hook `PostToolUse`; o observatório soma as duas pontas num relatório de gas… | proposta |
 | [ADR-0041](adr/ADR-0041-tui-do-observatorio-embutida-no-binario-do-hx.md) | TUI do observatório embutida no binário do hx | O binário do hx leva as duas metades do observatório: | proposta |
+| [ADR-0042](adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md) | Esforço de raciocínio por modelo: [model_effort] e effort no llm_call | O esforço é configurado por modelo na tabela `[model_effort]` do `config.toml`, que liga um glob no id do modelo a um `reasoning_effort` do formato OpenAI (`no… | aceita |
 
 ## SPECs
 

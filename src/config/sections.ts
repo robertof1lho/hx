@@ -8,6 +8,7 @@ import {
 } from "../hooks/declarative.ts";
 import { type Budget, defaultBudget } from "../kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../kernel/compaction.ts";
+import { REASONING_EFFORTS } from "../kernel/llm.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import { PERMISSION_MODES, type PermissionMode } from "../permissions/mode.ts";
@@ -252,6 +253,22 @@ export function authHeaderName(raw: unknown): string {
     );
   }
   return raw.toLowerCase();
+}
+
+/**
+ * ADR-0042: `[model_effort]` — glob no id do modelo → `reasoning_effort`. Valor fora da lista
+ * falha ao carregar: um esforço errado mudaria custo e comportamento sem aviso.
+ */
+export function modelEffortFromToml(raw: unknown): Record<string, string> {
+  const map = stringMap(raw, "[model_effort]");
+  for (const [model, effort] of Object.entries(map)) {
+    if (!(REASONING_EFFORTS as readonly string[]).includes(effort)) {
+      throw new Error(
+        `[model_effort] '${model}' = ${JSON.stringify(effort)}: esperado ${REASONING_EFFORTS.join("|")}`,
+      );
+    }
+  }
+  return map;
 }
 
 // ---------- ADR-0032: passos opcionais do workflow `implement` ----------

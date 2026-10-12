@@ -6,6 +6,8 @@
 //   "reset_seconds":N,"reset_time":"543h31m27s"}}` (Codex);
 // - o mesmo `model_cooldown` com o erro do Gemini aninhado em texto:
 //   `"status": "RESOURCE_EXHAUSTED"`, `"message": "… Resets in 157h36m43s."`.
+// - Codex direto (run finance-plan 20261012T200642-0875b1, 2026-10-12):
+//   `{"error":{"type":"usage_limit_reached",…,"resets_at":<epoch s>,"resets_in_seconds":N}}`.
 // O 429 comum de rate limit ("cooling down" sem código) não é cota: segue sem memória (A46).
 
 const QUOTA_429 =
@@ -24,25 +26,32 @@ export function parseResetTime(text: string): number | null {
 }
 
 /**
- * Segundos até a cota voltar, pelo corpo do 429: `reset_seconds` (número) ou `reset_time` do
- * CLIProxy; sem JSON legível (corpo cortado), os mesmos campos por regex; por fim o
- * `Resets in 157h36m43s` do Gemini aninhado. Nada disso → null.
+ * Segundos até a cota voltar, pelo corpo do 429: `reset_seconds`/`resets_in_seconds` (número),
+ * `reset_time` do CLIProxy ou `resets_at` do Codex (epoch em segundos, contra `nowMs`); sem JSON
+ * legível (corpo cortado), os mesmos campos por regex; por fim o `Resets in 157h36m43s` do
+ * Gemini aninhado. Nada disso → null.
  */
-export function resetSeconds(body: string): number | null {
+export function resetSeconds(body: string, nowMs: number = Date.now()): number | null {
+  const untilEpoch = (at: number) => Math.max(0, Math.round(at - nowMs / 1000));
   try {
     const err = (JSON.parse(body) as { error?: Record<string, unknown> }).error;
     if (err && typeof err === "object") {
       if (typeof err.reset_seconds === "number" && err.reset_seconds >= 0) return err.reset_seconds;
+      if (typeof err.resets_in_seconds === "number" && err.resets_in_seconds >= 0)
+        return err.resets_in_seconds;
       if (typeof err.reset_time === "string") {
         const s = parseResetTime(err.reset_time);
         if (s !== null) return s;
       }
+      if (typeof err.resets_at === "number" && err.resets_at > 0) return untilEpoch(err.resets_at);
     }
   } catch {
     // corpo não-JSON ou cortado: as regex abaixo
   }
-  const secs = /"reset_seconds"\s*:\s*(\d+(?:\.\d+)?)/.exec(body);
+  const secs = /"resets?_(?:in_)?seconds"\s*:\s*(\d+(?:\.\d+)?)/.exec(body);
   if (secs?.[1]) return Math.round(Number(secs[1]));
+  const at = /"resets_at"\s*:\s*(\d+(?:\.\d+)?)/.exec(body);
+  if (at?.[1]) return untilEpoch(Number(at[1]));
   const time = /"reset_time"\s*:\s*"([^"]+)"/.exec(body);
   const fromTime = time?.[1] ? parseResetTime(time[1]) : null;
   if (fromTime !== null) return fromTime;

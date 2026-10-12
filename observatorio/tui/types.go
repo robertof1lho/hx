@@ -220,10 +220,12 @@ type TimelineEvent struct {
 
 // PayloadEventInfo é o campo `event` de `GET /api/projects/:name/runs/:runId/events/:seq`.
 type PayloadEventInfo struct {
-	Seq       int     `json:"seq"`
-	Ts        string  `json:"ts"`
-	Agent     string  `json:"agent"`
-	Model     string  `json:"model"`
+	Seq   int    `json:"seq"`
+	Ts    string `json:"ts"`
+	Agent string `json:"agent"`
+	Model string `json:"model"`
+	// Effort: reasoning_effort enviado (hx ADR-0042); nil = padrão do provedor.
+	Effort    *string `json:"effort"`
 	Iteration int     `json:"iteration"`
 	InTokens  int     `json:"inTokens"`
 	OutTokens int     `json:"outTokens"`
@@ -268,7 +270,9 @@ type EventPayload struct {
 	Args               string            `json:"args,omitempty"`
 	Result             string            `json:"result,omitempty"`
 	Truncated          bool              `json:"truncated,omitempty"`
-	ToolCallID         string            `json:"toolCallId,omitempty"`
+	// Pending: cortado, mas o run ainda pode trazer o texto completo (próxima llm_call do agente).
+	Pending    bool   `json:"pending,omitempty"`
+	ToolCallID string `json:"toolCallId,omitempty"`
 }
 
 // RunDetail é o corpo de `GET /api/projects/:name/runs/:runId`.

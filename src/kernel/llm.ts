@@ -91,6 +91,8 @@ export interface LLMReply {
   /** `finish_reason` do provedor (`stop`, `length`, `tool_calls`…); null se ausente (Q17).
    * Opcional para não quebrar fakes; o LLMClient sempre preenche. */
   finishReason?: string | null;
+  /** ADR-0042: `reasoning_effort` enviado ao modelo que respondeu; null = padrão do provedor. */
+  effort?: string | null;
 }
 
 export interface TraceContext {
@@ -138,6 +140,8 @@ export interface LLMClientOpts {
    *  Uma lista simples vale para o defaultModel. */
   fallbackModels?: string[] | Record<string, string[]>;
   temperature?: number;
+  /** ADR-0042: `[model_effort]` — glob no id do modelo → `reasoning_effort` (ordem do arquivo). */
+  modelEffort?: Record<string, string>;
   /** Sem streaming: teto total da chamada. Com streaming: inatividade entre chunks. */
   timeout?: number;
   /** Tentativas por modelo em 502/503/504 antes do fallback (padrão 3). */
@@ -281,6 +285,18 @@ function httpMessage(status: number, detail: string): string {
   return base;
 }
 
+// decisão: ADR-0042
+/** ADR-0042: valores aceitos em `[model_effort]` (o `reasoning_effort` do formato OpenAI). */
+export const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+
+/** ADR-0042: esforço do modelo — primeiro glob de `[model_effort]` que casa; null = padrão. */
+export function effortFor(model: string, modelEffort: Record<string, string>): string | null {
+  for (const [pattern, effort] of Object.entries(modelEffort)) {
+    if (new Bun.Glob(pattern).match(model)) return effort;
+  }
+  return null;
+}
+
 export class LLMClient {
   readonly baseUrl: string;
   readonly apiKey: string;
@@ -291,6 +307,7 @@ export class LLMClient {
   readonly quotaMap: Record<string, string>;
   readonly fallbackModels: Record<string, string[]>;
   readonly temperature: number;
+  readonly modelEffort: Record<string, string>;
   readonly timeout: number;
   readonly retries: number;
   onEvent: LLMEventSink | null;
@@ -322,6 +339,7 @@ export class LLMClient {
       ? { [this.defaultModel]: opts.fallbackModels }
       : (opts.fallbackModels ?? {});
     this.temperature = opts.temperature ?? 0;
+    this.modelEffort = opts.modelEffort ?? {};
     this.timeout = opts.timeout ?? 180_000;
     this.retries = Math.max(1, opts.retries ?? 3);
     this.onEvent = opts.onEvent ?? null;
@@ -453,6 +471,8 @@ export class LLMClient {
         this.#family.recordServed(agent, reply.model ?? m);
         return {
           ...reply,
+          // o esforço enviado depende do id pedido (`m`), não do nome que o provedor devolve
+          effort: effortFor(m, this.modelEffort),
           requestedModel: requested,
           durationMs: Math.round(performance.now() - started),
           ...(degraded ? { familyDegraded: true } : {}),
@@ -568,8 +588,11 @@ export class LLMClient {
     const body: Record<string, unknown> = {
       model: m,
       messages: wireMessages(messages, m),
-      temperature: this.temperature,
     };
+    // ADR-0042: com esforço, sem `temperature` — raciocínio estendido recusa temperature ≠ 1.
+    const effort = effortFor(m, this.modelEffort);
+    if (effort === null) body.temperature = this.temperature;
+    else body.reasoning_effort = effort;
     if (tools?.length) body.tools = tools;
     let streaming = onChunk !== null && !this.#noStream.has(m);
     if (streaming) {
@@ -664,7 +687,7 @@ export class LLMClient {
         const quota = quotaExhausted(resp.status, errBody);
         const unavailable = modelUnavailable(resp.status, detail) || quota;
         const transient = resp.status === 429 || retryable || unavailable || semStream;
-        const reset = quota ? resetSeconds(errBody) : null;
+        const reset = quota ? resetSeconds(errBody, this.#now()) : null;
         throw new LLMError(
           httpMessage(resp.status, detail),
           resp.status,
