@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initProject } from "../../src/cli-commands/init.ts";
 import { scaffoldProject } from "../../src/cli-commands/project-template.ts";
-import { loadConfig } from "../../src/config/index.ts";
+import { DEFAULT_QUOTA, loadConfig } from "../../src/config/index.ts";
 import { lintWiki } from "../../src/wiki/lint.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
 import { type FakeReleases, useFakeReleases } from "./fake-releases.ts";
@@ -222,4 +222,15 @@ test("SPEC-0014 W3: com ai-jail no Linux não há opt-in sem sandbox", async () 
   const text = readFileSync(join(root, ".hx/config.toml"), "utf8");
   expect(text).toContain('backend = "jail"');
   expect(text).not.toContain("unsandboxed_shell");
+});
+
+test("o config do hx init declara [quota] explícito com o mapa padrão", async () => {
+  const { cfg, configText } = await initStack({ "package.json": "{}", "bun.lock": "" });
+  expect(configText).toContain(
+    "# Qual cota de assinatura cada modelo consome; glob no id, primeiro que casa vence.\n[quota]\n",
+  );
+  const raw = Bun.TOML.parse(configText) as { quota?: Record<string, string> };
+  expect(raw.quota).toEqual({ ...DEFAULT_QUOTA });
+  expect(Object.keys(raw.quota ?? {})).toEqual(Object.keys(DEFAULT_QUOTA));
+  expect(cfg.quota).toEqual({ ...DEFAULT_QUOTA });
 });

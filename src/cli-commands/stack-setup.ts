@@ -15,6 +15,7 @@ import {
   type StackPreset,
   detectProjectStack,
   parseStackId,
+  presetGates,
 } from "../config/stack-presets.ts";
 
 export interface PresetApplied {
@@ -151,6 +152,44 @@ function addIgnores(root: string, entries: string[]): string[] {
   return add;
 }
 
+/** Comentário do hx sobre os portões de uma pilha (qualquer rótulo, para achar o de uma pilha antiga). */
+const GATES_NOTE =
+  /^# Portões da pilha .* \(hx, ADR-0038\): o que o hx roda para conferir o trabalho\.$/m;
+const ONBOARD_GATES_NOTE =
+  "# Portões configurados pelo hx onboard: comandos que o hx roda para conferir o trabalho.";
+const SETUP_NOTE = [
+  "# Dependências (hx, ADR-0038): o hx roda estes comandos, com rede, antes dos portões e de novo",
+  "# quando um manifesto muda. Os agentes não têm rede e não instalam nada.",
+];
+
+/**
+ * Os comentários que o hx grava ficam colados no que explicam: o dos portões (com o rótulo da
+ * pilha atual) logo acima do primeiro `[[validation.gates]]`, o das dependências logo acima de
+ * `[setup]`. Tirar os blocos de uma pilha antiga deixava os comentários dela soltos: no
+ * finance-plan (bun), "Portões da pilha Python com pip e venv" ficou acima de `[tools]` e o das
+ * dependências apareceu duas vezes. Aqui os do hx saem de onde estiverem e voltam ao lugar certo.
+ */
+export function placeNotes(
+  text: string,
+  label: string,
+  which: { gates: boolean; setup: boolean },
+): string {
+  const gatesNote = `# Portões da pilha ${label} (hx, ADR-0038): o que o hx roda para conferir o trabalho.`;
+  const drop = (l: string): boolean =>
+    (which.gates && (GATES_NOTE.test(l) || l === ONBOARD_GATES_NOTE)) ||
+    (which.setup && SETUP_NOTE.includes(l));
+  const lines = text.split("\n").filter((l) => !drop(l));
+  const above = (re: RegExp, note: string[]): void => {
+    const at = lines.findIndex((l) => re.test(l));
+    if (at < 0) return;
+    const blank = at > 0 && (lines[at - 1] ?? "").trim() !== "" ? [""] : [];
+    lines.splice(at, 0, ...blank, ...note);
+  };
+  if (which.gates) above(/^\s*\[\[\s*validation\.gates\s*\]\]/, [gatesNote]);
+  if (which.setup) above(/^\s*\[\s*setup\s*\]\s*(?:#.*)?$/, SETUP_NOTE);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
 /**
  * Aplica o preset; devolve null quando a pilha não foi reconhecida (nada muda). Atualiza também o
  * `cfg` em memória (portões, allowlist e setup), para o resto do onboarding ver o que foi gravado.
@@ -176,14 +215,14 @@ export function applyStackPreset(cfg: Config, opts: ApplyOptions = {}): PresetAp
         ...cfg.gates.map((g) => g.cmd.trim()),
       ];
   const gatesWritten =
-    opts.gates === false ? [] : preset.gates.filter((g) => !existing.includes(g.cmd));
+    opts.gates === false ? [] : presetGates(id, root).filter((g) => !existing.includes(g.cmd));
   if (gatesWritten.length) {
     const blocks = gatesWritten.map(
       (g) =>
         `[[validation.gates]]\nname = ${JSON.stringify(g.name)}\ncmd  = ${JSON.stringify(g.cmd)}\n`,
     );
     const sep = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-    text = `${text}${sep}# Portões da pilha ${preset.label} (hx, ADR-0038): o que o hx roda para conferir o trabalho.\n${blocks.join("\n")}`;
+    text = `${text}${sep}${blocks.join("\n")}`;
   }
   // 2. allowlist: a atual (ou o padrão com os portões) + a da pilha + todo portão
   const declared = Array.isArray(raw.tools?.allow_commands)
@@ -209,14 +248,16 @@ export function applyStackPreset(cfg: Config, opts: ApplyOptions = {}): PresetAp
   const setupWritten = raw.setup === undefined || swapping;
   if (setupWritten) {
     const sep = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-    text = `${text}${sep}# Dependências (hx, ADR-0038): o hx roda estes comandos, com rede, antes dos portões e de novo
-# quando um manifesto muda. Os agentes não têm rede e não instalam nada.
-[setup]
+    text = `${text}${sep}[setup]
 stack     = ${JSON.stringify(preset.id)}
 commands  = ${tomlList(preset.setup)}
 manifests = ${tomlList(preset.manifests)}
 `;
   }
+  text = placeNotes(text, preset.label, {
+    gates: gatesWritten.length > 0 || opts.replaceGates === true || GATES_NOTE.test(before),
+    setup: setupWritten || SETUP_NOTE.some((l) => before.includes(l)),
+  });
   const after = parse(text);
   if (!after) return null;
   if (text !== before) {

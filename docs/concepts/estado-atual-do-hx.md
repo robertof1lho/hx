@@ -75,6 +75,8 @@ envelhece a cada merge.
 - **Esforço por modelo** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
   `[model_effort]` (glob → `reasoning_effort`, sem `temperature`); o `llm_call` grava `effort` e `finishReason`,
   e `llm_start` sai antes de cada chamada do laço (`src/kernel/loop.ts`).
+- **`[quota]` padrão** (`DEFAULT_QUOTA`, `src/config/index.ts`): sem a seção, `gpt-*`→codex, `claude-*`→claude,
+  `gemini-*`→gemini e o `llm_call` grava `provider`; o `hx init` a escreve; os tetos de assinatura seguem desligados.
 - **Escalonamento só troca de modelo**: sem `models.strong` diferente do atual, `halted_max_corrections` com
   `escalation_skipped`, sem repetir a rodada (`src/workflows/implement.ts`).
 - **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
@@ -162,7 +164,8 @@ envelhece a cada merge.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
 - **`hx init`** monta o padrão de repositório com LLM-wiki própria e copia os perfis e skills para `.ai/`
-  com hashes; `hx upgrade` só atualiza os intocados, editado ganha `.hx-new` (ADR-0036).
+  com hashes; `hx upgrade` só atualiza os intocados, editado ganha `.hx-new` (ADR-0036). O preset
+  Bun (ADR-0038) só põe o portão `bun run lint` quando o `package.json` tem `scripts.lint`.
 - **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.

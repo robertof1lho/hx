@@ -10,7 +10,7 @@ import {
 } from "../hooks/registry.ts";
 import type { PermissionGate } from "../permissions/auto.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import { type ToolContext, type ToolRegistry, effectOf } from "../tools/registry.ts";
+import { type ToolContext, type ToolRegistry, aliasNote, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
 import {
   type CompactionConfig,
@@ -790,8 +790,17 @@ export class AgentLoop {
   ): Promise<TurnStop | null> {
     let warn: { tool: string; count: number } | null = null;
     let completed: string | null = null;
-    for (const call of rep.toolCalls) {
+    for (const raw of rep.toolCalls) {
       await this.spend.checkpoint(agent);
+      // SPEC-0013 Q54.4 (2026-10-12): alias do CLIProxy com candidato único vira o nome real
+      // ANTES de repetição, complete_task, hooks e permissão — um alias não contorna gate. A
+      // mensagem `tool` mantém o nome do turno do assistente (`raw`) e leva a nota do nome real.
+      const real = tools.resolveAlias(raw.name, requireCompletion ? [COMPLETE_TASK] : []);
+      const call = real === undefined ? raw : { ...raw, name: real };
+      const note = real === undefined ? "" : aliasNote(raw.name, real);
+      if (real !== undefined) {
+        this.log.emit("tool_alias_resolved", { agent, alias: raw.name, tool: real });
+      }
       let result: string;
       // Q16: repetição idêntica consecutiva — a chamada do corte não executa.
       const verdict = this.repetition.observe(call.name, call.arguments);
@@ -809,7 +818,7 @@ export class AgentLoop {
         // Q17.3: o loop atende complete_task; o resumo é a saída do agente.
         const args = asArgs(safeParse(call.arguments));
         completed = typeof args.summary === "string" ? args.summary : "";
-        messages.push({ role: "tool", tool_call_id: call.id, name: call.name, content: "ok" });
+        pushTool(messages, raw, `ok${note}`);
         this.log.emit("tool_call", {
           agent,
           tool: call.name,
@@ -848,7 +857,7 @@ export class AgentLoop {
           args: trim(call.arguments),
           result: trim(blocked),
         });
-        pushTool(messages, call, blocked);
+        pushTool(messages, raw, blocked + note);
       };
       if (invalidJson !== null) {
         this.spend.bump("toolCalls");
@@ -897,12 +906,12 @@ export class AgentLoop {
       // Q20: cancelamento ou prazo durante a tool encerram o agente; o turno é
       // fechado pelo chamador (closePartialTurn) para não deixar órfão.
       if (this.cancel?.aborted || this.signal?.aborted) {
-        pushTool(messages, call, capToolResult(result));
+        pushTool(messages, raw, capToolResult(result) + note);
         this.log.emit("tool_aborted", { agent, tool: call.name });
         return { ok: false, reason: "interrupted", output: "interrupted by the user" };
       }
       if (deadline !== undefined && Date.now() >= deadline) {
-        pushTool(messages, call, capToolResult(result));
+        pushTool(messages, raw, capToolResult(result) + note);
         this.log.emit("time_limit", { agent, tool: call.name });
         return {
           ok: false,
@@ -931,7 +940,7 @@ export class AgentLoop {
         args: trim(call.arguments),
         result: trim(result),
       });
-      pushTool(messages, call, result);
+      pushTool(messages, raw, result + note);
     }
     if (completed !== null) return { ok: true, reason: "completed", output: completed };
     if (warn) {
