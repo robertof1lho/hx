@@ -43,12 +43,29 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * emenda de 2026-10-09 do ADR-0030 a cadeia termina em `claude-opus-5-5`: só alcançável com
  * `family_guard = "prefer"` (juiz degradado, marcado no report); com `strict` a guarda o recusa e
  * a chamada falha fechado sem esperar.
+ * Emenda de 2026-10-13 (decisão do dono): a Anthropic é a assinatura principal, então todo papel
+ * tem a escada Claude na cadeia e toda cadeia termina no Haiku. O juiz desce Opus 5.5 → Opus 5 →
+ * Sonnet 5 → Haiku, nunca o Sonnet 5.5 do `main` (nem pela cadeia de um modelo que ele lista: o
+ * Opus 5.5 cai no Sonnet 5, não no 5.5). O `gemini-3-flash` fica fora da cadeia do juiz de
+ * propósito: entraria como juiz único e desligaria o painel Claude + Gemini (ADR-0043).
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
-  "claude-sonnet-5-5": ["claude-sonnet-5", "claude-haiku-4-5-20251001"],
-  "claude-opus-5-5": ["claude-opus-5"],
-  "gpt-5.6-terra": ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5"],
-  "gpt-oss-120b-medium": ["gemini-3-flash", "claude-haiku-4-5-20251001"],
+  "claude-sonnet-5-5": [
+    "claude-sonnet-5",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-haiku-4-5-20251001",
+  ],
+  "claude-opus-5-5": ["claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5-20251001"],
+  "gpt-5.6-terra": [
+    "gemini-3.1-pro-low",
+    "gemini-pro-agent",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001",
+  ],
+  "gpt-oss-120b-medium": ["gemini-3-flash", "claude-sonnet-5", "claude-haiku-4-5-20251001"],
 };
 
 export function withDefaultChains(own: Record<string, string[]>): Record<string, string[]> {

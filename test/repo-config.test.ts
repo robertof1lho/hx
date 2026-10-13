@@ -95,10 +95,14 @@ test("config.toml do repo: o revisor tem fallback (chave com ponto entre aspas)"
   const cfg = await loadConfig(join(import.meta.dir, ".."));
   // ADR-0030 (emenda 2026-10-09): os evals do hx não misturam famílias — o repo fica strict.
   expect(cfg.familyGuard).toBe("strict");
+  // ADR-0030 (emenda 2026-10-13): a escada Claude até o Haiku entra no fim, sem o Sonnet 5.5 do main.
   expect(cfg.fallbackModels["gpt-5.6-terra"]).toEqual([
     "gemini-3.1-pro-low",
     "gemini-pro-agent",
     "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001",
   ]);
 });
 
