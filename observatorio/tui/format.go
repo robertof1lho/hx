@@ -84,11 +84,14 @@ func padRight(s string, width int) string {
 }
 
 // outcomeSymbol devolve o símbolo do desfecho (sempre acompanhado de texto em algum lugar
-// da interface, nunca só cor): ✓ concluído, ✗ falhou, ● em andamento, ○ vazio, ◌ parado.
+// da interface, nunca só cor): ✓ concluído, ✗ falhou, ● em andamento, ○ vazio, ◌ parado,
+// ⊘ sem autoridade (`halted_needs_authority`: a correção depende de um caminho bloqueado).
 func outcomeSymbol(outcome string, stalled bool) string {
 	switch outcome {
 	case "completed":
 		return "✓"
+	case "halted_needs_authority":
+		return "⊘"
 	case "empty":
 		return "○"
 	case "running":
@@ -105,6 +108,8 @@ func outcomeLabel(outcome string, stalled bool) string {
 	switch outcome {
 	case "completed":
 		return "concluído"
+	case "halted_needs_authority":
+		return "sem autoridade"
 	case "empty":
 		return "vazio"
 	case "running":

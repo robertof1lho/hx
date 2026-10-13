@@ -56,7 +56,7 @@ from Claude Code or Codex you have the MCP tools and a shell.
 | `validation` (`passed`), `review` (`approved`), `correction_loop` | gate and review results | read the failing gate output or the notes |
 
 Outcomes other than `completed` start with `halted_` (`halted_budget`, `halted_idle`,
-`halted_user`, `halted_llm_error`, `halted_max_corrections`, `halted_commit_failed`,
+`halted_user`, `halted_llm_error`, `halted_max_corrections`, `halted_needs_authority`, `halted_commit_failed`,
 `halted_delegation_failed`, …).
 
 ## Queries (run inside `.ai/runs/<id>/`)

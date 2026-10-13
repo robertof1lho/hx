@@ -850,7 +850,15 @@ export class AgentLoop {
       // passa pelo filtro AFTER_TOOL_CALL (que poderia apagar/anotar o motivo que o
       // modelo precisa ver).
       const refuse = (blocked: string, reason: string | undefined) => {
-        this.log.emit("tool_call_blocked", { agent, tool: call.name, reason });
+        // `target`: o caminho ou comando bloqueado — o laço de correção o lista no próximo
+        // handoff e decide se a rodada pode progredir (src/workflows/authority.ts).
+        const target = blockedTarget(parsed);
+        this.log.emit("tool_call_blocked", {
+          agent,
+          tool: call.name,
+          reason,
+          ...(target ? { target } : {}),
+        });
         this.log.emit("tool_call", {
           agent,
           tool: call.name,
@@ -985,6 +993,15 @@ function safeParse(s: string): unknown {
   } catch {
     return {};
   }
+}
+
+/** Alvo de uma chamada bloqueada: `path` (ou `file_path`) das escritas, `command` do shell. */
+function blockedTarget(args: Record<string, unknown>): string | undefined {
+  for (const key of ["path", "file_path", "command"]) {
+    const v = args[key];
+    if (typeof v === "string" && v.trim() !== "") return v.trim();
+  }
+  return undefined;
 }
 
 function asArgs(v: unknown): Record<string, unknown> {

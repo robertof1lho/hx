@@ -7,6 +7,13 @@ import { isStrayFile } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
 import {
+  HALTED_NEEDS_AUTHORITY,
+  authorityStop,
+  blockedSection,
+  collectBlocked,
+  recordRound,
+} from "./authority.ts";
+import {
   consultOracle,
   gatesWithRepro,
   reproBlock,
@@ -86,10 +93,12 @@ function readNotes(runDir: string): string | undefined {
 export function correctionFeedback(ctx: Ctx, what: "change" | "SPEC"): string {
   const report = ctx.state.data.validation as { feedback(): string } | undefined;
   const reviewNotes = ctx.state.data.reviewNotes as string | undefined;
-  if (reviewNotes) {
-    return `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`;
-  }
-  return `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${gateFailureFeedback(ctx.state.data, report)}`;
+  const why = reviewNotes
+    ? `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`
+    : `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${gateFailureFeedback(ctx.state.data, report)}`;
+  // Emenda ADR-0024: o que rodadas anteriores tentaram e foi BLOCKED, para não repetir.
+  const blocked = blockedSection(ctx.state);
+  return blocked ? `${why}\n\n${blocked}` : why;
 }
 
 /** Instrução do CORRECT: a tarefa original e o passo a passo da correção. */
@@ -376,9 +385,10 @@ export const implementWorkflow: Workflow = {
           (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
         // Q57.1: diff de antes, para não confundir sujeira prévia do working tree com progresso.
         const before = await diffText(ctx);
-        const result = await ctx.agent("main", instruction, {
-          extraContext: implementContext(ctx),
-        });
+        const { result, blocked } = await collectBlocked(ctx.log, () =>
+          ctx.agent("main", instruction, { extraContext: implementContext(ctx) }),
+        );
+        recordRound(ctx.state, "IMPLEMENT", blocked, null);
         if (!result.ok && SALVAGEABLE.has(result.reason) && before !== null) {
           const after = await diffText(ctx);
           if (after !== null && after !== "" && after !== before) {
@@ -430,6 +440,14 @@ export const implementWorkflow: Workflow = {
     },
     CORRECT_CHECK: {
       async run(ctx) {
+        // Emenda ADR-0024: o último CORRECT esbarrou em bloqueio e não pôde progredir (regra em
+        // `authorityStop`) — outra rodada, ou um modelo mais forte, repetiria o mesmo BLOCKED.
+        const stuck = authorityStop(ctx.state);
+        if (stuck) {
+          ctx.state.data.needsAuthority = { targets: stuck.targets, reason: stuck.reason };
+          ctx.log.emit("correction_needs_authority", { ...stuck });
+          return { ok: false, reason: HALTED_NEEDS_AUTHORITY, output: stuck.reason };
+        }
         if (ctx.state.correctionLoops >= ctx.budget.maxCorrectionLoops) {
           if (ctx.state.escalations >= ctx.budget.maxModelEscalations) {
             return { ok: false, reason: "halted_max_corrections" };
@@ -480,11 +498,18 @@ export const implementWorkflow: Workflow = {
           notes: readNotes(ctx.runDir),
         });
         ctx.state.data.reviewNotes = undefined;
-        const result = await ctx.agent("main", correctionInstruction(task(ctx)), {
-          extraContext: implementContext(ctx),
-          model: (ctx.state.data.model as string | null | undefined) ?? null,
-          handoff,
-        });
+        // Emenda ADR-0024: bloqueios da rodada e se o diff mudou (`null` = diff indisponível) —
+        // o CORRECT_CHECK seguinte decide com isso se ainda há progresso possível.
+        const before = await diffText(ctx);
+        const { result, blocked } = await collectBlocked(ctx.log, () =>
+          ctx.agent("main", correctionInstruction(task(ctx)), {
+            extraContext: implementContext(ctx),
+            model: (ctx.state.data.model as string | null | undefined) ?? null,
+            handoff,
+          }),
+        );
+        const after = before === null ? null : await diffText(ctx);
+        recordRound(ctx.state, "CORRECT", blocked, after === null ? null : after !== before);
         return agentOutcome(result);
       },
       next(result) {

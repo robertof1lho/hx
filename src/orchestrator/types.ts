@@ -56,6 +56,8 @@ export interface RunSummary {
   baseCommit?: string;
   /** ADR-0030 (emenda 2026-10-09): juízes servidos pela família do implementador (`prefer`). */
   familyDegraded?: FamilyDegradation[];
+  /** Emenda ADR-0024: com `halted_needs_authority`, o que só um agente com autoridade faz. */
+  needsAuthority?: { targets: string[]; reason: string };
 }
 
 /** Um juiz que julgou sem independência de família (`model_family_degraded`). */

@@ -363,6 +363,13 @@ describe("computeAlerts", () => {
     expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "completed", lastEventAt: T - H })] })).toEqual([]);
   });
 
+  test("run_falhou: halted_needs_authority diz que falta autoridade, não que o agente errou", () => {
+    const r = run({ ended: true, outcome: "halted_needs_authority", failureClass: "config", lastEventAt: T - H });
+    const [a] = computeAlerts({ ...base, runs: [r] });
+    expect(a).toMatchObject({ nivel: "critico", tipo: "run_falhou", alvo: "p/r1" });
+    expect(a?.motivo).toBe("halted_needs_authority (config): a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report");
+  });
+
   test("proxy: fora/chave recusada críticos, degradado atenção, ok nada", () => {
     const px = (name: string, estado: string) => ({ name, estado, motivo: "m" });
     const a = computeAlerts({ ...base, proxies: [px("a", "degradado"), px("b", "fora"), px("c", "chave recusada"), px("d", "ok"), px("e", "sem chave")] });

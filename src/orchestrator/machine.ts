@@ -59,6 +59,7 @@ import { type ValidationReport, noGates } from "../validation/gates.ts";
 import { type EnvSetup, envSetupFor } from "../validation/setup.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "../workers/config.ts";
 import { type WorkerRunnerDeps, prepareRunStart } from "../workers/runner.ts";
+import { HALTED_NEEDS_AUTHORITY, taskProtectedPaths } from "../workflows/authority.ts";
 import { implementWorkflow } from "../workflows/implement.ts";
 import { onboardWorkflow } from "../workflows/onboard.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
@@ -733,6 +734,7 @@ export class Orchestrator {
     const untrack = this.records.trackWorkers(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
     this.noteGatesEmpty(name);
+    if (taskText) this.noteTaskAuthority(this.workflows.get(name), taskText);
     try {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
@@ -771,6 +773,20 @@ export class Orchestrator {
     if (workflow === "spec" || workflow === "onboard" || !noGates(this.cfg.gates)) return;
     if (!this.warnings.includes("gates_empty")) this.warnings.push("gates_empty");
     this.log.emit("gates_empty", { workflow, allowNoGates: this.cfg.allowNoGates === true });
+  }
+
+  /**
+   * Emenda ADR-0024: a tarefa cita um caminho protegido e o run não terá autoridade para mudá-lo
+   * (modo auto, workflow com o `main` sem `authority`, sem gerente) — `task_needs_authority` e o
+   * aviso no report, na partida. Não bloqueia o run.
+   */
+  private noteTaskAuthority(workflow: Workflow, task: string): void {
+    if (this.permissionMode !== "auto" || !(workflow.profiles ?? []).includes("main")) return;
+    if (this.profiles.main?.authority === true) return;
+    const paths = taskProtectedPaths(task);
+    if (paths.length === 0) return;
+    this.warnings.push(`task_needs_authority: ${paths.join(", ")}`);
+    this.log.emit("task_needs_authority", { workflow: workflow.name, paths });
   }
 
   /**
@@ -945,6 +961,7 @@ export class Orchestrator {
       ...(opts.spec ? { spec: opts.spec } : {}),
       ...(opts.plan ? { plan: true } : {}),
     };
+    this.noteTaskAuthority(workflow, task);
     const ctx = this.workflowCtx(workflow, state, design, input, ops);
     const untrack = this.records.trackWorkers(state);
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
@@ -999,6 +1016,8 @@ export class Orchestrator {
     };
     if (result.failureClass) summary.failureClass = result.failureClass;
     if (result.review) summary.review = result.review;
+    const needs = state.data.needsAuthority as RunSummary["needsAuthority"] | undefined;
+    if (result.outcome === HALTED_NEEDS_AUTHORITY && needs) summary.needsAuthority = needs;
     if (design.report) summary.design = design.report;
     this.records.decorate(summary);
     this.records.write(summary);
