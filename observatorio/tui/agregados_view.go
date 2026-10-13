@@ -190,6 +190,23 @@ func alertTipoLabel(tipo string) string {
 	return tipo
 }
 
+// alertMotivoLinha: o motivo como cabe na linha. Num run parado por falta de autoridade
+// (emenda ADR-0024 do hx) o desfecho cru vira o símbolo ⊘, para os caminhos bloqueados
+// aparecerem antes do corte; a cópia (`y`) leva o motivo inteiro.
+func alertMotivoLinha(a Alert) string {
+	const pre = "halted_needs_authority"
+	if a.Tipo != "run_falhou" || !strings.HasPrefix(a.Motivo, pre) {
+		return a.Motivo
+	}
+	if i := strings.Index(a.Motivo, "): "); i >= 0 {
+		return outcomeSymbol(pre, false) + " " + a.Motivo[i+3:]
+	}
+	if i := strings.Index(a.Motivo, ": "); i >= 0 {
+		return outcomeSymbol(pre, false) + " " + a.Motivo[i+2:]
+	}
+	return a.Motivo
+}
+
 func (m model) renderAlertas() string {
 	w, h := m.painelSize()
 	cw := w - 3
@@ -222,7 +239,7 @@ func (m model) renderAlertas() string {
 			label, col := nivelLabel(a.Nivel)
 			iso := a.Desde
 			desde := formatLocal(&iso)
-			rest := cell(alertTipoLabel(a.Tipo), 15, false) + "  " + cell(a.Alvo, aw, false) + "  " + cell(a.Motivo, fw, false) + "  " + cell(desde, 11, false)
+			rest := cell(alertTipoLabel(a.Tipo), 15, false) + "  " + cell(a.Alvo, aw, false) + "  " + cell(alertMotivoLinha(a), fw, false) + "  " + cell(desde, 11, false)
 			if i == sel {
 				body = append(body, styleSelected.Render(cell(label, 9, false)+"  "+rest))
 				continue

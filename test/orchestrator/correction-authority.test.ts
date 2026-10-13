@@ -12,14 +12,16 @@ import { Orchestrator } from "../../src/orchestrator/machine.ts";
 const hasGit = Bun.which("git") !== null;
 const ADR = "docs/adr/ADR-0001-decisao.md";
 
-function projeto(o: { mode?: "auto" | "strict"; loops?: number; mainAuthority?: boolean } = {}) {
+function projeto(
+  o: { mode?: "auto" | "strict"; loops?: number; mainAuthority?: boolean; tools?: string } = {},
+) {
   const d = mkdtempSync(join(tmpdir(), "hx-auth-e2e-"));
   mkdirSync(join(d, ".ai", "agents"), { recursive: true });
   mkdirSync(join(d, "docs", "adr"), { recursive: true });
   writeFileSync(join(d, ADR), "# ADR-0001\nvelho\n");
   writeFileSync(
     join(d, ".ai", "agents", "main.md"),
-    `---\nname: main\ndescription: d\ntools: write_file, read_file\n${o.mainAuthority ? "authority: true\n" : ""}---\nprompt de main\n`,
+    `---\nname: main\ndescription: d\ntools: ${o.tools ?? "write_file, read_file"}\n${o.mainAuthority ? "authority: true\n" : ""}---\nprompt de main\n`,
   );
   writeFileSync(
     join(d, ".ai", "agents", "reviewer.md"),
@@ -73,6 +75,11 @@ async function orch(dir: string, llm: PorAgente) {
   o.log.subscribers.push((r) => events.push(r));
   return { o, events };
 }
+
+const sh = (id: string, command: string) =>
+  reply({
+    toolCalls: [{ id, name: "run_command", arguments: JSON.stringify({ command }) }],
+  });
 
 const TASK = `Implemente feito.txt e atualize ${ADR} com a decisão nova.`;
 
@@ -184,3 +191,34 @@ for (const caso of ["strict", "authority"] as const) {
     30_000,
   );
 }
+
+test.skipIf(!hasGit || Bun.which("sed") === null)(
+  "bloqueio pelo shell (emenda 2026-10-13): o aviso de partida, a lista no handoff e a regra de parada valem igual",
+  async () => {
+    const dir = projeto({ tools: "write_file, read_file, run_command" });
+    const llm = new PorAgente([
+      // IMPLEMENT: muda o ADR pelo shell (desfeito, BLOCKED) e entrega o código
+      sh("i1", `sed -i s/velho/novo/ ${ADR}`),
+      write("i2", "feito.txt"),
+      reply({ content: "implementei" }),
+      // CORRECT 1: insiste pelo shell e não muda nada
+      sh("c1", `sed -i s/velho/novo/ ${ADR}`),
+      reply({ content: "não consegui" }),
+      write("c2", "outro.txt"),
+      reply({ content: "x" }),
+    ]);
+    const { o, events } = await orch(dir, llm);
+    const s = await o.run(TASK);
+
+    expect(events.find((e) => e.kind === "task_needs_authority")).toMatchObject({ paths: [ADR] });
+    expect(s.outcome).toBe("halted_needs_authority");
+    expect(s.correctionLoops).toBe(1);
+    expect(s.needsAuthority?.targets).toEqual([ADR]);
+    const correctTurn = llm.mainCalls.find((m) => JSON.stringify(m).includes("Correction steps"));
+    const text = JSON.stringify(correctTurn ?? []);
+    expect(text).toContain("## Already tried and blocked");
+    expect(text).toContain(`run_command ${ADR}`);
+    expect(readFileSync(join(dir, ADR), "utf8")).toBe("# ADR-0001\nvelho\n");
+  },
+  30_000,
+);

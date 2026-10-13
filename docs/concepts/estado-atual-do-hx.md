@@ -44,6 +44,7 @@ envelhece a cada merge.
   (`--permission-mode auto`). No auto a barreira é o jail mais um piso que ninguém
   autoriza; o destrutivo roda só para perfil com `authority: true` (o `manager`) ou com
   `authorize` dele. Auditoria por `hx authorizations --json` (`src/permissions/auto.ts`).
+  O shell não contorna caminho protegido: sem autoridade, a mudança é desfeita e volta BLOCKED (`src/permissions/shell-guard.ts`, local/jail; ADR-0024, emenda 2026-10-13).
 - **Modo agêntico honesto** (Q52): gerente e filhos usam `[budget_agentic]`; o `commit`
   passa a identidade git resolvida no host (projeto → `[git]` → `hx <hx@localhost>`,
   `src/tools/agentic.ts`); commit ou delegação falhos viram `halted_commit_failed` /

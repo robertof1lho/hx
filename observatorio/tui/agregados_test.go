@@ -256,3 +256,35 @@ func TestGastosCarregandoEErro(t *testing.T) {
 	}
 	agAssertWidths(t, "gastos-erro", v, 90)
 }
+
+// Emenda ADR-0024 do hx (run finance-plan 0cf6b3): o alerta de halted_needs_authority mostra os
+// caminhos bloqueados na linha, cortados na largura; a cópia leva o motivo inteiro.
+func TestAlertasNeedsAuthorityMostraCaminhos(t *testing.T) {
+	m := agModel(t, "testdata/alerts-autoridade.json", 160, 40)
+	m, cmd := press1(m, "a")
+	m = apply1(m, runCmd(cmd))
+	v := m.View()
+	for _, want := range []string{"⊘ bloqueado sem autoridade: docs/adr/ADR-0009", "…"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("alertas sem %q:\n%s", want, v)
+		}
+	}
+	if strings.Contains(v, "halted_needs_authority (config)") {
+		t.Errorf("a linha deveria trocar o desfecho cru pelo símbolo:\n%s", v)
+	}
+	agAssertWidths(t, "alertas-autoridade", v, 160)
+	if c := alertCopyText(m.painel.alerts[0]); !strings.Contains(c, ".hx/config.toml") || !strings.Contains(c, "halted_needs_authority (config)") {
+		t.Errorf("cópia sem o motivo inteiro:\n%s", c)
+	}
+}
+
+func TestAlertMotivoLinhaSoMexeEmNeedsAuthority(t *testing.T) {
+	a := Alert{Tipo: "run_falhou", Motivo: "halted_budget (budget)"}
+	if got := alertMotivoLinha(a); got != a.Motivo {
+		t.Errorf("outro desfecho mudou: %q", got)
+	}
+	b := Alert{Tipo: "run_falhou", Motivo: "halted_needs_authority: bloqueado sem autoridade: x"}
+	if got := alertMotivoLinha(b); got != "⊘ bloqueado sem autoridade: x" {
+		t.Errorf("sem classe: %q", got)
+	}
+}

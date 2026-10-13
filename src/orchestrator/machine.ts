@@ -305,6 +305,14 @@ export class Orchestrator {
         allowPrefixes: this.yolo ? [] : cfg.allowCommands,
         // no ssh/container, a raiz onde os comandos rodam é a remota
         projectRoot: cfg.operations.root || cfg.projectRoot,
+        // emenda ADR-0024 (2026-10-13): o guarda do shell só onde o comando escreve nesta
+        // árvore de arquivos (local e jail); no ssh/container a árvore é remota.
+        // Mesma raiz que `buildOperations` dá a cada backend.
+        ...(cfg.operations.backend === "local"
+          ? { localRoot: cfg.projectRoot }
+          : cfg.operations.backend === "jail"
+            ? { localRoot: cfg.operations.root || cfg.projectRoot }
+            : {}),
       });
       // Q55 (A51): fora do jail a barreira é só o piso.
       if (cfg.operations.backend !== "jail") this.warnings.push("auto_without_jail");

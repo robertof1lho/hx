@@ -8,7 +8,7 @@ import {
   BEFORE_LLM_CALL,
   HookRegistry,
 } from "../hooks/registry.ts";
-import type { PermissionGate } from "../permissions/auto.ts";
+import type { PermissionGate, ShellGuard } from "../permissions/auto.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { type ToolContext, type ToolRegistry, aliasNote, effectOf } from "../tools/registry.ts";
 import { type Budget, BudgetExceeded, type Spend } from "./budget.ts";
@@ -890,6 +890,7 @@ export class AgentLoop {
           continue;
         }
         const runArgs = decision.arguments ?? parsed;
+        let guard: ShellGuard | null = null;
         if (this.permissions) {
           const gate = this.permissions.check(call.name, asArgs(runArgs), {
             agent,
@@ -906,11 +907,28 @@ export class AgentLoop {
             continue;
           }
           ctx.permitted = true;
+          // Emenda ADR-0024 (2026-10-13): o shell não contorna os caminhos protegidos — foto
+          // antes, e o que o comando mudou neles é desfeito e volta BLOCKED.
+          if (call.name === "run_command") {
+            guard = this.permissions.guardShell?.({ agent, authority }) ?? null;
+          }
         }
         // paridade loop.py:175 — só conta a chamada que de fato executa
         this.spend.bump("toolCalls");
         finalArgs = runArgs;
         result = await tools.call(call.name, runArgs, ctx);
+        const undone = guard?.settle(String(asArgs(runArgs).command ?? "")) ?? null;
+        if (undone !== null) {
+          for (const b of undone.blocks) {
+            this.log.emit("tool_call_blocked", {
+              agent,
+              tool: call.name,
+              reason: b.reason,
+              target: b.target,
+            });
+          }
+          result = `${undone.result}\n\n[command output]\n${result}`;
+        }
       } else {
         this.spend.bump("toolCalls");
         result = await tools.call(call.name, call.arguments, ctx);
