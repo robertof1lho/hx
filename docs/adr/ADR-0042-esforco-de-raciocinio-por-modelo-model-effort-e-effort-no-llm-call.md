@@ -1,6 +1,6 @@
 # ADR-0042: Esforço de raciocínio por modelo: [model_effort] e effort no llm_call
 
-- **Status:** aceita
+- **Status:** aceito
 - **Data:** 2026-10-12
 - **Relacionados:** ADR-0011, ADR-0030, ADR-0039
 
