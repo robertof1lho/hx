@@ -2,6 +2,8 @@
 // Execução de comandos via Operations. A allowlist (por token, SPEC-0013 Q04) é
 // lógica de string pura — independe de onde o comando roda.
 import { posix } from "node:path";
+import { LocalOperations, selectShell } from "../operations/local.ts";
+import { splitPipestatus, withPipestatus } from "../operations/pipestatus.ts";
 import type { Sandbox } from "./fs.ts";
 import { ABORTED_PREFIX, type Tool, type ToolContext, secondsLeft } from "./registry.ts";
 
@@ -251,6 +253,9 @@ export function shellTools(
   const blocked = (cmd: string): string | null =>
     yolo ? null : allowlistReason(cmd, prefixes, rootNorm);
 
+  // Tarefa H: o invólucro do pipestatus é POSIX; só o backend local no cmd.exe fica sem ele.
+  const posixShell = !(sandbox.ops instanceof LocalOperations) || selectShell().kind !== "cmd";
+
   let lastEffect: "read" | "write" = "read";
   const runCommand = async (args: Record<string, unknown>, ctx?: ToolContext): Promise<string> => {
     const command = String(args.command ?? "");
@@ -275,7 +280,11 @@ export function shellTools(
     const signal = ctx?.signal;
     const note = opts.beforeRun ? await opts.beforeRun() : undefined;
     const before = await sandbox.ops.run(GIT_STATUS, 10, signal);
-    const r = await sandbox.ops.run(command, effTimeout, signal);
+    const r = await sandbox.ops.run(
+      posixShell ? withPipestatus(command) : command,
+      effTimeout,
+      signal,
+    );
     if (r.aborted) {
       lastEffect = "write"; // pode ter mudado algo antes de morrer
       return `${ABORTED_PREFIX} command cancelled (process group killed): '${command}'`;
@@ -291,7 +300,9 @@ export function shellTools(
       lastEffect = r.exitCode === 0 && !leitura ? "write" : "read";
     }
     if (r.timedOut) return `ERROR: command timed out after ${effTimeout}s: '${command}'`;
-    let out = (r.stdout || "") + (r.stderr ? `\n[stderr]\n${r.stderr}` : "");
+    const { stderr, pipestatus } = splitPipestatus(r.stderr);
+    const ps = pipestatus ? ` (pipestatus=${pipestatus.join(" ")})` : "";
+    let out = (r.stdout || "") + (stderr ? `\n[stderr]\n${stderr}` : "");
     if (out.length > MAX_OUTPUT) {
       out = `${out.slice(0, MAX_OUTPUT / 2)}\n…[truncated]…\n${out.slice(-MAX_OUTPUT / 2)}`;
     }
@@ -300,7 +311,7 @@ export function shellTools(
     const changedLine = changed.length
       ? `\n${RUN_CHANGED_LABEL}${changed.slice(0, MAX_CHANGED_SHOWN).join(", ")}${extra}]`
       : "";
-    return `exit=${r.exitCode}\n${out.trim() || "(no output)"}${changedLine}${note ? `\n${note}` : ""}`;
+    return `exit=${r.exitCode}${ps}\n${out.trim() || "(no output)"}${changedLine}${note ? `\n${note}` : ""}`;
   };
 
   return [
@@ -309,6 +320,8 @@ export function shellTools(
       description:
         "Run a shell command in the project directory; returns `exit=<code>` then stdout " +
         "(stderr after `[stderr]`), capped at 8000 chars, plus the files the command changed. " +
+        "When a pipeline stage failed, `exit=<code> (pipestatus=<s1> <s2> …)` lists each " +
+        "stage's exit code; `exit=` stays the shell's normal exit code (no pipefail). " +
         "Runs only when every part's leading tokens match an allowed prefix; parts may be " +
         "joined with `&&`, `||`, `;` and piped only into head, tail, grep or wc. A part may " +
         "start with FORCE_COLOR, NO_COLOR, CI or TERM assignments (simple values). Redirection " +
