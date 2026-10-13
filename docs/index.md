@@ -50,7 +50,7 @@ Histórico de operações: [log.md](log.md).
 | [ADR-0039](adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md) | Observatório vive no repositório do hx; pausar, continuar e apagar runs | O observatório é uma parte do repositório do hx, com regras e portões próprios, e o hx ganha pausar, continuar e apagar runs no núcleo; o observatório só chama… | proposta |
 | [ADR-0040](adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md) | Metadados da sessão do Claude Code nos runs do hx e relatório de gastos no observatório | O hx grava um retrato da sessão do CC pela statusline e liga cada run à sessão pelo hook `PostToolUse`; o observatório soma as duas pontas num relatório de gas… | proposta |
 | [ADR-0041](adr/ADR-0041-tui-do-observatorio-embutida-no-binario-do-hx.md) | TUI do observatório embutida no binário do hx | O binário do hx leva as duas metades do observatório: | proposta |
-| [ADR-0042](adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md) | Esforço de raciocínio por modelo: [model_effort] e effort no llm_call | O esforço é configurado por modelo na tabela `[model_effort]` do `config.toml`, que liga um glob no id do modelo a um `reasoning_effort` do formato OpenAI (`no… | aceita |
+| [ADR-0042](adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md) | Esforço de raciocínio por modelo: [model_effort] e effort no llm_call | O esforço é configurado por modelo na tabela `[model_effort]` do `config.toml`, que liga um glob no id do modelo a um `reasoning_effort` do formato OpenAI (`no… | aceito |
 
 ## SPECs
 
@@ -89,7 +89,8 @@ Histórico de operações: [log.md](log.md).
 |---|---|---|
 | [Cuidados não óbvios](concepts/cuidados-nao-obvios.md) | Armadilhas que o código não deixa óbvias — hooks com privilégio total, opt-out do sandbox, orçamentos, custo de assinatura, id do Langfuse, .hx/ versionado, eval e proxy — e o porquê de cada uma. | vigente |
 | [Entregar pelo GitHub com o hx](concepts/entregar-pelo-github-com-o-hx.md) | Como o hx abre PR rascunho no fim de um run (--pr, hx pr), parte de uma issue (--issue) e corrige a CI (hx fix-ci), sempre pelo CLI gh e só com portões verdes (SPEC-0015 G1–G4). | vigente |
-| [Estado atual do hx](concepts/estado-atual-do-hx.md) | O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta. | vigente |
+| [Estado atual do hx](concepts/estado-atual-do-hx.md) | O que o hx faz hoje (main @ 88ef982, release v0.2.0 e as pendências de 2026-10-12), cada capacidade com o item da SPEC-0013, o ADR, o arquivo ou o teste que a sustenta. | vigente |
+| [Estado atual do observatório e da medição](concepts/estado-atual-do-observatorio-e-da-medicao.md) | O que o observatório e a medição do hx fazem hoje (main @ 88ef982): mudanças do observatório em 2026-10-12, suítes de eval, baselines e pendências medidas. | vigente |
 | [Fila de trabalho](concepts/fila-de-trabalho.md) | O que falta fazer no hx, por ordem de prontidão — próximos passos, itens só com gatilho e o que está fora de escopo —, apontando para a spec ou o item que decide cada um. | vigente |
 | [História do hx](concepts/historia-do-hx.md) | Cronologia condensada do hx — da pesquisa inicial à Fase 9 (SPEC-0013, até Q62) — com o ADR ou spec que registra cada virada. | vigente |
 | [Instalar o hx local depois do merge](concepts/instalar-o-hx-local-depois-do-merge.md) | Como o binário local `~/.local/bin/hx-exe` é reconstruído e trocado de forma atômica depois de um merge no main (scripts/install-local.mjs e o hook post-merge). | rascunho |

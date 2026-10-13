@@ -2,16 +2,16 @@
 title: Estado atual do hx
 type: concept
 status: vigente
-updated: 2026-10-09
+updated: 2026-10-12
 confidence: high
-summary: O que o hx faz hoje (main @ bb65272 + Q61/Q62 da branch worktree-evals-ampliar), cada capacidade com o item da SPEC-0013, o arquivo ou o teste que a sustenta.
-sources: docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
+summary: O que o hx faz hoje (main @ 88ef982, release v0.2.0 e as pendências de 2026-10-12), cada capacidade com o item da SPEC-0013, o ADR, o arquivo ou o teste que a sustenta.
+sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
 ---
 
 # Estado atual do hx
 
-Base: `main` @ `bb65272` (último merge, Q60) mais o commit `093019a` da branch
-`worktree-evals-ampliar` (Q61, Q62), conferidos em 2026-10-06. Cada bullet cita o item
+Base: `main` @ `88ef982`, conferido em 2026-10-12: a release `v0.2.0` (`07e4c2c`) mais o merge das
+pendências daquele dia. O que vinha antes (`bb65272`, Q60; `093019a`, Q61/Q62) segue valendo. Cada bullet cita o item
 da SPEC-0013 e onde se confere. O que muda depois disto entra aqui, não num arquivo à
 parte; a cronologia fica em [História do hx](historia-do-hx.md).
 
@@ -69,9 +69,14 @@ envelhece a cada merge.
 - **Fallback** em `[fallback_models]`, sem ciclo; `model_fallback` marca cada troca (Q54). O
   `hx doctor` sonda cada modelo (`ok`, `sem cota até <data>`, `não servido`, `erro`) e diz a
   reserva usada; `--no-probe` pula, `--verbose`/`--json` dão a forma técnica das falhas.
-- **Modelo fora da cadeia por 15 min** quando o proxy não o conhece (`model_not_found`,
-  Q54) ou a cota acabou (429 `usage_limit_reached`/`insufficient_quota`, Q60); o 429
-  comum segue sem memória (`test/kernel/llm-medicao.test.ts` "Q60").
+- **Modelo fora da cadeia até a cota voltar** (`model_not_found`, Q54; 429 de cota, Q60): reset lido do 429
+  (CLIProxy, Codex `resets_in_seconds`/`resets_at`, Gemini `Resets in`; `src/kernel/cooldown.ts`), até 6 h
+  por processo, 15 min sem reset legível; o 429 comum segue sem memória (`test/kernel/llm-cooldown.test.ts`).
+- **Esforço por modelo** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
+  `[model_effort]` (glob → `reasoning_effort`, sem `temperature`); o `llm_call` grava `effort` e `finishReason`,
+  e `llm_start` sai antes de cada chamada do laço (`src/kernel/loop.ts`).
+- **Escalonamento só troca de modelo**: sem `models.strong` diferente do atual, `halted_max_corrections` com
+  `escalation_skipped`, sem repetir a rodada (`src/workflows/implement.ts`).
 - **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
   fallback (`llm_stream_disabled`).
 - **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):
@@ -83,6 +88,9 @@ envelhece a cada merge.
 - **Registro central de runs** em `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
   o observatório acha runs de projetos fora da sua configuração; o `report.json` agêntico guarda a
   `finalMessage` do manager, que o `hx_report` devolve. ADR-0039: `observatorio/` no repo, `hx observatorio`, `hx pause|continue|runs rm` (run destacado ou `hx run`: congelado por scope/SIGSTOP; run em processo hospedeiro, como os `hx__<workflow>` do MCP e a sessão interativa: pausa cooperativa no laço do agente, `pausing` até o `run_pause_ack`, e `rm --force`/`hx_interrupt` por `interrupt.json`, sem sinal no hospedeiro). [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` ligam cada run à sessão do Claude Code (`ccSession` no MCP; sessões e Gastos no observatório).
+
+- **Observatório**: o que mudou em 2026-10-12 (payload pendente, LLM em voo, alertas, custo por fase,
+  cache da API) está em [Estado atual do observatório e da medição](estado-atual-do-observatorio-e-da-medicao.md).
 
 ## MCP, workers, wiki e memória
 
@@ -175,25 +183,12 @@ envelhece a cada merge.
 
 ## Medição
 
-- **Suíte `observatorio`** (Q59, Q61): 6 casos reais em `evals/observatorio/` (F1b, F2,
-  F3d-3, F4, F6, F5c — só API), cada um com `repo/`, `oracle/` oculto e `reference/`;
-  `hx eval observatorio --check-oracles` prova que o oráculo falha no início e passa na
-  referência. Toda tentativa grava `reviewApproved`/`falseApproval`.
-- **Portão do eval vê teste vermelho** (Q61, A77) e o **revisor sempre dá veredito**:
-  `final_verdict: true` em `.ai/agents/reviewer.md` dá um turno final sem ferramentas.
-  `hx eval` recusa caso com `reference/` em sala com backend `local` (A79).
-- **Baselines** em `evals/baselines/`: `baseline-observatorio-50b2f1b.json` (3 casos, k=1,
-  3/3, 0 aprovações falsas). O baseline k=3 dos 6 casos (Q61.5) está sendo medido com
-  `claude-sonnet-5` (o `sonnet-5-5` saiu do CLIProxy em 2026-10-06).
-- **Evals por skill** (`hx eval skills`, RESEARCH-0004): cada cenário roda com e sem a skill no
-  catálogo e em modelo barato e forte; `tdd` e `conflitos-de-merge` com 3 cenários cada
-  (`evals/skills/`), oráculos provados, primeira medição real pendente.
-  A suíte `smoke` está congelada (A71), com `baseline-df34c2d.json` como referência.
-- **Pendências medidas** (Q62, A80): nenhum gatilho disparou em 28 runs reais; Q26
-  cascata, Q29, Q33 e Q46 fechados com dado; reproduza com
-  `python3 evals/tools/gatilhos-q62/medir.py`.
+Suítes de eval, baselines, evals por skill e pendências medidas: [Estado atual do observatório e da medição](estado-atual-do-observatorio-e-da-medicao.md).
 
 ## Distribuição
 
-`v0.1.0-rc1` publicada pelo `release.yml` e instalada por `hx init` (ADR-0018). A release
-estável e o NPM seguem pendentes: [Publicar uma release estável](publicar-uma-release-estavel.md).
+- **`v0.2.0`** (2026-10-12) no repo privado e no espelho `hx-releases` (ADR-0018), montada à mão com o Actions
+  bloqueado por cobrança: npm em `0.1.0` e e2e ssh/Windows sem CI até rodar de novo o *Release* da tag
+  ([Publicar uma release estável](publicar-uma-release-estavel.md)).
+- **`~/.local/bin/hx-exe`**: `bun run install:local` (e o hook `post-merge` no `main`) recompila e troca de
+  forma atômica ([Instalar o hx local depois do merge](instalar-o-hx-local-depois-do-merge.md)).
