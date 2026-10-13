@@ -9,6 +9,7 @@ import {
   STACK_PRESETS,
   detectProjectStack,
   parseStackId,
+  presetGates,
   stackFromText,
 } from "../../src/config/stack-presets.ts";
 
@@ -151,5 +152,34 @@ describe("detecção pela decisão, não pelas alternativas", () => {
     const root = tmp();
     put(root, "docs/adr/ADR-0001-python-com-uv.md", "# ADR-0001: Python 3.12 com uv\n\nUsar uv.\n");
     expect(detectProjectStack(root)?.id).toBe("python-uv");
+  });
+});
+
+describe("presetGates", () => {
+  test("bun com scripts.lint: portão lint antes de testes", () => {
+    const root = tmp();
+    put(root, "package.json", JSON.stringify({ scripts: { lint: "biome check ." } }));
+    expect(presetGates("bun", root)).toEqual([
+      { name: "tipos", cmd: "bun x tsc --noEmit" },
+      { name: "lint", cmd: "bun run lint" },
+      { name: "testes", cmd: "bun test" },
+    ]);
+  });
+
+  test("bun sem scripts.lint (ou sem package.json legível): sem portão lint", () => {
+    const sem = tmp();
+    put(sem, "package.json", JSON.stringify({ scripts: { test: "bun test" } }));
+    expect(presetGates("bun", sem)).toEqual(STACK_PRESETS.bun.gates);
+    const quebrado = tmp();
+    put(quebrado, "package.json", "{ não é json");
+    expect(presetGates("bun", quebrado)).toEqual(STACK_PRESETS.bun.gates);
+    expect(presetGates("bun", tmp())).toEqual(STACK_PRESETS.bun.gates);
+  });
+
+  test("npm e pnpm ficam como estão (lint incondicional)", () => {
+    const root = tmp();
+    put(root, "package.json", "{}");
+    expect(presetGates("node-npm", root)).toEqual(STACK_PRESETS["node-npm"].gates);
+    expect(presetGates("node-pnpm", root)).toEqual(STACK_PRESETS["node-pnpm"].gates);
   });
 });

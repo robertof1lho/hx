@@ -5,6 +5,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { DEFAULT_QUOTA } from "../config/index.ts";
 import { DEFAULT_FALLBACK_MODELS } from "../config/models.ts";
 import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { loadWorkerPolicies } from "../workers/config.ts";
@@ -155,6 +156,13 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   console.log('   3. git add -A && git commit -m "hx init"     # guarda a configuração no git');
 }
 
+/** `[quota]` do template: o mapa padrão do loader, escrito para o projeto poder editar. */
+function quotaTable(): string {
+  return Object.entries(DEFAULT_QUOTA)
+    .map(([glob, provider]) => `${JSON.stringify(glob)} = ${JSON.stringify(provider)}`)
+    .join("\n");
+}
+
 /** `[fallback_models]` do template: as cadeias padrão do hx, uma linha por modelo. */
 function fallbackTable(): string {
   return Object.entries(DEFAULT_FALLBACK_MODELS)
@@ -223,6 +231,10 @@ family_guard = "prefer"
 # dele; a dos juízes (gpt-5.6-terra) só cai na família do main com family_guard = "prefer".
 [fallback_models]
 ${fallbackTable()}
+
+# Qual cota de assinatura cada modelo consome; glob no id, primeiro que casa vence.
+[quota]
+${quotaTable()}
 
 [operations]
 ${operations}${workers}

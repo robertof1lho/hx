@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Config } from "../config/index.ts";
-import { STACK_PRESETS, detectProjectStack } from "../config/stack-presets.ts";
+import { STACK_PRESETS, detectProjectStack, presetGates } from "../config/stack-presets.ts";
 import type { RunSummary } from "../orchestrator/types.ts";
 import { loadDocs } from "../wiki/docs.ts";
 import { sections, tableRows } from "../wiki/spec-check.ts";
@@ -558,8 +558,9 @@ async function presetOnHandoff(c: Ctx): Promise<void> {
   const stack = detectProjectStack(c.root);
   if (!stack) return;
   const preset = STACK_PRESETS[stack.id];
+  const gates = presetGates(stack.id, c.root);
   const current = c.cfg.gates.map((g) => g.cmd.trim());
-  const differs = current.length > 0 && preset.gates.some((g) => !current.includes(g.cmd));
+  const differs = current.length > 0 && gates.some((g) => !current.includes(g.cmd));
   let replaceGates = false;
   if (differs) {
     c.print(
@@ -567,7 +568,7 @@ async function presetOnHandoff(c: Ctx): Promise<void> {
     );
     replaceGates = await c.asker.confirm(
       "gates",
-      `   Trocar pelos da pilha (${preset.gates.map((g) => `\`${g.cmd}\``).join(", ")})? [S/n]`,
+      `   Trocar pelos da pilha (${gates.map((g) => `\`${g.cmd}\``).join(", ")})? [S/n]`,
       true,
     );
   }

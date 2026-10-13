@@ -49,6 +49,18 @@ const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
 // principal roda estes mais os comandos dos portões do projeto (`defaultAllow`).
 export const DEFAULT_ALLOW = ["git status", "git diff", "git add", "git commit", "ls", "cat"];
 
+/**
+ * `[quota]` quando o config não declara a seção: qual cota de assinatura cada modelo consome (glob
+ * no id, primeiro que casa vence). Sem ele, todo `llm_call` sai com `provider: null`. Só muda log
+ * e contagem: os tetos de `[budget].max_subscription_calls` seguem desligados por padrão.
+ * Um `[quota]` explícito, mesmo vazio, vale como escrito.
+ */
+export const DEFAULT_QUOTA: Readonly<Record<string, string>> = Object.freeze({
+  "gpt-*": "codex",
+  "claude-*": "claude",
+  "gemini-*": "gemini",
+});
+
 function defaultAllow(gates: GateSpec[]): string[] {
   const fromGates = gates.filter((g) => g.enabled !== false).map((g) => g.cmd.trim());
   return [...new Set([...DEFAULT_ALLOW, ...fromGates.filter(Boolean)])];
@@ -475,7 +487,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       maxImageBytes: raw.llm?.max_image_bytes ?? DEFAULT_MAX_IMAGE_BYTES,
     },
     prices: raw.prices ?? {},
-    quota: raw.quota ?? {},
+    quota: raw.quota ?? { ...DEFAULT_QUOTA },
     modelFamilies: stringMap(raw.model_families, "[model_families]"),
     modelEffort: modelEffortFromToml(raw.model_effort),
     familyGuard: modelsCfg.familyGuard,
