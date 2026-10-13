@@ -19,7 +19,10 @@ var (
 	styleDim      = lipgloss.NewStyle().Faint(true)
 	styleSelected = lipgloss.NewStyle().Reverse(true)
 	styleTitle    = lipgloss.NewStyle().Bold(true).Underline(true)
-	styleFailed   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
+	// styleStrip: linhas de informação do detalhe (em voo, agora, US$/min) — negrito sem sublinhado,
+	// que fica só nos títulos de seção.
+	styleStrip  = lipgloss.NewStyle().Bold(true)
+	styleFailed = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("9"))
 )
 
 func (m model) View() string {
