@@ -2,7 +2,7 @@
 title: Estado atual do hx
 type: concept
 status: vigente
-updated: 2026-10-12
+updated: 2026-10-13
 confidence: high
 summary: O que o hx faz hoje (main @ 88ef982, release v0.2.0 e as pendências de 2026-10-12), cada capacidade com o item da SPEC-0013, o ADR, o arquivo ou o teste que a sustenta.
 sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
@@ -23,7 +23,7 @@ envelhece a cada merge.
 ## Sandbox, rede e tempo
 
 - **`jail` é o backend padrão, com falha fechada** (Q31, adendo ao ADR-0009). Sem
-  `[operations].backend` vale `jail` (`src/config/index.ts`); sem `ai-jail` no PATH o hx recusa
+  `[operations].backend` vale `jail` (`src/config/index.ts`); sem `ai-jail` (PATH ou `$HX_HOME/bin`) o hx recusa
   montar as operações. `local` é opt-out explícito e o report avisa `unsandboxed_run`. O
   `.hx/config.toml` deste repositório declara `local` (testes com rede nos portões).
 - **Rede é permissão do perfil** (Q50). Todo comando no jail roda com `--no-network`
@@ -165,10 +165,11 @@ envelhece a cada merge.
   `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
 - **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
   falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
-- **`hx init`** monta o padrão de repositório com LLM-wiki própria e copia os perfis e skills para `.ai/`
-  com hashes; `hx upgrade` só atualiza os intocados, editado ganha `.hx-new` (ADR-0036). O preset
-  Bun (ADR-0038) só põe o portão `bun run lint` quando o `package.json` tem `scripts.lint`.
-- **Instruções:** `AGENTS.md` na raiz é a fonte única; o `CLAUDE.md` o importa.
+- **`hx init`** monta o padrão de repositório (`AGENTS.md` é a fonte única; o `CLAUDE.md` o importa) e copia
+  perfis e skills para `.ai/` com hashes; `hx upgrade` só atualiza os intocados (ADR-0036). Preset Bun: portão `bun run lint` só com `scripts.lint` (ADR-0038).
+- **Endpoint de fora** (0.4.0, 2026-10-13): `hx init`/`hx setup --llm-url --llm-key-env --model --judge-model` gravam `[llm]`, `[models]` (`panel_reviewer = []`) e `[models.profiles]` de todo perfil com `model:` (juízes → `--judge-model`);
+  `hx setup` guia no terminal (`/models`, chave no `.env`); `--sandbox` baixa o ai-jail validado para `$HX_HOME/bin` (SHA-256 conferido).
+  O doctor reprova juiz sem modelo que a guarda aceite (ADR-0030); mensagens do endpoint são neutras; `hx help`.
 - **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
   escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
 - **Passos opcionais do `implement`** (ADR-0032), desligados por padrão em `[workflow]`:
@@ -183,8 +184,7 @@ envelhece a cada merge.
   `<handoff>`) (Q41.3, `src/kernel/prompt-cache.ts`): `cacheHitRate` k=3 de 66,98% para 88,32%.
 - **Lint de skills e perfis** no `hx wiki lint` (RESEARCH-0004): `name`, `description` com
   "Use when", corpo < 500 linhas, referências a um nível, sumário acima de 100 linhas; e os
-  links `// decisão: ADR-NNNN` no código conferidos contra as ADRs.
-- **Índice da wiki** com uma linha de resumo por ADR, spec e pesquisa (`src/wiki/index-gen.ts`).
+  links `// decisão: ADR-NNNN` no código conferidos contra as ADRs. Índice com uma linha por página (`src/wiki/index-gen.ts`).
 
 ## Medição
 

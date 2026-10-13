@@ -529,7 +529,7 @@ test.skipIf(process.platform === "win32")(
     expect(code).not.toBe(0);
     expect(out).toContain('ai-jail: ausente — instale ou declare [operations].backend = "local"');
     expect(out).toContain("workflows:");
-    expect(out).toContain("proxy:");
+    expect(out).toContain("endpoint:");
   },
   20_000,
 );
@@ -692,4 +692,26 @@ test("SPEC-0014 R4: comando desconhecido sai ≠ 0 e sugere o mais próximo", as
   expect(longe.code).toBe(2);
   expect(longe.err).not.toContain("Você quis dizer");
   expect(existsSync(join(dir, ".ai", "runs"))).toBe(false);
+}, 30_000);
+
+// ---- hx help: uso em texto puro, sem TUI ----------------------------------
+
+test("hx help, --help e -h imprimem o uso no stdout e saem 0; todo comando conhecido aparece", async () => {
+  const dir = projeto();
+  const desconhecido = await hx(["xyzzyplugh", "--root", dir]);
+  expect(desconhecido.err).toContain("hx help");
+  // a lista de comandos do erro é a mesma COMMANDS que despacha
+  const comandos = (/Comandos: ([^.]+)\./.exec(desconhecido.err)?.[1] ?? "").split(", ");
+  expect(comandos).toContain("help");
+  expect(comandos).toContain("init");
+  for (const args of [["help"], ["--help"], ["-h"]]) {
+    const r = await hx([...args, "--root", dir]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.out).toContain("uso:");
+    expect(r.out).toContain("Primeiros passos:");
+    expect(r.out).toContain("--llm-url <url>");
+    expect(r.out).toContain("--judge-model <id>");
+    for (const c of comandos) expect(r.out).toMatch(new RegExp(`^ {2}hx ${c}\\b`, "m"));
+  }
 }, 30_000);

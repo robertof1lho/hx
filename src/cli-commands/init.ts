@@ -5,11 +5,15 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { DEFAULT_QUOTA } from "../config/index.ts";
+import { DEFAULT_QUOTA, globalConfigDir } from "../config/index.ts";
 import { DEFAULT_FALLBACK_MODELS } from "../config/models.ts";
+import { DEFAULT_LLM_BASE_URL, isDefaultProxy } from "../kernel/endpoint.ts";
 import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
+import { aiJailCommand } from "../operations/ai-jail-bin.ts";
+import { parseFrontmatter } from "../skills/frontmatter.ts";
 import { loadWorkerPolicies } from "../workers/config.ts";
-import { initProjectAssets } from "./project-assets.ts";
+import { replaceTable, setKey } from "./config-edit.ts";
+import { collectAssets, initProjectAssets } from "./project-assets.ts";
 import { type ProjectStack, detectStack, scaffoldProject } from "./project-template.ts";
 import { getLatestVersion, installHarness, normalizeTag } from "./releases.ts";
 
@@ -20,6 +24,100 @@ export interface InitOptions {
   force?: boolean; // --force (sobrescreve .hx/ existente)
   hasAiJail?: boolean; // injeção nos testes; padrão: `ai-jail` no PATH
   platform?: NodeJS.Platform; // injeção nos testes; padrão: process.platform (ADR-0027)
+  /** \`--llm-url\`, \`--llm-key-env\`, \`--model\`, \`--judge-model\`: provedor fora do CLIProxy. */
+  provider?: ProviderFlags;
+}
+
+/** As flags de provedor do \`hx init\`, como vieram da linha de comando. */
+export interface ProviderFlags {
+  llmUrl?: string;
+  llmKeyEnv?: string;
+  model?: string;
+  judgeModel?: string;
+}
+
+/** Alguma flag de provedor foi dada? */
+export function hasProviderFlags(flags: ProviderFlags | undefined): boolean {
+  return Boolean(flags && (flags.llmUrl || flags.llmKeyEnv || flags.model || flags.judgeModel));
+}
+
+/**
+ * Valida as flags de provedor antes de qualquer efeito. Devolve o erro (texto) ou os avisos.
+ * \`--judge-model\` igual ao \`--model\` é aviso: com \`family_guard = "prefer"\` o juiz não tem
+ * outro modelo e o \`hx doctor\` reprova; o usuário pode ainda mapear juízes depois.
+ */
+export function validateProviderFlags(
+  flags: ProviderFlags,
+): { error: string } | { warnings: string[] } {
+  if (flags.llmUrl !== undefined) {
+    let ok = false;
+    try {
+      const u = new URL(flags.llmUrl);
+      ok = u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      ok = false;
+    }
+    if (!ok) return { error: `--llm-url espera uma URL http(s), veio '${flags.llmUrl}'` };
+  }
+  if (flags.llmKeyEnv !== undefined && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(flags.llmKeyEnv)) {
+    return {
+      error: `--llm-key-env espera o NOME de uma variável de ambiente (ex.: OPENAI_API_KEY), veio '${flags.llmKeyEnv}'`,
+    };
+  }
+  for (const [name, value] of [
+    ["--model", flags.model],
+    ["--judge-model", flags.judgeModel],
+  ] as const) {
+    if (value !== undefined && value.trim() === "") return { error: `${name} vazio` };
+  }
+  if (flags.judgeModel && !flags.model) {
+    return { error: "--judge-model exige --model (o modelo do implementador)" };
+  }
+  const warnings: string[] = [];
+  if (flags.model && !flags.judgeModel) {
+    warnings.push(
+      "sem --judge-model: os juízes (revisor e afins) usam o mesmo modelo do --model e não têm alternativa; o `hx doctor` vai apontar. Passe --judge-model <outro modelo>, de preferência de outra família",
+    );
+  } else if (flags.model && flags.judgeModel === flags.model) {
+    warnings.push(
+      "--judge-model igual ao --model: o juiz não pode usar o modelo do implementador (ADR-0030); o `hx doctor` vai apontar. Prefira um modelo de outra família",
+    );
+  }
+  return { warnings };
+}
+
+/**
+ * Perfis efetivos do projeto (piso embutido + release em \`.hx/lib\`, a mesma coleta que vai para
+ * \`.ai/agents\`) que trazem \`model:\` fixo no frontmatter, com a marca de juiz
+ * (\`avoid_family: implementer\`). O nome é o do arquivo, a chave de \`[models.profiles]\`.
+ */
+export function shippedProfileModels(
+  projectRoot: string,
+): Array<{ name: string; model: string; judge: boolean }> {
+  const out: Array<{ name: string; model: string; judge: boolean }> = [];
+  for (const [rel, text] of collectAssets(projectRoot)) {
+    const m = /^agents\/([^/]+)\.md$/.exec(rel);
+    if (!m?.[1]) continue;
+    const { meta } = parseFrontmatter(text);
+    if (!meta.model) continue;
+    out.push({ name: m[1], model: meta.model, judge: meta.avoid_family === "implementer" });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** \`ProviderSetup\` do template: juízes → \`--judge-model\` (senão \`--model\`), os outros → \`--model\`. */
+export function providerSetup(projectRoot: string, flags: ProviderFlags): ProviderSetup {
+  const setup: ProviderSetup = { ...flags };
+  if (flags.model) {
+    const model = flags.model;
+    setup.profiles = Object.fromEntries(
+      shippedProfileModels(projectRoot).map((p) => [
+        p.name,
+        p.judge ? (flags.judgeModel ?? model) : model,
+      ]),
+    );
+  }
+  return setup;
 }
 
 /**
@@ -39,6 +137,13 @@ export interface InitOptions {
  */
 export async function initProject(dir: string, opts: InitOptions = {}): Promise<void> {
   const projectRoot = resolve(dir);
+  const withProvider = hasProviderFlags(opts.provider);
+  let providerWarnings: string[] = [];
+  if (withProvider && opts.provider) {
+    const v = validateProviderFlags(opts.provider);
+    if ("error" in v) throw new Error(v.error);
+    providerWarnings = v.warnings;
+  }
 
   console.log(`📦 Inicializando projeto hx em ${projectRoot}`);
 
@@ -92,15 +197,24 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
   // Q31: o backend de operações é uma decisão explícita no arquivo gerado. ADR-0027 item 3: no
   // Windows não há ai-jail, então vale "local" mesmo que algo chamado ai-jail esteja no PATH.
   const platform = opts.platform ?? process.platform;
-  const jailAvailable = platform !== "win32" && (opts.hasAiJail ?? Bun.which("ai-jail") !== null);
+  const jailAvailable = platform !== "win32" && (opts.hasAiJail ?? aiJailCommand() !== null);
   const backend = jailAvailable ? "jail" : "local";
   // SPEC-0014 D4/G1: portões, comandos e caminhos dos workers vêm da pilha detectada.
   const stack = detectStack(projectRoot);
-  if (!existsSync(configPath)) {
+  const configWritten = !existsSync(configPath);
+  if (configWritten) {
     writeFileSync(
       configPath,
-      configTemplate(projectRoot, version ?? "(piso embutido)", backend, stack, platform),
+      configTemplate(
+        projectRoot,
+        version ?? "(piso embutido)",
+        backend,
+        stack,
+        platform,
+        withProvider && opts.provider ? providerSetup(projectRoot, opts.provider) : undefined,
+      ),
     );
+    for (const w of providerWarnings) console.log(`   ⚠ ${w}`);
     if (backend === "local") {
       console.log(
         platform === "win32"
@@ -112,6 +226,11 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
       stack.gates.length
         ? `   ✓ pilha detectada (${stack.stacks.join(", ")}): ${stack.gates.length} portão(ões) em .hx/config.toml`
         : "   ⚠ nenhuma pilha detectada: declare os portões em [[validation.gates]] no .hx/config.toml",
+    );
+  }
+  if (!configWritten && withProvider) {
+    console.log(
+      "   ⚠ .hx/config.toml já existe e não foi alterado: --llm-url/--llm-key-env/--model/--judge-model só valem num config novo (apague-o e rode o hx init de novo, ou edite [llm] e [models] à mão)",
     );
   }
   if (!existsSync(workersPath)) writeFileSync(workersPath, workersTemplate(stack));
@@ -143,6 +262,11 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     "   docs/                LLM-wiki do projeto (entrada: docs/concepts/visao-geral-e-por-onde-comecar.md)",
   );
   console.log("   .ai/                 perfis, skills e glossário do projeto");
+  if (configWritten && !withProvider && isDefaultProxy(globalBaseUrl() ?? DEFAULT_LLM_BASE_URL)) {
+    console.log(
+      "\n   ℹ endpoint e modelos: rode `hx setup` (guiado), ou passe --llm-url, --llm-key-env, --model e --judge-model ao hx init, ou edite [llm] e [models] em .hx/config.toml",
+    );
+  }
   console.log("\n   Próximos passos:");
   console.log(
     "   1. hx onboard                                 # projeto em andamento: documenta o estado atual e pergunta o que você quer fazer; vazio: entrevista e funda o projeto do zero",
@@ -154,6 +278,18 @@ export async function initProject(dir: string, opts: InitOptions = {}): Promise<
     "   2. hx doctor                                # confere se o hx fala com o serviço de IA",
   );
   console.log('   3. git add -A && git commit -m "hx init"     # guarda a configuração no git');
+}
+
+/** `[llm].base_url` do `~/.hx/config.toml`, que fica sob o do projeto; ausente ou ilegível → null. */
+function globalBaseUrl(): string | null {
+  try {
+    const raw = Bun.TOML.parse(readFileSync(join(globalConfigDir(), "config.toml"), "utf8")) as {
+      llm?: { base_url?: unknown };
+    };
+    return typeof raw.llm?.base_url === "string" ? raw.llm.base_url : null;
+  } catch {
+    return null;
+  }
 }
 
 /** `[quota]` do template: o mapa padrão do loader, escrito para o projeto poder editar. */
@@ -171,6 +307,108 @@ function fallbackTable(): string {
 }
 
 /**
+ * Provedor escolhido no \`hx init\` (\`--llm-url\`, \`--llm-key-env\`, \`--model\`,
+ * \`--judge-model\`): quem não tem o CLIProxy local troca o endpoint e os modelos sem editar o
+ * config à mão. \`profiles\` mapeia cada perfil que traz \`model:\` fixo no frontmatter.
+ */
+export interface ProviderSetup {
+  llmUrl?: string;
+  llmKeyEnv?: string;
+  model?: string;
+  judgeModel?: string;
+  /** Perfil → modelo, para \`[models.profiles]\` (só com \`model\`). */
+  profiles?: Record<string, string>;
+}
+
+/** \`[llm]\`: sem provedor, o texto de sempre (CLIProxy local, \`HX_PROXY_KEY\`). */
+function llmSection(provider?: ProviderSetup): string {
+  const baseUrl = provider?.llmUrl
+    ? `base_url = ${tomlString(provider.llmUrl)}`
+    : '# base_url = "http://127.0.0.1:8317/v1"';
+  return `[llm]
+${baseUrl}
+api_key_env = ${tomlString(provider?.llmKeyEnv ?? "HX_PROXY_KEY")}`;
+}
+
+/** \`[models]\` e \`[fallback_models]\` do setup do autor (CLIProxy com Claude, Codex e Gemini). */
+function defaultModelsSection(): string {
+  return `[models]
+# Implementador (perfil main). Juízes e revisor usam o modelo do próprio perfil (gpt-5.6-terra),
+# de outra família (ADR-0030); preencha reviewer/planner só para sobrescrever.
+main = "${DEFAULT_MAIN_MODEL}"
+# reviewer = "gpt-5.6-terra"
+# planner = "claude-opus-5-5"   # fase PLAN (hx run --plan)
+# Juízes sem modelo de outra família (cotas esgotadas): "prefer" usa um modelo mais forte da
+# família do main e marca o run como julgamento sem independência; "strict" para o run (ADR-0030).
+family_guard = "prefer"
+
+# Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
+# em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
+# dele; a dos juízes (gpt-5.6-terra) só cai na família do main com family_guard = "prefer".
+[fallback_models]
+${fallbackTable()}`;
+}
+
+/** Chave TOML de perfil: nua quando o nome permite, senão entre aspas. */
+const tomlKey = (key: string): string => (/^[A-Za-z0-9_-]+$/.test(key) ? key : tomlString(key));
+
+/**
+ * \`[models]\` com \`--model\`: o main escolhido, painel desligado (o padrão é um modelo do
+ * CLIProxy) e cada perfil de modelo fixo remapeado. Sem \`[fallback_models]\` do autor: as cadeias
+ * padrão ainda entram por baixo no loader, mas só valem para os modelos dele.
+ */
+/** Linhas de `[models.profiles]` do provedor, em ordem de nome (template e `hx setup`). */
+export function profileLines(provider: ProviderSetup): string[] {
+  return Object.entries(provider.profiles ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, model]) => `${tomlKey(name)} = ${tomlString(model)}`);
+}
+
+/**
+ * As mesmas tabelas do template com provedor (\`[llm]\`, \`[models]\` main e \`panel_reviewer\`,
+ * \`[models.profiles]\`) aplicadas a um config existente, sem tocar no resto (\`hx setup\`).
+ * Sem \`model\`, só o \`[llm]\` muda.
+ */
+export function applyProviderToConfig(text: string, provider: ProviderSetup): string {
+  let out = text;
+  if (provider.llmUrl) out = setKey(out, "llm", "base_url", tomlString(provider.llmUrl));
+  if (provider.llmKeyEnv) out = setKey(out, "llm", "api_key_env", tomlString(provider.llmKeyEnv));
+  if (provider.model) {
+    out = setKey(out, "models", "main", tomlString(provider.model));
+    out = setKey(out, "models", "panel_reviewer", "[]");
+    const lines = profileLines(provider);
+    if (lines.length) out = replaceTable(out, "models.profiles", lines, "models");
+  }
+  return out;
+}
+
+function providerModelsSection(main: string, provider: ProviderSetup): string {
+  const profiles = profileLines(provider);
+  const table = profiles.length
+    ? `
+# Perfis que trazem um modelo fixo no frontmatter (.ai/agents), remapeados para o seu provedor
+# pelo \`hx init\`. Juízes (avoid_family: implementer) usam o --judge-model: de preferência um
+# modelo de outra família que não a do main (ADR-0030); o \`hx doctor\` avisa quando nenhum serve.
+[models.profiles]
+${profiles.join("\n")}
+`
+    : "";
+  return `[models]
+# Implementador (perfil main), escolhido no \`hx init --model\`.
+main = ${tomlString(main)}
+# Juízes sem modelo de outra família: "prefer" usa outro modelo da família do main e marca o run
+# como julgamento sem independência; "strict" para o run (ADR-0030).
+family_guard = "prefer"
+# Segundo juiz do painel (ADR-0043): desligado. Liste modelos do seu provedor para ligar.
+panel_reviewer = []
+${table}
+# Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
+# em ordem; o \`hx doctor\` mostra qual modelo responde agora. Nome com ponto precisa de aspas.
+# [fallback_models]
+# ${tomlString(main)} = ["<outro modelo do provedor>"]`;
+}
+
+/**
  * Template de .hx/config.toml — mesmas chaves (snake_case) que `loadConfig` lê.
  * Fica entre `~/.hx/config.toml` e um `config.toml` na raiz (ADR-0018, Fase 8c).
  */
@@ -180,6 +418,7 @@ export function configTemplate(
   backend: "jail" | "local",
   stack: ProjectStack = detectStack(projectRoot),
   platform: NodeJS.Platform = process.platform,
+  provider?: ProviderSetup,
 ): string {
   const windows = platform === "win32";
   const operations =
@@ -212,25 +451,9 @@ unsandboxed_shell = true`;
 [project]
 name = "${basename(projectRoot)}"
 
-[llm]
-# base_url = "http://127.0.0.1:8317/v1"
-api_key_env = "HX_PROXY_KEY"
+${llmSection(provider)}
 
-[models]
-# Implementador (perfil main). Juízes e revisor usam o modelo do próprio perfil (gpt-5.6-terra),
-# de outra família (ADR-0030); preencha reviewer/planner só para sobrescrever.
-main = "${DEFAULT_MAIN_MODEL}"
-# reviewer = "gpt-5.6-terra"
-# planner = "claude-opus-5-5"   # fase PLAN (hx run --plan)
-# Juízes sem modelo de outra família (cotas esgotadas): "prefer" usa um modelo mais forte da
-# família do main e marca o run como julgamento sem independência; "strict" para o run (ADR-0030).
-family_guard = "prefer"
-
-# Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
-# em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
-# dele; a dos juízes (gpt-5.6-terra) só cai na família do main com family_guard = "prefer".
-[fallback_models]
-${fallbackTable()}
+${provider?.model ? providerModelsSection(provider.model, provider) : defaultModelsSection()}
 
 # Qual cota de assinatura cada modelo consome; glob no id, primeiro que casa vence.
 [quota]

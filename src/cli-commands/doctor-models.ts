@@ -1,7 +1,9 @@
 // `hx doctor`: problemas em português simples, cada um com UMA ação concreta, e a disponibilidade
 // dos modelos em uso (sondagem). A forma técnica (chave de config, status HTTP) fica no `--json`
 // e no `--verbose`; a linha simples é a que o operador lê.
+import { endpointName } from "../kernel/endpoint.ts";
 import { type ChainAdvice, type ModelProbe, formatReset } from "../kernel/model-probe.ts";
+import type { BlockedJudge } from "../kernel/preflight.ts";
 
 /** Uma falha do doctor: a linha simples (stderr) e a técnica (`--json`, `--verbose`). */
 export interface DoctorProblem {
@@ -20,9 +22,9 @@ export function gatesProblem(): DoctorProblem {
   };
 }
 
-export function keyProblem(apiKeyEnv: string): DoctorProblem {
+export function keyProblem(apiKeyEnv: string, baseUrl: string): DoctorProblem {
   return {
-    simples: `chave do proxy: a variável $${apiKeyEnv} está vazia — coloque nela a chave do CLIProxy (por exemplo no arquivo .env) e rode de novo`,
+    simples: `chave do LLM: a variável $${apiKeyEnv} está vazia — coloque nela a chave do endpoint de LLM (${baseUrl.replace(/\/+$/, "")}) (por exemplo no arquivo .env) ou troque a variável em [llm].api_key_env, e rode de novo`,
     tecnico: `chave do LLM: $${apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
   };
 }
@@ -32,23 +34,24 @@ export function proxyProblem(
   failureClass: "config" | "provider",
   message: string,
   apiKeyEnv: string,
+  baseUrl: string,
 ): DoctorProblem {
-  const tecnico = `proxy: ${message}`;
+  const tecnico = `llm: ${message}`;
+  const quem = endpointName(baseUrl);
   if (failureClass === "config") {
     return {
-      simples: `proxy: o CLIProxy recusou a chave — confira o valor de $${apiKeyEnv} (o mesmo de api-keys no config do proxy)`,
+      simples: `llm: ${quem} recusou a chave em $${apiKeyEnv} — confira o valor da variável ([llm].api_key_env) e, se o provedor usa outro cabeçalho, [llm].auth_header`,
       tecnico,
     };
   }
   if (/inacessível/.test(message)) {
     return {
-      simples: "proxy: o CLIProxy não respondeu — suba o CLIProxy e rode `hx doctor` de novo",
+      simples: `llm: ${quem} não respondeu — confira [llm].base_url e se o endpoint está no ar, e rode \`hx doctor\` de novo`,
       tecnico,
     };
   }
   return {
-    simples:
-      "proxy: o CLIProxy respondeu com erro — tente de novo em alguns minutos; se persistir, reinicie o CLIProxy",
+    simples: `llm: ${quem} respondeu com erro — tente de novo em alguns minutos; se persistir, confira o endpoint e [llm].base_url`,
     tecnico,
   };
 }
@@ -67,7 +70,7 @@ export function ownerName(owner: string): string {
 
 export function missingChainProblem(owner: string, models: readonly string[], tecnico: string) {
   return {
-    simples: `modelo: o proxy não oferece nenhum modelo de ${ownerName(owner)} (${models.join(", ")}) — ${ACAO_MODELO}`,
+    simples: `modelo: o endpoint de LLM não oferece nenhum modelo de ${ownerName(owner)} (${models.join(", ")}) — ${ACAO_MODELO}`,
     tecnico: `modelo: ${tecnico}`,
   };
 }
@@ -78,9 +81,9 @@ export function probeText(p: ModelProbe, verbose = false): string {
     p.status === "sem cota"
       ? `sem cota${p.resetAt !== undefined ? ` até ${formatReset(p.resetAt)}` : ""}`
       : p.status === "não servido"
-        ? "não servido pelo proxy"
+        ? "não servido pelo endpoint"
         : p.status === "erro"
-          ? `erro (${/^sem resposta|^falha de conexão/.test(p.detail) ? p.detail : "o proxy respondeu com falha"})`
+          ? `erro (${/^sem resposta|^falha de conexão/.test(p.detail) ? p.detail : "o endpoint respondeu com falha"})`
           : "ok";
   return verbose && p.status !== "ok" ? `${base} [${p.detail}]` : base;
 }
@@ -108,5 +111,29 @@ export function adviceProblem(a: ChainAdvice): DoctorProblem {
   return {
     simples: `modelo: ${adviceText(a)}`,
     tecnico: `modelo: nenhum modelo da cadeia de ${a.owners.join(", ")} respondeu à sondagem (${a.model}: ${a.probe.detail})`,
+  };
+}
+
+/**
+ * ADR-0030: juízes (`avoid_family: implementer`) sem modelo que a guarda de família aceite — o
+ * run morreria no REVIEW (`BLOCKED: agente 'reviewer' … sem modelo permitido`). Uma linha só,
+ * com os perfis, o porquê e as três saídas.
+ */
+export function judgesProblem(
+  blocked: readonly BlockedJudge[],
+  mainModel: string,
+  familyGuard: "strict" | "prefer",
+): DoctorProblem {
+  const nomes = blocked.map((b) => b.profile).join(", ");
+  const familiaDesconhecida = blocked.some((b) => b.reason === "implementer_family_unknown");
+  const porque = familiaDesconhecida
+    ? `a família de ${mainModel} (main) é desconhecida, então nenhum juiz prova independência`
+    : familyGuard === "strict"
+      ? `com family_guard = "strict" o juiz precisa de um modelo de outra família que não a de ${mainModel} (main)`
+      : `o juiz precisa de um modelo diferente de ${mainModel} (main), de preferência de outra família`;
+  const exemplo = blocked[0]?.profile ?? "reviewer";
+  return {
+    simples: `juízes: ${nomes} sem modelo permitido — ${porque}; mapeie-os em [models.profiles] (ex.: ${exemplo} = "<outro modelo>"), declare famílias em [model_families] ou desligue a revisão (hx run --no-review ou [validation] review_enabled = false)`,
+    tecnico: `juízes: ${blocked.map((b) => `${b.profile} (${b.models.join(" → ")}: ${b.reason})`).join("; ")} — nenhum candidato passa pela guarda de família (ADR-0030, family_guard = "${familyGuard}", main = ${mainModel})`,
   };
 }

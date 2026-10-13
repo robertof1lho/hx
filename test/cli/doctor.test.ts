@@ -2,7 +2,7 @@
 // `[validation] allow_no_gates = true`), modelo configurado ausente do `/models`, chave do LLM
 // vazia, proxy inacessível, Bun abaixo de `.bun-version` — com uma linha acionável por falha.
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bunVersionProblem } from "../../src/kernel/preflight.ts";
@@ -107,7 +107,7 @@ test("R2: modelo configurado ausente do /models → sai 1 com a dica de remapear
   const r = await doctor(projeto({ main: "sumiu" }), {}, true);
   expect(r.code).toBe(1);
   expect(r.falhas).toEqual([
-    "hx doctor: modelo: o proxy não oferece nenhum modelo de main (sumiu) — rode `hx onboard` ou troque o modelo em .hx/config.toml",
+    "hx doctor: modelo: o endpoint de LLM não oferece nenhum modelo de main (sumiu) — rode `hx onboard` ou troque o modelo em .hx/config.toml",
   ]);
   const json = JSON.parse(r.stdout);
   // a forma técnica (chave de config) fica no --json
@@ -140,14 +140,34 @@ test("R2: fallback disponível cobre o modelo ausente", async () => {
   expect(r.code).toBe(0);
 }, 20_000);
 
-test("R2: chave do LLM vazia → sai 1 (e o proxy recusa a chave: outra linha)", async () => {
+test("R2: chave do LLM vazia → sai 1 (e o endpoint recusa a chave: outra linha)", async () => {
+  // as linhas nomeiam o endpoint configurado, nunca a ferramenta do proxy
   const r = await doctor(projeto(), { HX_PROXY_KEY: "" });
   expect(r.code).toBe(1);
   expect(r.falhas).toEqual([
-    "hx doctor: chave do proxy: a variável $HX_PROXY_KEY está vazia — coloque nela a chave do CLIProxy (por exemplo no arquivo .env) e rode de novo",
-    "hx doctor: proxy: o CLIProxy recusou a chave — confira o valor de $HX_PROXY_KEY (o mesmo de api-keys no config do proxy)",
+    `hx doctor: chave do LLM: a variável $HX_PROXY_KEY está vazia — coloque nela a chave do endpoint de LLM (${PROXY_URL}) (por exemplo no arquivo .env) ou troque a variável em [llm].api_key_env, e rode de novo`,
+    `hx doctor: llm: o endpoint de LLM (${PROXY_URL}) recusou a chave em $HX_PROXY_KEY — confira o valor da variável ([llm].api_key_env) e, se o provedor usa outro cabeçalho, [llm].auth_header`,
   ]);
+  expect(r.stderr).not.toContain("CLIProxy");
 }, 20_000);
+
+test("Q4: as linhas do endpoint nunca nomeiam o CLIProxy, nem com o base_url padrão", async () => {
+  const { keyProblem, proxyProblem } = await import("../../src/cli-commands/doctor-models.ts");
+  for (const base of ["http://127.0.0.1:8317/v1", "https://api.openai.com/v1"]) {
+    const ps = [
+      keyProblem("OPENAI_API_KEY", base),
+      proxyProblem("config", "x", "OPENAI_API_KEY", base),
+      proxyProblem("provider", "endpoint de LLM inacessível em x", "OPENAI_API_KEY", base),
+      proxyProblem("provider", "HTTP 502", "OPENAI_API_KEY", base),
+    ];
+    for (const p of ps) {
+      expect(`${p.simples} ${p.tecnico}`).not.toMatch(/cliproxy/i);
+      expect(p.simples).toContain(`o endpoint de LLM (${base})`);
+    }
+    expect(ps[1]?.simples).toContain("recusou a chave em $OPENAI_API_KEY");
+    expect(ps[2]?.simples).toContain("não respondeu — confira [llm].base_url");
+  }
+});
 
 test("R2: proxy inacessível → sai 1 com a linha acionável", async () => {
   const fora = Bun.serve({ port: 0, fetch: () => new Response("") });
@@ -157,11 +177,14 @@ test("R2: proxy inacessível → sai 1 com a linha acionável", async () => {
   expect(r.code).toBe(1);
   expect(r.falhas).toHaveLength(1);
   expect(r.falhas[0]).toBe(
-    "hx doctor: proxy: o CLIProxy não respondeu — suba o CLIProxy e rode `hx doctor` de novo",
+    `hx doctor: llm: o endpoint de LLM (${url}) não respondeu — confira [llm].base_url e se o endpoint está no ar, e rode \`hx doctor\` de novo`,
   );
   // --verbose mostra a forma técnica logo abaixo
   const v = await doctor(projeto({ baseUrl: url }), {}, false, ["--verbose"]);
-  expect(v.stderr).toMatch(/ {2}detalhe: proxy: proxy inacessível em .*: suba o CLIProxy/);
+  expect(v.stderr).toMatch(
+    / {2}detalhe: llm: endpoint de LLM inacessível em .*: confira \[llm\]\.base_url/,
+  );
+  expect(v.stderr).not.toContain("CLIProxy");
 }, 20_000);
 
 test("R2: Bun abaixo de .bun-version é uma falha acionável; igual ou acima passa", () => {
@@ -263,4 +286,130 @@ test("C1: projeto do hx init (sem [models] próprio além do template) não tem 
   expect(txt.stdout).toMatch(
     /juízes: {4}preferem outra família de modelo; .*family_guard = "prefer"/,
   );
+}, 30_000);
+
+// Provedor de fora do CLIProxy: um endpoint que só serve dois modelos (OpenAI-like).
+const outro = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    if ((req.headers.get("authorization") ?? "") !== `Bearer ${KEY}`) {
+      return Response.json({ error: "Invalid API key" }, { status: 401 });
+    }
+    if (req.method === "POST") return Response.json({ choices: [{ message: { content: "o" } }] });
+    return Response.json({ data: [{ id: "gpt-4.1" }, { id: "gpt-4.1-mini" }] });
+  },
+});
+afterAll(() => outro.stop(true));
+const OUTRO_URL = `http://127.0.0.1:${outro.port}/v1`;
+const AI = join(import.meta.dir, "..", "..", ".ai");
+
+test("Q1: hx init com --llm-url/--model/--judge-model passa no doctor contra um endpoint com só esses dois modelos", async () => {
+  const { initProject } = await import("../../src/cli-commands/init.ts");
+  const d = join(mkdtempSync(join(tmpdir(), "hx-q1-")), "p");
+  const prev = process.env.HX_VANILLA_DIR;
+  const log = console.log;
+  process.env.HX_VANILLA_DIR = AI;
+  console.log = () => undefined;
+  try {
+    await initProject(d, {
+      offline: true,
+      hasAiJail: false,
+      platform: "linux",
+      provider: {
+        llmUrl: OUTRO_URL,
+        llmKeyEnv: "OPENAI_API_KEY",
+        model: "gpt-4.1",
+        judgeModel: "gpt-4.1-mini",
+      },
+    });
+  } finally {
+    console.log = log;
+    process.env.HX_VANILLA_DIR = prev;
+  }
+  const cfgPath = join(d, ".hx", "config.toml");
+  writeFileSync(cfgPath, `${readFileSync(cfgPath, "utf8")}\n${GATES}`);
+  const r = await doctor(d, { HX_VANILLA_DIR: AI, HX_PROXY_KEY: "", OPENAI_API_KEY: KEY }, true);
+  expect(r.falhas).toEqual([]);
+  expect(r.code).toBe(0);
+  const json = JSON.parse(r.stdout);
+  expect(json.llm).toEqual({ baseUrl: OUTRO_URL, apiKeyEnv: "OPENAI_API_KEY" });
+  expect(json.modelosAusentes).toEqual([]);
+  expect(json.agentes).toContain("reviewer");
+}, 30_000);
+
+/** Projeto no endpoint `outro` com um juiz (`avoid_family: implementer`) e o modelo dado. */
+function projetoJuiz(opts: { main: string; judge?: string; baseUrl?: string }) {
+  const d = projeto({ main: opts.main, baseUrl: opts.baseUrl ?? OUTRO_URL });
+  writeFileSync(
+    join(d, ".ai", "agents", "reviewer.md"),
+    `---\nname: reviewer\ndescription: r\n${opts.judge ? `model: ${opts.judge}\n` : ""}avoid_family: implementer\n---\nr\n`,
+  );
+  return d;
+}
+
+test("Q3: um modelo só para tudo → o doctor aponta o juiz sem modelo permitido e as saídas", async () => {
+  const r = await doctor(projetoJuiz({ main: "gpt-4.1" }), {}, false, ["--no-probe"]);
+  expect(r.code).toBe(1);
+  expect(r.falhas).toEqual([
+    'hx doctor: juízes: reviewer sem modelo permitido — o juiz precisa de um modelo diferente de gpt-4.1 (main), de preferência de outra família; mapeie-os em [models.profiles] (ex.: reviewer = "<outro modelo>"), declare famílias em [model_families] ou desligue a revisão (hx run --no-review ou [validation] review_enabled = false)',
+  ]);
+}, 20_000);
+
+test("Q3: família do main desconhecida → juízes bloqueados (implementer_family_unknown)", async () => {
+  const d = projetoJuiz({ main: "m", judge: "m2", baseUrl: PROXY_URL });
+  const r = await doctor(d, {}, true, ["--no-probe"]);
+  expect(r.code).toBe(1);
+  expect(r.falhas).toHaveLength(1);
+  expect(r.falhas[0]).toContain("a família de m (main) é desconhecida");
+  expect(JSON.parse(r.stdout).falhas[0]).toContain("implementer_family_unknown");
+}, 20_000);
+
+test("Q3: strict com juiz da mesma família → falha; prefer aceita (degradado); revisão desligada pula", async () => {
+  const strict = projetoJuiz({ main: "gpt-4.1", judge: "gpt-4.1-mini" });
+  // family_guard mora em [models]: o config é montado à mão
+  writeFileSync(
+    join(strict, "config.toml"),
+    `[models]\nmain = "gpt-4.1"\nfamily_guard = "strict"\n[operations]\nbackend = "local"\n[llm]\nbase_url = "${OUTRO_URL}"\n${GATES}`,
+  );
+  const r = await doctor(strict, {}, false, ["--no-probe"]);
+  expect(r.code).toBe(1);
+  expect(r.falhas[0]).toContain(
+    'com family_guard = "strict" o juiz precisa de um modelo de outra família',
+  );
+  const prefer = await doctor(projetoJuiz({ main: "gpt-4.1", judge: "gpt-4.1-mini" }), {}, false, [
+    "--no-probe",
+  ]);
+  expect(prefer.falhas).toEqual([]);
+  const semRevisao = projetoJuiz({ main: "gpt-4.1" });
+  writeFileSync(
+    join(semRevisao, "config.toml"),
+    `[models]\nmain = "gpt-4.1"\n[operations]\nbackend = "local"\n[llm]\nbase_url = "${OUTRO_URL}"\n[validation]\nreview_enabled = false\n[[validation.gates]]\nname = "ok"\ncmd = "true"\n`,
+  );
+  const off = await doctor(semRevisao, {}, false, ["--no-probe"]);
+  expect(off.falhas).toEqual([]);
+  expect(off.code).toBe(0);
+}, 30_000);
+
+test("Q7: o doctor acha o ai-jail instalado em $HX_HOME/bin pelo hx setup --sandbox, sem PATH", async () => {
+  const { installAiJail } = await import("../../src/cli-commands/sandbox-install.ts");
+  const { fakeFetch, fixture } = await import("../cli-commands/fake-ai-jail.ts");
+  const home = mkdtempSync(join(tmpdir(), "hx-home-doctor-"));
+  const { tarball, sha } = fixture();
+  const r = await installAiJail({
+    platform: "linux",
+    arch: "x64",
+    which: () => "/usr/bin/bwrap",
+    fetch: fakeFetch(tarball, sha).fetch,
+    binDir: join(home, "bin"),
+  });
+  expect(r.ok).toBe(true);
+  const d = projeto();
+  writeFileSync(
+    join(d, "config.toml"),
+    readFileSync(join(d, "config.toml"), "utf8").replace('backend = "local"', 'backend = "jail"'),
+  );
+  // PATH sem o ai-jail do operador: só a cópia de $HX_HOME/bin
+  const out = await doctor(d, { HX_HOME: home, PATH: "/usr/bin:/bin" }, false, ["--no-probe"]);
+  expect(out.stdout).not.toContain("ai-jail: ausente");
+  expect(out.stdout).toContain("ai-jail:   1.21.0 (validada)");
 }, 30_000);

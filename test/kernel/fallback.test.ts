@@ -263,7 +263,7 @@ test("Q07.4: 400/401/403/404 fazem exatamente 1 chamada", async () => {
     expect(s.seen).toEqual(["a"]);
     expect((err as LLMError).status).toBe(status);
     if (status === 401 || status === 403) {
-      expect((err as LLMError).message).toMatch(/CLIProxy|HX_PROXY_KEY/);
+      expect((err as LLMError).message).toMatch(/api_key_env/);
     }
   }
 });
