@@ -67,6 +67,29 @@ function resultStart(v: unknown): string {
   return clip(JSON.stringify(v), 100);
 }
 
+/**
+ * hx ADR-0043: resumo do ledger por critério de uma revisão — `1/7 falhando (C1 há 3 rodadas)`,
+ * ou `7/7 atendidos` quando nada falha.
+ */
+function ledgerDetail(e: Raw): string {
+  const total = typeof e.total === "number" ? e.total : 0;
+  const failing = Array.isArray(e.failing) ? e.failing.length : 0;
+  if (failing === 0) return `${total}/${total} atendidos`;
+  const oldest = e.oldest as Raw | undefined;
+  const id = str(oldest?.id);
+  const rounds = typeof oldest?.rounds === "number" ? oldest.rounds : null;
+  const since = id && rounds !== null ? ` (${id} há ${rounds} ${rounds === 1 ? "rodada" : "rodadas"})` : "";
+  return `${failing}/${total} falhando${since}`;
+}
+
+/** hx ADR-0043: os dois juízes do painel com o veredito de cada um. */
+function panelDetail(e: Raw): string {
+  const judges = Array.isArray(e.judges) ? e.judges.map(String) : [];
+  const verdicts = Array.isArray(e.verdicts) ? e.verdicts.map(String) : [];
+  const parts = judges.map((j, i) => `${j} ${verdicts[i] === "approved" ? "✓" : "✗"}`);
+  return `painel: ${parts.join(" · ")}`;
+}
+
 function buildDetail(e: Raw): string {
   const kind = str(e.kind) ?? "";
   switch (kind) {
@@ -89,6 +112,10 @@ function buildDetail(e: Raw): string {
       return clip(`passed=${String(e.passed)}`);
     case "review":
       return clip(`approved=${String(e.approved)}`);
+    case "review_ledger":
+      return clip(ledgerDetail(e));
+    case "review_panel":
+      return clip(panelDetail(e));
     case "run_end":
       return clip(`outcome=${str(e.outcome) ?? "?"}`);
     default: {
@@ -117,6 +144,9 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
   const phase = str(raw.phase);
   if (phase !== null) event.phase = phase;
   if (typeof raw.ok === "boolean") event.ok = raw.ok;
+  // hx ADR-0043: ledger e painel da revisão trazem o veredito em `approved` (vira ✓/✗ na TUI).
+  if ((event.kind === "review_ledger" || event.kind === "review_panel") && typeof raw.approved === "boolean")
+    event.ok = raw.approved;
   const model = str(raw.model);
   if (model !== null) event.model = model;
   const requestedModel = str(raw.requestedModel);

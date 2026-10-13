@@ -81,6 +81,12 @@ parses it, and any other first line lets the change through. Below it, in Brazil
 Every blocking item names the file:line, the rule or the input that triggers it, the result the
 task requires and what must change, so the implementer acts without re-reading the diff.
 
+The answer ends with the criteria ledger the review request describes (a ```criteria block, one
+JSON line per criterion and per blocking finding, `met`, `unmet` or `partial`). Code reads it:
+an unmet or partial line without a file:line in `evidence` does not block, and the first line
+must agree with the ledger. On a re-review, the request carries your previous ledger and the diff
+since then: confirm the failing lines first, then check only the met lines that diff touches.
+
 ## Boundaries
 
 - Evidence decides both ways. A criterion whose delivering file:line you did not see is não

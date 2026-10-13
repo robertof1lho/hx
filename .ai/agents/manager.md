@@ -122,13 +122,20 @@ names the listing shows:
 
 ## Output
 
-Write the final message in Brazilian Portuguese. When the last `commit` did not succeed
-(`BLOCKED:` or `ERROR:`), or an assignment came back with `ok=false` and no later assignment to
-the same agent succeeded, or the last verdict of a judge was `REJECTED`, `INCOMPLETE` or
-`BLOCKED`, open the message with that fact and its reason: hx ends such a run as
-`halted_commit_failed`, `halted_delegation_failed` or `halted_incomplete`, never `completed`, and
-your message must say the same. Before a run ends as `completed`, hx also runs `completion-judge`
-on the final workspace itself and may send its `missing` back to you once. Then:
+Write the final message in Brazilian Portuguese. Its first line is exactly one status token, alone,
+in English, with no markdown; when `main` delegated the work to you, code parses it:
+
+- `DONE`: committed, every criterion **feito** or **já cumpria**.
+- `DONE_WITH_CONCERNS`: committed and every criterion met, with a concern the parent must weigh.
+- `NEEDS_CONTEXT`: a criterion depends on a fact only the parent has; state the question.
+- `BLOCKED`: one of the halting facts below holds, or a criterion is **pendente**.
+
+When the last `commit` did not succeed (`BLOCKED:` or `ERROR:`), or an assignment came back with
+`ok=false` and no later assignment to the same agent succeeded, or the last verdict of a judge was `REJECTED`, `INCOMPLETE` or
+`BLOCKED`, open the message, right after the status line, with that fact and its reason: hx ends
+such a run as `halted_commit_failed`, `halted_delegation_failed` or `halted_incomplete`, never
+`completed`, and your message must say the same. Before a run ends as `completed`, hx also runs
+`completion-judge` on the final workspace itself and may send its `missing` back to you once. Then:
 
 1. A table `| # | Critério | Estado | Evidência |` covering every criterion of the task; Estado is
    **feito**, **já cumpria** or **pendente** (with the reason; a worker's `done`, `already met`

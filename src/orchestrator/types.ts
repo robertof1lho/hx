@@ -9,6 +9,7 @@ import type { ResourcesReport } from "../kernel/resources.ts";
 import type { Runner } from "../kernel/runners.ts";
 import type { LspHub } from "../lsp/client.ts";
 import type { AutoPolicy } from "../permissions/auto.ts";
+import type { CriterionVerdict } from "../prompts/review.ts";
 import type { RunContext, RunEnvironment } from "../prompts/run-context.ts";
 import type { Skill, SkillViewer } from "../skills/loader.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
@@ -58,6 +59,10 @@ export interface RunSummary {
   familyDegraded?: FamilyDegradation[];
   /** Emenda ADR-0024: com `halted_needs_authority`, o que só um agente com autoridade faz. */
   needsAuthority?: { targets: string[]; reason: string };
+  /** ADR-0043: com `halted_no_progress` vindo do ledger, os critérios que não saíram e o motivo. */
+  noProgress?: { failing: string[]; reason: string };
+  /** ADR-0043: painéis de dois juízes que julgaram neste run (revisão sem independência de família). */
+  reviewPanels?: ReviewPanel[];
 }
 
 /** Um juiz que julgou sem independência de família (`model_family_degraded`). */
@@ -68,7 +73,21 @@ export interface FamilyDegradation {
   reason: string;
 }
 
-export type ReviewVerdict = { approved: boolean; notes: string; status: string };
+export type ReviewVerdict = {
+  approved: boolean;
+  notes: string;
+  status: string;
+  /** ADR-0043: ledger por critério, já validado (reprovação sem evidência vira `met`). */
+  criteria?: CriterionVerdict[];
+  /** ADR-0043: os dois juízes, quando a revisão rodou degradada e o painel julgou. */
+  panel?: ReviewPanel;
+};
+
+/** ADR-0043: painel de dois juízes (o degradado e um de outra família). */
+export interface ReviewPanel {
+  judges: string[];
+  verdicts: string[];
+}
 
 /** SPEC-0012: estado do contrato de design num run. */
 export interface DesignRun {

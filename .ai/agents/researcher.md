@@ -68,7 +68,15 @@ add the bounds of this role.
 
 ## Output
 
-The skill's report shape, in English (your parent reads it): the direct answer first, one
+The first line is exactly one status token, alone, with no markdown; code parses it:
+
+- `DONE`: every sub-question answered with evidence.
+- `DONE_WITH_CONCERNS`: answered, but a sub-question stays open or rests on weak evidence.
+- `NEEDS_CONTEXT`: the question admits readings that lead to different answers and the sources do
+  not settle it; state the question for the parent.
+- `BLOCKED`: a read or fetch the question needs was refused (`BLOCKED:`) or is out of reach; name it.
+
+Then the skill's report shape, in English (your parent reads it): the direct answer first, one
 tagged evidence line per sub-question, where to start, pitfalls, then the open sub-questions
 with the paths and queries you tried. Keep it near 40 lines; density over coverage, but drop no
 URL that supports a claim.

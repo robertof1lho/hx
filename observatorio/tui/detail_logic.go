@@ -15,6 +15,15 @@ import (
 // começar com "ERROR:" ou "BLOCKED:" (ver docs/PRODUTO.md e public/format.js:isAlertEvent).
 var toolResultMarker = regexp.MustCompile(`^(?:[^:]*: )?(ERROR|BLOCKED):`)
 
+// reviewVerdictSymbol: ✓/✗ do ledger por critério e do painel de juízes (hx ADR-0043), pelo
+// `ok` que src/sources/timeline.ts copia do `approved` do evento; sem ele, ✗ (não aprovado).
+func reviewVerdictSymbol(e TimelineEvent) string {
+	if e.Ok != nil && *e.Ok {
+		return "✓"
+	}
+	return "✗"
+}
+
 // detailEventSymbol devolve o símbolo pt-BR de um evento da linha do tempo do detalhe do
 // run (contrato da tarefa F3d-2, item 3): ◆ llm_call, ⚙ tool_call, ⊘ resultado BLOCKED:,
 // ✗ resultado ERROR: / phase_done ok=false / review reprovado / validation reprovada,
@@ -46,6 +55,8 @@ func detailEventSymbol(e TimelineEvent) string {
 			return "✗"
 		}
 		return "✓"
+	case "review_ledger", "review_panel":
+		return reviewVerdictSymbol(e)
 	case "validation":
 		if strings.Contains(e.Detail, "passed=false") {
 			return "✗"
@@ -99,8 +110,8 @@ func eventInTab(e TimelineEvent, tab int) bool {
 			return true
 		}
 		return false
-	case 4: // review
-		return e.Kind == "review"
+	case 4: // review (hx ADR-0043: ledger por critério e painel de juízes junto)
+		return e.Kind == "review" || e.Kind == "review_ledger" || e.Kind == "review_panel"
 	case 5: // erros
 		return isErrorEvent(e)
 	case 6: // modelos

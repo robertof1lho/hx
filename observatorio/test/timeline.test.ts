@@ -198,3 +198,20 @@ describe("slow: llm_call acima do p95 do run", () => {
     expect(tl.some((e) => "slow" in e)).toBe(false);
   });
 });
+
+// hx ADR-0043: ledger por critério e painel de juízes visíveis no detalhe da linha do tempo.
+describe("readTimeline: revisão por critério", () => {
+  test("review_ledger resume falhando/total e o critério mais antigo; review_panel lista os juízes", () => {
+    const ts = "2026-10-13T10:00:00Z";
+    const tl = readTimeline(
+      runDirWith("ledger", [
+        { seq: 1, ts, kind: "review_ledger", round: 3, approved: false, total: 7, failing: ["C1"], oldest: { id: "C1", rounds: 3, since: 1 } },
+        { seq: 2, ts, kind: "review_ledger", round: 4, approved: true, total: 7, failing: [] },
+        { seq: 3, ts, kind: "review_panel", judges: ["claude-opus-5-5", "gemini-3-flash"], verdicts: ["approved", "rejected"], approved: false },
+      ]),
+    );
+    expect(tl[0]).toMatchObject({ detail: "1/7 falhando (C1 há 3 rodadas)", ok: false });
+    expect(tl[1]).toMatchObject({ detail: "7/7 atendidos", ok: true });
+    expect(tl[2]).toMatchObject({ detail: "painel: claude-opus-5-5 ✓ · gemini-3-flash ✗", ok: false });
+  });
+});

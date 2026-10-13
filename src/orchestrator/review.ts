@@ -2,16 +2,31 @@
 // working tree) e a revisão avulsa do `hx review` (`reviewDiff`, diff já calculado). O veredito
 // sai do texto (`parseVerdict`); revisão que não concluiu não vira reprovação NEM aprovação.
 // decisão: ADR-0031 (revisão inconclusiva não aprova; turno final de veredito sempre ligado)
+// decisão: ADR-0043 (ledger por critério com evidência; painel de dois juízes quando degradada)
 import { DESIGN_PATH, designContext, uiReviewChecklist } from "../design/contract.ts";
+import type { AgentResult } from "../kernel/loop.ts";
+import { familyOf } from "../kernel/model-family.ts";
 import type { Runner } from "../kernel/runners.ts";
 import { buildOperations } from "../operations/factory.ts";
-import { newFilesBlock, parseVerdict, reviewRequest } from "../prompts/review.ts";
+import {
+  type CriterionVerdict,
+  failingCriteria,
+  ledgerRepairRequest,
+  mergeLedgers,
+  newFilesBlock,
+  parseLedger,
+  parseVerdict,
+  reviewRequest,
+  unevidenced,
+} from "../prompts/review.ts";
+import type { AgentProfile } from "../subagents/profiles.ts";
 import { type RepoDiff, formatDiff, repoDiff, untrackedFiles } from "./handoff.ts";
 import {
   type DesignRun,
   INCONCLUSIVE,
   type OrchestratorWiring,
   REVIEW_NOTES_MAX,
+  type ReviewPanel,
   type ReviewVerdict,
 } from "./types.ts";
 
@@ -27,7 +42,135 @@ export type ReviewHost = Pick<
   | "runnerFor"
   | "budgetFor"
   | "runContextFor"
+  | "llm"
 >;
+
+/** Uma rodada de um juiz: o resultado do agente e o modelo degradado que o serviu, se houve. */
+interface JudgeRun {
+  res: AgentResult;
+  /** ADR-0030 `prefer`: modelo da família do implementador que serviu o juiz; null = independente. */
+  degraded: string | null;
+}
+
+/** Veredito de um juiz já validado pelo ledger (ADR-0043). */
+interface Judged {
+  model: string;
+  approved: boolean;
+  notes: string;
+  criteria?: CriterionVerdict[];
+}
+
+/**
+ * Roda o perfil de revisor (já com modelo) sobre `message`, observando se o LLMClient o serviu
+ * com a família do implementador (`model_family_degraded` deste agente durante a rodada).
+ */
+async function runJudge(
+  host: ReviewHost,
+  base: AgentProfile,
+  model: string | null,
+  maxIterations: number,
+  message: string,
+): Promise<JudgeRun> {
+  const profile = host.withEagerSkills({ ...base, model, maxIterations, finalVerdict: true });
+  const budget = host.budgetFor({ fraction: 0.5 });
+  const child: Runner = host.runnerFor(profile, 1, { budget });
+  const subset = host.toolsOf(profile);
+  const runContext = host.runContextFor({
+    workflow: host.position().workflow,
+    phase: "REVIEW",
+    profile,
+    tools: subset,
+    budget,
+  });
+  let degraded: string | null = null;
+  const stop = host.log.subscribe((rec) => {
+    if (rec.kind === "model_family_degraded" && rec.agent === profile.name)
+      degraded = String(rec.model ?? "") || degraded;
+  });
+  try {
+    const res = await child.run(profile, subset, message, { extraContext: runContext });
+    return { res, degraded };
+  } finally {
+    stop();
+  }
+}
+
+/**
+ * ADR-0043: valida o ledger de um juiz. Reprovação sem `arquivo:linha` (ou veredito que não
+ * bate com o ledger) pede UMA correção ao mesmo juiz; o que seguir sem evidência vira `met`
+ * (`review_invalid_rejection`) — o laço nunca roda sobre reprovação sem evidência. Sem ledger
+ * (revisor legado) vale a 1ª linha, como antes.
+ */
+async function settle(
+  host: ReviewHost,
+  model: string,
+  output: string,
+  repair: (message: string) => Promise<AgentResult>,
+): Promise<Judged> {
+  let notes = output;
+  let verdict = parseVerdict(notes) === true;
+  let ledger = parseLedger(notes);
+  if (ledger === null) return { model, approved: verdict, notes };
+  const bad = () => unevidenced(ledger ?? []).map((c) => c.id);
+  const mismatch = () => verdict !== (failingCriteria(ledger ?? []).length === 0);
+  if (bad().length || mismatch()) {
+    host.log.emit("review_ledger_repair", { model, criteria: bad(), mismatch: mismatch() });
+    const fixed = await repair(ledgerRepairRequest(notes, bad()));
+    const again = fixed.ok ? parseLedger(fixed.output) : null;
+    if (again !== null && parseVerdict(fixed.output) !== null) {
+      notes = fixed.output;
+      verdict = parseVerdict(notes) === true;
+      ledger = again;
+    }
+  }
+  const invalid = bad();
+  if (invalid.length || (!verdict && failingCriteria(ledger).length === 0)) {
+    host.log.emit("review_invalid_rejection", {
+      model,
+      criteria: invalid,
+      reason: invalid.length ? "unevidenced" : "rejected_without_failing_criterion",
+    });
+  }
+  const criteria = ledger.map((c) =>
+    invalid.includes(c.id)
+      ? {
+          ...c,
+          verdict: "met" as const,
+          evidence: `(rejeição sem evidência descartada) ${c.evidence}`.trim(),
+        }
+      : c,
+  );
+  // O ledger decide: aprovado exatamente quando nenhum critério falha com evidência.
+  return { model, approved: failingCriteria(criteria).length === 0, notes, criteria };
+}
+
+/** O juiz degradado e o de outra família julgam o mesmo pedido; aprova só se os dois aprovam. */
+function panelVerdict(a: Judged, b: Judged): { judged: Judged; panel: ReviewPanel } {
+  const criteria =
+    a.criteria && b.criteria
+      ? mergeLedgers([
+          { judge: a.model, criteria: a.criteria },
+          { judge: b.model, criteria: b.criteria },
+        ])
+      : (a.criteria ?? b.criteria);
+  const approved = a.approved && b.approved;
+  const notes = [a, b]
+    .filter((j) => approved || !j.approved)
+    .map((j) => `### Juiz ${j.model}\n${j.notes.trim()}`)
+    .join("\n\n");
+  return {
+    judged: {
+      model: `${a.model}+${b.model}`,
+      approved,
+      notes,
+      ...(criteria ? { criteria } : {}),
+    },
+    panel: {
+      judges: [a.model, b.model],
+      verdicts: [a, b].map((j) => (j.approved ? "approved" : "rejected")),
+    },
+  };
+}
 
 /**
  * Fase REVIEW do workflow: o perfil `reviewer` sobre o diff do working tree (com arquivos novos
@@ -54,13 +197,10 @@ export async function reviewChange(
   const maxIterations = ui
     ? Math.max(base.maxIterations, host.cfg.uiReviewMaxIterations)
     : base.maxIterations;
-  const profile = host.withEagerSkills({ ...base, model, maxIterations, finalVerdict: true });
   const report = ui ? design?.report : undefined;
-  const budget = host.budgetFor({ fraction: 0.5 });
-  const child: Runner = host.runnerFor(profile, 1, { budget });
-  const subset = host.toolsOf(profile);
   // SPEC-0012 §6 / F42: reviewer de UI recebe contrato + checklist; sem poder ler
   // o contrato, falha antes do modelo em vez de omiti-lo em silêncio.
+  const profile = base;
   if (ui && profile.runtime === "model" && profile.tools.length) {
     if (!profile.tools.includes("read_file")) {
       throw new Error(
@@ -78,21 +218,11 @@ export async function reviewChange(
   const diff = formatDiff(repo);
   // Q57.3: arquivos novos listados à parte, para o revisor recusar os que sobram.
   const fresh = await untrackedFiles((cmd) => ops.run(cmd, host.cfg.operations.timeout));
-  const runContext = host.runContextFor({
-    workflow: host.position().workflow,
-    phase: "REVIEW",
-    profile,
-    tools: subset,
-    budget,
-  });
-  const res = await child.run(
-    profile,
-    subset,
-    reviewRequest(task, [uiBlock, extra, diff, newFilesBlock(fresh ?? [])]),
-    {
-      extraContext: runContext,
-    },
-  );
+  const request = reviewRequest(task, [uiBlock, extra, diff, newFilesBlock(fresh ?? [])]);
+  const judge = (m: string | null, message: string) =>
+    runJudge(host, base, m, maxIterations, message);
+  const first = await judge(model, request);
+  const res = first.res;
   // SPEC-0013 Q02 / .ai/PROMPTING.md: APPROVED/REJECTED (e o legado APROVADO/REPROVADO).
   const verdict = parseVerdict(res.output);
 
@@ -124,7 +254,25 @@ ${res.output}`.trim(),
       status: "no_verdict",
     };
   }
-  const approved = verdict;
+  const firstModel = first.degraded ?? model ?? "reviewer";
+  let judged = await settle(host, firstModel, res.output, async (m) => (await judge(model, m)).res);
+  // ADR-0043: juiz servido pela família do implementador → segundo juiz de outra família.
+  let panel: ReviewPanel | undefined;
+  if (first.degraded) {
+    const second = await panelJudge(
+      host,
+      first.degraded,
+      (m, message) => judge(m, message),
+      request,
+    );
+    if (second) {
+      const merged = panelVerdict({ ...judged, model: first.degraded }, second);
+      judged = merged.judged;
+      panel = merged.panel;
+      host.log.emit("review_panel", { ...panel, approved: judged.approved });
+    }
+  }
+  const approved = judged.approved;
   if (report) {
     report.review = approved
       ? { checklist: true, approved: true, status: "approved" }
@@ -132,8 +280,67 @@ ${res.output}`.trim(),
   }
   // Notas inteiras (até 4000; a redação central do EventLog vale): o motivo de uma
   // reprovação costuma vir no fim, depois da tabela de critérios — com 400 ele sumia.
-  host.log.emit("review", { approved, notes: res.output.slice(0, REVIEW_NOTES_MAX) });
-  return { approved, notes: res.output, status: approved ? "approved" : "rejected" };
+  host.log.emit("review", {
+    approved,
+    notes: judged.notes.slice(0, REVIEW_NOTES_MAX),
+    ...(panel ? { judges: panel.judges } : {}),
+  });
+  return {
+    approved,
+    notes: judged.notes,
+    status: approved ? "approved" : "rejected",
+    ...(judged.criteria ? { criteria: judged.criteria } : {}),
+    ...(panel ? { panel } : {}),
+  };
+}
+
+/**
+ * ADR-0043: o segundo juiz do painel — o primeiro de `[models] panel_reviewer` de família
+ * conhecida e diferente da do juiz degradado, fora da memória de cota do LLMClient, que conclua
+ * com veredito e sem degradar. `null` quando nenhum serve: fica a revisão degradada única (e o
+ * aviso `model_family_degraded` de sempre), com `review_panel_unavailable`.
+ */
+async function panelJudge(
+  host: ReviewHost,
+  degradedModel: string,
+  judge: (model: string, message: string) => Promise<JudgeRun>,
+  request: string,
+): Promise<Judged | null> {
+  const chain = host.cfg.panelReviewer ?? [];
+  if (chain.length === 0) return null;
+  const families = host.cfg.modelFamilies;
+  const own = familyOf(degradedModel, families);
+  const skipped: { model: string; reason: string }[] = [];
+  for (const candidate of chain) {
+    const family = familyOf(candidate, families);
+    if (family === null || family === own) {
+      skipped.push({
+        model: candidate,
+        reason: family === null ? "unknown_family" : "same_family",
+      });
+      continue;
+    }
+    if (host.llm().unavailable?.(candidate) === true) {
+      skipped.push({ model: candidate, reason: "unavailable" });
+      continue;
+    }
+    const run = await judge(candidate, request);
+    const verdict = parseVerdict(run.res.output);
+    if (!run.res.ok || INCONCLUSIVE.has(run.res.reason) || verdict === null || run.degraded) {
+      skipped.push({
+        model: candidate,
+        reason: run.degraded
+          ? "degraded"
+          : verdict === null && run.res.ok
+            ? "no_verdict"
+            : run.res.reason || "not_ok",
+      });
+      continue;
+    }
+    return settle(host, candidate, run.res.output, async (m) => (await judge(candidate, m)).res);
+  }
+  host.log.emit("review_panel_unavailable", { degraded: degradedModel, skipped });
+  return null;
 }
 
 /**
