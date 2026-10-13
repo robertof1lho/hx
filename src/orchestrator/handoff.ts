@@ -23,7 +23,7 @@ const RUNS_EXCLUDE = "':(exclude,glob)**/.ai/runs/**' ':(exclude,glob)**/.hx/run
  */
 function diffScript(args: string, base?: string): string {
   // `base` (HEAD do início do run, ADR-0034): diff desde ele, inclusive o que já foi commitado.
-  const from = base && /^[0-9a-f]{7,40}$/.test(base) ? base : undefined;
+  const from = base && /^[0-9a-f]{7,64}$/.test(base) ? base : undefined;
   return [
     "top=$(git rev-parse --show-toplevel) || exit $?",
     `cd "$top" || exit $?`,
@@ -82,6 +82,27 @@ export async function repoDiff(sh: Shell, base?: string): Promise<RepoDiff> {
 export async function changedFiles(sh: Shell, base?: string): Promise<string[] | null> {
   const r = await gitOut(sh, diffScript("--name-only", base));
   return "error" in r ? null : r.out.split("\n").filter(Boolean);
+}
+
+/**
+ * ADR-0043: árvore git (sha) do working tree como está, novos incluídos e sem o estado do hx —
+ * a base do diff da próxima re-revisão. Monta numa CÓPIA do índice (o do usuário não muda);
+ * grava só blobs/árvores soltos no repositório. `null` quando o git falha.
+ */
+export async function worktreeTree(sh: Shell): Promise<string | null> {
+  const script = [
+    "top=$(git rev-parse --show-toplevel) || exit $?",
+    `cd "$top" || exit $?`,
+    "idx=$(git rev-parse --path-format=absolute --git-path index 2>/dev/null) || idx=$(git rev-parse --git-path index) || exit $?",
+    `tmp=$(mktemp "\${TMPDIR:-/tmp}/hx-tree-index.XXXXXX") || exit $?`,
+    `trap 'rm -f "$tmp"' EXIT`,
+    `if [ -f "$idx" ]; then cp "$idx" "$tmp" || exit $?; else rm -f "$tmp"; fi`,
+    `GIT_INDEX_FILE="$tmp" git add -A -- . ${RUNS_EXCLUDE} >/dev/null || exit $?`,
+    `GIT_INDEX_FILE="$tmp" git write-tree`,
+  ].join("\n");
+  const r = await gitOut(sh, script);
+  if ("error" in r) return null;
+  return /^[0-9a-f]{40,64}$/.test(r.out) ? r.out : null;
 }
 
 /**

@@ -52,3 +52,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-12] edit | criada docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md
 ## [2026-10-12] edit | criada docs/concepts/instalar-o-hx-local-depois-do-merge.md
 ## [2026-10-13] edit | criada docs/concepts/estado-atual-do-observatorio-e-da-medicao.md
+## [2026-10-13] edit | criada docs/adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md

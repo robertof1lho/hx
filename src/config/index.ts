@@ -163,6 +163,11 @@ export interface Config {
    * da família do implementador e marca o run (`model_family_degraded`, `familyDegraded`).
    */
   familyGuard: FamilyGuardMode;
+  /**
+   * ADR-0043: `[models] panel_reviewer` — cadeia do segundo juiz (outra família) quando a revisão
+   * roda degradada; `[]` desliga o painel. Padrão `["gemini-3-flash"]`.
+   */
+  panelReviewer: string[];
   gates: GateSpec[];
   /**
    * SPEC-0014 R1: `[validation] allow_no_gates`. Falso (padrão) = o `commit` agêntico recusa
@@ -491,6 +496,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     modelFamilies: stringMap(raw.model_families, "[model_families]"),
     modelEffort: modelEffortFromToml(raw.model_effort),
     familyGuard: modelsCfg.familyGuard,
+    panelReviewer: modelsCfg.panelReviewer,
     gates: raw.validation?.gates ?? [],
     allowNoGates: raw.validation?.allow_no_gates === true,
     allowCommands: raw.tools?.allow_commands ?? defaultAllow(raw.validation?.gates ?? []),

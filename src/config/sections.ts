@@ -24,6 +24,7 @@ const BUDGET_KEYS: (keyof Budget)[] = [
   "maxToolCalls",
   "maxCorrectionLoops",
   "maxModelEscalations",
+  "maxReviewRounds",
   "maxSubagentDepth",
   "maxSubscriptionCalls",
   "warnUsd",

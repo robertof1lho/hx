@@ -24,6 +24,12 @@ export interface Budget {
   readonly maxToolCalls: number;
   readonly maxCorrectionLoops: number;
   readonly maxModelEscalations: number;
+  /**
+   * ADR-0043: teto de segurança das rodadas de correção do `implement` (`[budget]
+   * max_review_rounds`). As rodadas por revisão seguem enquanto o conjunto de critérios que falha
+   * encolhe; este teto vale para todas, inclusive as de portão.
+   */
+  readonly maxReviewRounds: number;
   readonly maxSubagentDepth: number;
   readonly maxSubscriptionCalls: Record<string, number>;
   // Limiares SUAVES: cruzar emite budget_warning no EventLog e SEGUE. 0 = desligado.
@@ -44,6 +50,7 @@ const DEFAULTS: Omit<Budget, "maxSubscriptionCalls"> = {
   maxToolCalls: 0,
   maxCorrectionLoops: 3,
   maxModelEscalations: 1,
+  maxReviewRounds: 8,
   maxSubagentDepth: 2,
   warnUsd: 0,
   warnTokens: 0,
@@ -80,6 +87,7 @@ export function childBudget(b: Budget, fraction = 0.3): Budget {
     maxToolCalls: scaledFloor(b.maxToolCalls, 5),
     maxCorrectionLoops: 0,
     maxModelEscalations: 0,
+    maxReviewRounds: 0,
     maxSubagentDepth: Math.max(0, b.maxSubagentDepth - 1),
     warnUsd: b.warnUsd <= 0 ? 0 : Math.round(b.warnUsd * fraction * 1e6) / 1e6,
     warnTokens: b.warnTokens <= 0 ? 0 : Math.floor(b.warnTokens * fraction),

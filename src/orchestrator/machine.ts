@@ -1018,6 +1018,11 @@ export class Orchestrator {
     if (result.review) summary.review = result.review;
     const needs = state.data.needsAuthority as RunSummary["needsAuthority"] | undefined;
     if (result.outcome === HALTED_NEEDS_AUTHORITY && needs) summary.needsAuthority = needs;
+    // ADR-0043: parada por falta de progresso no ledger e painéis de juízes que julgaram.
+    const stalled = state.data.noProgress as RunSummary["noProgress"] | undefined;
+    if (result.outcome === "halted_no_progress" && stalled) summary.noProgress = stalled;
+    const panels = state.data.reviewPanels as RunSummary["reviewPanels"] | undefined;
+    if (panels?.length) summary.reviewPanels = panels;
     if (design.report) summary.design = design.report;
     this.records.decorate(summary);
     this.records.write(summary);
