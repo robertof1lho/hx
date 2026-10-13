@@ -82,6 +82,23 @@ que publica.
    `hx-releases`. Corrigido o secret, rode o workflow de novo (*Re-run all jobs*): o espelho é
    idempotente.
 
+## Sem o Actions
+
+Com o Actions parado (cobrança bloqueada, por exemplo), `scripts/release-manual.sh` repete à
+mão os passos do `release.yml`, na mesma ordem e com os mesmos nomes de assets. Antes, suba a
+`version` do `package.json` num merge no `main`; rode no `main` limpo:
+
+```bash
+scripts/release-manual.sh build    # bun run check, build:all, pacote do harness, manifesto, notas
+scripts/release-manual.sh github   # release privada (cria a tag no HEAD)
+scripts/release-manual.sh mirror   # espelho público em hx-releases (gh logado com escrita lá)
+npm login                          # conta robertof1lho, com 2FA
+scripts/release-manual.sh npm      # publica @robertof1lho/hx na versão do package.json
+```
+
+O passo `npm` usa uma cópia do `npm-wrapper` com a versão ajustada (nada a commitar) e recusa
+publicar se o binário ainda não estiver em `hx-releases`.
+
 ## Verificação
 
 - `gh run view` mostra `mirror-releases` e `publish-npm` como *success* (ou *skipped*/aviso),
