@@ -90,7 +90,6 @@ test("C2: cadeias padrão — main numa família só; juízes na família do mai
     "gemini-pro-agent",
     "claude-opus-5-5",
     "claude-opus-5",
-    "claude-sonnet-5",
     "claude-haiku-4-5-20251001",
   ]);
   // toda cadeia padrão tem ao menos uma reserva
@@ -108,8 +107,12 @@ test("C3: toda cadeia padrão passa pela Anthropic e termina no Haiku", () => {
     expect(order.filter((x) => familyOf(x) === "anthropic").length, m).toBeGreaterThanOrEqual(2);
     expect(order.at(-1), m).toBe("claude-haiku-4-5-20251001");
   }
-  // orquestração (Opus) desce para Sonnet e Haiku; o main sobe para o Opus
-  expect(fallbackOrder("claude-opus-5-5", DEFAULT_FALLBACK_MODELS)).toContain("claude-sonnet-5");
+  // orquestração (Opus) desce para o Sonnet 5.5 e o Haiku; o main sobe para o Opus. O Sonnet 5
+  // saiu de todas as cadeias (decisão do dono, 2026-10-13): o Sonnet da escada é o 5.5.
+  expect(fallbackOrder("claude-opus-5-5", DEFAULT_FALLBACK_MODELS)).toContain("claude-sonnet-5-5");
+  for (const m of Object.keys(DEFAULT_FALLBACK_MODELS)) {
+    expect(fallbackOrder(m, DEFAULT_FALLBACK_MODELS), m).not.toContain("claude-sonnet-5");
+  }
   expect(fallbackOrder(DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS)).toContain("claude-opus-5-5");
 });
 

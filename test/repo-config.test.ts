@@ -101,7 +101,6 @@ test("config.toml do repo: o revisor tem fallback (chave com ponto entre aspas)"
     "gemini-pro-agent",
     "claude-opus-5-5",
     "claude-opus-5",
-    "claude-sonnet-5",
     "claude-haiku-4-5-20251001",
   ]);
 });
