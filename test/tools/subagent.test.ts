@@ -6,9 +6,15 @@ import { join } from "node:path";
 import { Spend, childBudgetFrom, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import { AgentLoop } from "../../src/kernel/loop.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
-import { FAILED_NOTE, parseReportStatus, subagentTools } from "../../src/tools/subagent.ts";
+import {
+  BLOCKED_INFERRED_NOTE,
+  FAILED_NOTE,
+  parseReportStatus,
+  subagentTools,
+} from "../../src/tools/subagent.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-sa-"));
 const textReply = (content: string): LLMReply => ({
@@ -269,4 +275,149 @@ test("STATUS: parseReportStatus lê só a 1ª linha não vazia, exata", () => {
   expect(parseReportStatus("text\nBLOCKED")).toBeUndefined();
   expect(parseReportStatus("done")).toBeUndefined();
   expect(parseReportStatus("")).toBeUndefined();
+});
+
+// Tarefa J: filho que terminou "bem" mas teve as edições vetadas e não mudou nada é BLOCKED.
+const call = (id: string, name: string, args: Record<string, unknown>): LLMReply => ({
+  ...textReply(""),
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }],
+});
+/** `edit_file`/`write_file` falsos; a permissão veta `docs/adr/**` e `.env`. */
+function gatedDeps(script: LLMReply[]) {
+  const log = new EventLog(tmp(), { echo: false });
+  const spend = new Spend();
+  const budget = defaultBudget();
+  const written: string[] = [];
+  const fsTool = (name: string) => ({
+    name,
+    description: name,
+    parameters: { type: "object", properties: { path: { type: "string" } } },
+    mutates: true,
+    writesFiles: true,
+    fn: (a: Record<string, unknown>) => {
+      written.push(String(a.path));
+      return `ok: ${String(a.path)}`;
+    },
+  });
+  const reader = {
+    name: "read_file",
+    description: "r",
+    parameters: { type: "object", properties: {} },
+    mutates: false,
+    fn: () => "conteúdo",
+  };
+  const vetado = (p: string) => p.startsWith("docs/adr/") || p === ".env";
+  const permissions = {
+    check: (_tool: string, args: Record<string, unknown>) =>
+      vetado(String(args.path ?? ""))
+        ? ({ allow: false, result: "BLOCKED: protected path" } as const)
+        : ({ allow: true } as const),
+  };
+  const llm = new FakeLLM(script);
+  const d = deps({
+    log,
+    spend,
+    budget,
+    llm,
+    profiles: {
+      main: prof("main"),
+      curator: prof("curator", {
+        tools: ["read_file", "edit_file", "write_file"],
+        maxIterations: 8,
+      }),
+    },
+    toolRegistry: new ToolRegistry([fsTool("edit_file"), fsTool("write_file"), reader]),
+    runnerFactory: () => new AgentLoop(llm, log, spend, budget, { depth: 1, permissions }),
+  });
+  return { d, log, written };
+}
+const ADR_TASK = "Amend docs/adr/0008-x.md: add the Consequences section.";
+
+test("J1: filho com edições vetadas e sem mudança → ok=false status=BLOCKED com os alvos", async () => {
+  const { d, log, written } = gatedDeps([
+    call("1", "edit_file", { path: "docs/adr/0008-x.md", old: "a", new: "b" }),
+    call("2", "edit_file", { path: "docs/adr/0008-x.md", old: "c", new: "d" }),
+    textReply("Não consegui alterar o ADR-0008. As edições voltaram BLOCKED."),
+  ]);
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "curator", task: ADR_TASK });
+  expect(written).toEqual([]);
+  expect(out.split("\n")[0]).toBe(
+    "[report from curator | ok=false | status=BLOCKED | blocked=docs/adr/0008-x.md | iterations=3]",
+  );
+  expect(out).toContain(BLOCKED_INFERRED_NOTE);
+  expect(out).toContain(FAILED_NOTE);
+  expect(await doneEvent(log)).toMatchObject({
+    ok: false,
+    status: "BLOCKED",
+    reason: "tool_calls_blocked",
+    blocked: ["docs/adr/0008-x.md"],
+  });
+});
+
+test("J1: mudou outro arquivo, mas o caminho pedido na tarefa ficou vetado → BLOCKED", async () => {
+  const { d, log } = gatedDeps([
+    call("1", "edit_file", { path: "docs/adr/0008-x.md" }),
+    call("2", "write_file", { path: "docs/notes.md" }),
+    textReply("Escrevi a proposta em docs/notes.md."),
+  ]);
+  const [delegate] = subagentTools(d);
+  const out = await delegate!.fn({ agent: "curator", task: ADR_TASK });
+  expect(out).toContain("ok=false | status=BLOCKED | blocked=docs/adr/0008-x.md |");
+  expect(await doneEvent(log)).toMatchObject({ ok: false, blocked: ["docs/adr/0008-x.md"] });
+});
+
+test("J2: a linha de status explícita vence o rastro (e BLOCKED explícito leva os alvos)", async () => {
+  const concerns = gatedDeps([
+    call("1", "edit_file", { path: "docs/adr/0008-x.md" }),
+    textReply("DONE_WITH_CONCERNS\nA proposta ficou no relatório."),
+  ]);
+  const [d1] = subagentTools(concerns.d);
+  const out = await d1!.fn({ agent: "curator", task: ADR_TASK });
+  expect(out.split("\n")[0]).toBe(
+    "[report from curator | ok=true | status=DONE_WITH_CONCERNS | iterations=2]",
+  );
+  expect(await doneEvent(concerns.log)).toMatchObject({ ok: true, status: "DONE_WITH_CONCERNS" });
+
+  const blocked = gatedDeps([
+    call("1", "edit_file", { path: "docs/adr/0008-x.md" }),
+    textReply("BLOCKED\nprotected path"),
+  ]);
+  const [d2] = subagentTools(blocked.d);
+  const out2 = await d2!.fn({ agent: "curator", task: ADR_TASK });
+  expect(out2.split("\n")[0]).toBe(
+    "[report from curator | ok=false | status=BLOCKED | blocked=docs/adr/0008-x.md | iterations=2]",
+  );
+  expect(out2).not.toContain(BLOCKED_INFERRED_NOTE);
+  expect(await doneEvent(blocked.log)).toMatchObject({
+    ok: false,
+    status: "BLOCKED",
+    reason: "status_blocked",
+    blocked: ["docs/adr/0008-x.md"],
+  });
+});
+
+test("J2: filho bem-sucedido segue ok=true (sem veto, veto de leitura, veto contornado)", async () => {
+  const cases: [string, LLMReply[]][] = [
+    ["Fix docs/guide.md.", [call("1", "edit_file", { path: "docs/guide.md" }), textReply("feito")]],
+    ["Read the config.", [call("1", "read_file", { path: ".env" }), textReply("li o resto")]],
+    [
+      "Write the ADR proposal anywhere.",
+      [
+        call("1", "edit_file", { path: "docs/adr/0008-x.md" }),
+        call("2", "write_file", { path: "docs/adr-0008-proposta.md" }),
+        textReply("feito, em outro arquivo"),
+      ],
+    ],
+  ];
+  for (const [task, script] of cases) {
+    const { d, log } = gatedDeps(script);
+    const [delegate] = subagentTools(d);
+    const out = await delegate!.fn({ agent: "curator", task });
+    expect(out.split("\n")[0]).toMatch(/^\[report from curator \| ok=true \| iterations=\d\]$/);
+    const done = await doneEvent(log);
+    expect(done).toMatchObject({ ok: true });
+    expect(done).not.toHaveProperty("status");
+    expect(done).not.toHaveProperty("blocked");
+  }
 });

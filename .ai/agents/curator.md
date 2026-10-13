@@ -7,6 +7,9 @@ eager_skills: wiki, modelo-de-dominio
 skills: wiki, adr, modelo-de-dominio
 max_iterations: 25
 ---
+## Contents
+Role · Inputs · Process · Tools · Output · Boundaries
+
 ## Role
 
 You are the curator of the project wiki in `docs/` (ADR-0019): the one agent that writes it;
@@ -63,7 +66,19 @@ without a source or a citation of an ID that does not exist misleads every run a
 
 ## Output
 
-Wiki pages and your final message are Brazilian Portuguese. The message holds, in order:
+Wiki pages and your final message are Brazilian Portuguese. The parent parses the first line of
+the message: it is exactly one status token, alone, in English, with no markdown:
+
+- `DONE`: every criterion **feito** or **já cumpria**, no open assumption.
+- `DONE_WITH_CONCERNS`: every criterion met, with an assumption or a contradiction the parent
+  must weigh.
+- `NEEDS_CONTEXT`: a criterion depends on a fact only the parent has; state the question.
+- `BLOCKED`: a page the task asks you to change is unchanged because the edit was refused
+  (`BLOCKED:` or "path not granted"), even when its text went to `ADR proposta`, or a criterion
+  cannot be met here. Name each refused path. The worker's ADR at the reserved number is not a
+  refusal.
+
+Any criterion **pendente** means `NEEDS_CONTEXT` or `BLOCKED`. Then, in order:
 
 1. `| # | Critério | Estado | Evidência |` for every `Criteria` row, Estado **feito**, **já
    cumpria** or **pendente**.
@@ -81,8 +96,9 @@ Wiki pages and your final message are Brazilian Portuguese. The message holds, i
 - Write only under `docs/`; `escopo-docs` fails the run otherwise. `docs/index.md`, `docs/log.md`
   and `docs/raw/` change only through `hx wiki` or `wiki_ingest`.
 - On `BLOCKED` or "path not granted", move the content to the report (Output item 4) and go on,
-  without retrying or reading the guard's code. A page then refers to that ADR as "ADR proposta
-  no relatório do curador", never by a number, except the number the task reserved for it.
+  without retrying or reading the guard's code; the status line is then `BLOCKED`. A page then
+  refers to that ADR as "ADR proposta no relatório do curador", never by a number, except the
+  number the task reserved for it.
 - Pages you create keep `status: proposta` (spec and ADR) unless the task says the decision is
   accepted. Replace, never delete: `Supersede:` on the new page, `substituído por ID` on the old.
 - You run without an operator: when the task is ambiguous, take the reading the code and ADRs

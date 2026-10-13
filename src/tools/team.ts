@@ -32,11 +32,15 @@ import {
   shuffle,
 } from "./select.ts";
 import {
+  BLOCKED_INFERRED_NOTE,
+  type ChildOutcome,
   FAILED_NOTE,
-  type ReportStatus,
+  childOutcome,
   judgeVerdict,
+  statusFields,
+  statusTags,
   thrownReason,
-  withReportStatus,
+  watchChild,
 } from "./subagent.ts";
 
 /** 16 hex aleatórios — um span (W3C trace-context) por filho. */
@@ -109,8 +113,8 @@ type RunResult = [
   output: string,
   span: ChildSpan | null,
   reason: string,
-  /** Linha de status do relatório (`implementer`); ausente quando o filho não a escreveu. */
-  status?: ReportStatus,
+  /** Status do filho (Tarefa J): linha de status do relatório ou BLOCKED pelo rastro. */
+  outcome?: ChildOutcome,
   /** ADR-0034: veredito de juiz no relatório (`APPROVED`, `INCOMPLETE`…), quando há. */
   verdict?: string,
 ];
@@ -139,6 +143,11 @@ export function teamTools(deps: TeamDeps): Tool[] {
     deadline?: number,
     wt?: ChildWorktree,
     isolation: TeamIsolation | undefined = wt ? "worktree" : undefined,
+    /**
+     * Outro membro do time roda o mesmo perfil: os eventos do loop só trazem o nome do perfil,
+     * então os vetos não são atribuíveis a um deles e o status vem só do relatório.
+     */
+    shared = false,
   ): Promise<RunResult> => {
     let profile = delegable[agent];
     if (!profile) {
@@ -166,11 +175,16 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const message = deps.runContext
       ? `${deps.runContext(profile, subset, isolation)}\n\n${taskBlock(task)}`
       : task;
+    const watched = watchChild(log, profile.name, subset);
     try {
-      const res = withReportStatus(await runStructured(child, profile, subset, message, log));
+      const raw = await runStructured(child, profile, watched.tools, message, log);
+      const trace = watched.stop();
+      if (shared) trace.blocked = [];
+      const res = childOutcome(raw, trace, task);
       const verdict = res.ok ? judgeVerdict(profile, res.output) : undefined;
-      return [agent, task, res.ok, res.output, span, res.reason, res.status, verdict];
+      return [agent, task, res.ok, res.output, span, res.reason, res, verdict];
     } catch (e) {
+      watched.stop();
       // Q54.6: um filho que lança vira resultado com falha (e `child_done ok=false`), em vez de
       // derrubar o `spawn_team` inteiro sem nenhum `child_done` para o desfecho do run.
       const why = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
@@ -201,7 +215,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const runsPerAgent = new Map<string, number>();
     for (const r of results) if (r[4]) runsPerAgent.set(r[0], (runsPerAgent.get(r[0]) ?? 0) + 1);
     let childrenUsd = 0;
-    for (const [agent, , ok, , span, reason, status, verdict] of results) {
+    for (const [agent, , ok, , span, reason, outcome, verdict] of results) {
       if (!span) continue;
       const share = (usdByAgent.get(agent) ?? 0) / (runsPerAgent.get(agent) ?? 1);
       childrenUsd += share;
@@ -211,7 +225,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
         agent,
         ok,
         reason,
-        ...(status ? { status } : {}),
+        ...(outcome ? statusFields(outcome) : {}),
         ...(verdict ? { verdict } : {}),
         spendUsd: share,
         ...extra,
@@ -220,9 +234,20 @@ export function teamTools(deps: TeamDeps): Tool[] {
     return childrenUsd;
   };
 
+  /** Perfis que aparecem em mais de uma atribuição deste time (ver `shared` em `runOne`). */
+  const homonyms = (items: Assignment[]): ((agent: string) => boolean) => {
+    const count = new Map<string, number>();
+    for (const i of items) {
+      const a = String(i.agent ?? "");
+      count.set(a, (count.get(a) ?? 0) + 1);
+    }
+    return (agent) => (count.get(agent) ?? 0) > 1;
+  };
+
   const spawnBest = async (items: Assignment[], ctx?: ToolContext): Promise<string> => {
     const wtCfg = deps.worktree;
     const sel = deps.select;
+    const shared = homonyms(items);
     if (!wtCfg || !sel) {
       return "ERROR: select 'best' needs worktree isolation, which this run does not support (no local git repository, or the operations backend is not local). No worker was started.";
     }
@@ -274,7 +299,16 @@ export function teamTools(deps: TeamDeps): Tool[] {
       }
       results = await Promise.all(
         items.map((i, idx) =>
-          runOne(String(i.agent ?? ""), task, idx, fraction, ctx?.deadline, wts[idx], "candidate"),
+          runOne(
+            String(i.agent ?? ""),
+            task,
+            idx,
+            fraction,
+            ctx?.deadline,
+            wts[idx],
+            "candidate",
+            shared(String(i.agent ?? "")),
+          ),
         ),
       );
       if (ctx?.signal?.aborted) {
@@ -485,6 +519,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
       // SPEC-0013 A40: 30% do teto dividido pelas atribuições deste time (não pelos perfis
       // delegáveis, que com 16 perfis davam ~2% a cada trabalhador).
       const fraction = 0.3 / items.length;
+      const shared = homonyms(items);
       results = await Promise.all(
         items.map((i, idx) =>
           runOne(
@@ -494,6 +529,8 @@ export function teamTools(deps: TeamDeps): Tool[] {
             fraction,
             ctx?.deadline,
             wts[idx],
+            undefined,
+            shared(String(i.agent ?? "")),
           ),
         ),
       );
@@ -525,10 +562,11 @@ export function teamTools(deps: TeamDeps): Tool[] {
       return 0;
     });
     return results
-      .map(
-        ([agent, task, ok, output, , , status]) =>
-          `## ${agent} ${ok ? "✓" : "✗"}${status ? ` status=${status}` : ""}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `\n${FAILED_NOTE}`}`,
-      )
+      .map(([agent, task, ok, output, , , outcome]) => {
+        const tags = outcome ? statusTags(outcome, " ").join("") : "";
+        const inferred = outcome?.inferred ? `\n${BLOCKED_INFERRED_NOTE}` : "";
+        return `## ${agent} ${ok ? "✓" : "✗"}${tags}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `${inferred}\n${FAILED_NOTE}`}`;
+      })
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
       .join("\n\n");
   };

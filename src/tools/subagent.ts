@@ -9,7 +9,13 @@ import { parseVerdict } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
-import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
+import {
+  type Tool,
+  type ToolContext,
+  type ToolRegistry,
+  effectOf,
+  isMutating,
+} from "./registry.ts";
 
 interface ChildRunner {
   /** Teto efetivo do runner — o que `delegate.childBudgetUsd` registra (Q15.1). */
@@ -93,6 +99,181 @@ export function withReportStatus(result: AgentResult): AgentResult & { status?: 
   return { ...result, status };
 }
 
+/** Anexo ao relatório que o hx marcou BLOCKED pelo rastro (o filho não escreveu status). */
+export const BLOCKED_INFERRED_NOTE =
+  "hx set status=BLOCKED: the edits to the blocked targets above were refused, and the agent changed none of them. Its report has no status line.";
+
+/** Uma chamada mutante vetada (`tool_call_blocked`): o caminho, ou a ferramenta e o comando. */
+interface BlockedCall {
+  label: string;
+  path?: string;
+}
+
+/** O que o filho tentou e conseguiu mudar, visto de fora do loop dele. */
+export interface ChildTrace {
+  blocked: BlockedCall[];
+  /** Caminhos escritos com sucesso (efeito `write` com `path`). */
+  written: Set<string>;
+  /** Alguma escrita com sucesso, com ou sem caminho. */
+  wrote: boolean;
+  /** Escrita sem caminho conhecido (`run_command` que mudou a árvore): o rastro não decide. */
+  opaque: boolean;
+}
+
+const normPath = (p: string): string => p.trim().replace(/^\.\//, "");
+
+function pathArg(args: Record<string, unknown>): string | undefined {
+  for (const k of ["path", "file_path", "file"]) {
+    const v = args[k];
+    if (typeof v === "string" && v.trim()) return normPath(v);
+  }
+  return undefined;
+}
+
+/** Alvo de uma chamada vetada, dos `args` do evento `tool_call` (JSON, talvez cortado). */
+function blockedCall(tool: string, rawArgs: string): BlockedCall {
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(rawArgs);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      args = parsed as Record<string, unknown>;
+    }
+  } catch {
+    // args cortados pelo log: o caminho costuma vir antes do conteúdo
+    const m = /"(path|file_path|file|command|cmd)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(rawArgs);
+    if (m?.[1] && m[2] !== undefined) args = { [m[1]]: m[2] };
+  }
+  const path = pathArg(args);
+  if (path) return { label: path, path };
+  const cmd = args.command ?? args.cmd;
+  return { label: typeof cmd === "string" ? `${tool}: ${cmd.slice(0, 80)}` : tool };
+}
+
+/**
+ * Observa um filho (Tarefa J): devolve o registro de ferramentas dele, embrulhado para anotar
+ * cada escrita que executou, e lê do log as chamadas mutantes vetadas do perfil `agent`
+ * (`tool_call_blocked` seguido do `tool_call` com os args, emitidos juntos pelo loop). `stop()`
+ * encerra a assinatura e devolve o rastro.
+ */
+export function watchChild(
+  log: EventLog,
+  agent: string,
+  tools: ToolRegistry,
+): { tools: ToolRegistry; stop: () => ChildTrace } {
+  const trace: ChildTrace = { blocked: [], written: new Set(), wrote: false, opaque: false };
+  const call: ToolRegistry["call"] = async (name, args, ctx) => {
+    const out = await tools.call(name, args, ctx);
+    let parsed: Record<string, unknown> = {};
+    try {
+      const v: unknown = typeof args === "string" ? JSON.parse(args) : args;
+      if (v && typeof v === "object" && !Array.isArray(v)) parsed = v as Record<string, unknown>;
+    } catch {
+      // JSON inválido: a chamada não executou
+    }
+    if (effectOf(tools.get(name), parsed, out) === "write") {
+      trace.wrote = true;
+      const p = pathArg(parsed);
+      if (p) trace.written.add(p);
+      else trace.opaque = true;
+    }
+    return out;
+  };
+  // Proxy, não cópia: o registro do filho mantém a classe e os campos (o do worktree, p.ex.).
+  const wrapped = new Proxy(tools, {
+    get(target, prop) {
+      if (prop === "call") return call;
+      const v: unknown = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  let pending: string | null = null;
+  const unsubscribe = log.subscribe((rec) => {
+    if (rec.agent !== agent) return;
+    if (rec.kind === "tool_call_blocked") {
+      const tool = String(rec.tool ?? "");
+      pending = isMutating(tools.get(tool)) ? tool : null;
+    } else if (rec.kind === "tool_call" && pending !== null) {
+      if (rec.tool === pending) trace.blocked.push(blockedCall(pending, String(rec.args ?? "")));
+      pending = null;
+    }
+  });
+  return {
+    tools: wrapped,
+    stop: () => {
+      unsubscribe();
+      return trace;
+    },
+  };
+}
+
+const uniq = (xs: string[]): string[] => [...new Set(xs)];
+
+/**
+ * Alvos que deixam o filho BLOCKED pelo rastro, ou `undefined`: houve chamada mutante vetada e
+ * o filho não mudou nada, ou não mudou nenhum caminho vetado que a tarefa cita. Uma escrita sem
+ * caminho conhecido (shell) deixa a decisão com o relatório.
+ */
+export function blockedTargets(trace: ChildTrace, task: string): string[] | undefined {
+  if (!trace.blocked.length) return undefined;
+  if (!trace.wrote) return uniq(trace.blocked.map((b) => b.label));
+  if (trace.opaque) return undefined;
+  const asked = trace.blocked.filter(
+    (b) => b.path !== undefined && !trace.written.has(b.path) && task.includes(b.path),
+  );
+  return asked.length ? uniq(asked.map((b) => b.label)) : undefined;
+}
+
+export type ChildOutcome = AgentResult & {
+  status?: ReportStatus;
+  /** Alvos vetados de um filho BLOCKED. */
+  blocked?: string[];
+  /** O status veio do rastro, não da linha de status do relatório. */
+  inferred?: boolean;
+};
+
+/**
+ * Status de um filho (Tarefa J): 1) a linha de status do relatório, quando há; 2) sem ela, um
+ * filho que terminou `ok` com chamadas mutantes vetadas e sem a mudança (`blockedTargets`) vira
+ * `BLOCKED`, `ok=false`, `reason` `tool_calls_blocked`; 3) senão, o resultado como veio. Um
+ * BLOCKED, explícito ou não, leva os alvos vetados.
+ */
+export function childOutcome(result: AgentResult, trace: ChildTrace, task: string): ChildOutcome {
+  const r = withReportStatus(result);
+  if (r.status) {
+    if (r.status !== "BLOCKED" || !trace.blocked.length) return r;
+    return { ...r, blocked: uniq(trace.blocked.map((b) => b.label)) };
+  }
+  if (!r.ok) return r;
+  const blocked = blockedTargets(trace, task);
+  if (!blocked) return r;
+  return {
+    ...r,
+    ok: false,
+    reason: "tool_calls_blocked",
+    status: "BLOCKED",
+    blocked,
+    inferred: true,
+  };
+}
+
+/** Campos de status para `delegate_done`/`child_done`. */
+export function statusFields(o: ChildOutcome): Record<string, unknown> {
+  return {
+    ...(o.status ? { status: o.status } : {}),
+    ...(o.blocked ? { blocked: o.blocked } : {}),
+  };
+}
+
+/** `status=X blocked=a, b` para o cabeçalho do relatório (até 5 alvos). */
+export function statusTags(o: ChildOutcome, sep: string): string[] {
+  const tags = o.status ? [`status=${o.status}`] : [];
+  if (o.blocked?.length) {
+    const more = o.blocked.length > 5 ? `, +${o.blocked.length - 5} more` : "";
+    tags.push(`blocked=${o.blocked.slice(0, 5).join(", ")}${more}`);
+  }
+  return tags.map((t) => `${sep}${t}`);
+}
+
 const JSON_VERDICTS = new Set(["COMPLETE", "INCOMPLETE", "BLOCKED"]);
 
 /**
@@ -157,17 +338,19 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     const message = deps.runContext
       ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
       : task;
-    let result: AgentResult & { status?: ReportStatus };
+    const watched = watchChild(log, profile.name, subset);
+    let result: ChildOutcome;
     try {
-      result = withReportStatus(await runStructured(child, profile, subset, message, log));
+      const raw = await runStructured(child, profile, watched.tools, message, log);
+      result = childOutcome(raw, watched.stop(), task);
     } catch (e) {
+      watched.stop();
       // Q54.6: filho que lança também é delegação que falhou; o erro segue para a ferramenta.
       log.emit("delegate_done", { parentDepth: depth, agent, ok: false, reason: thrownReason(e) });
       throw e;
     }
     // SPEC-0013 Q52: o desfecho do `--agentic` lê este evento (delegação que falhou sem nova
     // tentativa ok do mesmo agente não termina `completed`).
-    const status = result.status;
     // ADR-0034: veredito negativo de um juiz não é coberto por um commit posterior.
     const verdict = result.ok ? judgeVerdict(profile, result.output) : undefined;
     log.emit("delegate_done", {
@@ -175,12 +358,13 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       agent,
       ok: result.ok,
       reason: result.reason,
-      ...(status ? { status } : {}),
+      ...statusFields(result),
       ...(verdict ? { verdict } : {}),
     });
-    const statusTag = status ? ` | status=${status}` : "";
-    const head = `[report from ${agent} | ok=${result.ok}${statusTag} | iterations=${result.iterations}]\n${result.output}`;
-    return result.ok ? head : `${head}\n\n${FAILED_NOTE}`;
+    const tags = statusTags(result, " | ").join("");
+    const head = `[report from ${agent} | ok=${result.ok}${tags} | iterations=${result.iterations}]\n${result.output}`;
+    if (result.ok) return head;
+    return `${head}\n\n${result.inferred ? `${BLOCKED_INFERRED_NOTE}\n` : ""}${FAILED_NOTE}`;
   };
 
   const listing =
