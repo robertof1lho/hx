@@ -136,3 +136,18 @@ sem chamada de rede (`model_cooldown_skip`, um por modelo lembrado), com a mesma
 em todo projeto, mas um operador sozinho, com duas assinaturas sem cota, fica dias sem run
 agêntico concluído; a marca no report preserva a auditoria sem parar o trabalho, e quem precisa
 da invariante (este repo, evals) declara `strict`.
+
+## Emenda (2026-10-13): escada Claude em toda cadeia
+
+Decisão do dono: a Anthropic é a assinatura principal. Por isso todo papel tem modelos Claude na
+cadeia e toda cadeia padrão termina no Haiku (`src/config/models.ts`, `DEFAULT_FALLBACK_MODELS`):
+
+- juízes (`gpt-5.6-terra`): Gemini Pro (low, agent) → Opus 5.5 → Opus 5 → Sonnet 5 → Haiku 4.5;
+- `main` (`claude-sonnet-5-5`, usado também pelos workers): Sonnet 5 → Opus 5.5 → Opus 5 → Haiku;
+- orquestração (`claude-opus-5-5`): Opus 5 → Sonnet 5 → Haiku;
+- leitura (`gpt-oss-120b-medium`): `gemini-3-flash` → Sonnet 5 → Haiku.
+
+A regra desta ADR continua: os modelos Claude só servem um juiz depois de toda a outra família e
+como juízo degradado (`family_guard = "prefer"`), nunca o próprio modelo do `main`. Por isso o Opus
+5.5 cai no Sonnet 5, não no Sonnet 5.5. O `gemini-3-flash` fica fora da cadeia dos juízes: entraria
+como juiz único e desligaria o painel Claude + Gemini do ADR-0043, que é mais robusto.

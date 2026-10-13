@@ -82,16 +82,35 @@ test("C2: cadeias padrão — main numa família só; juízes na família do mai
   const main = familias(DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS);
   expect([...main]).toEqual(["anthropic"]);
   expect(juizOk(JUIZ, DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS)).toBe(true);
-  // ADR-0030, emenda 2026-10-09: o gpt-oss não age como juiz com ferramentas
+  // ADR-0030, emenda 2026-10-09: o gpt-oss não age como juiz com ferramentas. Emenda 2026-10-13:
+  // a Anthropic é a assinatura principal, então o juiz desce a escada Claude inteira (Haiku
+  // incluso) antes de falhar — nunca o próprio modelo do main.
   expect(DEFAULT_FALLBACK_MODELS[JUIZ]).toEqual([
     "gemini-3.1-pro-low",
     "gemini-pro-agent",
     "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001",
   ]);
   // toda cadeia padrão tem ao menos uma reserva
   for (const [m, alts] of Object.entries(DEFAULT_FALLBACK_MODELS)) {
     expect(alts.length, m).toBeGreaterThan(0);
   }
+});
+
+// Emenda 2026-10-13 (decisão do dono): a Anthropic é a assinatura principal. Todo papel — juízes,
+// leitura, orquestração e o main, que os workers usam — tem modelos Claude na cadeia, e toda
+// cadeia termina no Haiku, a última reserva antes de falhar.
+test("C3: toda cadeia padrão passa pela Anthropic e termina no Haiku", () => {
+  for (const m of Object.keys(DEFAULT_FALLBACK_MODELS)) {
+    const order = fallbackOrder(m, DEFAULT_FALLBACK_MODELS);
+    expect(order.filter((x) => familyOf(x) === "anthropic").length, m).toBeGreaterThanOrEqual(2);
+    expect(order.at(-1), m).toBe("claude-haiku-4-5-20251001");
+  }
+  // orquestração (Opus) desce para Sonnet e Haiku; o main sobe para o Opus
+  expect(fallbackOrder("claude-opus-5-5", DEFAULT_FALLBACK_MODELS)).toContain("claude-sonnet-5");
+  expect(fallbackOrder(DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS)).toContain("claude-opus-5-5");
 });
 
 test("C2: perfis juízes do piso (avoid_family) tentam toda a outra família antes da do main", async () => {
