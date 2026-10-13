@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LocalOperations, type Operations, type RunResult } from "../../src/operations/local.ts";
+import { withPipestatus } from "../../src/operations/pipestatus.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import type { ToolRegistry } from "../../src/tools/registry.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
@@ -142,7 +143,7 @@ test("Q44.14 leitura, listagem e busca do worker rodam no processo do hx (zero c
   expect(jail.calls.filter((c) => c.startsWith("writeText"))).toEqual([
     `writeText ${join(root, "docs", "novo.md")}`,
   ]);
-  expect(jail.calls.some((c) => c === "run bun test")).toBe(true);
+  expect(jail.calls.some((c) => c === `run ${withPipestatus("bun test")}`)).toBe(true);
   expect(out.cmd).toContain("saída-do-jail");
   expect(readFileSync(join(root, "docs", "novo.md"), "utf8")).toBe("# novo\n");
 });

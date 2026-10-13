@@ -9,6 +9,7 @@ import { loadConfig } from "../../src/config/index.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply } from "../../src/kernel/llm.ts";
 import { LocalOperations, type RunResult } from "../../src/operations/local.ts";
+import { withPipestatus } from "../../src/operations/pipestatus.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import type { AgentProfile } from "../../src/subagents/profiles.ts";
 import type { ToolRegistry } from "../../src/tools/registry.ts";
@@ -111,7 +112,7 @@ test("R6: com o opt-in, worker com run_command roda sem ai-jail e emite unsandbo
   expect(result.ok).toBe(true);
   expect(out.names).toContain("run_command");
   expect(out.cmd).toContain("ok-no-backend");
-  expect(ops.commands).toContain("bun test"); // o shell rodou no backend do run, sem jail
+  expect(ops.commands).toContain(withPipestatus("bun test")); // o shell rodou no backend do run, sem jail
   const evs = events(runDir);
   const marked = evs.find((e) => e.kind === UNSANDBOXED_WORKERS);
   expect(marked).toMatchObject({ name: "cw", shell: true, phase: "worker" });
