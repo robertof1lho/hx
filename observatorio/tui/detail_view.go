@@ -117,7 +117,7 @@ func (m model) nowStrip() []string {
 	}
 	lines := nowStripLines(m.detail.Timeline, m.detail.Summary, m.visibleRuns(), m.now())
 	for i := range lines {
-		lines[i] = styleTitle.Render(truncate(lines[i], m.width))
+		lines[i] = styleStrip.Render(truncate(lines[i], m.width))
 	}
 	return lines
 }
@@ -157,7 +157,7 @@ func (m model) inFlightStrip() []string {
 	if line == "" {
 		return nil
 	}
-	return []string{styleTitle.Render(truncate(line, m.width))}
+	return []string{styleStrip.Render(truncate(line, m.width))}
 }
 
 // detailRows: linhas úteis dos painéis do detalhe (panelRows menos a faixa "agora").

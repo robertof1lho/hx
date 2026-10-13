@@ -114,7 +114,12 @@ export function computeAlerts(input: AlertInput): Alerta[] {
         nivel: "critico",
         tipo: "run_falhou",
         alvo,
-        motivo: `${r.outcome}${r.failureClass !== null ? ` (${r.failureClass})` : ""}`,
+        motivo: `${r.outcome}${r.failureClass !== null ? ` (${r.failureClass})` : ""}${
+          // emenda ADR-0024: o laço de correção parou por bloqueio, não por erro do agente
+          r.outcome === "halted_needs_authority"
+            ? ": a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report"
+            : ""
+        }`,
         desde: iso(last),
       });
     }

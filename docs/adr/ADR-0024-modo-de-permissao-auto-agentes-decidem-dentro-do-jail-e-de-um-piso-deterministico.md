@@ -99,3 +99,22 @@ O limite de inatividade (Q51) não muda: nada espera humano.
 - `strict` continua o padrão; nada muda para quem não declara `mode = "auto"`.
 - Gatilho para revisar: um destrutivo que passou sem autorização, um `auto_blocked floor` que
   bloqueou trabalho legítimo com frequência, ou autorizações largas demais nos runs reais.
+
+## Emenda (2026-10-13): o laço de correção aprende com o BLOCKED e para sem progresso possível
+Runs finance-plan `02bffc` e `0cf6b3` (auto, `implement`, sem gerente): a tarefa pedia mudar um
+ADR; cada CORRECT tentou de novo as mesmas edições bloqueadas em `docs/adr/**` (`changed=0`) até
+`halted_max_corrections`. A política não muda (o que é protegido, quem tem autoridade); muda o
+que o workflow faz com o bloqueio (`src/workflows/authority.ts`):
+- **Memória:** cada IMPLEMENT/CORRECT junta os `tool_call_blocked` (que agora trazem `target`,
+  o caminho ou comando) de todos os agentes da fase, sem repetir (ferramenta, alvo, motivo
+  curto), em `state.data` — o `hx resume` os mantém. O handoff do CORRECT ganha
+  `## Already tried and blocked`: não repetir; ponto do revisor que só se cumpre por ali vai ao
+  relatório.
+- **Parada:** antes de outra rodada (e antes do escalonamento de modelo), o CORRECT_CHECK para
+  com `halted_needs_authority` (classe `config`, não retomável) quando o último CORRECT esbarrou
+  em algum bloqueio **e** (a) o diff não mudou na rodada, ou (b) todos os bloqueios dela já
+  tinham aparecido numa rodada anterior. O report ganha `needsAuthority { targets, reason }`
+  e o evento `correction_needs_authority`. Sem bloqueio, o laço segue como antes.
+- **Aviso na partida:** no `auto`, num workflow do `main` sem `authority`, a tarefa que cita um
+  caminho protegido emite `task_needs_authority { paths }` e o aviso vai ao report. Citar já
+  conta (não há leitura de verbo); o run não é bloqueado.
