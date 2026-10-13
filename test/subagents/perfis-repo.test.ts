@@ -12,7 +12,7 @@ import { EventLog } from "../../src/kernel/events.ts";
 import { parseFrontmatter } from "../../src/skills/frontmatter.ts";
 import { loadProfiles } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
-import { subagentTools } from "../../src/tools/subagent.ts";
+import { REPORT_STATUSES, subagentTools } from "../../src/tools/subagent.ts";
 import { lintPrompts } from "../../src/wiki/lint-prompts.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
 
@@ -144,6 +144,18 @@ test("perfis novos ficam abaixo do corte do catálogo e do limite sem sumário",
     const { meta } = parseFrontmatter(raw);
     expect((meta.description ?? "").length, n).toBeLessThanOrEqual(400);
     expect(meta.description, n).toContain("Use when");
+  }
+});
+
+test("J3: todo perfil delegável de texto livre fecha com a linha de status que o delegate lê", () => {
+  const profiles = loadProfiles(AGENTS);
+  for (const [n, p] of Object.entries(profiles)) {
+    // `main` não é delegável; quem tem `output_schema` devolve JSON com o próprio veredito, e o
+    // reviewer abre com `APPROVED`/`REJECTED` (tokens de protocolo de `.ai/PROMPTING.md`)
+    if (n === "main" || p.outputSchema || n === "reviewer") continue;
+    const output = p.systemPrompt.slice(p.systemPrompt.indexOf("## Output"));
+    expect(output, n).toContain("first line");
+    for (const s of REPORT_STATUSES) expect(output, `${n}: ${s}`).toContain(`- \`${s}\`:`);
   }
 });
 

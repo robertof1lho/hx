@@ -553,3 +553,102 @@ test("STATUS: BLOCKED/NEEDS_CONTEXT viram ✗ com o status exposto; sem linha de
   });
   expect(done.find((e) => e.agent === "e")).not.toHaveProperty("status");
 });
+
+// Tarefa J: o time com `edit_file` falso e a permissão que veta `docs/adr/**`.
+const vetoReply = (content: string, path?: string): LLMReply => ({
+  content,
+  toolCalls: path ? [{ id: "c0", name: "edit_file", arguments: JSON.stringify({ path }) }] : [],
+  raw: null,
+  usage: { inputTokens: 1, outputTokens: 1, costUsd: 0 },
+  provider: null,
+});
+async function vetoTeam(
+  scripts: Record<string, LLMReply[]>,
+  assignments: { agent: string; task: string }[],
+) {
+  const d = deps();
+  const seen: Record<string, unknown>[] = [];
+  d.log.subscribe((e) => seen.push(e));
+  // roteiro por perfil (o system prompt é o nome do perfil, por `withEagerSkills`)
+  const llm = {
+    defaultModel: "m",
+    async complete(m: Message[]): Promise<LLMReply> {
+      return scripts[String(m[0]?.content ?? "")]?.shift() ?? vetoReply("fim");
+    },
+  };
+  const edit = {
+    name: "edit_file",
+    description: "e",
+    parameters: { type: "object", properties: { path: { type: "string" } } },
+    mutates: true,
+    writesFiles: true,
+    fn: (a: Record<string, unknown>) => `ok: ${String(a.path)}`,
+  };
+  const permissions = {
+    check: (_t: string, a: Record<string, unknown>) =>
+      String(a.path ?? "").startsWith("docs/adr/")
+        ? ({ allow: false, result: "BLOCKED: protected path" } as const)
+        : ({ allow: true } as const),
+  };
+  const withTools = (name: string): AgentProfile => ({ ...prof(name), tools: ["edit_file"] });
+  const spend = new Spend();
+  const [spawn] = teamTools(
+    deps({
+      log: d.log,
+      profiles: {
+        manager: prof("manager"),
+        curator: withTools("curator"),
+        writer: withTools("writer"),
+      },
+      toolRegistry: new ToolRegistry([edit]),
+      runnerFactory: (_p: AgentProfile, depth: number) =>
+        new AgentLoop(llm, d.log, spend, d.budget, { depth, permissions }),
+    }),
+  );
+  const out = await spawn!.fn({ assignments: JSON.stringify(assignments) });
+  return { out, done: seen.filter((e) => e.kind === "child_done") };
+}
+
+test("J1: spawn_team agrega o status por membro — vetado sem mudança vira ✗ status=BLOCKED", async () => {
+  const { out, done } = await vetoTeam(
+    {
+      curator: [vetoReply("", "docs/adr/0008-x.md"), vetoReply("Não consegui alterar o ADR-0008.")],
+      writer: [vetoReply("", "docs/guide.md"), vetoReply("feito")],
+    },
+    [
+      { agent: "curator", task: "Amend docs/adr/0008-x.md." },
+      { agent: "writer", task: "Fix docs/guide.md." },
+    ],
+  );
+  expect(out).toContain("## curator ✗ status=BLOCKED blocked=docs/adr/0008-x.md\n");
+  expect(out).toContain("## writer ✓\n");
+  expect(done.find((e) => e.agent === "curator")).toMatchObject({
+    ok: false,
+    status: "BLOCKED",
+    reason: "tool_calls_blocked",
+    blocked: ["docs/adr/0008-x.md"],
+  });
+  const ok = done.find((e) => e.agent === "writer");
+  expect(ok).toMatchObject({ ok: true });
+  expect(ok).not.toHaveProperty("status");
+  expect(ok).not.toHaveProperty("blocked");
+});
+
+test("J1: membros do mesmo perfil não herdam os vetos um do outro — status só do relatório", async () => {
+  const { out, done } = await vetoTeam(
+    {
+      curator: [
+        vetoReply("", "docs/adr/0008-x.md"),
+        vetoReply("", "docs/adr/0008-x.md"),
+        vetoReply("fim"),
+        vetoReply("fim"),
+      ],
+    },
+    [
+      { agent: "curator", task: "Amend docs/adr/0008-x.md." },
+      { agent: "curator", task: "Amend docs/adr/0008-x.md too." },
+    ],
+  );
+  expect(out).not.toContain("status=");
+  expect(done.map((e) => e.ok)).toEqual([true, true]);
+});

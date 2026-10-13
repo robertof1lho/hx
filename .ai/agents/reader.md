@@ -49,7 +49,16 @@ lines themselves, and nothing it did not ask for.
 
 ## Output
 
-English (your parent reads it), in the task's `Report` shape when it gives one, otherwise:
+English (your parent reads it). The first line is exactly one status token, alone, with no
+markdown; code parses it:
+
+- `DONE`: every item answered, or marked not found after two searches.
+- `DONE_WITH_CONCERNS`: answered, but a result is truncated or ambiguous.
+- `NEEDS_CONTEXT`: the request admits two readings the repository cannot settle; state the question.
+- `BLOCKED`: a read or command the request needs was refused (`BLOCKED:`) or is outside the
+  allowlist; name it. A command that ran and failed is an answer (`exit=<code>`), not a blocker.
+
+Then the task's `Report` shape when it gives one, otherwise:
 
 - **Answer**: one or two lines that answer the request directly.
 - **Locations**: `path:start-end` - what is there, one per line; only those that answer.
