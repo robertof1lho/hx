@@ -81,6 +81,21 @@ export function effectOf(
   return tool?.effect ? tool.effect(args, result) : defaultEffect(tool, result);
 }
 
+/**
+ * SPEC-0013 Q54.4: ferramentas registradas de que `name` pode ser alias do CLIProxy —
+ * `name` = `<palavra>_<ferramenta>`, com a palavra em `^[a-z]+$` (`wagon_run_command`).
+ */
+export function aliasCandidates(name: string, names: readonly string[]): string[] {
+  return names.filter(
+    (t) => name.endsWith(`_${t}`) && /^[a-z]+$/.test(name.slice(0, -(t.length + 1))),
+  );
+}
+
+/** Linha anexada ao resultado de uma chamada por alias: o modelo aprende o nome real. */
+export function aliasNote(alias: string, tool: string): string {
+  return `\n\n(called as \`${alias}\`; ran \`${tool}\`)`;
+}
+
 function schemaOf(t: Tool): ToolSchema {
   return {
     type: "function",
@@ -120,8 +135,19 @@ export class ToolRegistry {
   /**
    * SPEC-0013 Q54.4: o CLIProxy reescreve nomes de ferramenta em aliases (`meadow_read_file`,
    * `mcp__economy_require__…`) para o OAuth do Claude e às vezes não os desfaz na resposta.
-   * Não executa pelo alias (seria adivinhar); diz ao modelo qual nome usar.
+   * 2026-10-12: alias com candidato único é executado (decisão do operador). Nome não
+   * registrado → a ferramenta real quando `aliasCandidates` dá exatamente uma; senão
+   * `undefined` e a chamada segue recusada com a dica. `extra`: nomes que o chamador atende
+   * fora do registry (o `complete_task` do loop).
    */
+  resolveAlias(name: string, extra: readonly string[] = []): string | undefined {
+    if (this.tools.has(name)) return undefined;
+    const known = [...new Set([...this.tools.keys(), ...extra])];
+    const found = aliasCandidates(name, known);
+    return found.length === 1 ? found[0] : undefined;
+  }
+
+  /** Nome sem candidato único: recusa, dizendo ao modelo qual nome usar. */
   #aliasHint(name: string): string {
     const real = this.names().find((n) => name.endsWith(`_${n}`));
     if (real) {
@@ -153,6 +179,8 @@ export class ToolRegistry {
   ): Promise<string> {
     const tool = this.tools.get(name);
     if (!tool) {
+      const real = this.resolveAlias(name);
+      if (real !== undefined) return (await this.call(real, args, ctx)) + aliasNote(name, real);
       return `ERROR: unknown tool '${name}'. Available: ${JSON.stringify(this.names())}${this.#aliasHint(name)}`;
     }
     let parsed: Record<string, unknown>;
