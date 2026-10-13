@@ -154,6 +154,9 @@ export function failureClassOf(outcome: string): FailureClass | undefined {
   if (outcome === "halted_resources") return "env";
   // SPEC-0013 Q51 (A37): nada se moveu no run — processo, ferramenta ou provedor travado.
   if (outcome === "halted_idle") return "env";
+  // Emenda ADR-0024: a correção depende de autoridade que o run não tem (sem gerente, `main`
+  // sem `authority`) — resolve-se na configuração do run, não no agente.
+  if (outcome === "halted_needs_authority") return "config";
   return "agent";
 }
 

@@ -77,8 +77,8 @@ envelhece a cada merge.
   e `llm_start` sai antes de cada chamada do laço (`src/kernel/loop.ts`).
 - **`[quota]` padrão** (`DEFAULT_QUOTA`, `src/config/index.ts`): sem a seção, `gpt-*`→codex, `claude-*`→claude,
   `gemini-*`→gemini e o `llm_call` grava `provider`; o `hx init` a escreve; os tetos de assinatura seguem desligados.
-- **Escalonamento só troca de modelo**: sem `models.strong` diferente do atual, `halted_max_corrections` com
-  `escalation_skipped`, sem repetir a rodada (`src/workflows/implement.ts`).
+- **Correção que não progride para**: sem `models.strong` diferente, `halted_max_corrections` + `escalation_skipped`;
+  CORRECT barrado por BLOCKED sem mudar o diff, ou repetindo-o, para em `halted_needs_authority` (ADR-0024, emenda 2026-10-13).
 - **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
   fallback (`llm_stream_disabled`).
 - **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):

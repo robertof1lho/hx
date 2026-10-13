@@ -28,6 +28,7 @@ this skill acts on the answer.
    | `halted_user`, `halted_idle`, `halted_budget`, `time_limit`, `halted_resources`, `halted_llm_error`, `failed_exception` | remove the external cause (stuck process, budget, machine load, proxy or model: `hx doctor`), then `hx resume <id>` |
    | `halted_no_progress` (iteration, exploration or repetition limit) | resumable, but the same brief tends to stall again: prefer a new run whose task names `file:line` starting points (`hx-choosing-flows`) |
    | `halted_max_corrections` | not resumable: the correction loop is spent. Read the last failing gate output and review notes, then fix by hand or revert and run again with a sharper task |
+   | `halted_needs_authority` | not resumable: the correction needs a protected path or command that this run had no authority for (`needsAuthority` in the report names it). Make that change yourself, or run again with a manager (`--agentic`) that can `authorize` it |
    | `halted_config` | fix `.hx/config.toml` until `hx doctor` is clean (`hx-configuring-projects`), then a new run |
    | `halted_commit_failed`, `halted_delegation_failed` (agentic) | not resumable and no snapshot: keep or `git revert` the manager's commits by sha |
    | completed, but changed the wrong thing | revert (step 5) |
