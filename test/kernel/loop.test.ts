@@ -1751,3 +1751,98 @@ test("stall: final_verdict NÃO ganha turno de veredito — juiz que travou não
   expect(r).toMatchObject({ ok: false, reason: "stalled_no_tool_calls" });
   expect(calls).toBe(3);
 });
+
+// SPEC-0013 Q54.4 (2026-10-12): alias do proxy com candidato único executa a ferramenta real;
+// gates, repetição e eventos veem o nome real.
+test("Q54.4: alias único executa, emite tool_alias_resolved e tool_call com o nome real", async () => {
+  const llm = new FakeLLM([
+    same("wagon_run_command", "a1", '{"cmd":"ls"}'),
+    reply({ content: "fim" }),
+  ]);
+  const { loop, events } = eventsLoop(llm);
+  const { reg, ran } = countingReg();
+  const r = await loop.run(profile(), reg, "faça");
+  expect(r.reason).toBe("completed");
+  expect(ran).toEqual(["run_command"]);
+  expect(kinds(events, "tool_alias_resolved")).toEqual([
+    expect.objectContaining({ agent: "t", alias: "wagon_run_command", tool: "run_command" }),
+  ]);
+  expect(kinds(events, "tool_call")[0]).toMatchObject({ tool: "run_command" });
+  const msg = llm.seen[1]!.find((m) => m.role === "tool" && m.tool_call_id === "a1");
+  expect(String(msg?.content)).toEndWith("(called as `wagon_run_command`; ran `run_command`)");
+});
+
+test("Q54.4: nome desconhecido sem candidato único segue recusado, sem evento de alias", async () => {
+  const llm = new FakeLLM([same("meadow_read_file", "a1"), reply({ content: "fim" })]);
+  const { loop, events } = eventsLoop(llm);
+  const { reg, ran } = countingReg();
+  await loop.run(profile(), reg, "faça");
+  expect(ran).toEqual([]);
+  expect(kinds(events, "tool_alias_resolved")).toHaveLength(0);
+  const msg = llm.seen[1]!.find((m) => m.role === "tool" && m.tool_call_id === "a1");
+  expect(String(msg?.content)).toMatch(/^ERROR: unknown tool 'meadow_read_file'/);
+});
+
+test("Q54.4: hook e permissão veem o nome real; alias de chamada bloqueada segue bloqueado", async () => {
+  const { HookRegistry, BEFORE_TOOL_CALL } = await import("../../src/hooks/registry.ts");
+  const hooks = new HookRegistry();
+  const hookSaw: string[] = [];
+  hooks.on(BEFORE_TOOL_CALL, (name: string) => {
+    hookSaw.push(name);
+    return name === "write_file" ? { allow: false, arguments: null, reason: "vetado" } : null;
+  });
+  const permSaw: string[] = [];
+  const permissions = {
+    check: (tool: string) => {
+      permSaw.push(tool);
+      return tool === "run_command"
+        ? ({ allow: false, result: "BLOCKED: no shell" } as const)
+        : ({ allow: true } as const);
+    },
+  };
+  const llm = new FakeLLM([
+    reply({
+      toolCalls: [
+        { id: "h", name: "sign_write_file", arguments: '{"path":"a"}' },
+        { id: "p", name: "wagon_run_command", arguments: '{"cmd":"rm"}' },
+      ],
+    }),
+    reply({ content: "fim" }),
+  ]);
+  const { loop, events } = eventsLoop(llm, { hooks, permissions });
+  const { reg, ran } = countingReg();
+  await loop.run(profile(), reg, "faça");
+  expect(ran).toEqual([]);
+  expect(hookSaw).toEqual(["write_file", "run_command"]);
+  expect(permSaw).toEqual(["run_command"]);
+  expect(kinds(events, "tool_call_blocked").map((e) => e.tool)).toEqual([
+    "write_file",
+    "run_command",
+  ]);
+  const tool = (id: string) =>
+    String(llm.seen[1]!.find((m) => m.role === "tool" && m.tool_call_id === id)?.content);
+  expect(tool("h")).toStartWith("BLOCKED: hook: vetado");
+  expect(tool("p")).toStartWith("BLOCKED: no shell");
+});
+
+test("Q54.4: repetição conta alias e nome real como a mesma ferramenta", async () => {
+  const llm = new FakeLLM(
+    Array.from({ length: 6 }, (_, k) => same(k % 2 ? "run_command" : "wagon_run_command", `c${k}`)),
+  );
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run(profile(20), countingReg().reg, "faça");
+  expect(r.reason).toBe("repetition_limit");
+  expect(kinds(events, "repetition_limit")[0]).toMatchObject({ tool: "run_command", count: 5 });
+});
+
+test("Q54.4: alias de complete_task encerra com require_completion", async () => {
+  const llm = new FakeLLM([
+    reply({
+      toolCalls: [{ id: "c", name: "meadow_complete_task", arguments: '{"summary":"feito"}' }],
+    }),
+  ]);
+  const { loop, events } = eventsLoop(llm);
+  const r = await loop.run({ ...profile(), requireCompletion: true }, new ToolRegistry(), "faça");
+  expect(r).toMatchObject({ ok: true, output: "feito", reason: "completed" });
+  expect(kinds(events, "tool_alias_resolved")[0]).toMatchObject({ tool: "complete_task" });
+});

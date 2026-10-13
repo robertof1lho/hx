@@ -1,6 +1,6 @@
 // paridade: reference/tests/test_tools.py
 import { expect, test } from "bun:test";
-import { type Tool, ToolRegistry, isMutating } from "../../src/tools/registry.ts";
+import { type Tool, ToolRegistry, aliasCandidates, isMutating } from "../../src/tools/registry.ts";
 
 const echo: Tool = {
   name: "echo",
@@ -23,17 +23,59 @@ test("call: ferramenta desconhecida vira ERRO, nao throw", async () => {
 
 // SPEC-0013 Q54.4: o CLIProxy troca nomes de ferramenta por aliases (`meadow_read_file`,
 // `mcp__economy_require`) para o OAuth do Claude e às vezes devolve o alias sem desfazer.
-test("Q54.4: nome desconhecido com cara de alias do proxy aponta o nome real", async () => {
+// 2026-10-12: alias com candidato único é executado (decisão do operador).
+test("Q54.4: alias com candidato único executa a ferramenta real e anota o nome", async () => {
   const r = new ToolRegistry();
-  r.add({ ...echo, name: "read_file" });
+  const vistos: Record<string, unknown>[] = [];
+  r.add({
+    ...echo,
+    name: "read_file",
+    fn: (a) => {
+      vistos.push(a);
+      return `eco:${a.x}`;
+    },
+  });
   r.add({ ...echo, name: "list_dir" });
-  const prefixed = await r.call("meadow_read_file", {});
-  expect(prefixed).toMatch(/^ERROR: unknown tool 'meadow_read_file'/);
-  expect(prefixed).toContain("`read_file`");
-  expect(prefixed).toMatch(/proxy/i);
+  const out = await r.call("meadow_read_file", { x: "oi" });
+  expect(out).toBe("eco:oi\n\n(called as `meadow_read_file`; ran `read_file`)");
+  expect(vistos).toEqual([{ x: "oi" }]);
+  expect(r.resolveAlias("wagon_run_command")).toBeUndefined();
+  expect(r.resolveAlias("sign_list_dir")).toBe("list_dir");
+  expect(r.resolveAlias("read_file")).toBeUndefined(); // nome registrado não é alias
+});
+
+test("Q54.4: nome sem candidato único segue recusado com a dica, sem executar", async () => {
+  const r = new ToolRegistry();
+  let chamou = false;
+  r.add({
+    ...echo,
+    name: "file",
+    fn: () => {
+      chamou = true;
+      return "x";
+    },
+  });
+  // prefixo de mais de uma palavra não é alias do proxy
+  const multi = await r.call("meadow_read_file", { x: "1" });
+  expect(multi).toMatch(/^ERROR: unknown tool 'meadow_read_file'/);
+  expect(multi).toContain("`file`");
+  expect(multi).toMatch(/proxy/i);
+  // prefixo fora de `^[a-z]+$`
+  expect(await r.call("Meadow_file", { x: "1" })).toMatch(/^ERROR: unknown tool/);
   const mcp = await r.call("mcp__economy_require", {});
+  expect(mcp).toMatch(/^ERROR: unknown tool/);
   expect(mcp).toMatch(/proxy/i);
   expect(await r.call("nada", {})).not.toMatch(/proxy/i);
+  expect(chamou).toBe(false);
+});
+
+test("Q54.4: vários candidatos → recusa (aliasCandidates)", () => {
+  // Com prefixo de uma palavra o sufixo é único; a regra de recusa vale para qualquer lista.
+  expect(aliasCandidates("wagon_run_command", ["run_command", "x"])).toEqual(["run_command"]);
+  expect(aliasCandidates("wagon_run_command", ["command"])).toEqual([]);
+  expect(aliasCandidates("_run_command", ["run_command"])).toEqual([]);
+  const r = new ToolRegistry();
+  expect(r.resolveAlias("wagon_complete_task", ["complete_task"])).toBe("complete_task");
 });
 
 test("call: falta chave obrigatória vira ERRO, fn não é chamada", async () => {
