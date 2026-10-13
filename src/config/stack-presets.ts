@@ -140,6 +140,33 @@ export const STACK_PRESETS: Record<StackId, StackPreset> = {
   },
 };
 
+/** `scripts` do `package.json` da raiz; ausente ou ilegível = nenhum. */
+function packageScripts(root: string): Record<string, unknown> {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      scripts?: unknown;
+    };
+    return pkg.scripts && typeof pkg.scripts === "object"
+      ? (pkg.scripts as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Portões do preset para este projeto. O Bun só ganha `bun run lint` (antes de `testes`) quando o
+ * `package.json` tem `scripts.lint`: sem o script o portão quebraria sempre. No finance-plan, sem
+ * lint como portão, os agentes rodaram o `biome --write` à mão 14 vezes. npm e pnpm não mudam.
+ */
+export function presetGates(id: StackId, root: string): PresetGate[] {
+  const gates = STACK_PRESETS[id].gates;
+  if (id !== "bun" || typeof packageScripts(root).lint !== "string") return [...gates];
+  const lint: PresetGate = { name: "lint", cmd: "bun run lint" };
+  const at = gates.findIndex((g) => g.name === "testes");
+  return at < 0 ? [...gates, lint] : [...gates.slice(0, at), lint, ...gates.slice(at)];
+}
+
 export interface StackDetection {
   id: StackId;
   /** De onde veio: dos manifestos no disco ou do texto dos ADRs/AGENTS.md. */
