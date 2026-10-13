@@ -84,6 +84,8 @@ function finalVerdictPrompt(reason: string): string {
     "A criterion is met only when you already saw the file:line that delivers it in this run;",
     "a criterion with no file:line evidence seen in this run is not met, and the verdict is then REJECTED.",
     "The first line is exactly APPROVED or REJECTED, with nothing else on it; below it, the reasons in Brazilian Portuguese, naming each criterion you could not verify.",
+    // ADR-0043: o ledger por critério também sai no turno final (sem ele vale só a 1ª linha).
+    "When the request asked for a criteria ledger, end with it, marking each criterion you could not verify as unmet with the file:line you were checking.",
   ].join(" ");
 }
 
@@ -131,6 +133,8 @@ export interface AgentLike {
     trace?: TraceContext,
     signal?: AbortSignal,
   ): Promise<LLMReply>;
+  /** ADR-0043: modelo lembrado sem cota ou não servido (o `LLMClient` responde; falsos, não). */
+  unavailable?(model: string): boolean;
 }
 
 function trim(value: unknown, limit = 300): string {

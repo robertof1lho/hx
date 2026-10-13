@@ -73,20 +73,27 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
   models: Record<string, string>;
   profiles: Record<string, string>;
   familyGuard: FamilyGuardMode;
+  panelReviewer: string[];
 } {
   if (raw === undefined) {
     return {
       models: { main: DEFAULT_MAIN_MODEL },
       profiles: {},
       familyGuard: DEFAULT_FAMILY_GUARD,
+      panelReviewer: [...DEFAULT_PANEL_REVIEWER],
     };
   }
   const models: Record<string, string> = {};
   let profiles: Record<string, string> = {};
   let familyGuard = DEFAULT_FAMILY_GUARD;
+  let panelReviewer = [...DEFAULT_PANEL_REVIEWER];
   for (const [role, value] of Object.entries(raw)) {
     if (role === "profiles") {
       profiles = stringMap(value, "[models.profiles]");
+      continue;
+    }
+    if (role === "panel_reviewer") {
+      panelReviewer = panelChain(value);
       continue;
     }
     if (role === "family_guard") {
@@ -107,7 +114,25 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
   }
   // `[models]` sem `main` (só reviewer, por exemplo): o main padrão; valor explícito fica.
   if (models.main === undefined) models.main = DEFAULT_MAIN_MODEL;
-  return { models, profiles, familyGuard };
+  return { models, profiles, familyGuard, panelReviewer };
+}
+
+/**
+ * ADR-0043: padrão de `[models] panel_reviewer` — o segundo juiz quando a revisão roda sem
+ * independência de família. Sondado em 2026-10-13 pelo CLIProxy: `gemini-3-flash` responde e
+ * chama ferramentas certo; o `gpt-oss-120b-medium` passa numa chamada isolada mas travou como
+ * juiz em laço longo (run b53543), por isso fica fora.
+ */
+export const DEFAULT_PANEL_REVIEWER: readonly string[] = ["gemini-3-flash"];
+
+/** `panel_reviewer`: um modelo ou uma lista (cadeia, na ordem); `[]` desliga o painel. */
+function panelChain(value: unknown): string[] {
+  if (typeof value === "string") return value.trim() === "" ? [] : [value.trim()];
+  if (Array.isArray(value) && value.every((v) => typeof v === "string"))
+    return (value as string[]).map((v) => v.trim()).filter(Boolean);
+  throw new Error(
+    `[models] panel_reviewer: esperado um modelo ou uma lista de modelos, veio ${JSON.stringify(value)}`,
+  );
 }
 
 /**

@@ -53,6 +53,7 @@ These strings are read by code; prompts and code must agree on them exactly.
 | Token | Producer → consumer | Rule |
 |---|---|---|
 | `APPROVED` / `REJECTED` | reviewer, first line → `reviewPhase` | first line is exactly one of them; the parser also accepts the legacy `APROVADO` / `REPROVADO` |
+| ```` ```criteria ```` block | reviewer, end of the answer → `parseLedger` (ADR-0043) | one JSON line per criterion and blocking finding, `{"id", "verdict": "met" \| "unmet" \| "partial", "evidence"}`; an unmet or partial line needs a file:line in `evidence`, else one repair request and then it counts as met; the ledger decides approval |
 | `ERROR:` / `BLOCKED:` | tool results → agent and `src/eval/agent.ts` | prefix of a failed / policy-denied tool result; the eval counters also accept the legacy `ERRO` / `BLOQUEADO` |
 | block tags | code → agent | English, snake_case: `<run_context>`, `<available_skills>`, `<validation_gates>`, `<budget>`, `<task>`, `<handoff>`, `<wiki>`, `<wiki_preload>` (Q41: per-task wiki pages, after the stable catalog), `<plan>` (Q36: the PLAN phase output given to the implementer) |
 | `applied` / `no changes` / `CONFLICT:` | worktree patch result of a `spawn_team` child → manager | one per child line, as the tool returns it |

@@ -1,9 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { AgentResult } from "../kernel/loop.ts";
-import { correctionHandoff, repoDiff, untrackedFiles } from "../orchestrator/handoff.ts";
+import {
+  correctionHandoff,
+  formatDiff,
+  repoDiff,
+  untrackedFiles,
+  worktreeTree,
+} from "../orchestrator/handoff.ts";
 import { gateFailureFeedback } from "../orchestrator/handoff.ts";
-import { isStrayFile } from "../prompts/review.ts";
+import { type CriterionVerdict, isStrayFile, reReviewBlock } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
 import {
@@ -13,6 +19,17 @@ import {
   collectBlocked,
   recordRound,
 } from "./authority.ts";
+import {
+  HALTED_NO_PROGRESS,
+  failingSection,
+  lastLedgerLines,
+  ledgerOf,
+  ledgerSummary,
+  nextReviewRound,
+  progressDecision,
+  recordReview,
+  rejectedByLedger,
+} from "./ledger.ts";
 import {
   consultOracle,
   gatesWithRepro,
@@ -96,9 +113,11 @@ export function correctionFeedback(ctx: Ctx, what: "change" | "SPEC"): string {
   const why = reviewNotes
     ? `## Why you are correcting\nAn independent reviewer REJECTED the ${what}. Their notes, verbatim:\n\n${reviewNotes}`
     : `## Why you are correcting\nThe ${what} failed the deterministic validation.\n\n${gateFailureFeedback(ctx.state.data, report)}`;
+  // ADR-0043: os critérios que falham, há quantas revisões e a evidência do revisor.
+  const failing = reviewNotes ? failingSection(ctx.state) : "";
   // Emenda ADR-0024: o que rodadas anteriores tentaram e foi BLOCKED, para não repetir.
   const blocked = blockedSection(ctx.state);
-  return blocked ? `${why}\n\n${blocked}` : why;
+  return [why, failing, blocked].filter(Boolean).join("\n\n");
 }
 
 /** Instrução do CORRECT: a tarefa original e o passo a passo da correção. */
@@ -157,7 +176,28 @@ export interface ReviewPassResult {
 type Reviewer = (
   originalTask: string,
   extra?: string,
-) => Promise<{ approved: boolean; notes: string; status?: string }>;
+) => Promise<{
+  approved: boolean;
+  notes: string;
+  status?: string;
+  /** ADR-0043: ledger por critério validado; ausente com revisor legado. */
+  criteria?: CriterionVerdict[];
+  /** ADR-0043: painel de dois juízes (revisão sem independência de família). */
+  panel?: { judges: string[]; verdicts: string[] };
+}>;
+
+/**
+ * ADR-0043: da 2ª revisão com ledger em diante, o revisor recebe o ledger anterior e o diff
+ * desde a revisão anterior (base: a árvore gravada naquela rodada). `undefined` na 1ª.
+ */
+async function deltaContext(ctx: Ctx, round: number): Promise<string | undefined> {
+  const prev = ledgerOf(ctx.state).rounds.at(-1);
+  if (!prev) return undefined;
+  const delta = prev.ref
+    ? formatDiff(await repoDiff(ctx.sh, prev.ref))
+    : "(diff since the previous review unavailable: no git snapshot of that review; use the full diff below)";
+  return reReviewBlock(round, lastLedgerLines(ctx.state), delta);
+}
 
 /**
  * SPEC-0016 L4: com `--spec`, o caminho aprovado segue para DOCUMENT → ARCHIVE em vez do DONE
@@ -189,7 +229,12 @@ export function reviewPhase(
         closeout(ctx);
         return { ok: true, reason: "skipped" };
       }
-      const extra = [guide?.(ctx), wikiReviewNote(ctx)].filter(Boolean).join("\n\n");
+      // ADR-0043: número da revisão, árvore revisada (base do próximo delta) e, da 2ª em
+      // diante, o ledger anterior com o diff desde então.
+      const round = nextReviewRound(ctx.state);
+      const ref = await worktreeTree(ctx.sh);
+      const delta = await deltaContext(ctx, round);
+      const extra = [guide?.(ctx), wikiReviewNote(ctx), delta].filter(Boolean).join("\n\n");
       // ADR-0032: os passes selecionados pela regra do diff rodam em paralelo com o revisor.
       const [verdict, passResults] = await Promise.all([
         reviewer(task(ctx), extra === "" ? undefined : extra),
@@ -206,6 +251,20 @@ export function reviewPhase(
       // que falhou não aprova nem reprova.
       const blocking = passResults.filter((p) => p.blocking);
       const approved = verdict.approved && blocking.length === 0;
+      if (verdict.panel) {
+        const panels = (ctx.state.data.reviewPanels as unknown[] | undefined) ?? [];
+        ctx.state.data.reviewPanels = [...panels, { round, ...verdict.panel }];
+      }
+      // ADR-0043: o ledger da rodada (veredito do revisor; os passes reprovam à parte).
+      if (verdict.criteria) {
+        recordReview(ctx.state, {
+          round,
+          approved: verdict.approved,
+          criteria: verdict.criteria,
+          ref,
+        });
+        ctx.log.emit("review_ledger", ledgerSummary(ctx.state) ?? { round });
+      }
       if (passResults.length)
         ctx.log.emit("review_verdict", {
           reviewer: reviewerStatus,
@@ -359,6 +418,37 @@ const planPhase: Phase = {
   },
 };
 
+function numberOr(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Escala o CORRECT seguinte ao `models.strong` (uma vez por `max_model_escalations`). Escalar só
+ * troca de modelo: sem `models.strong` diferente do atual a rodada seria a mesma (run
+ * finance-plan 07b085 repetiu 5 rejeições até o operador parar) — devolve false e quem chama para.
+ */
+function escalate(ctx: Ctx, why: "stall" | "max_correction_loops"): boolean {
+  if (ctx.state.escalations >= ctx.budget.maxModelEscalations) return false;
+  const model = ctx.cfg.models.strong;
+  const current = (ctx.state.data.model as string | null | undefined) ?? ctx.cfg.models.main;
+  if (!model || model === current) {
+    ctx.log.emit("escalation_skipped", { reason: "no_stronger_model", model: current ?? null });
+    return false;
+  }
+  ctx.state.escalations += 1;
+  ctx.log.emit("escalate_model", { model, why });
+  ctx.state.data.model = model;
+  return true;
+}
+
+/** Conta uma rodada de correção (o contador do report e o do teto de segurança). */
+function countRound(ctx: Ctx, reason: "correct" | "escalated"): PhaseResult {
+  ctx.state.correctionLoops += 1;
+  ctx.state.data.correctionRounds = numberOr(ctx.state.data.correctionRounds, 0) + 1;
+  ctx.log.emit("correction_loop", { n: ctx.state.correctionLoops });
+  return { ok: true, reason };
+}
+
 export const implementWorkflow: Workflow = {
   name: "implement",
   describe: "Implementa uma tarefa, roda validações determinísticas e revisão independente.",
@@ -448,30 +538,43 @@ export const implementWorkflow: Workflow = {
           ctx.log.emit("correction_needs_authority", { ...stuck });
           return { ok: false, reason: HALTED_NEEDS_AUTHORITY, output: stuck.reason };
         }
-        if (ctx.state.correctionLoops >= ctx.budget.maxCorrectionLoops) {
-          if (ctx.state.escalations >= ctx.budget.maxModelEscalations) {
-            return { ok: false, reason: "halted_max_corrections" };
-          }
-          // Escalar só troca de modelo: sem `models.strong` diferente do atual, a rodada seria a
-          // mesma (run finance-plan 07b085 repetiu 5 rejeições até o operador parar).
-          const model = ctx.cfg.models.strong;
-          const current =
-            (ctx.state.data.model as string | null | undefined) ?? ctx.cfg.models.main;
-          if (!model || model === current) {
-            ctx.log.emit("escalation_skipped", {
-              reason: "no_stronger_model",
-              model: current ?? null,
-            });
-            return { ok: false, reason: "halted_max_corrections" };
-          }
-          ctx.state.escalations += 1;
-          ctx.state.correctionLoops = 0;
-          ctx.log.emit("escalate_model", { model });
-          ctx.state.data.model = model;
-          return { ok: true, reason: "escalated" };
+        // ADR-0043: teto de segurança de rodadas de correção no run (portão ou revisão).
+        const rounds = numberOr(ctx.state.data.correctionRounds, 0);
+        const cap = ctx.budget.maxReviewRounds;
+        if (cap > 0 && rounds >= cap) {
+          ctx.log.emit("correction_cap", { rounds, cap });
+          return {
+            ok: false,
+            reason: "halted_max_corrections",
+            output: `teto de segurança: ${rounds} rodadas de correção ([budget] max_review_rounds = ${cap})`,
+          };
         }
-        ctx.state.correctionLoops += 1;
-        ctx.log.emit("correction_loop", { n: ctx.state.correctionLoops });
+        const fromLedger =
+          ctx.state.history.at(-1)?.phase === "REVIEW" && rejectedByLedger(ctx.state);
+        if (fromLedger) {
+          // ADR-0043: reprovação com ledger — segue enquanto o conjunto que falha encolhe; na
+          // primeira parada escala ao `models.strong` (uma vez), na seguinte para.
+          ctx.state.data.fixedStreak = 0;
+          const decision = progressDecision(ctx.state);
+          if (decision.kind === "stall") {
+            ctx.log.emit("review_stalled", { failing: decision.failing, reason: decision.reason });
+            if (!escalate(ctx, "stall")) {
+              ctx.state.data.noProgress = { failing: decision.failing, reason: decision.reason };
+              return { ok: false, reason: HALTED_NO_PROGRESS, output: decision.reason };
+            }
+            return countRound(ctx, "escalated");
+          }
+        } else if (numberOr(ctx.state.data.fixedStreak, 0) >= ctx.budget.maxCorrectionLoops) {
+          // Portão vermelho ou reprovação sem ledger (revisor legado): teto fixo de
+          // `max_correction_loops` rodadas seguidas, depois um modelo mais forte, depois para.
+          if (!escalate(ctx, "max_correction_loops"))
+            return { ok: false, reason: "halted_max_corrections" };
+          ctx.state.data.fixedStreak = 0;
+          return countRound(ctx, "escalated");
+        } else {
+          ctx.state.data.fixedStreak = numberOr(ctx.state.data.fixedStreak, 0) + 1;
+        }
+        countRound(ctx, "correct");
         // ADR-0032: no laço `oracle_after_corrections`, o oracle aconselha o próximo CORRECT;
         // `blocker` com confiança alta encerra o run aqui.
         const stop = await consultOracle(ctx, () =>

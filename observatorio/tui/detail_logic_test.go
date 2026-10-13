@@ -326,6 +326,27 @@ func TestWrapText(t *testing.T) {
 	}
 }
 
+// hx ADR-0043: ledger por critério e painel de juízes ficam na aba review, com ✓/✗ pelo `ok`.
+func TestReviewLedgerAndPanelSymbolsAndTab(t *testing.T) {
+	yes, no := true, false
+	ledger := TimelineEvent{Kind: "review_ledger", Detail: "1/7 falhando (C1 há 3 rodadas)", Ok: &no}
+	panel := TimelineEvent{Kind: "review_panel", Detail: "painel: claude-opus-5-5 ✓ · gemini-3-flash ✓", Ok: &yes}
+	if got := detailEventSymbol(ledger); got != "✗" {
+		t.Fatalf("ledger reprovado: esperava ✗, veio %q", got)
+	}
+	if got := detailEventSymbol(panel); got != "✓" {
+		t.Fatalf("painel aprovado: esperava ✓, veio %q", got)
+	}
+	if got := eventSymbol(ledger); got != "✗" {
+		t.Fatalf("eventSymbol do ledger: esperava ✗, veio %q", got)
+	}
+	for _, e := range []TimelineEvent{ledger, panel} {
+		if !eventInTab(e, 4) {
+			t.Fatalf("%s deveria estar na aba review", e.Kind)
+		}
+	}
+}
+
 func TestDetailTabsOrder(t *testing.T) {
 	want := []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos"}
 	if len(detailTabs) != len(want) {

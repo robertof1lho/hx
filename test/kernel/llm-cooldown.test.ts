@@ -173,3 +173,24 @@ test("C2: o corpo do 429 é lido inteiro antes do corte de 500 caracteres da men
   await c.complete(msgs);
   expect(f.seen).toEqual(["terra", "b", "terra", "b"]);
 });
+
+// ADR-0043: o painel de juízes pula o candidato sem cota sem chamar o proxy nem emitir evento.
+test("R4: unavailable() consulta a memória de cota até o reset, sem model_cooldown_skip", async () => {
+  const f = fake({ "gemini-3-flash": geminiNested() });
+  const events: string[] = [];
+  let now = 1_000_000;
+  const c = new LLMClient({
+    defaultModel: "gemini-3-flash",
+    fallbackModels: { "gemini-3-flash": ["ok-model"] },
+    transport: f.transport,
+    now: () => now,
+    onEvent: (t) => events.push(t),
+  });
+  expect(c.unavailable("gemini-3-flash")).toBe(false);
+  await c.complete(msgs);
+  expect(c.unavailable("gemini-3-flash")).toBe(true);
+  expect(c.unavailable("ok-model")).toBe(false);
+  expect(events).not.toContain("model_cooldown_skip");
+  now += 6 * 3600_000 + 1; // teto de 6 h por processo
+  expect(c.unavailable("gemini-3-flash")).toBe(false);
+});

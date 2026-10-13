@@ -160,6 +160,8 @@ func eventSymbol(e TimelineEvent) string {
 			return "✓"
 		}
 		return "✗"
+	case "review_ledger", "review_panel":
+		return reviewVerdictSymbol(e)
 	case "tool_call":
 		return "→"
 	case "llm_call":

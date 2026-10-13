@@ -314,7 +314,7 @@ const REPORT =
 
 function afterImplement(p: PositionInput): string {
   const review = p.reviewEnabled
-    ? "If all pass, an independent reviewer reads your diff against <task>: APPROVED completes the run; REJECTED sends its notes back to you in a CORRECT phase."
+    ? "If all pass, an independent reviewer reads your diff against <task>: APPROVED completes the run; REJECTED sends its notes and the failing criteria back to you in a CORRECT phase, and correction rounds continue while the set of failing criteria shrinks (the run halts when two reviews in a row fail without fewer criteria failing)."
     : "If all pass, the run completes (review is disabled for this run).";
   return `the orchestrator runs every gate in <validation_gates>, in order, on the repository as you left it. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops, then one retry on a stronger model, then the run halts). Stopping without finishing (iteration, exploration or repetition limit) halts the run.`;
 }

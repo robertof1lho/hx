@@ -79,6 +79,7 @@ envelhece a cada merge.
   `gemini-*`→gemini e o `llm_call` grava `provider`; o `hx init` a escreve; os tetos de assinatura seguem desligados.
 - **Correção que não progride para**: sem `models.strong` diferente, `halted_max_corrections` + `escalation_skipped`;
   CORRECT barrado por BLOCKED sem mudar o diff, ou repetindo-o, para em `halted_needs_authority` (ADR-0024, emenda 2026-10-13).
+- **Revisão por critério** ([ADR-0043](../adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md)): ledger `criteria` com evidência, re-revisão por delta, rodadas enquanto o conjunto que falha encolhe (`halted_no_progress`, teto `max_review_rounds` 8) e painel com `gemini-3-flash` quando o revisor degrada.
 - **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
   fallback (`llm_stream_disabled`).
 - **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):

@@ -540,6 +540,15 @@ export class LLMClient {
     );
   }
 
+  /**
+   * ADR-0043: modelo lembrado como sem cota ou não servido, ainda na janela — o painel de juízes
+   * pula esse candidato sem chamar o proxy. Só consulta: não emite `model_cooldown_skip`.
+   */
+  unavailable(model: string): boolean {
+    const until = this.#unavailableUntil.get(model);
+    return until !== undefined && until > this.#now();
+  }
+
   /** Troca os agentes que evitam a família do implementador (perfis com `avoid_family`). */
   guardAgents(agents: Iterable<string>): void {
     this.#family.setGuarded(agents);
