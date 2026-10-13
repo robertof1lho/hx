@@ -8,6 +8,7 @@ import { basename, join, relative, resolve } from "node:path";
 import type { DeclarativeHook } from "../hooks/declarative.ts";
 import type { Budget } from "../kernel/budget.ts";
 import type { CompactionConfig } from "../kernel/compaction.ts";
+import { DEFAULT_LLM_BASE_URL } from "../kernel/endpoint.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
 import type { FamilyGuardMode } from "../kernel/model-family.ts";
 import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
@@ -43,7 +44,7 @@ export {
 } from "./models.ts";
 export { parseDeclarativeHooks, parseOnEdit, parsePermissionMode } from "./sections.ts";
 
-const DEFAULT_BASE_URL = "http://127.0.0.1:8317/v1";
+const DEFAULT_BASE_URL = DEFAULT_LLM_BASE_URL;
 const DEFAULT_API_KEY_ENV = "HX_PROXY_KEY";
 // SPEC-0014 G3 / ADR-0028: nenhum comando de pilha fixo. Sem `[tools].allow_commands`, o agente
 // principal roda estes mais os comandos dos portões do projeto (`defaultAllow`).

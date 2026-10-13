@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
 import { quotaExhausted, resetSeconds } from "./cooldown.ts";
+import { DEFAULT_LLM_BASE_URL, endpointName } from "./endpoint.ts";
 import { nextFallback } from "./fallback.ts";
 import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
 import { DEFAULT_MAIN_MODEL, type ModelPrice, costFor, priceFor } from "./models.ts";
@@ -277,10 +278,10 @@ function retryAfterMs(h: Headers): number | null {
   return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
-function httpMessage(status: number, detail: string): string {
-  const base = `HTTP ${status} do proxy: ${detail}`;
+function httpMessage(status: number, detail: string, baseUrl: string): string {
+  const base = `HTTP ${status} do endpoint de LLM: ${detail}`;
   if (status === 401 || status === 403) {
-    return `${base} — refaça o login no CLIProxy ou confira HX_PROXY_KEY`;
+    return `${base} — ${endpointName(baseUrl)} recusou a chave: confira a variável de [llm].api_key_env`;
   }
   return base;
 }
@@ -328,7 +329,7 @@ export class LLMClient {
   readonly familyGuard: FamilyGuardMode;
 
   constructor(opts: LLMClientOpts = {}) {
-    this.baseUrl = (opts.baseUrl ?? "http://127.0.0.1:8317/v1").replace(/\/+$/, "");
+    this.baseUrl = (opts.baseUrl ?? DEFAULT_LLM_BASE_URL).replace(/\/+$/, "");
     this.apiKey = opts.apiKey ?? "";
     this.authHeader = opts.authHeader ?? "bearer";
     this.extraHeaders = opts.extraHeaders ?? {};
@@ -698,7 +699,7 @@ export class LLMClient {
         const transient = resp.status === 429 || retryable || unavailable || semStream;
         const reset = quota ? resetSeconds(errBody, this.#now()) : null;
         throw new LLMError(
-          httpMessage(resp.status, detail),
+          httpMessage(resp.status, detail, this.baseUrl),
           resp.status,
           transient,
           unavailable,

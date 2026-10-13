@@ -32,7 +32,7 @@ import { missingLspCommands } from "./lsp/client.ts";
 import { runMcpServer } from "./mcp/server.ts";
 import { resolveHookContract } from "./memory/client.ts";
 import { buildOperations } from "./operations/factory.ts";
-import { aiJailVersion, jailVersionStatus } from "./operations/jail.ts";
+import { aiJailVersion, jailAvailable, jailVersionStatus } from "./operations/jail.ts";
 // paridade: reference/harness/cli.py (subconjunto Fase 1 — sem TUI)
 // hx init <dir> · hx run "<task>" [--ui] [--yolo --unsafe-yolo] · hx run --revert <id> [--dry-run] · hx resume <id> [--force]
 // hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
@@ -88,6 +88,10 @@ const VALUE_FLAGS = new Set([
   "--issue",
   "--answers",
   "--mode",
+  "--llm-url",
+  "--llm-key-env",
+  "--model",
+  "--judge-model",
 ]);
 
 function flag(name: string): string | undefined {
@@ -238,6 +242,8 @@ const COMMANDS = [
   "fix-ci",
   "review",
   "checkpoints",
+  "setup",
+  "help",
 ] as const;
 
 /** Distância de edição (Levenshtein) — base da sugestão do comando mais próximo. */
@@ -336,17 +342,95 @@ async function runOnboard(
   });
 }
 
-if (cmd === "init") {
+if (cmd === "help" || cmd === "--help" || cmd === "-h") {
+  // hx help · hx --help · hx -h — uso em texto puro, sem abrir a TUI.
+  const { helpText } = await import("./cli-commands/help.ts");
+  process.stdout.write(helpText());
+  process.exit(0);
+} else if (cmd === "setup") {
+  // hx setup [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>] [--judge-model <id>]
+  // [--global] [--sandbox|--no-sandbox] [--yes] — liga o endpoint de LLM (e o sandbox) guiado.
+  const st = await import("./cli-commands/setup.ts");
+  const parsed = st.parseSetupArgs(rest);
+  if (typeof parsed === "string") {
+    console.error(`hx setup: ${parsed}`);
+    console.error(st.SETUP_USAGE);
+    process.exit(2);
+  }
+  const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+  const { listModels } = await import("./kernel/preflight.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  const tty = isInteractive();
+  const asker = tty ? stdinAsker() : undefined;
+  /** Pergunta sem eco no terminal (`stty -echo`); a chave nunca aparece na tela. */
+  const askSecret = async (prompt: string): Promise<string> => {
+    const stty = (arg: string) =>
+      Bun.spawnSync(["stty", arg], { stdin: "inherit", stdout: "ignore", stderr: "ignore" });
+    stty("-echo");
+    try {
+      return (await asker?.ask(prompt)) ?? "";
+    } finally {
+      stty("echo");
+      process.stdout.write("\n");
+    }
+  };
+  const code = await st.setupCommand(parsed, {
+    root,
+    home: globalConfigDir(),
+    tty,
+    ...(asker ? { asker, askSecret } : {}),
+    out: (l) => console.log(l),
+    err: (l) => console.error(l),
+    env: process.env,
+    listModels: async (baseUrl, apiKey, apiKeyEnv) => {
+      const r = await listModels({ baseUrl, apiKey, apiKeyEnv, timeoutMs: 5_000 });
+      return r.ok ? r.ids : null;
+    },
+    sandbox: {
+      fetch: (url) => fetch(url, { signal: AbortSignal.timeout(60_000) }),
+      platform: process.platform,
+      arch: process.arch,
+      which: (bin) => Bun.which(bin),
+    },
+    // o mesmo `hx doctor` do comando, num processo filho deste hx
+    doctor: async (dir, env) => {
+      const child = Bun.spawn([...selfCommand(), "doctor", "--root", dir], {
+        stdout: "inherit",
+        stderr: "inherit",
+        env: { ...process.env, ...env },
+      });
+      return child.exited;
+    },
+  });
+  asker?.close?.();
+  process.exit(code);
+} else if (cmd === "init") {
   // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
-  // [--answers <arquivo>] — ADR-0037: no fim, oferece o hx onboard (TTY), segue (--yes) ou
-  // imprime o próximo comando.
+  // [--answers <arquivo>] [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>]
+  // [--judge-model <id>] — ADR-0037: no fim, oferece o hx onboard (TTY), segue (--yes) ou
+  // imprime o próximo comando. As flags de provedor geram [llm] e [models] para quem não usa o
+  // CLIProxy local.
   const dir = positional() || ".";
   const versionFlag = flag("--version");
+  const provider = {
+    ...(flag("--llm-url") !== undefined ? { llmUrl: flag("--llm-url") } : {}),
+    ...(flag("--llm-key-env") !== undefined ? { llmKeyEnv: flag("--llm-key-env") } : {}),
+    ...(flag("--model") !== undefined ? { model: flag("--model") } : {}),
+    ...(flag("--judge-model") !== undefined ? { judgeModel: flag("--judge-model") } : {}),
+  };
+  for (const name of ["--llm-url", "--llm-key-env", "--model", "--judge-model"]) {
+    const value = flag(name);
+    if (rest.includes(name) && (value === undefined || value.startsWith("--"))) {
+      console.error(`hx init: ${name} espera um valor`);
+      process.exit(2);
+    }
+  }
   const opts = {
     version: versionFlag ?? undefined,
     dry: rest.includes("--dry-run"),
     force: rest.includes("--force"),
     offline: rest.includes("--offline"),
+    provider,
   };
   try {
     await initProject(dir, opts);
@@ -496,8 +580,7 @@ if (cmd === "init") {
   } catch (e) {
     orchError = e instanceof Error ? e.message : String(e);
   }
-  const jailAusente =
-    orchOrNull === null && cfg.operations.backend === "jail" && Bun.which("ai-jail") === null;
+  const jailAusente = orchOrNull === null && cfg.operations.backend === "jail" && !jailAvailable();
   const JAIL_LINE = 'ai-jail: ausente — instale ou declare [operations].backend = "local"';
   // Versão do ai-jail em uso contra a validada (os padrões de rede/credencial mudam entre versões).
   const jailStatus = jailAusente ? null : jailVersionStatus(aiJailVersion());
@@ -619,7 +702,7 @@ if (cmd === "init") {
 
   // SPEC-0014 R2: o doctor reprova (saída ≠ 0) a máquina que não está pronta, uma linha
   // acionável por falha. Import dinâmico: a mudança fica contida neste ramo.
-  const { bunVersionProblem, listModels, missingChains, modelChains } = await import(
+  const { blockedJudges, bunVersionProblem, listModels, missingChains, modelChains } = await import(
     "./kernel/preflight.ts"
   );
   const { HX_SOURCE_ROOT } = await import("./config/builtin-floor.ts");
@@ -665,9 +748,11 @@ if (cmd === "init") {
   // ADR-0038: pilha, setup das dependências e ambiente pronto.
   const ambiente = (await import("./cli-commands/doctor-env.ts")).environmentReport(cfg);
   problemas.push(...ambiente.problems);
-  if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv));
+  if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv, cfg.llm.baseUrl));
   if (!listing.ok) {
-    problemas.push(dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv));
+    problemas.push(
+      dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv, cfg.llm.baseUrl),
+    );
   }
   // G4: cada papel e perfil precisa de ao menos um modelo publicado na cadeia.
   const mainModel = cfg.models.main || DEFAULT_MAIN_MODEL;
@@ -697,9 +782,9 @@ if (cmd === "init") {
     : rest.includes("--offline")
       ? "--offline"
       : !llmKey
-        ? "sem chave do proxy"
+        ? "sem chave do LLM"
         : !listing.ok
-          ? "proxy inacessível"
+          ? "endpoint de LLM inacessível"
           : null;
   const probeStarted = performance.now();
   const probes =
@@ -731,6 +816,21 @@ if (cmd === "init") {
       : undefined,
   );
   for (const a of conselhos) if (a.fallback === null) problemas.push(dm.adviceProblem(a));
+  // ADR-0030: juiz sem nenhum modelo que a guarda de família aceite morre no REVIEW; o doctor
+  // avisa antes. Com a revisão desligada, os juízes não entram no run.
+  const juizesBloqueados = cfg.reviewEnabled
+    ? blockedJudges({
+        profiles: orch.profiles,
+        fallbackModels: cfg.fallbackModels,
+        mainModel,
+        familyGuard: cfg.familyGuard,
+        modelFamilies: cfg.modelFamilies,
+        overrides: cfg.models.reviewer ? { reviewer: cfg.models.reviewer } : {},
+      })
+    : [];
+  if (juizesBloqueados.length) {
+    problemas.push(dm.judgesProblem(juizesBloqueados, mainModel, cfg.familyGuard));
+  }
   // Só do código-fonte: o binário compilado traz o próprio Bun (e não tem `.bun-version`).
   const bunVersionFile = join(HX_SOURCE_ROOT, ".bun-version");
   if (existsSync(bunVersionFile)) {
@@ -1016,7 +1116,7 @@ if (cmd === "init") {
           .join(", ") || "(nenhuma)"
       }`,
     );
-    console.log(`proxy:     ${proxyReachable ? "OK" : `inacessível — ${proxyError}`}`);
+    console.log(`endpoint:  ${proxyReachable ? "OK" : `inacessível — ${proxyError}`}`);
     console.log(
       `eager ausentes: ${eagerAusentes.map((m) => `${m.agent} → ${m.skill}`).join(", ") || "(nenhuma)"}`,
     );
@@ -1282,7 +1382,7 @@ if (cmd === "init") {
   if (cmd && !cmd.startsWith("-") && !/\s/.test(cmd)) {
     const near = closestCommand(cmd);
     console.error(
-      `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}`,
+      `hx: comando desconhecido '${cmd}'.${near ? ` Você quis dizer 'hx ${near}'?` : ""} Comandos: ${COMMANDS.join(", ")}. Uso de cada um: hx help`,
     );
     process.exit(2);
   }

@@ -14,6 +14,7 @@ import {
 import { type Socket, connect, createServer, isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { aiJailCommand, aiJailPath } from "./ai-jail-bin.ts";
 import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
 import { findSecretPaths } from "./secrets.ts";
 import { listEntriesCmd, parseEntries, shQuote } from "./ssh.ts";
@@ -34,11 +35,14 @@ export interface JailCapabilities {
   git?: boolean;
 }
 
-/** O binário `ai-jail` está no PATH deste processo? (pré-condição de todo worker, F31). */
+/**
+ * O `ai-jail` está disponível — no PATH deste processo ou em `$HX_HOME/bin` (pré-condição de
+ * todo worker, F31)?
+ */
 export function jailAvailable(): boolean {
   // PATH explícito: o `Bun.which` sem opções usa o PATH de quando o processo subiu, e o spawn
   // do jail usa o `process.env.PATH` de agora.
-  return Bun.which("ai-jail", { PATH: process.env.PATH ?? "" }) !== null;
+  return aiJailCommand(process.env.PATH ?? "") !== null;
 }
 
 /**
@@ -55,9 +59,9 @@ export function parseAiJailVersion(out: string): string | null {
   return /ai-jail\s+v?(\d+\.\d+\.\d+)/.exec(out)?.[1] ?? null;
 }
 
-/** Versão do `ai-jail` no PATH (`ai-jail --version`), ou null se ausente/ilegível. */
+/** Versão do `ai-jail` (PATH ou `$HX_HOME/bin`, `--version`), ou null se ausente/ilegível. */
 export function aiJailVersion(path: string = process.env.PATH ?? ""): string | null {
-  const bin = Bun.which("ai-jail", { PATH: path });
+  const bin = aiJailPath(path);
   if (!bin) return null;
   try {
     const r = Bun.spawnSync([bin, "--version"], { stdout: "pipe", stderr: "pipe" });
@@ -383,7 +387,8 @@ export class JailOperations implements Operations {
     let command = shellCommand;
     // `--no-save-config`: sem isso o ai-jail grava `.ai-jail` na raiz montada — arquivo que
     // aparece como não rastreado e entraria num `git add -A` do agente (Q31).
-    const args = ["ai-jail", "--no-save-config"];
+    // PATH primeiro ("ai-jail"); sem ele, a cópia do `hx setup --sandbox` pelo caminho absoluto.
+    const args = [aiJailCommand() ?? "ai-jail", "--no-save-config"];
     const git = this.gitPlan();
     if (this.capabilities) {
       // Jail por caminho (ver `scopedMountPlan`): o lockdown do ai-jail descarta --map/--rw-map.

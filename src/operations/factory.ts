@@ -2,6 +2,7 @@
 // decisão: ADR-0009 (abstração de operações: um só lugar escolhe o backend)
 // Constrói o backend certo a partir do config. Um só lugar decide isso — Sandbox e
 // as ferramentas não sabem (nem precisam saber) qual backend estão usando.
+import { homeAiJail } from "./ai-jail-bin.ts";
 import { ContainerOperations } from "./container.ts";
 import { JailOperations } from "./jail.ts";
 import { LocalOperations, type Operations } from "./local.ts";
@@ -52,7 +53,8 @@ export function buildOperations(
   }
   if (cfg.backend === "jail") {
     // Falha FECHADO (Q31): sem ai-jail nunca cai para `local` em silêncio.
-    if (findBinary("ai-jail") === null) throw jailUnavailable(cfg);
+    // `$HX_HOME/bin/ai-jail` (instalado pelo `hx setup --sandbox`) também vale.
+    if (findBinary("ai-jail") === null && homeAiJail() === null) throw jailUnavailable(cfg);
     return new JailOperations(cfg.root || projectRoot, cfg.timeout);
   }
   throw new Error(`[operations] backend desconhecido: '${cfg.backend}'`);

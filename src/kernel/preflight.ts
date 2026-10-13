@@ -7,6 +7,7 @@
 // remapear. SPEC-0014 G5 (D6): o cabeçalho de autenticação vem de `[llm].auth_header`.
 import { fallbackOrder } from "./fallback.ts";
 import { authHeaders } from "./llm.ts";
+import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
 
 export type PreflightResult =
   | { ok: true; skipped?: boolean }
@@ -60,21 +61,21 @@ export async function listModels(opts: PreflightOptions): Promise<ModelsListing>
     return {
       ok: false,
       failureClass: "provider",
-      message: `proxy inacessível em ${base} (${String(e)}): suba o CLIProxy ou confira [llm].base_url; HX_NO_PREFLIGHT=1 pula esta checagem`,
+      message: `endpoint de LLM inacessível em ${base} (${String(e)}): confira [llm].base_url e se o endpoint está no ar; HX_NO_PREFLIGHT=1 pula esta checagem`,
     };
   }
   if (response.status === 401 || response.status === 403) {
     return {
       ok: false,
       failureClass: "config",
-      message: `proxy em ${base} rejeitou a chave (HTTP ${response.status}): confira $${opts.apiKeyEnv}, [llm].auth_header e api-keys do proxy`,
+      message: `endpoint de LLM em ${base} rejeitou a chave (HTTP ${response.status}): confira $${opts.apiKeyEnv} ([llm].api_key_env) e [llm].auth_header`,
     };
   }
   if (response.status >= 500) {
     return {
       ok: false,
       failureClass: "provider",
-      message: `proxy em ${base} respondeu HTTP ${response.status} em /models: provedor indisponível`,
+      message: `endpoint de LLM em ${base} respondeu HTTP ${response.status} em /models: provedor indisponível`,
     };
   }
   if (!response.ok) return { ok: true, ids: null };
@@ -156,6 +157,52 @@ export function modelChains(input: {
       remap: `[models.profiles] ${name} = "<modelo disponível>"`,
       ...(p.avoidFamily === "implementer" ? { guarded: true } : {}),
     });
+  }
+  return out;
+}
+
+/** ADR-0030: um juiz (`avoid_family: implementer`) sem nenhum modelo que a guarda deixe usar. */
+export interface BlockedJudge {
+  /** Nome do perfil. */
+  profile: string;
+  /** Candidatos na ordem do LLMClient (modelo do perfil, depois a cadeia de fallback). */
+  models: string[];
+  /** Por que o primeiro candidato foi recusado (o de cada um está no `FamilyGuard.verdict`). */
+  reason: "same_model" | "same_family" | "unknown_family" | "implementer_family_unknown";
+}
+
+/**
+ * ADR-0030: os juízes que um run não consegue servir — nenhum candidato da cadeia passa pela
+ * guarda de família contra o `main`. Mesma regra do LLMClient no início do run: permitido é o de
+ * família conhecida e diferente da do `main`; com `prefer`, também um da família do `main` que não
+ * é o próprio `main` (julgamento degradado). Família do `main` desconhecida bloqueia todos
+ * (`implementer_family_unknown`). Perfil sem modelo próprio usa o `main` (sempre bloqueado).
+ */
+export function blockedJudges(input: {
+  profiles: Readonly<Record<string, ChainProfile>>;
+  fallbackModels: Readonly<Record<string, readonly string[]>>;
+  mainModel: string;
+  familyGuard: FamilyGuardMode;
+  modelFamilies?: Readonly<Record<string, string>>;
+  /** Perfil → modelo que de fato vale para ele (ex.: `reviewer` ← `[models].reviewer`). */
+  overrides?: Readonly<Record<string, string>>;
+}): BlockedJudge[] {
+  const guard = new FamilyGuard([], input.modelFamilies ?? {});
+  const out: BlockedJudge[] = [];
+  for (const [name, p] of Object.entries(input.profiles).sort(([a], [b]) => a.localeCompare(b))) {
+    if (p.avoidFamily !== "implementer" || (p.runtime ?? "model") !== "model") continue;
+    const model = input.overrides?.[name] || p.model || input.mainModel;
+    const models = fallbackOrder(model, input.fallbackModels);
+    let reason: BlockedJudge["reason"] | undefined;
+    const allowed = models.some((m) => {
+      const v = guard.verdict(m, input.mainModel);
+      if (v.allowed) return true;
+      const degradable = input.familyGuard === "prefer" && v.reason === "same_family";
+      if (degradable && m !== input.mainModel) return true;
+      reason ??= degradable ? "same_model" : (v.reason ?? "same_family");
+      return false;
+    });
+    if (!allowed) out.push({ profile: name, models, reason: reason ?? "same_family" });
   }
   return out;
 }
