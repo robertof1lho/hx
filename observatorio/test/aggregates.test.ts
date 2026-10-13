@@ -370,6 +370,41 @@ describe("computeAlerts", () => {
     expect(a?.motivo).toBe("halted_needs_authority (config): a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report");
   });
 
+  test("run_falhou: halted_needs_authority cita os caminhos bloqueados primeiro (até 5, +N)", () => {
+    const r = run({
+      ended: true,
+      outcome: "halted_needs_authority",
+      failureClass: "config",
+      lastEventAt: T - H,
+      bloqueados: ["docs/adr/ADR-0009-x.md", ".hx/config.toml"],
+    });
+    const [a] = computeAlerts({ ...base, runs: [r] });
+    expect(a?.motivo).toBe(
+      "halted_needs_authority (config): bloqueado sem autoridade: docs/adr/ADR-0009-x.md, .hx/config.toml (precisa do gerente ou do operador)",
+    );
+    const muitos = run({ ended: true, outcome: "halted_needs_authority", failureClass: null, lastEventAt: T - H, bloqueados: ["a", "b", "c", "d", "e", "f", "g"] });
+    expect(computeAlerts({ ...base, runs: [muitos] })[0]?.motivo).toContain(": a, b, c, d, e +2 (");
+  });
+
+  test("halted_needs_authority: os caminhos vêm do needsAuthority.targets do report.json", () => {
+    const proj = join(root, "auth");
+    const dir = join(proj, ".ai", "runs", "r-auth");
+    mkdirSync(dir, { recursive: true });
+    const ts = (T - H) / 1000;
+    writeFileSync(
+      join(dir, "events.jsonl"),
+      `${JSON.stringify({ ts, kind: "run_start", task: "crie o ADR" })}\n${JSON.stringify({ ts, kind: "run_end", outcome: "halted_needs_authority" })}\n`,
+    );
+    writeFileSync(
+      join(dir, "report.json"),
+      JSON.stringify({ outcome: "halted_needs_authority", failureClass: "config", needsAuthority: { targets: ["docs/adr/ADR-0009-x.md"], why: "unchanged", reason: "r" } }),
+    );
+    const runs = listRunStats([{ name: "auth", root: proj }], { git: failGit });
+    expect(runs[0]?.bloqueados).toEqual(["docs/adr/ADR-0009-x.md"]);
+    const [a] = computeAlerts({ ...base, runs });
+    expect(a?.motivo).toContain("bloqueado sem autoridade: docs/adr/ADR-0009-x.md");
+  });
+
   test("proxy: fora/chave recusada críticos, degradado atenção, ok nada", () => {
     const px = (name: string, estado: string) => ({ name, estado, motivo: "m" });
     const a = computeAlerts({ ...base, proxies: [px("a", "degradado"), px("b", "fora"), px("c", "chave recusada"), px("d", "ok"), px("e", "sem chave")] });

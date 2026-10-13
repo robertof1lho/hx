@@ -82,6 +82,8 @@ interface ReportEntry {
   failureClass: string | null;
   /** `spend.usdEquivalent` (ou `spend.usd`) do report.json; null sem spend. */
   usd: number | null;
+  /** `needsAuthority.targets` do report.json (`halted_needs_authority`): os caminhos bloqueados. */
+  bloqueados: string[];
 }
 
 export interface AggCache {
@@ -266,6 +268,13 @@ export function readEvents(path: string, reader: FileReader, cache: AggCache): F
   return st;
 }
 
+/** Emenda ADR-0024 do hx: `needsAuthority.targets` (caminhos ou comandos), só os textos. */
+function targetsOf(o: Record<string, unknown> | null): string[] {
+  const na = o !== null && typeof o.needsAuthority === "object" && o.needsAuthority !== null ? (o.needsAuthority as Record<string, unknown>) : null;
+  const t = na === null ? null : na.targets;
+  return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string" && x !== "") : [];
+}
+
 function readReport(path: string, reader: FileReader, cache: AggCache): ReportEntry | null {
   const stat = reader.stat(path);
   if (stat === null) {
@@ -283,6 +292,7 @@ function readReport(path: string, reader: FileReader, cache: AggCache): ReportEn
     mtimeMs: stat.mtimeMs,
     outcome: o === null ? null : str(o.outcome),
     failureClass: o === null ? null : str(o.failureClass),
+    bloqueados: targetsOf(o),
   };
   cache.reports.set(path, entry);
   return entry;
@@ -299,6 +309,8 @@ export interface RunData {
   paused: boolean;
   /** Custo do report.json (`spend`); null enquanto roda ou sem spend. */
   reportUsd: number | null;
+  /** Caminhos bloqueados do report.json (`needsAuthority.targets`); vazio sem eles. */
+  bloqueados: string[];
 }
 
 export interface ScanOpts {
@@ -348,6 +360,7 @@ export function scanRuns(projects: Project[], opts: ScanOpts): RunData[] {
           ended,
           paused,
           reportUsd: report?.usd ?? null,
+          bloqueados: report?.bloqueados ?? [],
         });
       }
     }

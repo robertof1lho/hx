@@ -38,6 +38,12 @@ export interface PolicyOptions {
   allowPrefixes: readonly string[];
   /** Raiz onde os comandos rodam (no ssh/container, a raiz remota). */
   projectRoot: string;
+  /**
+   * Emenda 2026-10-13: a mesma raiz vista deste processo, quando os comandos rodam na árvore de
+   * arquivos local (backends `local` e `jail`). Liga o guarda dos caminhos protegidos no shell
+   * (`shell-guard.ts`); ausente no ssh/container, onde a árvore é remota.
+   */
+  localRoot?: string;
 }
 
 export interface Caller {
@@ -299,7 +305,7 @@ function commandGrant(command: string, grants: readonly Grant[], agent: string):
   return used;
 }
 
-function pathGrant(rel: string, grants: readonly Grant[], agent: string): Grant | undefined {
+export function pathGrant(rel: string, grants: readonly Grant[], agent: string): Grant | undefined {
   return grantFor(
     grants,
     agent,

@@ -63,6 +63,19 @@ function textoSinal(s: NonNullable<RunStat["semProgresso"]>[number]): string {
   }
 }
 
+/** Até quantos caminhos bloqueados o motivo cita (o resto vira "+N"). */
+export const BLOQUEADOS_MAX = 5;
+
+/** Emenda ADR-0024 do hx: os caminhos bloqueados primeiro, para caberem na linha da TUI. */
+function motivoAutoridade(bloqueados: string[]): string {
+  if (bloqueados.length === 0) {
+    return ": a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report";
+  }
+  const shown = bloqueados.slice(0, BLOQUEADOS_MAX).join(", ");
+  const mais = bloqueados.length > BLOQUEADOS_MAX ? ` +${bloqueados.length - BLOQUEADOS_MAX}` : "";
+  return `: bloqueado sem autoridade: ${shown}${mais} (precisa do gerente ou do operador)`;
+}
+
 export function computeAlerts(input: AlertInput): Alerta[] {
   const { now } = input;
   const out: Alerta[] = [];
@@ -116,9 +129,7 @@ export function computeAlerts(input: AlertInput): Alerta[] {
         alvo,
         motivo: `${r.outcome}${r.failureClass !== null ? ` (${r.failureClass})` : ""}${
           // emenda ADR-0024: o laço de correção parou por bloqueio, não por erro do agente
-          r.outcome === "halted_needs_authority"
-            ? ": a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report"
-            : ""
+          r.outcome === "halted_needs_authority" ? motivoAutoridade(r.bloqueados ?? []) : ""
         }`,
         desde: iso(last),
       });

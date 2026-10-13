@@ -118,3 +118,28 @@ que o workflow faz com o bloqueio (`src/workflows/authority.ts`):
 - **Aviso na partida:** no `auto`, num workflow do `main` sem `authority`, a tarefa que cita um
   caminho protegido emite `task_needs_authority { paths }` e o aviso vai ao report. Citar já
   conta (não há leitura de verbo); o run não é bloqueado.
+
+## Emenda (2026-10-13): o caminho protegido vale também para o shell
+Run finance-plan `0cf6b3`: o `edit_file`/`write_file` do curador em `docs/adr/` voltou BLOCKED,
+mas `run_command` com `hx wiki new adr …` criou o ADR (exit 0) — o piso só olhava as ferramentas
+de arquivo, e um comando não diz o que escreve (`>`, `cp`, `mv`, `sed -i`, um script, o `hx`).
+Decisão do operador ("implemente tudo pendente"): fechar pelo efeito, com o padrão seguro.
+- **Guarda (`src/permissions/shell-guard.ts`):** no `auto`, antes de um `run_command` liberado
+  de agente **sem** autoridade, o loop fotografa os caminhos que casam `PROTECTED_GLOBS` (bytes
+  e modo de cada arquivo, e os diretórios); depois do comando compara e devolve ao estado
+  anterior tudo o que mudou (criado é apagado; modificado, apagado ou renomeado volta byte a
+  byte). A resposta vira `BLOCKED: the command changed protected path(s) …; the change was
+  undone. …`, com a saída do comando depois, e sai um `tool_call_blocked` por caminho (`target`
+  = o caminho), que a memória de bloqueios e a regra de parada acima já leem; mais um
+  `auto_blocked` com `undone`.
+- **Fora da foto:** `.git` (o git escreve nele a cada commit; o perigoso no git o classificador
+  já pega) e `**/.env*` (exigiria varrer a árvore; o piso de segredos recusa o comando que cita
+  `.env`). O resto são diretórios fixos e rasos, nunca o repositório inteiro.
+- **Quem escreve:** perfil com `authority: true` não é fotografado; autorização `path:<glob>` do
+  gerente também vale para o shell (o caminho autorizado não é desfeito).
+- **Backends:** só `local` e `jail`, onde o comando escreve na árvore deste processo
+  (`localRoot` da política). No `ssh`/`container` a árvore é remota e o guarda não se aplica
+  (fica o classificador). Membro de time em worktree próprio também fica fora (a foto é da raiz).
+- **Strict:** sem mudança — a allowlist decide; um comando liberado nela pelo operador escreve.
+- **Limite conhecido:** o desfazer é pela foto, não por agente; uma escrita legítima de outro
+  agente com autoridade no mesmo caminho, durante o comando, também seria desfeita.

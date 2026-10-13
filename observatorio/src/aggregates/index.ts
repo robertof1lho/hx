@@ -80,6 +80,8 @@ export interface RunStat {
   tarefa: string;
   /** `hx pause`: congelado de propósito; não vira `run_parado` nem `run_abandonado`. */
   paused?: boolean;
+  /** `halted_needs_authority`: os caminhos bloqueados (`needsAuthority.targets` do report.json). */
+  bloqueados?: string[];
   /** Revisão sem independência de família (`model_family_degraded`); ausente quando não houve. */
   degradacao?: {
     desde: number | null;
@@ -131,6 +133,7 @@ export function listRunStats(projects: Project[], opts: Omit<AggregatesOpts, "di
       tarefa: st.tarefa ?? "",
       paused: r.paused,
     };
+    if (r.bloqueados.length > 0) stat.bloqueados = r.bloqueados;
     if (st.degradacao !== null) {
       stat.degradacao = {
         desde: st.degradacao.ts,
