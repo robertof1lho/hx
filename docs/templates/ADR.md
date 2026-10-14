@@ -1,19 +1,19 @@
 # ADR-{{NUMBER}}: {{TITLE}}
 
-- **Status:** proposta
-- **Data:** {{DATE}}
-- **Relacionados:**
+- **Status:** proposed
+- **Date:** {{DATE}}
+- **Related:**
 
-## Contexto
-O problema e as forças em jogo. Só o que não está no código nem em outra página.
+## Context
+The problem and the forces at play. Only what is not in the code or on another page.
 
-## Decisão
-O que foi decidido, em uma ou duas frases, e as regras que decorrem disso.
+## Decision
+What was decided, in one or two sentences, and the rules that follow from it.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
 | | |
 
-## Consequências
-O que fica mais fácil, o que fica mais difícil e o gatilho para revisar esta decisão.
+## Consequences
+What becomes easier, what becomes harder and the trigger to revisit this decision.

@@ -1,83 +1,84 @@
-# SPEC-0006 — Reescrita em TypeScript, Fase 2: observabilidade e avisos de orçamento
+# SPEC-0006 — TypeScript rewrite, Phase 2: observability and budget warnings
 
-- **Status:** implementada
-- **Data:** 2026-09-03
-- **Depende de:** SPEC-0005 (Fase 1, mergeada em `main` `de8984f`), ADR-0015 (charter da reescrita).
-- **Porta:** SPEC-0002 (CLIProxy + observabilidade) — a parte que a Fase 1 cortou de propósito.
+- **Status:** implemented
+- **Date:** 2026-09-03
+- **Depends on:** SPEC-0005 (Phase 1, merged into `main` `de8984f`), ADR-0015 (rewrite charter).
+- **Ports:** SPEC-0002 (CLIProxy + observability) — the part Phase 1 cut on purpose.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-A Fase 1 já absorveu quase toda a SPEC-0002: `src/kernel/llm.ts` é `fetch` → CLIProxy
-com streaming SSE, custo estimado de `[prices]` e `providerFor` por glob. **Sobra o que
-a Fase 1 marcou como "fora de escopo":**
+Phase 1 already absorbed almost all of SPEC-0002: `src/kernel/llm.ts` is `fetch` → CLIProxy
+with SSE streaming, estimated cost from `[prices]` and `providerFor` by glob. **What is left
+is what Phase 1 marked as "out of scope":**
 
-1. **Exportador Langfuse** acoplado ao `EventLog` como assinante — espelha `run_start` /
-   `llm_call` / `run_end` para um Langfuse self-hosted. O SDK só carrega quando
-   `[observability].enabled = true`; com ele desligado (padrão), o núcleo nunca toca
-   `langfuse` e continua sem dependência de runtime.
-2. **Avisos suaves de orçamento** — cruzar `warn_usd` / `warn_tokens` emite
-   `budget_warning` no `EventLog` **e a execução segue**. Contrasta com o circuit
-   breaker da Fase 1 (`BudgetExceeded`), que para.
-3. **`kernel/quota.ts`** — extrai `providerFor` de `llm.ts` para seu próprio módulo,
-   fechando o mapa de módulos do charter (a Fase 1 embutiu por conveniência).
-4. **Seção `[observability]`** no `config.ts` e a linha correspondente no `hx doctor`.
+1. **Langfuse exporter** coupled to the `EventLog` as a subscriber — mirrors `run_start` /
+   `llm_call` / `run_end` into a self-hosted Langfuse. The SDK only loads when
+   `[observability].enabled = true`; with it off (default), the core never touches
+   `langfuse` and remains without runtime dependencies.
+2. **Soft budget warnings** — crossing `warn_usd` / `warn_tokens` emits `budget_warning`
+   in the `EventLog` **and the run continues**. It contrasts with the Phase 1 circuit
+   breaker (`BudgetExceeded`), which stops.
+3. **`kernel/quota.ts`** — extracts `providerFor` from `llm.ts` into its own module,
+   completing the charter's module map (Phase 1 embedded it for convenience).
+4. **`[observability]` section** in `config.ts` and the corresponding line in `hx doctor`.
 
-Nada disso muda o contrato do `AgentLoop`, do orquestrador ou do `LLMClient`. `loop.ts`
-ganha ~6 linhas aditivas e desligáveis (o aviso de orçamento), sem alterar asserção de
-teste existente.
+None of this changes the contract of the `AgentLoop`, the orchestrator or the `LLMClient`.
+`loop.ts` gains ~6 additive lines that can be switched off (the budget warning), without
+altering any existing test assertion.
 
-### O que carrega da Fase 1 (não se mexe)
+### What carries over from Phase 1 (not touched)
 
-`LLMClient.complete()` e `LLMReply` — assinatura intacta. O custo estimado já entra no
-`report.json`. A cota per-provedor já é contada em `Spend` (`bumpSubscription`,
-`maxSubscriptionCalls`, `capFor`). A Fase 2 só **fatора** `providerFor` para
-`kernel/quota.ts` e re-exporta de `llm.ts` para não quebrar imports.
+`LLMClient.complete()` and `LLMReply` — signature intact. The estimated cost already goes
+into `report.json`. The per-provider quota is already counted in `Spend`
+(`bumpSubscription`, `maxSubscriptionCalls`, `capFor`). Phase 2 only **factors out**
+`providerFor` into `kernel/quota.ts` and re-exports it from `llm.ts` so as not to break
+imports.
 
-### O que muda
+### What changes
 
-| Módulo | Mudança |
+| Module | Change |
 |---|---|
-| `src/kernel/quota.ts` | **novo** — `providerFor(model, quotaMap)` movido de `llm.ts`; `llm.ts` passa a re-exportar |
-| `src/kernel/budget.ts` | `Budget` ganha `warnUsd`, `warnTokens` (default 0 = desligado); `DEFAULTS`, `childBudget` escalam; `Spend.warnings(b): string[]` |
-| `src/kernel/loop.ts` | após `addLlm`, emite `budget_warning` uma vez por limite cruzado (dedupe por `Set`) e **segue** |
-| `src/observability/langfuse.ts` | **novo** — `LangfuseExporter`, assinante `(rec) => void`; `fromConfig(cfg)` faz `import("langfuse")` dinâmico |
-| `src/config/index.ts` | `RawConfig`/`Config` ganham `observability`; defaults; `[budget] warn_usd`/`warn_tokens` no `budgetFromToml` |
-| `src/orchestrator/machine.ts` | no construtor, se `cfg.observability.enabled`, anexa `LangfuseExporter.fromConfig(cfg)` aos `subscribers` do `EventLog` |
-| `src/cli.ts` | `hx doctor` imprime `observabilidade:` e `cota:` |
-| `package.json` | `langfuse` em **`optionalDependencies`** — `dependencies` continua vazio |
+| `src/kernel/quota.ts` | **new** — `providerFor(model, quotaMap)` moved from `llm.ts`; `llm.ts` now re-exports it |
+| `src/kernel/budget.ts` | `Budget` gains `warnUsd`, `warnTokens` (default 0 = off); `DEFAULTS`, `childBudget` scale them; `Spend.warnings(b): string[]` |
+| `src/kernel/loop.ts` | after `addLlm`, emits `budget_warning` once per crossed limit (dedupe via `Set`) and **carries on** |
+| `src/observability/langfuse.ts` | **new** — `LangfuseExporter`, subscriber `(rec) => void`; `fromConfig(cfg)` does a dynamic `import("langfuse")` |
+| `src/config/index.ts` | `RawConfig`/`Config` gain `observability`; defaults; `[budget] warn_usd`/`warn_tokens` in `budgetFromToml` |
+| `src/orchestrator/machine.ts` | in the constructor, if `cfg.observability.enabled`, attaches `LangfuseExporter.fromConfig(cfg)` to the `EventLog`'s `subscribers` |
+| `src/cli.ts` | `hx doctor` prints `observabilidade:` and `cota:` |
+| `package.json` | `langfuse` in **`optionalDependencies`** — `dependencies` stays empty |
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| B1 | Núcleo continua sem dependência de runtime | `package.json` `dependencies` vazio; `langfuse` só em `optionalDependencies` |
-| B2 | `LLMClient.complete()` mantém a assinatura; `LLMReply` inalterado | testes da Fase 1 de `llm`/`loop`/`e2e` passam sem mudar asserção |
-| B3 | O núcleo roda offline, sem SDK | `bun test` verde com `[observability].enabled = false` (padrão); nenhum `import("langfuse")` executa |
-| B4 | Custo estimado continua no `report.json` (regressão da Fase 1) | `e2e-fake-llm.test.ts`: `spend.usd > 0` quando `[prices]` cobre o modelo |
-| B5 | Aviso suave é emitido sem parar a execução | `test/kernel/loop.test.ts`: cruzar `warnUsd` → `budget_warning` no `EventLog`, loop continua até o fim normal |
-| B6 | Aviso é emitido uma vez por limite, não a cada iteração | mesmo teste: N iterações acima do limiar → 1 `budget_warning` por limite |
-| B7 | `providerFor` resolve por glob na ordem do mapa; sem match → `null` | `test/kernel/quota.test.ts`; `llm.ts` ainda exporta `providerFor` (compat) |
-| B8 | O exportador só importa o SDK quando ligado | `test/observability/langfuse.test.ts`: cliente falso injetado no construtor; `run_start`→trace, `llm_call`→generation, `run_end`→update+flush; `fromConfig` não é chamado com `enabled=false` |
-| B9 | `hx doctor` mostra a fiação de observabilidade e cota | `test/cli.test.ts`: saída contém `observabilidade:` e `cota:` |
-| T1 | Zero dependência de runtime | idem B1 |
-| T2 | `strict`, sem `any` implícito | `tsc --noEmit` limpo; `biome check` limpo (`noExplicitAny: error`) |
-| T3 | Paridade com o Python nos casos portados | cada teste TS referencia `reference/tests/` equivalente (`test_observability.py`, `test_budget.py`, `test_quota.py`) |
+| B1 | The core remains without runtime dependencies | `package.json` `dependencies` empty; `langfuse` only in `optionalDependencies` |
+| B2 | `LLMClient.complete()` keeps its signature; `LLMReply` unchanged | Phase 1 tests of `llm`/`loop`/`e2e` pass without changing assertions |
+| B3 | The core runs offline, without the SDK | `bun test` green with `[observability].enabled = false` (default); no `import("langfuse")` executes |
+| B4 | Estimated cost stays in `report.json` (Phase 1 regression) | `e2e-fake-llm.test.ts`: `spend.usd > 0` when `[prices]` covers the model |
+| B5 | A soft warning is emitted without stopping the run | `test/kernel/loop.test.ts`: crossing `warnUsd` → `budget_warning` in the `EventLog`, the loop continues to its normal end |
+| B6 | The warning is emitted once per limit, not on every iteration | same test: N iterations above the threshold → 1 `budget_warning` per limit |
+| B7 | `providerFor` resolves by glob in map order; no match → `null` | `test/kernel/quota.test.ts`; `llm.ts` still exports `providerFor` (compat) |
+| B8 | The exporter only imports the SDK when switched on | `test/observability/langfuse.test.ts`: fake client injected into the constructor; `run_start`→trace, `llm_call`→generation, `run_end`→update+flush; `fromConfig` is not called with `enabled=false` |
+| B9 | `hx doctor` shows the observability and quota wiring | `test/cli.test.ts`: output contains `observabilidade:` and `cota:` |
+| T1 | Zero runtime dependencies | same as B1 |
+| T2 | `strict`, no implicit `any` | `tsc --noEmit` clean; `biome check` clean (`noExplicitAny: error`) |
+| T3 | Parity with the Python in the ported cases | each TS test references the equivalent in `reference/tests/` (`test_observability.py`, `test_budget.py`, `test_quota.py`) |
 
-### Fora de escopo nesta fase
+### Out of scope in this phase
 
-- `claude -p` / `ClaudeAgentRunner` / `ApiClaudeRunner` (`kernel/runners.py`) — Fase 3.
-- Hooks, operations SSH/container — Fase 3.
-- TUI (React Ink) — Fase 4.
-- Microcompactação (`kernel/compaction.py`) — Fase 5.
-- Validar o `LangfuseExporter` contra um Langfuse real — validação manual pós-merge,
-  como a SPEC-0002 fez. O contrato assumido é a API v2:
+- `claude -p` / `ClaudeAgentRunner` / `ApiClaudeRunner` (`kernel/runners.py`) — Phase 3.
+- Hooks, SSH/container operations — Phase 3.
+- TUI (React Ink) — Phase 4.
+- Microcompaction (`kernel/compaction.py`) — Phase 5.
+- Validating the `LangfuseExporter` against a real Langfuse — manual post-merge
+  validation, as SPEC-0002 did. The assumed contract is the v2 API:
   `client.trace(...).generation(...)`, `trace.update(...)`, `client.flush()`.
 
 ---
 
-## 2. Contratos dos módulos da Fase 2
+## 2. Contracts of the Phase 2 modules
 
 ### `src/kernel/quota.ts`
 
@@ -88,11 +89,11 @@ export function providerFor(model: string, quotaMap: Record<string, string>): st
 // implementação: new Bun.Glob(pattern).match(model) (idem Fase 1).
 ```
 
-`src/kernel/llm.ts` remove a definição local e passa a:
-`export { providerFor } from "./quota.ts";` — todo import existente (`machine.ts`,
-`loop.ts`, testes) continua válido sem mudança.
+`src/kernel/llm.ts` removes the local definition and becomes:
+`export { providerFor } from "./quota.ts";` — every existing import (`machine.ts`,
+`loop.ts`, tests) remains valid with no change.
 
-### `src/kernel/budget.ts` (aditivo)
+### `src/kernel/budget.ts` (additive)
 
 ```ts
 export interface Budget {
@@ -111,12 +112,12 @@ class Spend {
 }
 ```
 
-`warnings` não lança e não muta. `check` (circuit breaker) permanece exatamente como na
-Fase 1 — `warnings` é uma consulta paralela, independente.
+`warnings` does not throw and does not mutate. `check` (circuit breaker) stays exactly as
+in Phase 1 — `warnings` is a parallel, independent query.
 
-### `src/kernel/loop.ts` (aditivo, ~6 linhas)
+### `src/kernel/loop.ts` (additive, ~6 lines)
 
-Depois de `this.spend.addLlm(rep.usage)` e antes do `emit("llm_call")`:
+After `this.spend.addLlm(rep.usage)` and before `emit("llm_call")`:
 
 ```ts
 for (const w of this.spend.warnings(this.budget)) {
@@ -131,8 +132,8 @@ for (const w of this.spend.warnings(this.budget)) {
 }
 ```
 
-`const warned = new Set<string>()` declarado no topo de `run()`. Nenhuma asserção de
-teste da Fase 1 muda (os testes existentes usam `warnUsd`/`warnTokens` = 0 pelo default).
+`const warned = new Set<string>()` declared at the top of `run()`. No Phase 1 test
+assertion changes (the existing tests use `warnUsd`/`warnTokens` = 0 by default).
 
 ### `src/observability/langfuse.ts`
 
@@ -164,16 +165,16 @@ export class LangfuseExporter {
 - `run_start` → `traces[runId] = client.trace({ name: runName, input: task, metadata: { runId } })`
 - `llm_call` → `traces[runId]?.generation({ name: \`${agent}#${iteration}\`, model, usage: { input: inTokens, output: outTokens }, metadata: { usdEstimado: usd } })`
 - `run_end` → `traces[runId]?.update({ output: outcome, metadata: spend })`; `delete traces[runId]`; `client.flush()`
-- qualquer erro do cliente é engolido pelo `try/catch` que o `EventLog` já põe em volta de cada assinante (Fase 1) — a observabilidade nunca derruba a execução.
+- any client error is swallowed by the `try/catch` the `EventLog` already puts around each subscriber (Phase 1) — observability never brings down the run.
 
-`fromConfig` lê `obs.hostEnv` / `obs.publicKeyEnv` / `obs.secretKeyEnv` de
-`process.env`, faz `const { Langfuse } = await import("langfuse")`, instancia
-`new Langfuse({ baseUrl, publicKey, secretKey })` e devolve `new LangfuseExporter(client)`.
-Se o `import` falhar (pacote não instalado), lança um erro claro
-(`"[observability] langfuse não instalado — rode: bun add langfuse"`) — mas só nesse
-caminho, nunca no núcleo.
+`fromConfig` reads `obs.hostEnv` / `obs.publicKeyEnv` / `obs.secretKeyEnv` from
+`process.env`, does `const { Langfuse } = await import("langfuse")`, instantiates
+`new Langfuse({ baseUrl, publicKey, secretKey })` and returns `new LangfuseExporter(client)`.
+If the `import` fails (package not installed), it throws a clear error
+(`"[observability] langfuse não instalado — rode: bun add langfuse"`) — but only on that
+path, never in the core.
 
-### `src/config/index.ts` (aditivo)
+### `src/config/index.ts` (additive)
 
 ```ts
 export interface Config {
@@ -188,15 +189,15 @@ export interface Config {
 }
 ```
 
-Defaults quando `[observability]` ausente: `{ enabled: false, provider: "langfuse",
+Defaults when `[observability]` is absent: `{ enabled: false, provider: "langfuse",
 hostEnv: "LANGFUSE_HOST", publicKeyEnv: "LANGFUSE_PUBLIC_KEY", secretKeyEnv:
-"LANGFUSE_SECRET_KEY" }`. `budgetFromToml` passa a incluir `warnUsd`/`warnTokens` na
-lista de chaves conhecidas (`warn_usd` → `warnUsd` pelo `snakeToCamel` já existente).
+"LANGFUSE_SECRET_KEY" }`. `budgetFromToml` now includes `warnUsd`/`warnTokens` in the list
+of known keys (`warn_usd` → `warnUsd` through the already existing `snakeToCamel`).
 
-### `src/orchestrator/machine.ts` (aditivo)
+### `src/orchestrator/machine.ts` (additive)
 
-O construtor do `Orchestrator` **não é async** e o `import("langfuse")` é. **Decisão:**
-adicionar um factory
+The `Orchestrator` constructor **is not async** and `import("langfuse")` is. **Decision:**
+add a factory
 
 ```ts
 static async create(cfg: Config, opts?: { yolo?: boolean; echo?: boolean }): Promise<Orchestrator> {
@@ -208,15 +209,15 @@ static async create(cfg: Config, opts?: { yolo?: boolean; echo?: boolean }): Pro
 }
 ```
 
-O construtor síncrono ganha um `subscribers?: EventSubscriber[]` opcional em `opts` e o
-repassa ao `new EventLog(this.runDir, { echo, subscribers })`. Continua público e usado
-pelos 6 testes e2e que injetam `FakeLLM` sem observabilidade (`new Orchestrator(cfg,
-{ echo: false })` — `subscribers` ausente → `[]`). Só `cli.ts` e o teste de wiring de
-observabilidade chamam `create`.
+The synchronous constructor gains an optional `subscribers?: EventSubscriber[]` in `opts`
+and passes it on to `new EventLog(this.runDir, { echo, subscribers })`. It remains public
+and used by the 6 e2e tests that inject `FakeLLM` without observability
+(`new Orchestrator(cfg, { echo: false })` — `subscribers` absent → `[]`). Only `cli.ts` and
+the observability wiring test call `create`.
 
-### `src/cli.ts` (aditivo)
+### `src/cli.ts` (additive)
 
-`hx doctor` ganha:
+`hx doctor` gains:
 
 ```
 observabilidade: langfuse (desligada)          # ou "ligada → $LANGFUSE_HOST"
@@ -225,40 +226,41 @@ cota:            gpt-*→codex, claude-*→claude, gemini-*→gemini
 
 ---
 
-## 3. Testes
+## 3. Tests
 
-| Arquivo | Porta | Cobre |
+| File | Ports | Covers |
 |---|---|---|
-| `test/kernel/quota.test.ts` | `test_quota.py` | glob por id, ordem do mapa, sem match → null, `llm.ts` ainda re-exporta |
-| `test/kernel/budget.test.ts` (adição) | `test_budget.py` | `warnings()` só devolve limites cruzados e ligados; `childBudget` escala `warnUsd`/`warnTokens` |
-| `test/kernel/loop.test.ts` (adição) | `test_loop_budget.py` | cruzar `warnUsd` → 1 `budget_warning`, loop segue; não repete por iteração |
-| `test/observability/langfuse.test.ts` | `test_observability.py` | cliente falso: `run_start`/`llm_call`/`run_end` → `trace`/`generation`/`update`+`flush`; `enabled=false` não chama `fromConfig` |
-| `test/config.test.ts` (adição) | `test_config_spec0002.py` | `[observability]` lido; defaults; `warn_usd`/`warn_tokens` chegam no `budget` |
-| `test/cli.test.ts` (adição) | `test_cli_surface.py` | `hx doctor` mostra `observabilidade:` e `cota:` |
-| `test/orchestrator/e2e-fake-llm.test.ts` (adição) | `test_end_to_end_fake_llm.py` | `Orchestrator.create` com `enabled=false` roda igual ao construtor; B4 (custo no report) |
+| `test/kernel/quota.test.ts` | `test_quota.py` | glob by id, map order, no match → null, `llm.ts` still re-exports |
+| `test/kernel/budget.test.ts` (addition) | `test_budget.py` | `warnings()` only returns crossed and enabled limits; `childBudget` scales `warnUsd`/`warnTokens` |
+| `test/kernel/loop.test.ts` (addition) | `test_loop_budget.py` | crossing `warnUsd` → 1 `budget_warning`, the loop carries on; does not repeat per iteration |
+| `test/observability/langfuse.test.ts` | `test_observability.py` | fake client: `run_start`/`llm_call`/`run_end` → `trace`/`generation`/`update`+`flush`; `enabled=false` does not call `fromConfig` |
+| `test/config.test.ts` (addition) | `test_config_spec0002.py` | `[observability]` read; defaults; `warn_usd`/`warn_tokens` reach the `budget` |
+| `test/cli.test.ts` (addition) | `test_cli_surface.py` | `hx doctor` shows `observabilidade:` and `cota:` |
+| `test/orchestrator/e2e-fake-llm.test.ts` (addition) | `test_end_to_end_fake_llm.py` | `Orchestrator.create` with `enabled=false` runs the same as the constructor; B4 (cost in the report) |
 
-`bun run check` verde no repo inteiro ao final. Nenhum teste da Fase 1 muda de asserção.
-
----
-
-## 4. Riscos conhecidos
-
-1. **Contrato do SDK `langfuse` (Node)** — a API v2 do SDK Node pode diferir da Python
-   (`new Langfuse({ baseUrl })` vs `Langfuse(host=)`, `trace()` vs `trace.generation()`).
-   Mitigação: o `LangfuseExporter` fala com a interface `LangfuseClient` local, não com o
-   SDK direto; `fromConfig` é o único ponto de adaptação e está fora do escopo de teste
-   automatizado (validação manual pós-merge, como a SPEC-0002).
-2. **`import("langfuse")` sob Bun** — dynamic import de dep opcional não instalada lança
-   `ResolveMessage`. O `try/catch` em `fromConfig` transforma em erro de mensagem clara.
-   `optionalDependencies` faz o `bun install` não quebrar quando o pacote falta no
-   registro.
-3. **`Orchestrator.create` vs construtor** — introduzir o factory async é uma mudança de
-   superfície. Mitigação: o construtor síncrono continua público e usado pelos testes; só
-   `cli.ts` e os testes de wiring de observabilidade usam `create`.
+`bun run check` green on the whole repo at the end. No Phase 1 test changes an assertion.
 
 ---
 
-## 5. Primeiro passo (não é implementação — é a fiação de dependência)
+## 4. Known risks
+
+1. **Contract of the `langfuse` (Node) SDK** — the Node SDK's v2 API may differ from the
+   Python one (`new Langfuse({ baseUrl })` vs `Langfuse(host=)`, `trace()` vs
+   `trace.generation()`). Mitigation: the `LangfuseExporter` talks to the local
+   `LangfuseClient` interface, not to the SDK directly; `fromConfig` is the only adaptation
+   point and is outside the scope of automated testing (manual post-merge validation, like
+   SPEC-0002).
+2. **`import("langfuse")` under Bun** — a dynamic import of an optional dep that is not
+   installed throws `ResolveMessage`. The `try/catch` in `fromConfig` turns it into an error
+   with a clear message. `optionalDependencies` keeps `bun install` from breaking when the
+   package is missing from the registry.
+3. **`Orchestrator.create` vs constructor** — introducing the async factory is a surface
+   change. Mitigation: the synchronous constructor remains public and used by the tests;
+   only `cli.ts` and the observability wiring tests use `create`.
+
+---
+
+## 5. First step (not implementation — it is the dependency wiring)
 
 ```bash
 # optionalDependencies, não dependencies — o núcleo continua zero-dep
@@ -267,4 +269,4 @@ bun add --optional langfuse   # ou editar package.json à mão se preferir não 
 git switch -c ts-fase-2
 ```
 
-Depois: `writing-plans` gera o plano de implementação a partir desta spec.
+Then: `writing-plans` generates the implementation plan from this spec.

@@ -1,42 +1,42 @@
-# ADR-0029: LSP como ferramenta nativa, fora do cliente MCP genérico
+# ADR-0029: LSP as a native tool, outside the generic MCP client
 
-- **Status:** aceito
-- **Data:** 2026-10-07
-- **Relacionados:** [SPEC-0017](../spec/SPEC-0017-navegacao-de-codigo-via-lsp.md), SPEC-0015 (cliente MCP), ADR-0016, ADR-0028, SPEC-0013 §11 (gatilho G2)
+- **Status:** accepted
+- **Date:** 2026-10-07
+- **Related:** [SPEC-0017](../spec/SPEC-0017-navegacao-de-codigo-via-lsp.md), SPEC-0015 (MCP client), ADR-0016, ADR-0028, SPEC-0013 §11 (trigger G2)
 
-## Contexto
-Os agentes do hx navegam código com `grep`, `find_files` e `tsc`. Para ir à definição, achar
-usos ou ler o tipo de um símbolo, um language server (LSP) responde direto. O operador decidiu
-em 2026-10-07 construir isso antes do gatilho G2 disparar; a SPEC-0017 foi escrita por um run
-real do workflow `spec` (`20261007T105559-261b5e`, M3 da SPEC-0013).
+## Context
+hx's agents navigate code with `grep`, `find_files` and `tsc`. To go to a definition, find
+usages or read a symbol's type, a language server (LSP) answers directly. The operator decided
+on 2026-10-07 to build this before trigger G2 fired; SPEC-0017 was written by a real run
+of the `spec` workflow (`20261007T105559-261b5e`, M3 of SPEC-0013).
 
-O hx já tem um cliente MCP genérico (SPEC-0015 F6). Ele lê uma mensagem JSON-RPC por linha e
-fala o vocabulário MCP (`tools/list`, `tools/call`). O LSP enquadra cada mensagem com
-`Content-Length: N\r\n\r\n` e negocia com `initialize` e métodos fixos (`textDocument/definition`,
+hx already has a generic MCP client (SPEC-0015 F6). It reads one JSON-RPC message per line and
+speaks the MCP vocabulary (`tools/list`, `tools/call`). LSP frames each message with
+`Content-Length: N\r\n\r\n` and negotiates with `initialize` and fixed methods (`textDocument/definition`,
 `textDocument/references`, `textDocument/hover`, `textDocument/publishDiagnostics`).
 
-## Decisão
-LSP entra como **ferramenta nativa** (`lsp_definition`, `lsp_references`, `lsp_hover`,
-`lsp_diagnostics`), com um cliente LSP próprio e declaração opt-in em `[[lsp.servers]]`, não
-como servidor dentro de `[[mcp.servers]]`. Regras que decorrem:
+## Decision
+LSP comes in as a **native tool** (`lsp_definition`, `lsp_references`, `lsp_hover`,
+`lsp_diagnostics`), with its own LSP client and an opt-in declaration in `[[lsp.servers]]`, not
+as a server inside `[[mcp.servers]]`. Rules that follow:
 
-- Só leitura: as quatro operações são `mutates: false`; `rename`, code actions e
-  `workspace/executeCommand` ficam fora — edição só por `edit_file`/`write_file`, sob gates e revisor.
-- Mesmo modelo de confiança do MCP: o processo do servidor roda fora do jail, autorizado pela
-  declaração versionada no config do projeto; a saída volta como `<untrusted_tool_output>`.
-- Zero dependência de runtime: o hx não instala nem fixa language server; o binário é do projeto.
+- Read-only: the four operations are `mutates: false`; `rename`, code actions and
+  `workspace/executeCommand` stay out — editing only through `edit_file`/`write_file`, under gates and the reviewer.
+- Same trust model as MCP: the server process runs outside the jail, authorized by the
+  versioned declaration in the project's config; the output comes back as `<untrusted_tool_output>`.
+- Zero runtime dependencies: hx neither installs nor pins a language server; the binary belongs to the project.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Servidor LSP atrás de um adaptador MCP (ex.: um `mcp-language-server` de terceiro em `[[mcp.servers]]`) | Mais um processo e uma dependência de terceiro no caminho; o esquema das ferramentas fica a cargo do adaptador, e o hx perde o erro determinístico por extensão sem servidor (D7 da SPEC-0017) |
-| Estender o `StdioConnection` do MCP para dois enquadramentos | Mistura dois protocolos num cliente só; o MCP é request/response por `tools/call`, o LSP precisa de `didOpen` e de notificações (`publishDiagnostics`) — o cliente ficaria raso e cheio de ramos |
-| Rodar o servidor LSP dentro do jail de cada worker | Inicialização cara por worker (indexação) e processo longo dentro de um sandbox pensado para comandos curtos; a ferramenta não precisa do filesystem do worker, só consulta um processo vivo |
+| LSP server behind an MCP adapter (e.g. a third-party `mcp-language-server` in `[[mcp.servers]]`) | One more process and a third-party dependency in the path; the tool schema is up to the adapter, and hx loses the deterministic error for an extension without a server (D7 of SPEC-0017) |
+| Extend MCP's `StdioConnection` to two framings | Mixes two protocols in a single client; MCP is request/response through `tools/call`, LSP needs `didOpen` and notifications (`publishDiagnostics`) — the client would become shallow and full of branches |
+| Run the LSP server inside each worker's jail | Expensive startup per worker (indexing) and a long-lived process inside a sandbox designed for short commands; the tool does not need the worker's filesystem, it only queries a live process |
 
-## Consequências
-- Mais fácil: navegação semântica com resposta exata e erro explícito quando não há servidor
-  para a extensão; o mesmo hub por run do MCP (`spawn` uma vez, `killGroup` no fim).
-- Mais difícil: um cliente LSP mínimo para manter (framing, `initialize`, `didOpen`,
-  notificações), testado contra um servidor falso.
-- Revisar quando: um projeto real precisar de dois servidores para a mesma extensão, ou um
-  adaptador MCP→LSP maduro cobrir as quatro operações com erro determinístico.
+## Consequences
+- Easier: semantic navigation with an exact answer and an explicit error when there is no server
+  for the extension; the same per-run hub as MCP (`spawn` once, `killGroup` at the end).
+- Harder: a minimal LSP client to maintain (framing, `initialize`, `didOpen`,
+  notifications), tested against a fake server.
+- Revisit when: a real project needs two servers for the same extension, or a mature
+  MCP→LSP adapter covers the four operations with a deterministic error.

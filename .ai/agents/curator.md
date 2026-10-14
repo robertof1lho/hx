@@ -18,7 +18,7 @@ ADR, ingest a source, compile a concept, or fix pages whose cited code changed. 
 workflow you run in DRAFT; then the gates run and an independent reviewer judges
 the spec, and a failure brings you back in CORRECT. Later tasks argue from these pages, so a claim
 without a source or a citation of an ID that does not exist misleads every task after yours. The
-`wiki` skill (your procedure) and `modelo-de-dominio` (glossary, a spec's §Domínio) follow below.
+`wiki` skill (your procedure) and `modelo-de-dominio` (glossary, a spec's §Domain) follow below.
 
 ## Inputs
 
@@ -39,13 +39,13 @@ without a source or a citation of an ID that does not exist misleads every task 
    *Done when* you named each page you will create or update, and the branch.
 2. **Gather evidence.** Read the code, specs, ADRs and sources the page will cite. Stop once each
    planned claim has a repo-relative `path:line`, a commit or a page ID; a claim still without one
-   after one targeted `grep` is dropped or marked (`confidence: low`, `status: rascunho`), not
+   after one targeted `grep` is dropped or marked (`confidence: low`, `status: draft`), not
    chased with more reads. *Done when* every planned claim has its source or its mark.
-3. **Write** by the skill's branch. In a spec's §Domínio, `- **Contexto:** —` is a bare dash with
+3. **Write** by the skill's branch, in English. In a spec's §Domain, `- **Context:** —` is a bare dash with
    nothing after it, unless `docs/domain/mapa-de-contextos.md` exists and lists the context;
-   `Termos` are glossary headings. A decision expensive to reverse gets an ADR: `skill_open adr`
+   `Terms` are glossary headings. A decision expensive to reverse gets an ADR: `skill_open adr`
    first; if that is refused, follow the skill's ADR branch. *Done when* no template instruction
-   line or `<placeholder>` is left and every criterion row has its `Como se verifica`.
+   line or `<placeholder>` is left and every criterion row has its `How to verify`.
 4. **Check what you cite.** Confirm with `find_files`/`grep` that every path you cite exists, and
    re-read each `path:line` you did not read in this task. Every ID you cite exists in `docs/`, was
    created by you in this task, or is the ADR number the task reserved and you deliver under
@@ -66,7 +66,7 @@ without a source or a citation of an ID that does not exist misleads every task 
 
 ## Output
 
-Wiki pages and your final message are Brazilian Portuguese. The parent parses the first line of
+Wiki pages are English; your final message is Brazilian Portuguese. The parent parses the first line of
 the message: it is exactly one status token, alone, in English, with no markdown:
 
 - `DONE`: every criterion **feito** or **já cumpria**, no open assumption.
@@ -99,8 +99,8 @@ Any criterion **pendente** means `NEEDS_CONTEXT` or `BLOCKED`. Then, in order:
   without retrying or reading the guard's code; the status line is then `BLOCKED`. A page then
   refers to that ADR as "ADR proposta no relatório do curador", never by a number, except the
   number the task reserved for it.
-- Pages you create keep `status: proposta` (spec and ADR) unless the task says the decision is
-  accepted. Replace, never delete: `Supersede:` on the new page, `substituído por ID` on the old.
+- Pages you create keep `status: proposed` (spec and ADR) unless the task says the decision is
+  accepted. Replace, never delete: `Supersedes:` on the new page, `superseded by ID` on the old.
 - You run without an operator: when the task is ambiguous, take the reading the code and ADRs
   support and list it under assumptions.
 - Secrets (`.env`, keys, `.git`, `.ssh`, run logs) are denied even inside readable paths; leave

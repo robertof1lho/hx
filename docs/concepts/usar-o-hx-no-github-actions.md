@@ -1,21 +1,21 @@
 ---
-title: Usar o hx no GitHub Actions
+title: Using hx in GitHub Actions
 type: concept
-status: vigente
+status: current
 updated: 2026-10-07
 confidence: medium
-summary: Como rodar o hx na CI pela action composta da raiz (run, review, fix-ci), com um workflow de exemplo completo, e como o `hx review` avulso julga um PR ou um intervalo de commits.
+summary: How to run hx in CI through the root composite action (run, review, fix-ci), with a complete example workflow, and how the standalone `hx review` judges a PR or a range of commits.
 sources: docs/spec/SPEC-0015-integracao-com-github-revisao-de-pr-imagem-feedback-por-edicao-hooks-checkpoints-retomada-e-cliente-mcp.md, action.yml, src/cli-commands/review.ts
 ---
 
-# Usar o hx no GitHub Actions
+# Using hx in GitHub Actions
 
-A SPEC-0015 (D5, D6) leva o hx para a CI de duas formas: o comando `hx review`, que roda o
-perfil `reviewer` (família de modelo diferente da do executor) sobre qualquer diff, e a action
-composta `action.yml` na raiz do repositório, que instala o executável da release e roda
-`hx run`, `hx review` ou `hx fix-ci`.
+SPEC-0015 (D5, D6) brings hx to CI in two ways: the `hx review` command, which runs the
+`reviewer` profile (a model family different from the executor's) over any diff, and the composite
+action `action.yml` at the repository root, which installs the release executable and runs
+`hx run`, `hx review` or `hx fix-ci`.
 
-## `hx review` avulso
+## Standalone `hx review`
 
 ```bash
 hx review                          # HEAD~1..HEAD (sem esse commit: o diff staged + working tree)
@@ -26,55 +26,56 @@ hx review --pr 7 --verdict-as-review   # --approve / --request-changes conforme 
 hx review --diff a..b --task "o que a mudança deve fazer"
 ```
 
-- A primeira linha da saída é `APPROVED` ou `REJECTED`; abaixo vêm as notas do revisor.
-- Código de saída: `0` APPROVED, `1` REJECTED, `2` uso errado ou diff indisponível/vazio.
-- Revisão que não conclui (orçamento, iterações, sem veredito) **falha fechado**: sai como
-  `REJECTED` com a nota "revisão sem veredito". No workflow `implement` a mesma situação não
-  barra o run, porque lá os portões determinísticos já passaram; aqui nenhum portão rodou.
-- Falha ao publicar no PR vira saída `1`, mesmo com APPROVED.
-- O run fica em `.ai/runs/<id>/` com `events.jsonl` e `report.json` (`workflow: "review"`).
-- O revisor recebe o diff injetado e a instrução de que nenhum portão rodou; ele ainda pode
-  ler arquivos do checkout, que na CI deve ser o head do PR.
+- The first line of the output is `APPROVED` or `REJECTED`; below it come the reviewer's notes.
+- Exit code: `0` APPROVED, `1` REJECTED, `2` wrong usage or diff unavailable/empty.
+- A review that does not conclude (budget, iterations, no verdict) **fails closed**: it exits as
+  `REJECTED` with the note "revisão sem veredito". In the `implement` workflow the same situation
+  does not block the run, because there the deterministic gates have already passed; here no gate
+  has run.
+- A failure to publish on the PR becomes exit `1`, even with APPROVED.
+- The run stays in `.ai/runs/<id>/` with `events.jsonl` and `report.json` (`workflow: "review"`).
+- The reviewer receives the injected diff and the instruction that no gate has run; it can still
+  read files from the checkout, which in CI should be the PR's head.
 
-## A action
+## The action
 
-Entradas (`action.yml`):
+Inputs (`action.yml`):
 
-| Entrada | Padrão | Para quê |
+| Input | Default | What for |
 |---|---|---|
-| `mode` | `run` | `run` (tarefa headless), `review` ou `fix-ci` |
-| `task` | vazio | tarefa do `run` (formato TAREFA); no `review`, o que a mudança deve fazer |
-| `pr` | vazio | número do PR para `review` e `fix-ci` |
-| `comment` | `true` | no `review` com `pr`, publica o veredito como comentário de revisão |
-| `version` | `latest` | tag da release a instalar (`v1.2.3`) |
-| `proxy-url` | vazio | endpoint compatível com OpenAI, gravado como `[llm].base_url` no config global |
-| `api-key` | obrigatória | chave do endpoint, exposta ao hx como `HX_PROXY_KEY` |
-| `github-token` | `github.token` | `gh` (download da release, diff e comentário do PR) |
-| `working-directory` | `.` | raiz do projeto |
+| `mode` | `run` | `run` (headless task), `review` or `fix-ci` |
+| `task` | empty | the `run` task (TAREFA format); in `review`, what the change should do |
+| `pr` | empty | PR number for `review` and `fix-ci` |
+| `comment` | `true` | in `review` with `pr`, publishes the verdict as a review comment |
+| `version` | `latest` | release tag to install (`v1.2.3`) |
+| `proxy-url` | empty | OpenAI-compatible endpoint, written as `[llm].base_url` in the global config |
+| `api-key` | required | the endpoint's key, exposed to hx as `HX_PROXY_KEY` |
+| `github-token` | `github.token` | `gh` (release download, PR diff and comment) |
+| `working-directory` | `.` | project root |
 
-Saídas: `report` (caminho do `report.json` do run, vazio se não houver) e `exit-code`.
+Outputs: `report` (path to the run's `report.json`, empty if there is none) and `exit-code`.
 
-O que ela faz: escolhe `hx-linux-x64`, `hx-linux-arm64` ou `hx-windows-x64.exe` pelo
-`runner.os`/`runner.arch`, baixa com `gh release download` (funciona com repositório privado),
-põe no `PATH`, grava um config global num `HX_HOME` temporário e roda o hx preservando o código
-de saída.
+What it does: picks `hx-linux-x64`, `hx-linux-arm64` or `hx-windows-x64.exe` from
+`runner.os`/`runner.arch`, downloads it with `gh release download` (works with a private
+repository), puts it on the `PATH`, writes a global config in a temporary `HX_HOME` and runs hx
+preserving the exit code.
 
-Cuidados:
+Caveats:
 
-- **Segredos só por `secrets.*`.** A chave chega ao hx só pelo `env:` do passo; nenhum script
-  interpola `${{ … }}` (as entradas viram variáveis de ambiente, o que também evita injeção de
-  shell pela tarefa ou pelo número do PR).
-- **`proxy-url` perde para o projeto.** O config do projeto vence o global; se o repositório
-  fixa `[llm].base_url`, a entrada não tem efeito. O endpoint precisa ser alcançável do runner
-  (um CLIProxy em `127.0.0.1` da sua máquina não é).
-- **Sandbox.** Runners do GitHub não têm ai-jail: declare `[operations] backend = "local"` (o
-  runner já é descartável) ou `"container"` no config do projeto.
-- **Permissões do token.** `review` com comentário precisa de `pull-requests: write`; `run` e
-  `fix-ci` que empurram commit precisam de `contents: write`.
+- **Secrets only through `secrets.*`.** The key reaches hx only through the step's `env:`; no script
+  interpolates `${{ … }}` (the inputs become environment variables, which also prevents shell
+  injection through the task or the PR number).
+- **`proxy-url` loses to the project.** The project config wins over the global one; if the
+  repository pins `[llm].base_url`, the input has no effect. The endpoint must be reachable from
+  the runner (a CLIProxy on your machine's `127.0.0.1` is not).
+- **Sandbox.** GitHub runners do not have ai-jail: declare `[operations] backend = "local"` (the
+  runner is already disposable) or `"container"` in the project config.
+- **Token permissions.** `review` with a comment needs `pull-requests: write`; `run` and
+  `fix-ci` that push a commit need `contents: write`.
 
-## Workflow de exemplo
+## Example workflow
 
-`.github/workflows/hx.yml` com revisão de todo PR e uma tarefa disparada à mão:
+`.github/workflows/hx.yml` with a review of every PR and a manually triggered task:
 
 ```yaml
 name: hx
@@ -138,4 +139,4 @@ jobs:
           path: ${{ steps.hx.outputs.report }}
 ```
 
-Para `fix-ci`, troque `mode: fix-ci` e passe `pr:`; o comando em si é descrito na SPEC-0015 (D4).
+For `fix-ci`, switch to `mode: fix-ci` and pass `pr:`; the command itself is described in SPEC-0015 (D4).

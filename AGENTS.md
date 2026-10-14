@@ -40,11 +40,11 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 - `// decisão: ADR-NNNN` comments link a module to the ADR it implements; `hx wiki lint` fails on
   a missing ADR or a superseded one without a note on the same line.
 - Code, identifiers and code comments follow the surrounding code (mostly Portuguese); prompts
-  sent to a model are English; wiki pages under `docs/` are Brazilian Portuguese.
+  sent to a model are English; wiki pages under `docs/` are English (older pt-BR pages stay valid).
 - Tasks for agents use `docs/templates/TAREFA.md`, fully in English including the headings
   (`Goal`, `Context`, `Scope`, `Criteria` with `| # | Criterion | How to verify |`, `Done when`,
-  `Report`). Spec pages keep the pt-BR table `| # | Critério | Como se verifica |`; a task that
-  implements a spec copies its rows under the English header.
+  `Report`). Specs use the same `| # | Criterion | How to verify |` table; a task that implements
+  a spec copies its rows.
 
 ## Layer boundaries
 `kernel/` does not import from `orchestrator/`. `tools/` does not import from `orchestrator/`.
@@ -55,7 +55,7 @@ Dependencies always point inward.
   `hx wiki new <adr|spec|research|concept> "<title>"`, sources with `hx wiki ingest`.
 - `docs/index.md`, `docs/log.md` and `docs/raw/` are generated or immutable: change them only
   through `hx wiki`.
-- Replace, never delete: `Supersede:` on the new page, `substituído por ID` on the old one.
+- Replace, never delete: `Supersedes:` on the new page, `superseded by ID` on the old one.
 - Close with `hx wiki index` and `hx wiki lint`.
 
 ## Memory: where "remember this" goes (ADR-0021)

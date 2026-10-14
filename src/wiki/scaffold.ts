@@ -94,7 +94,7 @@ export function createDoc(root: string, kind: NewKind, title: string, now = new 
     .replaceAll("{{DATE}}", isoDay(now));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, text);
-  appendLog(root, kind === "spec" ? "spec" : "edit", `criada ${rel}`, now);
+  appendLog(root, kind === "spec" ? "spec" : "edit", `created ${rel}`, now);
   refreshIndex(root);
   return rel;
 }

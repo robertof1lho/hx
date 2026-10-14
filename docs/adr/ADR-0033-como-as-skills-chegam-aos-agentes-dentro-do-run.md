@@ -1,74 +1,74 @@
-# ADR-0033: Como as skills chegam aos agentes dentro do run
+# ADR-0033: How skills reach the agents inside the run
 
-- **Status:** aceito
-- **Data:** 2026-10-08
-- **Relacionados:** ADR-0002 (divulgação progressiva, emendado aqui), ADR-0026 (piso embutido),
-  ADR-0021 (memória), SPEC-0013 (Q10, Q41, Q44)
+- **Status:** accepted
+- **Date:** 2026-10-08
+- **Related:** ADR-0002 (progressive disclosure, amended here), ADR-0026 (embedded floor),
+  ADR-0021 (memory), SPEC-0013 (Q10, Q41, Q44)
 
-## Contexto
+## Context
 
-O ADR-0002 pôs no prompt só nome e descrição de cada skill (`<available_skills>`) e deixou o
-corpo para `skill_open`. Nos 25 traces locais de runs reais (2026-10-04 a 10-07; kit de skills
-`pesquisas/skills/KIT.md`, achado A1), `skill_open` foi chamada **uma** vez, pelo `reviewer`
-abrindo a própria skill que já era eager. Os corpos de `main.md` e `implementer.md` nomeiam
-`diagnostico-de-bugs` com o gatilho, e mesmo assim ela nunca abriu.
+ADR-0002 put only each skill's name and description in the prompt (`<available_skills>`) and left the
+body to `skill_open`. In the 25 local traces of real runs (2026-10-04 to 10-07; skills kit
+`pesquisas/skills/KIT.md`, finding A1), `skill_open` was called **once**, by the `reviewer`
+opening its own skill, which was already eager. The bodies of `main.md` and `implementer.md` name
+`diagnostico-de-bugs` with the trigger, and even so it was never opened.
 
-Ao mesmo tempo, o catálogo ia inteiro para todo agente com contexto do projeto, inclusive perfis
-sem `skill_open` (o `reviewer` e o `reader` têm lista explícita de ferramentas sem ela), e as
-skills de operador (`hx-*`, para Claude Code, Codex e a CLI) ocupariam o prefixo de todo run.
+At the same time, the whole catalog went to every agent with project context, including profiles
+without `skill_open` (the `reviewer` and the `reader` have an explicit tool list without it), and the
+operator skills (`hx-*`, for Claude Code, Codex and the CLI) would take up the prefix of every run.
 
-Eager também custa: o eval de skill `tdd` (k=3, 2026-10-08) deu +22 p.p. no Haiku 4.5 (~34% mais
-tokens) e nenhum ganho no Sonnet 5 (~12% mais tokens; em k=1 tinham sido ~70%)
-(`docs/concepts/fila-de-trabalho.md`, medições de 2026-10-08).
+Eager also costs: the `tdd` skill eval (k=3, 2026-10-08) gave +22 p.p. on Haiku 4.5 (~34% more
+tokens) and no gain on Sonnet 5 (~12% more tokens; at k=1 it had been ~70%)
+(`docs/concepts/fila-de-trabalho.md`, measurements of 2026-10-08).
 
-## Decisão
+## Decision
 
-Dentro de um run, uma skill chega por uma de três vias, nesta ordem de garantia:
+Inside a run, a skill arrives through one of three routes, in this order of guarantee:
 
-1. **E — eager** (`eager_skills` no perfil): o corpo entra no system prompt. Só para a skill que
-   o perfil usa em quase todo run (`tdd` em `main`/`implementer`, `orquestracao-de-time` no
-   `manager`, `revisao-dois-eixos` no `reviewer`, `pesquisa-com-evidencias` no `researcher`,
-   `wiki`/`modelo-de-dominio` no `curator`). Nova skill eager só com eval que mostre ganho.
-2. **T — nomeada na tarefa**: o texto que o hx gera ou o brief do `manager`/`planner` manda
-   `skill_open("<nome>")` no momento em que ela vale. Código: o handoff do CORRECT nomeia
-   `diagnostico-de-bugs` quando o mesmo portão falha pela 2ª vez no run
-   (`gateFailureFeedback`, contagem em `state.data.gateFailures`); a tarefa do `hx fix-ci`
-   (`ciTask`) nomeia `ci-vermelho`; a skill `orquestracao-de-time` e o `planner` mandam escrever
-   "follow `refatoracao-ampla`" / `conflitos-de-merge` / `diagnostico-de-bugs` no passo ou na
-   tarefa do filho.
-3. **C — nomeada no corpo do perfil** com o gatilho, e o **catálogo** `<available_skills>`:
-   menor garantia; servem sobretudo ao operador e ao modelo forte.
+1. **E — eager** (`eager_skills` in the profile): the body goes into the system prompt. Only for the skill that
+   the profile uses in almost every run (`tdd` in `main`/`implementer`, `orquestracao-de-time` in
+   `manager`, `revisao-dois-eixos` in `reviewer`, `pesquisa-com-evidencias` in `researcher`,
+   `wiki`/`modelo-de-dominio` in `curator`). A new eager skill only with an eval showing a gain.
+2. **T — named in the task**: the text that hx generates or the `manager`/`planner` brief says
+   `skill_open("<nome>")` at the moment it applies. Code: the CORRECT handoff names
+   `diagnostico-de-bugs` when the same gate fails for the 2nd time in the run
+   (`gateFailureFeedback`, count in `state.data.gateFailures`); the `hx fix-ci` task
+   (`ciTask`) names `ci-vermelho`; the `orquestracao-de-time` skill and the `planner` say to write
+   "follow `refatoracao-ampla`" / `conflitos-de-merge` / `diagnostico-de-bugs` in the child's step or
+   task.
+3. **C — named in the profile body** with the trigger, and the `<available_skills>` **catalog**:
+   the lowest guarantee; they mostly serve the operator and the strong model.
 
-O catálogo passa a ser **por perfil**:
+The catalog becomes **per profile**:
 
-- `skills: a, b` no frontmatter do perfil (`src/subagents/profiles.ts`): o perfil vê só as
-  listadas. Ausente = todas as skills do run menos as de operador; vazio (`skills:`) = nenhuma.
-  Não muda `eager_skills` nem o que `skill_open` abre pelo nome.
-- `audience: operator` no frontmatter da skill (`src/skills/loader.ts`): fica fora do catálogo de
-  quem não a lista. As nove `hx-*` são de operador.
-- Perfil do loop do hx com lista explícita de ferramentas sem `skill_open` não recebe catálogo
-  (X4): o `reviewer` e o `reader` deixam de ver nomes que não conseguem abrir. Lista vazia (o
-  registry inteiro) e runtimes externos seguem como antes.
-- O contexto estável do run é montado uma vez com o catálogo padrão (Q41, cache); cada agente do
-  workflow, o gerente, a sessão e o worker recebem o seu (`scopeCatalog`, `catalogBlock`). O
-  worker vê ainda só as skills que a capacidade concede (Q44).
+- `skills: a, b` in the profile frontmatter (`src/subagents/profiles.ts`): the profile sees only the
+  listed ones. Absent = all of the run's skills except operator ones; empty (`skills:`) = none.
+  It does not change `eager_skills` nor what `skill_open` opens by name.
+- `audience: operator` in the skill frontmatter (`src/skills/loader.ts`): it stays out of the catalog of
+  whoever does not list it. The nine `hx-*` are operator skills.
+- A profile of the hx loop with an explicit tool list without `skill_open` gets no catalog
+  (X4): the `reviewer` and the `reader` no longer see names they cannot open. An empty list (the
+  whole registry) and external runtimes stay as before.
+- The run's stable context is built once with the default catalog (Q41, cache); each agent of the
+  workflow, the manager, the session and the worker get their own (`scopeCatalog`, `catalogBlock`). The
+  worker also sees only the skills that its capability grants (Q44).
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Manter o catálogo único para todos | Perfis sem `skill_open` recebem nomes que não abrem; as `hx-*` de operador engordam o prefixo de todo run |
-| Só `skills:` no perfil, sem `audience` | Cada perfil com `skill_open` teria de listar à mão todas as skills de desenvolvimento, e uma skill nova ficaria invisível até alguém atualizar todas as listas |
-| Pasta própria para skills de operador | Muda as camadas de carga (ADR-0018, ADR-0026) e o empacotamento só para esconder nomes; um campo no frontmatter resolve no mesmo loader |
-| Pôr o catálogo no system prompt de cada perfil | Muda a ordem medida da 1ª mensagem (Q41) e o fim da parte em cache; a troca do bloco mantém a posição |
-| Tornar `tdd` eager só para modelo fraco (X14) | Exige um campo novo de eager condicionado a modelo; fica para quando o eval da `tdd` consolidada sair (k=3, Haiku e Sonnet) |
+| Keep a single catalog for everyone | Profiles without `skill_open` get names they cannot open; the operator `hx-*` skills bloat the prefix of every run |
+| Only `skills:` in the profile, without `audience` | Every profile with `skill_open` would have to list all development skills by hand, and a new skill would be invisible until someone updated all the lists |
+| Its own folder for operator skills | Changes the load layers (ADR-0018, ADR-0026) and the packaging just to hide names; a frontmatter field solves it in the same loader |
+| Put the catalog in each profile's system prompt | Changes the measured order of the 1st message (Q41) and the end of the cached part; swapping the block keeps the position |
+| Make `tdd` eager only for a weak model (X14) | Requires a new eager field conditioned on the model; left for when the eval of the consolidated `tdd` comes out (k=3, Haiku and Sonnet) |
 
-## Consequências
+## Consequences
 
-- Skill nova diz por qual via chega (E, T ou C); sem E ou T, conta-se com ela só fora do run.
-- `perfis-repo.test.ts` confere que toda skill de `skills:`, `eager_skills` e do corpo do perfil
-  existe. Hoje listam `skills:` o `planner`, o `researcher` e o `curator`.
-- As ferramentas `memory_*` (X3) continuam fora dos perfis: o `run_end` já abre o handoff e o
-  ai-memory consolida sozinho; nenhum trace mostrou falta delas. Revisar se um run precisar ler
-  memória no meio do trabalho.
-- **Gatilho para revisar:** traces com `skill_open` de skills C em ≥ 3 runs (a via C passa a
-  valer), ou eval que mostre ganho de uma skill eager só em parte dos modelos.
+- A new skill states by which route it arrives (E, T or C); without E or T, it can only be counted on outside the run.
+- `perfis-repo.test.ts` checks that every skill in `skills:`, `eager_skills` and the profile body
+  exists. Today the `planner`, the `researcher` and the `curator` list `skills:`.
+- The `memory_*` tools (X3) remain outside the profiles: `run_end` already opens the handoff and
+  ai-memory consolidates on its own; no trace showed them missing. Revisit if a run needs to read
+  memory in the middle of the work.
+- **Trigger to revisit:** traces with `skill_open` of C skills in ≥ 3 runs (route C starts to
+  count), or an eval showing a gain from an eager skill only on some of the models.

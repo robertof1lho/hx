@@ -33,7 +33,7 @@ export interface WikiDoc {
   title: string | null;
   /** Texto livre do status, como escrito. */
   status: string | null;
-  /** Primeira palavra do status, minúscula e sem acento (`substituido`). */
+  /** Primeira palavra do status, sem acento, na forma inglesa canônica (`superseded`). */
   statusKey: string | null;
   /** Primeira data ISO do status de data/atualização (`yyyy-mm-dd`). */
   date: string | null;
@@ -57,9 +57,45 @@ function fold(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
+// O vocabulário da wiki é inglês (decisão do dono, 2026-10-14); páginas em português seguem
+// válidas. A chave de status é sempre a forma inglesa canônica, venha o texto em que língua vier.
+const STATUS_CANON: Record<string, string> = {
+  proposta: "proposed",
+  proposto: "proposed",
+  aceito: "accepted",
+  aceita: "accepted",
+  rascunho: "draft",
+  vigente: "current",
+  implementada: "implemented",
+  implementado: "implemented",
+  concluida: "done",
+  concluido: "done",
+  parcial: "partial",
+  contestado: "contested",
+  contestada: "contested",
+  substituido: "superseded",
+  substituida: "superseded",
+  superado: "superseded",
+  superada: "superseded",
+  obsoleto: "obsolete",
+  obsoleta: "obsolete",
+  rejeitado: "rejected",
+  rejeitada: "rejected",
+  aberto: "open",
+  aberta: "open",
+  fechado: "closed",
+  fechada: "closed",
+  emendado: "amended",
+  emendada: "amended",
+};
+
+/** Primeira palavra do status, sem acento, na forma inglesa canônica (`substituído` →
+ *  `superseded`); palavra fora do vocabulário volta como está. */
 export function statusKey(status: string | null): string | null {
   if (!status) return null;
-  return fold(status).match(/^[a-z]+/)?.[0] ?? null;
+  const word = fold(status).match(/^[a-z]+/)?.[0];
+  if (!word) return null;
+  return STATUS_CANON[word] ?? word;
 }
 
 // ADR/SPEC/pesquisa são só os arquivos com ID no nome; README e ROADMAP nessas pastas são "other".
@@ -116,7 +152,8 @@ export function parseDoc(root: string, path: string): WikiDoc {
   // A página de feature leva o ID da spec no nome, mas não é dona dele (sem id-duplicado).
   const ownsId = idMatch !== null && kind !== "feature";
   const status = meta.status ?? fields.status ?? null;
-  const dateText = meta.updated ?? meta.created ?? fields.data ?? meta.ingested ?? null;
+  const dateText =
+    meta.updated ?? meta.created ?? fields.date ?? fields.data ?? meta.ingested ?? null;
   return {
     path,
     kind,

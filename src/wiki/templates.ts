@@ -5,99 +5,99 @@
 export const TEMPLATES = {
   ADR: `# ADR-{{NUMBER}}: {{TITLE}}
 
-- **Status:** proposta
-- **Data:** {{DATE}}
-- **Relacionados:**
+- **Status:** proposed
+- **Date:** {{DATE}}
+- **Related:**
 
-## Contexto
-O problema e as forças em jogo. Só o que não está no código nem em outra página.
+## Context
+The problem and the forces at play. Only what is not in the code or on another page.
 
-## Decisão
-O que foi decidido, em uma ou duas frases, e as regras que decorrem disso.
+## Decision
+What was decided, in one or two sentences, and the rules that follow from it.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
 | | |
 
-## Consequências
-O que fica mais fácil, o que fica mais difícil e o gatilho para revisar esta decisão.
+## Consequences
+What becomes easier, what becomes harder and the trigger to revisit this decision.
 `,
 
-  // SPEC-0016 D6: §Domínio obrigatória (para specs novas, ver spec-check.ts); §Modelo e §Plano
+  // SPEC-0016 D6: §Domain obrigatória (para specs novas, ver spec-check.ts); §Model e §Plan
   // opcionais, conferidas pela regra `dominio-coerente` do lint só quando existem.
   SPEC: `# SPEC-{{NUMBER}} — {{TITLE}}
 
-- **Status:** proposta
-- **Data:** {{DATE}}
-- **Depende de:**
-- **Fontes:**
+- **Status:** proposed
+- **Date:** {{DATE}}
+- **Depends on:**
+- **Sources:**
 
-## 1. Problema
-O que falha ou falta hoje, com evidência (arquivo:linha, run, relato). Sem solução aqui.
+## 1. Problem
+What fails or is missing today, with evidence (file:line, run, report). No solution here.
 
-## 2. Domínio
-- **Contexto:** <contexto delimitado listado em docs/domain/mapa-de-contextos.md; — se o projeto tem um só>
-- **Termos:** <termos do glossário que a spec usa ou cria, separados por vírgula>
+## 2. Domain
+- **Context:** <bounded context listed in docs/domain/mapa-de-contextos.md; — if the project has only one>
+- **Terms:** <glossary terms the spec uses or creates, comma-separated>
 
-História de domínio opcional: frases numeradas no vocabulário dos termos (ator, verbo, objeto).
-Termo novo entra no glossário (.ai/CONTEXT.md) pela skill modelo-de-dominio.
+Optional domain story: numbered sentences in the vocabulary of the terms (actor, verb, object).
+A new term enters the glossary (.ai/CONTEXT.md) through the modelo-de-dominio skill.
 
-## 3. Decisões
-Cada decisão com ID (D1, D2…) e o porquê. A que for cara de reverter vira ADR e é citada aqui.
+## 3. Decisions
+Each decision with an ID (D1, D2…) and its why. One that is expensive to reverse becomes an ADR and is cited here.
 
-## 4. Modelo (opcional)
-Só quando a spec cria ou muda regra de negócio; senão, apague a seção. Uma tabela por agregado,
-e cada invariante cita o ID do critério que a verifica.
+## 4. Model (optional)
+Only when the spec creates or changes a business rule; otherwise, delete the section. One table
+per aggregate, and each invariant cites the ID of the criterion that verifies it.
 
-### Agregado <Nome>
-| Invariante | Comando | Evento | Estados |
+### Aggregate <Name>
+| Invariant | Command | Event | States |
 |---|---|---|---|
-| <regra que nunca quebra> (F1) | <ação que a protege> | <fato no passado> | <estado → estado> |
+| <rule that never breaks> (F1) | <action that protects it> | <fact in the past tense> | <state → state> |
 
-## 5. Critérios de aceite
-Comportamento pode seguir a forma EARS: QUANDO <gatilho>, O SISTEMA DEVE <resposta>.
+## 5. Acceptance criteria
+Behavior may follow the EARS form: WHEN <trigger>, THE SYSTEM SHALL <response>.
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F1 | <comportamento observável> | <teste nomeado, comando com saída esperada ou arquivo:linha> |
+| F1 | <observable behavior> | <named test, command with expected output, or file:line> |
 
-## 6. Plano (opcional)
-Só quando o trabalho se divide em tarefas; senão, apague a seção. Todo critério cai numa tarefa;
-tarefas da mesma onda (mesmas dependências satisfeitas) não alteram o mesmo arquivo.
+## 6. Plan (optional)
+Only when the work splits into tasks; otherwise, delete the section. Every criterion lands in a
+task; tasks of the same wave (same dependencies satisfied) do not change the same file.
 
-| T# | Critérios | Altere | Depende |
+| T# | Criteria | Change | Depends |
 |---|---|---|---|
-| T1 | F1 | <arquivos que a tarefa altera> | — |
+| T1 | F1 | <files the task changes> | — |
 
-## 7. Fora de escopo
-O que esta spec deliberadamente não faz, e o gatilho para fazer depois.
+## 7. Out of scope
+What this spec deliberately does not do, and the trigger to do it later.
 
-## 8. Riscos e perguntas abertas
-O que ainda pode mudar a decisão. Pergunta que só o dono do produto responde vai aqui.
+## 8. Risks and open questions
+What can still change the decision. A question only the product owner can answer goes here.
 `,
 
   RESEARCH: `# RESEARCH-{{NUMBER}}: {{TITLE}}
 
-- **Status:** rascunho
-- **Data:** {{DATE}}
-- **Pergunta:** uma frase que a pesquisa responde.
-- **Método:** como foi investigado (fontes consultadas, experimento, limites).
+- **Status:** draft
+- **Date:** {{DATE}}
+- **Question:** one sentence the research answers.
+- **Method:** how it was investigated (sources consulted, experiment, limits).
 
-## Achados
-Cada afirmação com fonte. Fato separado de inferência.
+## Findings
+Each claim with its source. Fact kept apart from inference.
 
-## Conclusão
-A resposta à pergunta e quanta confiança ela merece.
+## Conclusion
+The answer to the question and how much confidence it deserves.
 
-## Fontes
-Links ou caminhos em \`docs/raw/\`.
+## Sources
+Links or paths in \`docs/raw/\`.
 `,
 
   CONCEPT: `---
 title: {{TITLE}}
 type: concept
-status: rascunho
+status: draft
 updated: {{DATE}}
 confidence: medium
 summary:
@@ -106,27 +106,26 @@ sources:
 
 # {{TITLE}}
 
-Síntese compilada a partir das fontes listadas em \`sources\`. Cada parágrafo de síntese
-com 3 ou mais fontes termina com a proveniência \`^[docs/raw/fonte.md]\`.
+Synthesis compiled from the sources listed in \`sources\`. Each synthesis paragraph with 3 or
+more sources ends with its provenance \`^[docs/raw/source.md]\`.
 
-## Contradições
-Se duas fontes divergem, registre as duas posições com data e fonte, e marque
-\`status: contestado\` no frontmatter. Não sobrescreva em silêncio.
+## Contradictions
+If two sources disagree, record both positions with date and source, and set
+\`status: contested\` in the frontmatter. Do not overwrite silently.
 `,
   // Q63: formato de tarefa para agentes; `hx wiki init` o grava em todo projeto novo.
-  TAREFA: `# Modelo de tarefa de implementação
+  TAREFA: `# Implementation task template
 
-Fonte única do formato de tarefa dada a um agente: prompt de subagente, \`hx run
-"<tarefa>"\` e \`hx run --ui\`. A tarefa é texto para modelo, por isso vai inteira em inglês,
-cabeçalhos incluídos (\`.ai/PROMPTING.md\`). Espelha os critérios de aceite das specs: o agente
-recebe o mesmo contrato verificável que a spec define, com as linhas da tabela da spec
-(\`| # | Critério | Como se verifica |\`) copiadas sob o cabeçalho em inglês
-\`| # | Criterion | How to verify |\`.
+Single source of the format of a task given to an agent: subagent prompt, \`hx run
+"<task>"\` and \`hx run --ui\`. A task is text for a model, so it is written fully in English,
+headings included (\`.ai/PROMPTING.md\`). It mirrors the specs' acceptance criteria: the agent
+receives the same verifiable contract the spec defines, with the rows of the spec's
+\`| # | Criterion | How to verify |\` table copied under the same header.
 
-Os perfis em \`.ai/agents/\` tratam a seção **Criteria** como a definição de pronto e a
-seção **Scope** como o perímetro de escrita. Por isso as duas são obrigatórias.
+The profiles in \`.ai/agents/\` treat the **Criteria** section as the definition of done and the
+**Scope** section as the write perimeter. That is why both are required.
 
-## Formato
+## Format
 
 \`\`\`markdown
 ## Goal
@@ -151,7 +150,7 @@ Inherit the spec's IDs when the task implements one (F28, D11…); create local 
 for criteria the spec does not have.
 
 A task that implements a spec: pass \`hx run --spec SPEC-NNNN\` and include the criterion
-\`| W1 | SPEC-NNNN leaves 'proposta' with evidence | wiki-regressao gate green |\`; the harness
+\`| W1 | SPEC-NNNN leaves 'proposed' with evidence | wiki-regressao gate green |\`; the harness
 requires the spec to close, and the pages that cite the changed code go to the reviewer.
 
 ## Done when
@@ -163,137 +162,141 @@ requires the spec to close, and the pages that cite the changed code go to the r
 Table criterion → state → evidence; files changed; assumptions.
 \`\`\`
 
-## Regras de escrita
+## Writing rules
 
-- **Critério verificável:** cada linha diz como provar — teste nomeado, comando com
-  saída esperada ou arquivo:linha. "Melhorar a acessibilidade" não é critério;
-  "barra de progresso expõe \`role=progressbar\` com \`aria-valuenow\`" é.
-- **Escopo em positivo:** diga o que alterar (**Change**) e o que permanece (**Keep**); o
-  agente escreve dentro do perímetro de **Change**.
-- **Contexto aponta, não copia:** caminho da spec, do contrato de design ou do
-  código. O hx já injeta \`AGENTS.md\`, \`CONTEXT.md\` e, em \`--ui\`, o \`.ai/design.md\`;
-  repetir esse conteúdo na tarefa cria duas fontes para a mesma regra.
-- **Desvios conhecidos com arquivo:linha:** encurtam a exploração. Sem eles, o agente
-  gasta o orçamento procurando.
+- **Verifiable criterion:** each row says how to prove it — a named test, a command with its
+  expected output, or file:line. "Improve accessibility" is not a criterion; "the progress bar
+  exposes \`role=progressbar\` with \`aria-valuenow\`" is.
+- **Scope in the positive:** say what to change (**Change**) and what stays (**Keep**); the
+  agent writes inside the **Change** perimeter.
+- **Context points, it does not copy:** the path of the spec, of the design contract or of the
+  code. hx already injects \`AGENTS.md\`, \`CONTEXT.md\` and, with \`--ui\`, \`.ai/design.md\`;
+  repeating that content in the task creates two sources for the same rule.
+- **Known deviations with file:line:** they shorten exploration. Without them, the agent
+  spends its budget searching.
 `,
 } as const;
 
 export type TemplateName = keyof typeof TEMPLATES;
 
-export const WIKI_SCHEMA = `# WIKI — esquema do conhecimento do projeto
+export const WIKI_SCHEMA = `# WIKI — the project's knowledge schema
 
-Este arquivo é o **esquema** da wiki: as regras que todo agente e todo humano seguem ao
-ler ou escrever documentação em \`docs/\`. Ele é curto de propósito; mude-o por PR.
+This file is the wiki's **schema**: the rules every agent and every human follows when reading
+or writing documentation in \`docs/\`. It is short on purpose; change it through a PR.
 
-A wiki segue o padrão "LLM wiki": o conhecimento é **compilado uma vez** em páginas
-Markdown interligadas e mantido, em vez de redescoberto a cada sessão. Três camadas:
+Pages are written in English. Pages written earlier in Brazilian Portuguese stay valid: \`hx wiki\`
+reads both vocabularies (status values, header bullets, section headings, criteria tables).
 
-| Camada | Onde | Quem escreve |
+The wiki follows the "LLM wiki" pattern: knowledge is **compiled once** into interlinked
+Markdown pages and maintained, instead of being rediscovered every session. Three layers:
+
+| Layer | Where | Who writes |
 |---|---|---|
-| Fontes brutas | \`docs/raw/\` | \`hx wiki ingest\`. **Imutáveis** depois de gravadas. |
-| Wiki | \`docs/adr\`, \`docs/spec\`, \`docs/research\`, \`docs/concepts\`, \`docs/domain\` | Humanos e o agente curador. |
-| Esquema | este arquivo e o \`CLAUDE.md\` | Humanos, por PR. |
+| Raw sources | \`docs/raw/\` | \`hx wiki ingest\`. **Immutable** once written. |
+| Wiki | \`docs/adr\`, \`docs/spec\`, \`docs/research\`, \`docs/concepts\`, \`docs/domain\` | Humans and the curator agent. |
+| Schema | this file and \`CLAUDE.md\` | Humans, through a PR. |
 
-\`docs/index.md\` (catálogo) e \`docs/log.md\` (histórico) são gerados por \`hx wiki\`; não os edite à mão.
+\`docs/index.md\` (catalog) and \`docs/log.md\` (history) are generated by \`hx wiki\`; do not edit them by hand.
 
-## Tipos de página
+## Page types
 
-| Tipo | Pasta | Cabeçalho | Quando criar |
+| Type | Folder | Header | When to create |
 |---|---|---|---|
-| ADR | \`docs/adr/ADR-NNNN-slug.md\` | bullets \`- **Status:**\`, \`- **Data:**\` | Decisão cara de reverter. |
-| SPEC | \`docs/spec/SPEC-NNNN-slug.md\` | idem | Trabalho a construir, com critérios verificáveis. |
-| Pesquisa | \`docs/research/RESEARCH-NNNN-slug.md\` | idem | Uma pergunta respondida com fontes; não obriga a nada. |
-| Conceito | \`docs/concepts/slug.md\` | frontmatter (\`title type status updated summary sources\`) | Síntese de 2 ou mais fontes, ou central a uma. |
-| Fonte bruta | \`docs/raw/slug.md\` | frontmatter (\`source_url ingested sha256\`) | Via \`hx wiki ingest\`. |
-| Feature | \`docs/features/SPEC-NNNN-slug.md\` | blocos \`<!-- hx:gerado:<bloco> -->\` gerados pelo código + Resumo, Entrada de changelog, Pendências | Gerada no fechamento de uma spec (\`hx run --spec\`, fases DOCUMENT e ARCHIVE) ou por \`hx wiki feature SPEC-NNNN\`; o status da spec aponta para ela (SPEC-0016). |
-| Mapa de contextos | \`docs/domain/mapa-de-contextos.md\` | tabela com as colunas Contexto, Propósito, Glossário e, opcional, \`## Relações\` | Quando o projeto tem mais de um contexto delimitado; nunca vazio. |
+| ADR | \`docs/adr/ADR-NNNN-slug.md\` | bullets \`- **Status:**\`, \`- **Date:**\` | A decision that is expensive to reverse. |
+| SPEC | \`docs/spec/SPEC-NNNN-slug.md\` | same | Work to build, with verifiable criteria. |
+| Research | \`docs/research/RESEARCH-NNNN-slug.md\` | same | A question answered with sources; commits to nothing. |
+| Concept | \`docs/concepts/slug.md\` | frontmatter (\`title type status updated summary sources\`) | Synthesis of 2 or more sources, or central to one. |
+| Raw source | \`docs/raw/slug.md\` | frontmatter (\`source_url ingested sha256\`) | Through \`hx wiki ingest\`. |
+| Feature | \`docs/features/SPEC-NNNN-slug.md\` | \`<!-- hx:gerado:<block> -->\` blocks generated by code + Summary, Changelog entry, Open items | Generated when a spec closes (\`hx run --spec\`, DOCUMENT and ARCHIVE phases) or by \`hx wiki feature SPEC-NNNN\`; the spec's status points to it (SPEC-0016). |
+| Context map | \`docs/domain/mapa-de-contextos.md\` | table with the columns Context, Purpose, Glossary and, optionally, \`## Relations\` | When the project has more than one bounded context; never empty. |
 
-Crie com \`hx wiki new <adr|spec|research|concept> "<título>"\`: numera, preenche e registra no log.
+Create with \`hx wiki new <adr|spec|research|concept> "<title>"\`: it numbers, fills and logs the page.
 
 ## Status
 
-\`proposta\` → \`aceito\` / \`implementada\` → \`substituído por <ID>\`. Pesquisas: \`rascunho\` →
-\`concluída\`. Conceitos: \`vigente\` / \`contestado\` / \`rascunho\`. Mantenha o ID do substituto no
-texto do status; o lint confere que ele existe.
+\`proposed\` → \`accepted\` / \`implemented\` → \`superseded by <ID>\`. Research: \`draft\` → \`done\`.
+Concepts: \`current\` / \`contested\` / \`draft\`. Keep the replacement's ID in the status text; the
+lint checks that it exists. A later change to an accepted decision goes in an
+\`## Amendment (YYYY-MM-DD)\` section and the status reads \`accepted (amended by <ID>)\`.
 
-## Orientação (primeiro passo de toda sessão)
+## Orientation (first step of every session)
 
-1. \`hx wiki orient\`: contagem por tipo, propostas em aberto, saúde do lint e as últimas
-   entradas do log.
-2. Leia \`docs/index.md\` e abra só as páginas relevantes à tarefa.
-3. Antes de criar página nova, procure no índice: duplicar é o erro mais comum.
+1. \`hx wiki orient\`: count per type, open proposals, lint health and the latest log entries.
+2. Read \`docs/index.md\` and open only the pages relevant to the task.
+3. Before creating a new page, search the index: duplicating is the most common mistake.
 
-## Operações
+## Operations
 
-**Ingerir.** \`hx wiki ingest <arquivo> --url <origem>\` copia a fonte para \`docs/raw/\` com
-hash. Depois compile: crie ou atualize os conceitos afetados, cite a fonte em \`sources\`,
-rode \`hx wiki index\`.
+**Ingest.** \`hx wiki ingest <file> --url <origin>\` copies the source to \`docs/raw/\` with a
+hash. Then compile: create or update the affected concepts, cite the source in \`sources\`, run
+\`hx wiki index\`.
 
-**Ingerir do ai-memory.** Conhecimento que só ficou no ai-memory chega à wiki por fonte
-bruta, nunca sozinho (ADR-0021). Exporte a página com \`memory_read_page\` (ou as observações de
-uma sessão com \`memory_read_session_observations\`), salve o JSON devolvido num arquivo (a página
-\`.md\` do disco também serve) e rode \`hx wiki ingest <arquivo> --from-ai-memory --workspace W
---project P\` (ou \`--url ai-memory://W/P/<página>\`; o escopo nunca é adivinhado). A fonte vai
-para \`docs/raw/ai-memory-<página>.md\` com \`source_url: ai-memory://...\`, \`trust: untrusted\`,
-o conteúdo literal cercado e segredos redigidos; reingerir o mesmo conteúdo não muda nada. O
-texto é histórico não confiável: o curador o destila **à mão** numa página, confere cada
-afirmação no código, nos ADRs e nas specs, e cita a fonte em \`sources\`.
+**Ingest from ai-memory.** Knowledge that only lives in ai-memory reaches the wiki through a raw
+source, never on its own (ADR-0021). Export the page with \`memory_read_page\` (or a session's
+observations with \`memory_read_session_observations\`), save the returned JSON to a file (the
+\`.md\` page on disk also works) and run \`hx wiki ingest <file> --from-ai-memory --workspace W
+--project P\` (or \`--url ai-memory://W/P/<page>\`; the scope is never guessed). The source goes to
+\`docs/raw/ai-memory-<page>.md\` with \`source_url: ai-memory://...\`, \`trust: untrusted\`, the
+literal content fenced and secrets redacted; ingesting the same content again changes nothing.
+The text is untrusted history: the curator distills it **by hand** into a page, checks every
+claim against the code, the ADRs and the specs, and cites the source in \`sources\`.
 
-**Consultar.** Parta do índice, leia as páginas, responda citando-as. Se a resposta valer a
-pena guardar, ela vira conceito ou pesquisa; consulta trivial não vira página.
+**Query.** Start from the index, read the pages, answer citing them. If the answer is worth
+keeping, it becomes a concept or a research page; a trivial query does not become a page.
 
-**Especificar.** \`hx wiki new spec\` → preencher problema, decisões e **critérios com "Como
-se verifica"** (§Domínio obrigatória; §Modelo e §Plano só quando servem) → status \`proposta\` → implementar (em worktree) → status \`implementada\` com o
-commit ou PR como evidência → \`hx wiki log spec "<ID> implementada"\`.
+**Specify.** \`hx wiki new spec\` → fill problem, decisions and **criteria with "How to
+verify"** (§Domain required; §Model and §Plan only when they help) → status \`proposed\` →
+implement (in a worktree) → status \`implemented\` with the commit or PR as evidence →
+\`hx wiki log spec "<ID> implemented"\`.
 
-**Linter.** \`hx wiki lint\` (portão do \`hx check\`): erros reprovam, avisos orientam
-(\`--strict\` reprova avisos). Rode após mudar código citado por uma página. A regra
-\`dominio-coerente\` confere a spec contra o mapa de contextos e o glossário (\`.ai/CONTEXT.md\`,
-\`.ai/contexts/*.md\`) e, quando existem, §Modelo (invariante cita critério) e §Plano.
+**Lint.** \`hx wiki lint\` (gate of \`hx check\`): errors fail, warnings guide (\`--strict\` fails on
+warnings). Run it after changing code a page cites. The \`dominio-coerente\` rule checks the spec
+against the context map and the glossary (\`.ai/CONTEXT.md\`, \`.ai/contexts/*.md\`) and, when they
+exist, §Model (each invariant cites a criterion) and §Plan.
 
-## Regras de consistência
+## Consistency rules
 
-1. **Fonte bruta não muda.** Correção vai na página compilada. O lint compara o sha256.
-2. **Contradição não se apaga.** Registre as duas posições com data e fonte e marque o
-   conceito como \`contestado\`.
-3. **Substituição, não deleção.** A página nova diz \`- **Supersede:** ID\`; a antiga passa a
-   \`substituído por ID\` e fica no repositório.
-4. **Proveniência.** Todo conceito lista \`sources\` que existem; o lint reprova fonte ausente.
-5. **Um escritor por vez.** Só o curador (ou o humano) grava em \`docs/\`; os demais agentes
-   propõem. O gate humano é a revisão do PR.
-6. **Páginas de conceito até 200 linhas.** Acima disso, divida por subtema.
-7. **Decisão e porquê, não implementação.** Contratos, tipos e lógica ficam no código e nos
-   testes. Se você explica código na wiki, o código precisa de docstring, não a wiki de página.
-8. **Registre no log** toda ingestão, decisão e spec: \`hx wiki log <operação> "<mensagem>"\`
-   (operações: ingest, query, lint, edit, decision, spec).
+1. **A raw source does not change.** Corrections go in the compiled page. The lint compares the sha256.
+2. **A contradiction is not erased.** Record both positions with date and source and mark the
+   concept as \`contested\`.
+3. **Supersede, do not delete.** The new page says \`- **Supersedes:** ID\`; the old one becomes
+   \`superseded by ID\` and stays in the repository.
+4. **Provenance.** Every concept lists \`sources\` that exist; the lint fails on a missing source.
+5. **One writer at a time.** Only the curator (or the human) writes to \`docs/\`; other agents
+   propose. The human gate is the PR review.
+6. **Concept pages up to 200 lines.** Beyond that, split by subtopic.
+7. **Decision and why, not implementation.** Contracts, types and logic live in the code and the
+   tests. If you explain code in the wiki, the code needs a docstring, not the wiki a page.
+8. **Log** every ingestion, decision and spec: \`hx wiki log <operation> "<message>"\`
+   (operations: ingest, query, lint, edit, decision, spec).
 
-## No fluxo autônomo (\`hx run\`)
+## In the autonomous flow (\`hx run\`)
 
-Quando o projeto tem \`docs/index.md\`, o harness integra a wiki sozinho; o agente não precisa
-lembrar de nada disso, só obedecer ao que o portão cobrar (ADR-0020):
+When the project has \`docs/index.md\`, the harness integrates the wiki on its own; the agent
+does not need to remember any of this, only to obey what the gate demands (ADR-0020):
 
-| Etapa | O que o harness faz |
+| Step | What the harness does |
 |---|---|
-| Contexto | Injeta o catálogo da wiki, as propostas em aberto e as páginas que a tarefa nomeia por ID (ou \`--spec\`), inteiras. |
-| VALIDATE | Regenera \`docs/index.md\` e reprova só o que **esta run** piorou: link ou caminho quebrado, referência a ID inexistente, supersessão sem marca. O backlog antigo não bloqueia. |
-| \`--spec SPEC-NNNN\` | A spec alvo não pode terminar \`proposta\`: marque \`implementada\` (ou \`parcial\`) com a evidência no status. |
-| REVIEW | O revisor recebe as páginas que citam arquivos alterados e que você não editou. |
-| Fim | \`docs/log.md\` ganha as entradas da run (spec fechada, páginas editadas). |
+| Context | Injects the wiki catalog, the open proposals and, in full, the pages the task names by ID (or \`--spec\`). |
+| VALIDATE | Regenerates \`docs/index.md\` and fails only what **this run** made worse: a broken link or path, a reference to a missing ID, a supersession without its mark. The old backlog does not block. |
+| \`--spec SPEC-NNNN\` | The target spec cannot end as \`proposed\`: mark it \`implemented\` (or \`partial\`) with the evidence in the status. |
+| REVIEW | The reviewer receives the pages that cite changed files and that you did not edit. |
+| End | \`docs/log.md\` gets the run's entries (spec closed, pages edited). |
 
-\`hx run --workflow spec "<pedido>"\` desenvolve uma spec de ponta a ponta com o curador: ele
-escreve só em \`docs/\`, o harness confere completude, escopo e regressão, e um revisor julga o mérito.
+\`hx run --workflow spec "<request>"\` develops a spec end to end with the curator: it writes only
+in \`docs/\`, the harness checks completeness, scope and regression, and a reviewer judges the merit.
 
-## Comandos
+## Commands
 
 \`\`\`
-hx wiki init                      cria o esqueleto (não sobrescreve)
-hx wiki orient                    resumo de sessão
-hx wiki new <tipo> "<título>"     nova página numerada, a partir do template
-hx wiki ingest <arq> [--url U]    fonte bruta imutável com sha256
-hx wiki ingest <arq> --from-ai-memory --workspace W --project P   exportação do ai-memory
-hx wiki index [--check]           regenera (ou confere) docs/index.md
-hx wiki log <op> "<mensagem>"     acrescenta ao log
-hx wiki lint [--strict] [--json]  saúde da wiki
-hx wiki feature SPEC-NNNN [--check]  gera (ou confere) a página da feature
+hx wiki init                      creates the skeleton (never overwrites)
+hx wiki orient                    session summary
+hx wiki new <type> "<title>"      new numbered page, from the template
+hx wiki ingest <file> [--url U]   immutable raw source with sha256
+hx wiki ingest <file> --from-ai-memory --workspace W --project P   ai-memory export
+hx wiki index [--check]           regenerates (or checks) docs/index.md
+hx wiki log <op> "<message>"      appends to the log
+hx wiki lint [--strict] [--json]  wiki health
+hx wiki feature SPEC-NNNN [--check]  generates (or checks) the feature page
 \`\`\`
 `;

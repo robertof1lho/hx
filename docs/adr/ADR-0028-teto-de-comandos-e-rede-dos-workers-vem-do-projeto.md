@@ -1,38 +1,38 @@
-# ADR-0028: Teto de comandos e rede dos workers vem do projeto
+# ADR-0028: The workers' command and network ceiling comes from the project
 
-- **Status:** aceito
-- **Data:** 2026-10-06
-- **Relacionados:** ADR-0016 (emendado), SPEC-0011, SPEC-0014
-- **Emenda:** ADR-0016
+- **Status:** accepted
+- **Date:** 2026-10-06
+- **Related:** ADR-0016 (amended), SPEC-0011, SPEC-0014
+- **Amendment:** ADR-0016
 
-## Contexto
+## Context
 
-No ADR-0016 a capacidade de um worker é perfil vanilla ∩ política do projeto ∩ grant, e o
-projeto só restringe. Os perfis vanilla fixam comandos Bun (`bun test`, `bun run tsc --noEmit`,
-`bun run lint`, `src/workers/profiles.ts:97,131,148`) e `network: ["loopback:8317"]`, que o
-parser recusa (`src/operations/jail.ts:669`). Resultado: num projeto Python, Go ou Rust o
-code-writer não roda os testes, e nenhum projeto consegue liberar um host a um worker
+In ADR-0016 a worker's capability is vanilla profile ∩ project policy ∩ grant, and the
+project only restricts. The vanilla profiles hardcode Bun commands (`bun test`, `bun run tsc --noEmit`,
+`bun run lint`, `src/workers/profiles.ts:97,131,148`) and `network: ["loopback:8317"]`, which the
+parser refuses (`src/operations/jail.ts:669`). Result: in a Python, Go or Rust project the
+code-writer does not run the tests, and no project can free a host for a worker
 (SPEC-0014 §1).
 
-## Decisão
+## Decision
 
-1. Os perfis vanilla deixam de fixar comandos e rede. O teto de comandos de um worker é a
-   união dos comandos dos portões do projeto (`[[validation.gates]]`) com o `allow_commands`
-   declarado na política dele; o teto de rede é o que a política declara.
-2. O que continua do ADR-0016: ferramentas, caminhos de leitura e escrita e skills seguem como
-   interseção com o vanilla; grants por tarefa só restringem; o jail sem rede e o piso do modo
-   `auto` (ADR-0024) continuam valendo por cima.
-3. `hx init` gera os portões e o `allow_commands` a partir da pilha detectada.
+1. The vanilla profiles stop hardcoding commands and network. A worker's command ceiling is the
+   union of the project's gate commands (`[[validation.gates]]`) with the `allow_commands`
+   declared in its policy; the network ceiling is what the policy declares.
+2. What remains from ADR-0016: tools, read and write paths and skills remain an
+   intersection with the vanilla; per-task grants only restrict; the jail without network and the floor of the
+   `auto` mode (ADR-0024) still apply on top.
+3. `hx init` generates the gates and the `allow_commands` from the detected stack.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Perfis vanilla por linguagem (python-writer, go-writer…) | Multiplica perfis e ainda não cobre pilhas fora da lista |
-| Manter vanilla fixo e deixar o projeto ampliar livremente | Perde o teto: qualquer comando entraria pela política |
+| Vanilla profiles per language (python-writer, go-writer…) | Multiplies profiles and still does not cover stacks outside the list |
+| Keep the vanilla fixed and let the project widen freely | Loses the ceiling: any command would come in through the policy |
 
-## Consequências
+## Consequences
 
-- O teto passa a ser auditável num lugar só: o `config.toml` e o `workers.toml` do projeto, que
-  são versionados e revisados.
-- Um portão mal escrito amplia o que o worker pode rodar; a defesa é a revisão da política e o
+- The ceiling becomes auditable in a single place: the project's `config.toml` and `workers.toml`, which
+  are versioned and reviewed.
+- A badly written gate widens what the worker can run; the defense is reviewing the policy and the
   jail.

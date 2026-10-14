@@ -60,25 +60,25 @@ describe("deliverProposedAdr", () => {
     const out = deliverProposedAdr(fx.root, "0002", report(ADR_TEXT("0002")));
     expect(out).toEqual({ kind: "written", path: "docs/adr/ADR-0002-revisor-le-a-spec.md" });
     const text = readFileSync(join(fx.root, "docs/adr/ADR-0002-revisor-le-a-spec.md"), "utf-8");
-    expect(text).toContain("- **Status:** proposta");
+    expect(text).toContain("- **Status:** proposed");
     expect(text.endsWith("\n")).toBe(true);
   });
 
-  test("status `aceito` vira `proposta`: o curador não aceita decisões", () => {
+  test("status `aceito` vira `proposed`: o curador não aceita decisões", () => {
     deliverProposedAdr(fx.root, "0002", report(ADR_TEXT("0002", "aceito")));
     const text = readFileSync(join(fx.root, "docs/adr/ADR-0002-revisor-le-a-spec.md"), "utf-8");
-    expect(text).toContain("- **Status:** proposta");
+    expect(text).toContain("- **Status:** proposed");
     expect(text).not.toContain("aceito");
   });
 
-  test("sem linha de Status, insere `proposta` logo após o H1", () => {
+  test("sem linha de Status, insere `proposed` logo após o H1", () => {
     const body = ADR_TEXT("0002").replace("- **Status:** proposta\n", "");
     deliverProposedAdr(fx.root, "0002", report(body));
     const text = readFileSync(join(fx.root, "docs/adr/ADR-0002-revisor-le-a-spec.md"), "utf-8");
     expect(text.split("\n").slice(0, 4)).toEqual([
       "# ADR-0002: Revisor lê a spec",
       "",
-      "- **Status:** proposta",
+      "- **Status:** proposed",
       "- **Data:** 2026-10-08",
     ]);
   });

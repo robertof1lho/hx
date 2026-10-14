@@ -1,16 +1,15 @@
-# Modelo de tarefa de implementação
+# Implementation task template
 
-Fonte única do formato de tarefa dada a um agente: prompt de subagente, `hx run
-"<tarefa>"` e `hx run --ui`. A tarefa é texto para modelo, por isso vai inteira em inglês,
-cabeçalhos incluídos (`.ai/PROMPTING.md`). Espelha os critérios de aceite das specs: o agente
-recebe o mesmo contrato verificável que a spec define, com as linhas da tabela da spec
-(`| # | Critério | Como se verifica |`) copiadas sob o cabeçalho em inglês
-`| # | Criterion | How to verify |`.
+Single source of the format of a task given to an agent: subagent prompt, `hx run
+"<task>"` and `hx run --ui`. A task is text for a model, so it is written fully in English,
+headings included (`.ai/PROMPTING.md`). It mirrors the specs' acceptance criteria: the agent
+receives the same verifiable contract the spec defines, with the rows of the spec's
+`| # | Criterion | How to verify |` table copied under the same header.
 
-Os perfis em `.ai/agents/` tratam a seção **Criteria** como a definição de pronto e a
-seção **Scope** como o perímetro de escrita. Por isso as duas são obrigatórias.
+The profiles in `.ai/agents/` treat the **Criteria** section as the definition of done and the
+**Scope** section as the write perimeter. That is why both are required.
 
-## Formato
+## Format
 
 ```markdown
 ## Goal
@@ -35,7 +34,7 @@ Inherit the spec's IDs when the task implements one (F28, D11…); create local 
 for criteria the spec does not have.
 
 A task that implements a spec: pass `hx run --spec SPEC-NNNN` and include the criterion
-`| W1 | SPEC-NNNN leaves 'proposta' with evidence | wiki-regressao gate green |`; the harness
+`| W1 | SPEC-NNNN leaves 'proposed' with evidence | wiki-regressao gate green |`; the harness
 requires the spec to close, and the pages that cite the changed code go to the reviewer.
 
 ## Done when
@@ -47,15 +46,15 @@ requires the spec to close, and the pages that cite the changed code go to the r
 Table criterion → state → evidence; files changed; assumptions.
 ```
 
-## Regras de escrita
+## Writing rules
 
-- **Critério verificável:** cada linha diz como provar — teste nomeado, comando com
-  saída esperada ou arquivo:linha. "Melhorar a acessibilidade" não é critério;
-  "barra de progresso expõe `role=progressbar` com `aria-valuenow`" é.
-- **Escopo em positivo:** diga o que alterar (**Change**) e o que permanece (**Keep**); o
-  agente escreve dentro do perímetro de **Change**.
-- **Contexto aponta, não copia:** caminho da spec, do contrato de design ou do
-  código. O hx já injeta `AGENTS.md`, `CONTEXT.md` e, em `--ui`, o `.ai/design.md`;
-  repetir esse conteúdo na tarefa cria duas fontes para a mesma regra.
-- **Desvios conhecidos com arquivo:linha:** encurtam a exploração. Sem eles, o agente
-  gasta o orçamento procurando.
+- **Verifiable criterion:** each row says how to prove it — a named test, a command with its
+  expected output, or file:line. "Improve accessibility" is not a criterion; "the progress bar
+  exposes `role=progressbar` with `aria-valuenow`" is.
+- **Scope in the positive:** say what to change (**Change**) and what stays (**Keep**); the
+  agent writes inside the **Change** perimeter.
+- **Context points, it does not copy:** the path of the spec, of the design contract or of the
+  code. hx already injects `AGENTS.md`, `CONTEXT.md` and, with `--ui`, `.ai/design.md`;
+  repeating that content in the task creates two sources for the same rule.
+- **Known deviations with file:line:** they shorten exploration. Without them, the agent
+  spends its budget searching.

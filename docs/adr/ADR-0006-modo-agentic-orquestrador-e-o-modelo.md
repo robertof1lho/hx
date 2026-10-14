@@ -1,122 +1,122 @@
-# ADR-0006: Modo agêntico — o orquestrador é o próprio modelo
+# ADR-0006: Agentic mode — the orchestrator is the model itself
 
-- **Status:** aceito
-- **Data:** 2026-08-31
+- **Status:** accepted
+- **Date:** 2026-08-31
 
-## Contexto
+## Context
 
-O ADR-0003 fixou o orquestrador como código determinístico. Este ADR não revoga
-aquele — adiciona um segundo modo, porque a pesquisa mostra que a resposta certa
-depende da tarefa, não é uma verdade universal.
+ADR-0003 fixed the orchestrator as deterministic code. This ADR does not revoke
+that one — it adds a second mode, because the research shows that the right answer
+depends on the task; it is not a universal truth.
 
-**Evidência levantada (fontes primárias, ago/2026):**
+**Evidence gathered (primary sources, Aug/2026):**
 
 - **Google Research**, "Towards a Science of Scaling Agent Systems" (arXiv
-  2512.08296, jan/2026 — 180 configurações controladas, 5 arquiteturas, 4
-  benchmarks): coordenação multi-agente melhora 80,9% em tarefas paralelizáveis
-  (raciocínio financeiro decomponível), mas **toda** variante multi-agente testada
-  piora 39-70% em tarefas de raciocínio sequencial estrito — a sobrecarga de
-  comunicação fragmenta o raciocínio. Identificaram também um "tool-coordination
-  trade-off": quanto mais ferramentas uma tarefa exige (ex.: um agente de código com
-  16+ ferramentas), maior o imposto de coordenar múltiplos agentes. E o achado mais
-  relevante para segurança: sistemas independentes sem supervisão amplificam erro
-  17,2×; um orquestrador central contém isso a 4,4× — funciona como "gargalo de
-  validação".
-- **A própria Anthropic**, sobre o sistema orquestrador-workers de pesquisa deles
-  (+90,2% sobre agente único, ~15× mais tokens): "excelem em problemas divisíveis em
-  vertentes paralelas de pesquisa, mas são menos eficazes para tarefas fortemente
-  interdependentes como programação" — dito pelos próprios autores do padrão.
-- **Cognition/Devin**, "Multi-Agents: What's Actually Working" (abr/2026): um Devin
-  gerente já orquestra Devins-filho em produção para tarefas grandes, mas exigiu mais
-  engenharia de contexto que o esperado para corrigir três falhas recorrentes:
-  gerentes treinados para delegação de escopo pequeno tendem a ser prescritivos
-  demais quando não têm contexto profundo; agentes assumem que compartilham estado
-  com os filhos quando não compartilham; comunicação entre agentes não acontece por
-  padrão, porque os modelos não foram treinados para isso. A forma recomendada:
-  **map-reduce-and-manage** — um gerente divide, os filhos executam, o gerente
-  sintetiza. Enxames não-estruturados (agentes negociando livremente entre si) são,
-  nas palavras deles, "majoritariamente uma distração".
+  2512.08296, Jan/2026 — 180 controlled configurations, 5 architectures, 4
+  benchmarks): multi-agent coordination improves 80.9% on parallelizable tasks
+  (decomposable financial reasoning), but **every** multi-agent variant tested
+  gets 39-70% worse on strictly sequential reasoning tasks — the communication
+  overhead fragments the reasoning. They also identified a "tool-coordination
+  trade-off": the more tools a task requires (e.g. a coding agent with
+  16+ tools), the higher the tax of coordinating multiple agents. And the finding most
+  relevant to safety: independent systems without supervision amplify error
+  17.2×; a central orchestrator contains it at 4.4× — it works as a "validation
+  bottleneck".
+- **Anthropic itself**, about their orchestrator-workers research system
+  (+90.2% over a single agent, ~15× more tokens): "excel at problems divisible into
+  parallel research threads, but are less effective for strongly
+  interdependent tasks such as programming" — said by the authors of the pattern themselves.
+- **Cognition/Devin**, "Multi-Agents: What's Actually Working" (Apr/2026): a manager
+  Devin already orchestrates child Devins in production for large tasks, but it required more
+  context engineering than expected to fix three recurring failures:
+  managers trained for small-scope delegation tend to be too
+  prescriptive when they lack deep context; agents assume they share state
+  with the children when they do not; communication between agents does not happen by
+  default, because the models were not trained for it. The recommended shape:
+  **map-reduce-and-manage** — a manager splits, the children execute, the manager
+  synthesizes. Unstructured swarms (agents negotiating freely with each other) are,
+  in their words, "mostly a distraction".
 
-**Conclusão da pesquisa aplicada a este harness:** programação é o caso onde a
-literatura é mais cética sobre multi-agente ingênuo — edições no mesmo arquivo são
-sequenciais e dependentes por natureza. Isso não significa não construir o modo; a
-Cognition prova que funciona em produção quando desenhado como map-reduce-and-manage,
-com escopo estreito por trabalhador e um gargalo de validação central. É exatamente
-esse desenho que foi implementado.
+**Conclusion of the research applied to this harness:** programming is the case where the
+literature is most skeptical about naive multi-agent — edits to the same file are
+sequential and dependent by nature. That does not mean not building the mode;
+Cognition proves it works in production when designed as map-reduce-and-manage,
+with a narrow scope per worker and a central validation bottleneck. That is exactly
+the design that was implemented.
 
-## Decisão
+## Decision
 
-**Modo novo, adicionado ao lado do determinístico — nenhum dos dois substitui o
-outro.** `hx run --agentic "tarefa"` roda um perfil `manager` (`.ai/agents/manager.md`)
-no mesmo `AgentLoop` de sempre, sem `orchestrator/machine.py` no caminho: quando o
-manager para de emitir tool calls, a execução termina — não existe uma sequência de
-estados fixa esperando por ele.
+**A new mode, added alongside the deterministic one — neither replaces the
+other.** `hx run --agentic "task"` runs a `manager` profile (`.ai/agents/manager.md`)
+in the same `AgentLoop` as always, without `orchestrator/machine.py` in the path: when the
+manager stops emitting tool calls, the execution ends — there is no fixed sequence of
+states waiting for it.
 
-Conforme a resposta explícita à pergunta de escopo: **a única garantia que continua
-sendo código é validação determinística antes de qualquer commit.** Tudo o mais —
-quando validar, se revisar, quem revisa, quantas vezes corrigir — é decisão do
-manager, guiada pela skill `orquestracao-de-time` (eager, carregada sempre).
+Per the explicit answer to the scope question: **the only guarantee that remains
+code is deterministic validation before any commit.** Everything else —
+when to validate, whether to review, who reviews, how many times to correct — is the
+manager's decision, guided by the `orquestracao-de-time` skill (eager, always loaded).
 
-### Como a garantia única é implementada
+### How the single guarantee is implemented
 
-`harness/tools/agentic.py::commit` roda `run_gates()` internamente e **recusa** o
-`git commit` se algo falhar — não existe um caminho de código dentro da ferramenta
-que chegue ao commit sem os portões verdes primeiro. Não é uma instrução no prompt
-que o modelo pode ignorar; é a única porta de saída que a ferramenta oferece. Testado
-em `tests/test_agentic_tools.py`, inclusive com spy confirmando que `run_gates` é
-sempre chamado antes de qualquer tentativa de commit.
+`harness/tools/agentic.py::commit` runs `run_gates()` internally and **refuses** the
+`git commit` if anything fails — there is no code path inside the tool
+that reaches the commit without the gates green first. It is not an instruction in the prompt
+that the model can ignore; it is the only exit door the tool offers. Tested
+in `tests/test_agentic_tools.py`, including with a spy confirming that `run_gates` is
+always called before any commit attempt.
 
-### O time: map-reduce-and-manage, não enxame
+### The team: map-reduce-and-manage, not a swarm
 
-- `manager` — não escreve código. Só lê, delega, valida, commita.
-- `implementer` — escopo estreito: implementa a tarefa que recebeu, não decompõe.
-- `researcher`, `reviewer` — os mesmos do modo determinístico, reutilizados.
-- `spawn_team` (novo tool) — despacha uma lista de `{agent, task}` em paralelo
-  de verdade (`ThreadPoolExecutor`) e devolve os relatórios agregados. Os
-  trabalhadores não se comunicam entre si — só o manager vê os resultados. Isso é
-  deliberado: é o "map-reduce", não o "enxame não-estruturado" que a Cognition
-  descarta.
-- `delegate` (já existente) continua disponível para trabalho **sequencial** — a
-  skill instrui o manager a preferir `delegate` repetido quando um passo depende do
-  anterior, e `spawn_team` só quando os passos são genuinamente independentes.
+- `manager` — does not write code. It only reads, delegates, validates, commits.
+- `implementer` — narrow scope: implements the task it received, does not decompose.
+- `researcher`, `reviewer` — the same as in the deterministic mode, reused.
+- `spawn_team` (new tool) — dispatches a list of `{agent, task}` truly in parallel
+  (`ThreadPoolExecutor`) and returns the aggregated reports. The
+  workers do not communicate with each other — only the manager sees the results. This is
+  deliberate: it is the "map-reduce", not the "unstructured swarm" that Cognition
+  discards.
+- `delegate` (already existing) remains available for **sequential** work — the
+  skill instructs the manager to prefer repeated `delegate` when a step depends on the
+  previous one, and `spawn_team` only when the steps are genuinely independent.
 
-### Orçamento: rede de segurança, não governança
+### Budget: a safety net, not governance
 
-O manager decide a ordem do trabalho; código não força mais um teto por-fase. Mas
-"o modelo decide tudo" não significa "sem limite nenhum" — mesmo as cinco
-arquiteturas canônicas do estudo do Google Research definem `k = máximo de
-iterações por agente` como parte estrutural da arquitetura, não como imposição de
-fluxo. `[budget_agentic]` no `config.toml` é esse mesmo tipo de limite: um teto de
-último recurso, deliberadamente mais generoso que `[budget]` (US$ 5,00 vs US$ 0,50
-por padrão), que só existe para impedir runaway literal — não para ditar quando
-validar ou revisar.
+The manager decides the order of the work; code no longer forces a per-phase ceiling. But
+"the model decides everything" does not mean "no limit at all" — even the five
+canonical architectures of the Google Research study define `k = maximum
+iterations per agent` as a structural part of the architecture, not as a flow
+imposition. `[budget_agentic]` in `config.toml` is that same kind of limit: a
+last-resort ceiling, deliberately more generous than `[budget]` (US$ 5.00 vs US$ 0.50
+by default), which only exists to prevent literal runaway — not to dictate when to
+validate or review.
 
-## O que ficou de fora deliberadamente
+## What was deliberately left out
 
-| Não fizemos | Por quê |
+| We did not do | Why |
 |---|---|
-| Comunicação direta entre trabalhadores | Cognition chama isso de distração; adiciona complexidade sem benefício demonstrado |
-| Reviewer cross-family obrigatório em código | Pergunta explícita do usuário — fica recomendado na skill, não imposto |
-| Orçamento por fase / circuit breaker rígido | Pergunta explícita do usuário — vira rede de segurança generosa, não governança |
-| `spawn_team` decidir sozinho o que é paralelizável | Risco alto por natureza (edição de arquivo compartilhado); a skill instrui o manager a decidir isso explicitamente e a favorecer sequencial na dúvida |
+| Direct communication between workers | Cognition calls it a distraction; adds complexity without demonstrated benefit |
+| Cross-family reviewer mandatory in code | Explicit question from the user — stays recommended in the skill, not imposed |
+| Per-phase budget / hard circuit breaker | Explicit question from the user — becomes a generous safety net, not governance |
+| `spawn_team` deciding on its own what is parallelizable | High risk by nature (editing a shared file); the skill instructs the manager to decide this explicitly and to favor sequential when in doubt |
 
-## Consequências
+## Consequences
 
-**Fácil:** trocar entre os dois modos por flag de CLI (`--agentic`), sem duplicar
-plumbing — `Orchestrator.run_agentic()` reaproveita `_build_registry`,
-`with_eager_skills`, `runner_for`, todos já existentes.
+**Easy:** switching between the two modes by CLI flag (`--agentic`), without duplicating
+plumbing — `Orchestrator.run_agentic()` reuses `_build_registry`,
+`with_eager_skills`, `runner_for`, all already existing.
 
-**Difícil:** o modo agêntico não é determinístico o suficiente para testar como o
-modo state-machine testa (23 dos 35 testes atuais são do modo antigo, exercitando
-ordem fixa). Os testes novos (`test_run_agentic.py`, `test_spawn_team.py`,
-`test_agentic_tools.py`) provam a única propriedade estrutural garantida — validação
-antes de commit — e a mecânica de paralelismo, não um fluxo específico, porque não
-existe fluxo específico para testar.
+**Hard:** the agentic mode is not deterministic enough to test the way the
+state-machine mode tests (23 of the 35 current tests are for the old mode, exercising
+fixed order). The new tests (`test_run_agentic.py`, `test_spawn_team.py`,
+`test_agentic_tools.py`) prove the only guaranteed structural property — validation
+before commit — and the parallelism mechanics, not a specific flow, because there
+is no specific flow to test.
 
-**Risco assumido conscientemente:** a própria pesquisa que embasa este ADR é cética
-sobre multi-agente para código exatamente pela natureza sequencial do trabalho. Se em
-uso real o modo agêntico gerar mais trabalho perdido (edições conflitantes, decisões
-de decomposição ruins) do que o modo determinístico evita, isso é esperado pela
-literatura, não uma falha de implementação — nesse caso, o modo determinístico
-continua disponível e é a recomendação por padrão para tarefas onde os passos
-dependem uns dos outros.
+**Risk consciously accepted:** the very research that grounds this ADR is skeptical
+about multi-agent for code precisely because of the sequential nature of the work. If in
+real use the agentic mode generates more lost work (conflicting edits, bad
+decomposition decisions) than the deterministic mode avoids, that is expected by the
+literature, not an implementation failure — in that case, the deterministic mode
+remains available and is the default recommendation for tasks where the steps
+depend on each other.

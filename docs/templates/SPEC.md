@@ -1,49 +1,49 @@
 # SPEC-{{NUMBER}} — {{TITLE}}
 
-- **Status:** proposta
-- **Data:** {{DATE}}
-- **Depende de:**
-- **Fontes:**
+- **Status:** proposed
+- **Date:** {{DATE}}
+- **Depends on:**
+- **Sources:**
 
-## 1. Problema
-O que falha ou falta hoje, com evidência (arquivo:linha, run, relato). Sem solução aqui.
+## 1. Problem
+What fails or is missing today, with evidence (file:line, run, report). No solution here.
 
-## 2. Domínio
-- **Contexto:** <contexto delimitado listado em docs/domain/mapa-de-contextos.md; — se o projeto tem um só>
-- **Termos:** <termos do glossário que a spec usa ou cria, separados por vírgula>
+## 2. Domain
+- **Context:** <bounded context listed in docs/domain/mapa-de-contextos.md; — if the project has only one>
+- **Terms:** <glossary terms the spec uses or creates, comma-separated>
 
-História de domínio opcional: frases numeradas no vocabulário dos termos (ator, verbo, objeto).
-Termo novo entra no glossário (.ai/CONTEXT.md) pela skill modelo-de-dominio.
+Optional domain story: numbered sentences in the vocabulary of the terms (actor, verb, object).
+A new term enters the glossary (.ai/CONTEXT.md) through the modelo-de-dominio skill.
 
-## 3. Decisões
-Cada decisão com ID (D1, D2…) e o porquê. A que for cara de reverter vira ADR e é citada aqui.
+## 3. Decisions
+Each decision with an ID (D1, D2…) and its why. One that is expensive to reverse becomes an ADR and is cited here.
 
-## 4. Modelo (opcional)
-Só quando a spec cria ou muda regra de negócio; senão, apague a seção. Uma tabela por agregado,
-e cada invariante cita o ID do critério que a verifica.
+## 4. Model (optional)
+Only when the spec creates or changes a business rule; otherwise, delete the section. One table
+per aggregate, and each invariant cites the ID of the criterion that verifies it.
 
-### Agregado <Nome>
-| Invariante | Comando | Evento | Estados |
+### Aggregate <Name>
+| Invariant | Command | Event | States |
 |---|---|---|---|
-| <regra que nunca quebra> (F1) | <ação que a protege> | <fato no passado> | <estado → estado> |
+| <rule that never breaks> (F1) | <action that protects it> | <fact in the past tense> | <state → state> |
 
-## 5. Critérios de aceite
-Comportamento pode seguir a forma EARS: QUANDO <gatilho>, O SISTEMA DEVE <resposta>.
+## 5. Acceptance criteria
+Behavior may follow the EARS form: WHEN <trigger>, THE SYSTEM SHALL <response>.
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F1 | <comportamento observável> | <teste nomeado, comando com saída esperada ou arquivo:linha> |
+| F1 | <observable behavior> | <named test, command with expected output, or file:line> |
 
-## 6. Plano (opcional)
-Só quando o trabalho se divide em tarefas; senão, apague a seção. Todo critério cai numa tarefa;
-tarefas da mesma onda (mesmas dependências satisfeitas) não alteram o mesmo arquivo.
+## 6. Plan (optional)
+Only when the work splits into tasks; otherwise, delete the section. Every criterion lands in a
+task; tasks of the same wave (same dependencies satisfied) do not change the same file.
 
-| T# | Critérios | Altere | Depende |
+| T# | Criteria | Change | Depends |
 |---|---|---|---|
-| T1 | F1 | <arquivos que a tarefa altera> | — |
+| T1 | F1 | <files the task changes> | — |
 
-## 7. Fora de escopo
-O que esta spec deliberadamente não faz, e o gatilho para fazer depois.
+## 7. Out of scope
+What this spec deliberately does not do, and the trigger to do it later.
 
-## 8. Riscos e perguntas abertas
-O que ainda pode mudar a decisão. Pergunta que só o dono do produto responde vai aqui.
+## 8. Risks and open questions
+What can still change the decision. A question only the product owner can answer goes here.

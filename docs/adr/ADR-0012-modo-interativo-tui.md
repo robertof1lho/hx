@@ -1,72 +1,72 @@
-# ADR-0012: Modo interativo (TUI de terminal)
+# ADR-0012: Interactive mode (terminal TUI)
 
-- **Status:** substituído por SPEC-0005 (Bun é async-nativo; a decisão threads-vs-asyncio deixou de existir)
-- **Data:** 2026-09-01
+- **Status:** superseded by SPEC-0005 (Bun is async-native; the threads-vs-asyncio decision no longer exists)
+- **Date:** 2026-09-01
 
-## Contexto
+## Context
 
-O `hx` nasceu headless (SPEC-0001): uma tarefa entra, o `report.json` sai. Falta a
-experiência do Claude Code — sessão viva, redirecionar o agente, ver as tool calls
-e a prosa aparecendo ao vivo. O `ROADMAP` já listava **Steering** como lacuna de
-curto prazo e **Presentation layer própria** como fora de escopo sem gatilho; esta
-spec dispara os dois.
+`hx` was born headless (SPEC-0001): a task goes in, `report.json` comes out. The
+Claude Code experience is missing — a live session, redirecting the agent, seeing the tool calls
+and the prose appear live. The `ROADMAP` already listed **Steering** as a
+short-term gap and **Own presentation layer** as out of scope with no trigger; this
+spec fires both.
 
-## Decisão
+## Decision
 
-**Threads, não asyncio.** O workload é I/O-bound (99% do tempo esperando o LLM e
-subprocessos). Uma thread bloqueada em `urlopen` custa desprezível. `asyncio`
-exigiria reescrever `AgentLoop`, `LLMClient`, `compaction`, `runners`, `spawn_team`
-e toda função de ferramenta, e jogar fora o design de `Spend._lock` +
-`ThreadPoolExecutor` recém-estabilizado.
+**Threads, not asyncio.** The workload is I/O-bound (99% of the time waiting for the LLM and
+subprocesses). A thread blocked on `urlopen` costs a negligible amount. `asyncio`
+would require rewriting `AgentLoop`, `LLMClient`, `compaction`, `runners`, `spawn_team`
+and every tool function, and throwing away the newly stabilized `Spend._lock` +
+`ThreadPoolExecutor` design.
 
-**A TUI é apresentação — nunca importa de `kernel/`.** Consome `AgentSession` e
-`Channel` (em `orchestrator/`) e assina o `EventLog`. Mesma disciplina do
-exportador Langfuse (ADR-0011).
+**The TUI is presentation — it never imports from `kernel/`.** It consumes `AgentSession` and
+`Channel` (in `orchestrator/`) and subscribes to the `EventLog`. Same discipline as the
+Langfuse exporter (ADR-0011).
 
-**`AgentSession` (`orchestrator/session.py`) é a sessão viva.** Possui a lista
-`messages` que sobrevive entre os inputs; envolve um `AgentLoop` do perfil
-`manager` com `cancel` (threading.Event), `steering` (queue.Queue) e `on_chunk`. O
-`AgentLoop.run()` headless fica intacto — os três parâmetros são keyword com
-default que reproduz o comportamento atual.
+**`AgentSession` (`orchestrator/session.py`) is the live session.** It owns the
+`messages` list that survives between inputs; it wraps an `AgentLoop` of the
+`manager` profile with `cancel` (threading.Event), `steering` (queue.Queue) and `on_chunk`. The
+headless `AgentLoop.run()` stays intact — the three parameters are keyword arguments with a
+default that reproduces the current behavior.
 
-**Execução híbrida.** Quando o agente assenta e alterou arquivos (`loop.mutated`),
-`AgentSession` roda `run_gates()` e realimenta a falha como turno de usuário, até
-`max_correction_loops` — a lógica `IMPLEMENT→VALIDATE→CORRECT` da máquina de
-estados, mas disparada por assentamento em vez de estados fixos. O `commit`
-(ferramenta do `manager`, ADR-0006) mantém a garantia própria.
+**Hybrid execution.** When the agent settles and has changed files (`loop.mutated`),
+`AgentSession` runs `run_gates()` and feeds the failure back as a user turn, up to
+`max_correction_loops` — the state machine's `IMPLEMENT→VALIDATE→CORRECT` logic,
+but triggered by settling instead of fixed states. `commit`
+(the `manager`'s tool, ADR-0006) keeps its own guarantee.
 
-**Steering: Ctrl+C limpo + fila ao vivo.** Ctrl+C seta `cancel` → o loop retorna
-`interrupted` no topo da próxima iteração, nunca no meio de uma tool call;
-`messages` fica intacta. Digitar com o worker vivo enfileira `[steering] …`,
-injetado na próxima fronteira de turno sem parar o agente. 2× Ctrl+C em ~1s sai.
+**Steering: clean Ctrl+C + live queue.** Ctrl+C sets `cancel` → the loop returns
+`interrupted` at the top of the next iteration, never in the middle of a tool call;
+`messages` stays intact. Typing while the worker is alive enqueues `[steering] …`,
+injected at the next turn boundary without stopping the agent. 2× Ctrl+C within ~1s exits.
 
-**`prompt_toolkit`/`rich` em `[project.optional-dependencies].interactive`.** O
-caminho headless/CI continua instalável com zero dependência (`[dependencies]`
-segue `[]`). `hx` sem os extras imprime a instrução de instalação.
+**`prompt_toolkit`/`rich` in `[project.optional-dependencies].interactive`.** The
+headless/CI path remains installable with zero dependencies (`[dependencies]`
+stays `[]`). `hx` without the extras prints the installation instruction.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não |
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Subprocesso + protocolo JSONL | isolamento forte | 2 interpretadores, serialização IPC por evento, steering-via-stdin desajeitado | isolamento não compensa para ferramenta local de 1 usuário |
-| Reescrita async | cancelamento nativo, streaming natural | reescreve o kernel inteiro e toda assinatura de ferramenta | YAGNI; ganho de runtime desprezível para I/O-bound |
-| Textual (full-screen) | painéis, mouse | é "app", não o scrollback do Claude Code; mais peso | `rich.Live` + `prompt_toolkit` dá a sensação certa com menos |
+| Subprocess + JSONL protocol | strong isolation | 2 interpreters, IPC serialization per event, awkward steering-via-stdin | isolation does not pay off for a single-user local tool |
+| Async rewrite | native cancellation, natural streaming | rewrites the whole kernel and every tool signature | YAGNI; negligible runtime gain for I/O-bound |
+| Textual (full-screen) | panels, mouse | it is an "app", not Claude Code's scrollback; more weight | `rich.Live` + `prompt_toolkit` gives the right feel with less |
 
-## Consequências
+## Consequences
 
-**Fácil:** um segundo front-end (web, por ex.) é outro consumidor de
-`AgentSession`/`Channel`, sem tocar o kernel. Headless e TUI compartilham
+**Easy:** a second front end (web, for example) is another consumer of
+`AgentSession`/`Channel`, without touching the kernel. Headless and TUI share
 `Orchestrator`, `runner_for`, `with_eager_skills`.
 
-**Difícil:** a TUI em si (UX de terminal com thread worker) não é testável como o
-resto — `render.py` é função pura e coberto; a fiação de teclas usa
-`create_pipe_input`/`DummyOutput`; a sensação fina fica em teste manual.
+**Hard:** the TUI itself (terminal UX with a worker thread) is not testable like the
+rest — `render.py` is a pure function and covered; the key wiring uses
+`create_pipe_input`/`DummyOutput`; the fine feel stays in manual testing.
 
-**Risco assumido:** Ctrl+C durante um subprocess de ferramenta (`pytest` num
-`run_command`) não mata o subprocess — o `cancel` só age na fronteira de iteração,
-então o subprocess termina e aí o loop para. Documentado; SIGINT propagado fica
-como gatilho futuro.
+**Risk accepted:** Ctrl+C during a tool subprocess (`pytest` in a
+`run_command`) does not kill the subprocess — `cancel` only acts at the iteration boundary,
+so the subprocess finishes and then the loop stops. Documented; propagated SIGINT stays
+as a future trigger.
 
 ---
 
-> **Atualização (2026-09-04):** portado para TypeScript/React Ink na SPEC-0008 (Fase 4 da reescrita TS). `AgentSession`/`Channel` agora são assíncronos (event loop), não threads — ver ADR-0015.
+> **Update (2026-09-04):** ported to TypeScript/React Ink in SPEC-0008 (Phase 4 of the TS rewrite). `AgentSession`/`Channel` are now asynchronous (event loop), not threads — see ADR-0015.

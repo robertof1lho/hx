@@ -76,8 +76,8 @@ describe("wiki/gate", () => {
       const out = checkWikiGate(fx.root, run ?? { baseline: [], spec: "SPEC-0001" }, NOW);
       expect(out.passed).toBe(false);
       expect(out.output).toContain("SPEC-0001");
-      expect(out.output).toContain("implementada");
-      expect(out.output).toContain("parcial");
+      expect(out.output).toContain("`implemented`");
+      expect(out.output).toContain("`partial`");
     });
 
     it.each(["implementada", "parcial", "aceito"])("status '%s' fecha a spec", (status) => {

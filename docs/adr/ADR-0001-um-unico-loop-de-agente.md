@@ -1,27 +1,27 @@
-# ADR-0001: Um único loop de agente, com perfis como dados
+# ADR-0001: A single agent loop, with profiles as data
 
-- **Status:** aceito
-- **Data:** 2026-08-30
+- **Status:** accepted
+- **Date:** 2026-08-30
 
-## Contexto
-O harness precisa de agente principal, pesquisador e revisor. A tentação é criar uma
-classe por papel. As fontes primárias (Anthropic, *Building Effective Agents*; Cognition,
-*Don't Build Multi-Agents*) convergem: o ganho não vem de mais agentes, vem de contexto
-isolado e verificação externa. Papéis são configuração, não arquitetura.
+## Context
+The harness needs a main agent, a researcher and a reviewer. The temptation is to create one
+class per role. The primary sources (Anthropic, *Building Effective Agents*; Cognition,
+*Don't Build Multi-Agents*) converge: the gain does not come from more agents, it comes from
+isolated context and external verification. Roles are configuration, not architecture.
 
-## Decisão
-Existe **um** `AgentLoop`. Um agente é um arquivo markdown com frontmatter (`model`,
-`tools`, `max_iterations`) mais o corpo como system prompt. Sub-agente é o mesmo loop com
-outro perfil, um `ToolRegistry.subset()` e um `Budget.child()`.
+## Decision
+There is **one** `AgentLoop`. An agent is a markdown file with frontmatter (`model`,
+`tools`, `max_iterations`) plus the body as the system prompt. A sub-agent is the same loop with
+another profile, a `ToolRegistry.subset()` and a `Budget.child()`.
 
-## Alternativas consideradas
-| Opção | Prós | Contras | Por que não |
+## Alternatives considered
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Classe por papel | tipos explícitos | duplicação do loop; papel novo = código novo | fere DRY e ortogonalidade |
-| LangGraph/CrewAI | pronto | abstração que precisa ser entendida por baixo mesmo assim | dependência grande para um loop de 60 linhas |
-| Loop único + perfis | papel novo = 1 arquivo; um só lugar para corrigir bugs | menos type safety no perfil | **escolhida** |
+| Class per role | explicit types | duplicated loop; new role = new code | violates DRY and orthogonality |
+| LangGraph/CrewAI | ready-made | an abstraction you still have to understand underneath | a large dependency for a 60-line loop |
+| Single loop + profiles | new role = 1 file; one place to fix bugs | less type safety in the profile | **chosen** |
 
-## Consequências
-Fácil: adicionar papéis, testar o loop uma vez, trocar modelo por papel.
-Difícil: comportamentos radicalmente diferentes por papel — se aparecerem, revisitar.
-Reversão: barata; o loop é pequeno e tem teste de ponta a ponta com LLM falso.
+## Consequences
+Easy: adding roles, testing the loop once, switching the model per role.
+Hard: radically different behaviors per role — if they appear, revisit.
+Reversal: cheap; the loop is small and has an end-to-end test with a fake LLM.

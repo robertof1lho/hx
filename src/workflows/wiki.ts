@@ -125,7 +125,7 @@ export function wikiCloseout(ctx: Ctx): void {
   if (touched.length > 0) {
     const shown = touched.slice(0, 5).join(", ");
     const more = touched.length > 5 ? ` (+${touched.length - 5})` : "";
-    appendLog(root, "edit", `run ${ctx.state.runId} atualizou ${shown}${more}`);
+    appendLog(root, "edit", `run ${ctx.state.runId} updated ${shown}${more}`);
     entries.push(...touched);
   }
   refreshIndex(root);
@@ -183,7 +183,7 @@ export function featureDocument(ctx: Ctx, sections: AgentSections): string {
   return r.path;
 }
 
-/** ARCHIVE: status `implementada (feature: …; commit X)`, CHANGELOG sob `[Unreleased]`,
+/** ARCHIVE: status `implemented (feature: …; commit X)`, CHANGELOG sob `[Unreleased]`,
  *  log da wiki, blocos renovados e o fechamento da wiki. */
 export function featureArchive(ctx: Ctx): void {
   const specId = closesSpec(ctx);
@@ -198,18 +198,18 @@ export function featureArchive(ctx: Ctx): void {
     defaultGit(root)(["rev-parse", "--short", "HEAD"])?.trim() ||
     wikiRunOf(ctx)?.baseCommit?.slice(0, 7) ||
     "?";
-  const key = spec.statusKey === "parcial" ? "parcial" : "implementada";
+  const key = spec.statusKey === "partial" ? "partial" : "implemented";
   setSpecStatus(root, spec, archivedStatus(key, feature, sha));
 
   const sections = (ctx.state.data.featureSections as AgentSections | undefined) ?? {};
   const title = (spec.title ?? specId).replace(/^SPEC-\d{4}\s*[:—–-]\s*/, "");
-  const entry = parseChangelogEntry(sections["Entrada de changelog"] ?? "", title);
+  const entry = parseChangelogEntry(sections["Changelog entry"] ?? "", title);
   if (!entry.line.includes(specId)) entry.line = `${entry.line.replace(/\.$/, "")} (${specId}).`;
   appendChangelog(root, entry);
   appendLog(
     root,
     "spec",
-    `${specId} arquivada: ${feature}; CHANGELOG [Unreleased] ${entry.category} (run ${ctx.state.runId})`,
+    `${specId} archived: ${feature}; CHANGELOG [Unreleased] ${entry.category} (run ${ctx.state.runId})`,
   );
   writeFeature(root, specId, featureOpts(ctx));
   ctx.log.emit("spec_archived", { spec: specId, feature, commit: sha, changelog: entry.category });

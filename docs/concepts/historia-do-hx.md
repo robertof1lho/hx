@@ -1,86 +1,86 @@
 ---
-title: História do hx
+title: History of hx
 type: concept
-status: vigente
+status: current
 updated: 2026-10-06
 confidence: medium
-summary: Cronologia condensada do hx — da pesquisa inicial à Fase 9 (SPEC-0013, até Q62) — com o ADR ou spec que registra cada virada.
+summary: Condensed chronology of hx — from the initial research to Phase 9 (SPEC-0013, up to Q62) — with the ADR or spec that records each turning point.
 sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0004-claude-por-assinatura-e-agente-nao-modelo.md, docs/adr/ADR-0006-modo-agentic-orquestrador-e-o-modelo.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/concepts/lacunas-e-gatilhos.md
 ---
 
-# História do hx
+# History of hx
 
-Ordem cronológica real, condensada do antigo `HANDOFF.md` e do `git log --first-parent
-main`. O detalhe e o "por quê" completo estão nos ADRs citados; esta página só dá o fio.
+Actual chronological order, condensed from the old `HANDOFF.md` and from `git log --first-parent
+main`. The full detail and "why" are in the cited ADRs; this page only gives the thread.
 
-## 1. Pesquisa e fiação inicial (Python)
+## 1. Research and initial wiring (Python)
 
-- **Pesquisa arquitetural** com fontes primárias (Anthropic "Building Effective Agents",
-  Cognition "Don't Build Multi-Agents", SWE-bench Verified × Pro). O relatório completo
-  ficou na conversa original e **não está no repositório**.
-- **MVP rodável** (SPEC-0001) e os três ADRs fundacionais: um único `AgentLoop` com papéis
-  como perfis (ADR-0001), skills com divulgação progressiva (ADR-0002) e orquestrador
-  determinístico, máquina `IMPLEMENT → VALIDATE → CORRECT ↺ → REVIEW → DONE` (ADR-0003).
+- **Architectural research** with primary sources (Anthropic "Building Effective Agents",
+  Cognition "Don't Build Multi-Agents", SWE-bench Verified × Pro). The full report
+  stayed in the original conversation and **is not in the repository**.
+- **Runnable MVP** (SPEC-0001) and the three foundational ADRs: a single `AgentLoop` with roles
+  as profiles (ADR-0001), skills with progressive disclosure (ADR-0002) and a deterministic
+  orchestrator, the machine `IMPLEMENT → VALIDATE → CORRECT ↺ → REVIEW → DONE` (ADR-0003).
 
-## 2. Assinatura, skills e modo agêntico
+## 2. Subscription, skills and agentic mode
 
-- **Claude por assinatura não expõe completion**; o caminho sancionado era `claude -p`
-  (sem `--bare`), um agente inteiro, não um modelo. Nasceu o campo `runtime` do perfil e
-  dois orçamentos (`max_usd` × cota de assinatura) — ADR-0004, depois substituído pelo
-  ADR-0013 quando o CLIProxy passou a expor Claude como modelo (ADR-0010).
-- **Skills reescritas** a partir de `mattpocock/skills`, com `eager_skills` para runtime
-  sem `skill_open` (ADR-0005).
-- **Pivô agêntico:** benchmarks mostravam multi-agente ingênuo piorando código sequencial,
-  mas o formato *map-reduce-and-manage* funciona em produção. Decisão: modo novo **ao lado**
-  do determinístico (`hx run --agentic`, perfil `manager`, `spawn_team`); o `commit` sempre
-  roda os portões antes (ADR-0006).
+- **Claude via subscription does not expose completion**; the sanctioned path was `claude -p`
+  (without `--bare`), a whole agent, not a model. That gave birth to the profile's `runtime` field
+  and two budgets (`max_usd` × subscription quota) — ADR-0004, later superseded by
+  ADR-0013 when CLIProxy started exposing Claude as a model (ADR-0010).
+- **Skills rewritten** from `mattpocock/skills`, with `eager_skills` for runtimes
+  without `skill_open` (ADR-0005).
+- **Agentic pivot:** benchmarks showed naive multi-agent setups making sequential code worse,
+  but the *map-reduce-and-manage* format works in production. Decision: a new mode **alongside**
+  the deterministic one (`hx run --agentic`, `manager` profile, `spawn_team`); `commit` always
+  runs the gates first (ADR-0006).
 
-## 3. Lacunas fechadas pela comparação com o Pi
+## 3. Gaps closed by the comparison with Pi
 
-Compactação de contexto com gatilho determinístico e corte só em fronteira de turno
-(ADR-0007); hooks interceptivos, filtro e portão, ferramenta vetada nunca executa
-(ADR-0008); `Operations` plugável — local, ssh, container (ADR-0009). O mapeamento do blog
-decodingai.com reforçou o ADR-0009 e virou [Lacunas e gatilhos](lacunas-e-gatilhos.md).
+Context compaction with a deterministic trigger and cutting only at a turn boundary
+(ADR-0007); interceptive hooks, filter and gate, a vetoed tool never runs
+(ADR-0008); pluggable `Operations` — local, ssh, container (ADR-0009). The mapping from the
+decodingai.com blog reinforced ADR-0009 and became [Gaps and triggers](lacunas-e-gatilhos.md).
 
-## 4. Reescrita em TypeScript sobre Bun
+## 4. Rewrite in TypeScript on Bun
 
-ADR-0015, SPEC-0005..0009, cinco fases (núcleo, ferramentas, hooks/operations/agêntico,
-TUI em React Ink, compactação), concluída em 2026-09-05. Ficaram as regras T1–T3 do
-`CLAUDE.md`: zero dependência de runtime no núcleo, TS estrito, `// paridade:`.
+ADR-0015, SPEC-0005..0009, five phases (core, tools, hooks/operations/agentic,
+TUI in React Ink, compaction), done on 2026-09-05. What remained were the T1–T3 rules in
+`CLAUDE.md`: zero runtime dependencies in the core, strict TS, `// paridade:`.
 
-## 5. Fases 6–8: pilha Claude Code ↔ hx, workers, executável portátil
+## 5. Phases 6–8: Claude Code ↔ hx stack, workers, portable executable
 
-- **Fase 6 (SPEC-0010):** registry de workflows, `hx mcp`, `ai-jail` + `hx doctor`,
-  memória opt-in via `ai-memory` (PRs #3–#9).
-- **Fase 7 (SPEC-0011, ADR-0016):** workers declarativos, capacidade efetiva
-  `vanilla ∩ projeto ∩ grant`; implementada em 2026-10-01.
-- **Fase 8 (ADR-0017, ADR-0018):** contrato de design web (SPEC-0012, 8a.1–8a.3); build
-  portátil, `hx init`/`upgrade`/`version`; integração por `.hx/`; distribuição por
-  GitHub Releases (`v0.1.0-rc1` publicada e instalada). Desde 2026-10-05 só Ubuntu
+- **Phase 6 (SPEC-0010):** workflow registry, `hx mcp`, `ai-jail` + `hx doctor`,
+  opt-in memory via `ai-memory` (PRs #3–#9).
+- **Phase 7 (SPEC-0011, ADR-0016):** declarative workers, effective capability
+  `vanilla ∩ projeto ∩ grant`; implemented on 2026-10-01.
+- **Phase 8 (ADR-0017, ADR-0018):** web design contract (SPEC-0012, 8a.1–8a.3); portable
+  build, `hx init`/`upgrade`/`version`; integration through `.hx/`; distribution through
+  GitHub Releases (`v0.1.0-rc1` published and installed). Since 2026-10-05 Ubuntu only
   (ADR-0023).
-- **Observabilidade e resiliência (2026-10-01):** Langfuse no SDK v5 com correlação pelo
-  trace id (emenda ao ADR-0011); fallback de modelo em 429 por `[fallback_models]`.
+- **Observability and resilience (2026-10-01):** Langfuse on SDK v5 with correlation by
+  trace id (amendment to ADR-0011); model fallback on 429 via `[fallback_models]`.
 
-## 6. Fase 9 — veracidade, medição e robustez (SPEC-0013)
+## 6. Phase 9 — truthfulness, measurement and robustness (SPEC-0013)
 
-| Período | Entregas (itens da SPEC-0013) |
+| Period | Deliveries (SPEC-0013 items) |
 |---|---|
-| Ondas 1–5 | desfecho honesto, custo equivalente de API, redação central, shell por token, `hx eval` com baseline, `hx resume`, snapshot/revert |
-| Onda 6 | coexistência wiki × ai-memory × compactação × cache × ai-jail; curador da wiki como worker (Q44); `jail` vira o backend padrão (Q31, adendo ao ADR-0009) |
-| Auditoria | revisão cética das ondas 1–5 achou bugs que passavam em todos os testes; R1–R8 e S1–S6 corrigiram cada um com teste que falha sem a correção (§12) |
-| Ondas 7–8 | teto de memória/CPU e um run pesado por máquina (Q48); fim da run fecha a memória (Q49, ADR-0022) |
-| Ondas 9–11 | rede como permissão do perfil (Q50); 3 h de parede e 1 h ociosa (Q51); modo agêntico honesto (Q52) |
-| Ondas 12–15 | filtro de comandos fiel ao bash (Q53); medição por chamada e ruído do proxy (Q54); modo de permissão `auto` (Q55, ADR-0024); MCP assíncrono fora do jail (Q56, ADR-0025) |
-| Ondas 16–19 | lições dos runs do observatório (Q57); `stream_options` recusado (Q58); suíte de eval `observatorio` (Q59); 429 de cota esgotada lembrado (Q60) |
-| Onda 20 | suíte `observatorio` com 6 casos, portão que vê teste vermelho, revisor que sempre dá veredito (Q61); pendências condicionadas medidas com dado real (Q62) |
+| Waves 1–5 | honest outcome, API-equivalent cost, central redaction, per-token shell, `hx eval` with baseline, `hx resume`, snapshot/revert |
+| Wave 6 | coexistence of wiki × ai-memory × compaction × cache × ai-jail; wiki curator as a worker (Q44); `jail` becomes the default backend (Q31, addendum to ADR-0009) |
+| Audit | a skeptical review of waves 1–5 found bugs that passed every test; R1–R8 and S1–S6 fixed each one with a test that fails without the fix (§12) |
+| Waves 7–8 | memory/CPU cap and one heavy run per machine (Q48); the end of the run closes memory (Q49, ADR-0022) |
+| Waves 9–11 | network as a profile permission (Q50); 3 h wall clock and 1 h idle (Q51); honest agentic mode (Q52) |
+| Waves 12–15 | command filter faithful to bash (Q53); per-call measurement and proxy noise (Q54); `auto` permission mode (Q55, ADR-0024); asynchronous MCP outside the jail (Q56, ADR-0025) |
+| Waves 16–19 | lessons from the observatório runs (Q57); `stream_options` refused (Q58); `observatorio` eval suite (Q59); exhausted-quota 429 remembered (Q60) |
+| Wave 20 | `observatorio` suite with 6 cases, a gate that sees a red test, a reviewer that always gives a verdict (Q61); conditional open items measured with real data (Q62) |
 
-Em paralelo, `docs/` virou uma LLM wiki mantida por agentes (ADR-0019 a ADR-0021), e em
-2026-10-06 o `HANDOFF.md` foi substituído pelas páginas de conceito.
+In parallel, `docs/` became an LLM wiki maintained by agents (ADR-0019 to ADR-0021), and on
+2026-10-06 `HANDOFF.md` was replaced by the concept pages.
 
-## Lições que atravessam a história
+## Lessons that run through the history
 
-- **Teste verde não é prova.** A auditoria e a validação real acharam defeitos que nenhum
-  teste via (ai-jail sem `cwd = root`, `find -printf` ausente no busybox, eval sem
-  `node_modules` no jail, `hx eval` que desde a Q48 não rodava o agente real — A70).
-- **Medir antes de implementar.** A Q62 fechou quatro itens condicionados com dado em vez
-  de construí-los por garantia (A80).
+- **A green test is not proof.** The audit and real validation found defects that no
+  test saw (ai-jail without `cwd = root`, `find -printf` missing in busybox, eval without
+  `node_modules` in the jail, `hx eval` that since Q48 had not been running the real agent — A70).
+- **Measure before implementing.** Q62 closed four conditional items with data instead
+  of building them just in case (A80).

@@ -39,7 +39,7 @@ describe("wiki/lint", () => {
     syncIndex(fx);
     const found = lintWiki({ root: fx.root, now: NOW });
     expect(found.filter((f) => f.rule === "cabecalho-ausente").map((f) => f.message)).toEqual([
-      "faltam no cabeçalho: Status, Data",
+      "faltam no cabeçalho: Status, Date",
     ]);
   });
 

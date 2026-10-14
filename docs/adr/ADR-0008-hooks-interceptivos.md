@@ -1,42 +1,42 @@
-# ADR-0008: Hooks interceptivos
+# ADR-0008: Intercepting hooks
 
-- **Status:** aceito
-- **Data:** 2026-08-31
+- **Status:** accepted
+- **Date:** 2026-08-31
 
-## Contexto
+## Context
 
-Comparando com o Pi (ADR-0007), ficou uma segunda lacuna: extensões que
-*interceptam e modificam* comportamento — não só observam. O `EventLog` do `hx` é
-write-only; o Pi tem eventos de ciclo de vida (`tool_execution_end`, `turn_end`,
-`agent_settled`) que extensões podem interceptar de verdade, com o exemplo canônico
-deles sendo um "permission gate" (`protected-paths.ts`).
+Comparing with Pi (ADR-0007), a second gap remained: extensions that
+*intercept and modify* behavior — not just observe it. The `hx` `EventLog` is
+write-only; Pi has lifecycle events (`tool_execution_end`, `turn_end`,
+`agent_settled`) that extensions can truly intercept, with their canonical
+example being a "permission gate" (`protected-paths.ts`).
 
-## Decisão
+## Decision
 
-Dois primitivos pequenos, não uma API genérica de "hook que faz qualquer coisa":
+Two small primitives, not a generic "hook that does anything" API:
 
-- **Filtro** (`run_filter`/`notify`): recebe um payload, pode devolver uma versão
-  transformada — encadeia hooks na ordem de registro. `notify` é a variante para
-  hooks que só reagem (efeito colateral), ignorando o retorno.
-- **Portão** (`check_tool_call`): especializado no evento de maior valor —
-  `before_tool_call` pode NEGAR ou MODIFICAR uma chamada antes dela existir. Devolve
-  `ToolCallDecision(allow, arguments, reason)`. Uma chamada negada **nunca chega a
-  `tools.call`** — o motivo vira o texto que volta ao modelo, mesma filosofia de
-  "erro é texto de retorno" já estabelecida no resto do harness.
+- **Filter** (`run_filter`/`notify`): receives a payload, may return a
+  transformed version — chains hooks in registration order. `notify` is the variant for
+  hooks that only react (side effect), ignoring the return value.
+- **Gate** (`check_tool_call`): specialized in the highest-value event —
+  `before_tool_call` can DENY or MODIFY a call before it exists. It returns
+  `ToolCallDecision(allow, arguments, reason)`. A denied call **never reaches
+  `tools.call`** — the reason becomes the text that goes back to the model, the same philosophy of
+  "an error is return text" already established in the rest of the harness.
 
-**Hooks são código, não dado — e isso importa para confiança.** Diferente de
-skills/agentes (markdown inerte), um hook é um módulo Python descoberto em
-`.ai/hooks/*.py`, executado com privilégio total do processo via
-`importlib.util.exec_module`. Isso multiplica o raio de explosão de apontar o
-harness para um repositório não confiável. `[hooks].enabled = false` desliga o
-carregamento inteiro — um kill switch explícito, não um detalhe enterrado.
+**Hooks are code, not data — and that matters for trust.** Unlike
+skills/agents (inert markdown), a hook is a Python module discovered in
+`.ai/hooks/*.py`, executed with the process's full privilege via
+`importlib.util.exec_module`. This multiplies the blast radius of pointing the
+harness at an untrusted repository. `[hooks].enabled = false` turns off
+loading entirely — an explicit kill switch, not a buried detail.
 
-**Exemplo de fábrica: `protected_paths.py`.** Bloqueia `write_file`/`edit_file` em
-caminhos como `config.toml`, `.env*`, `docs/adr/*` — cobrindo exatamente o que a
-allowlist de `run_command` NÃO cobre (ela é para shell; write/edit não passam por
-ela). É o mesmo padrão que o Pi cita como exemplo canônico de extensão.
+**Built-in example: `protected_paths.py`.** Blocks `write_file`/`edit_file` on
+paths such as `config.toml`, `.env*`, `docs/adr/*` — covering exactly what the
+`run_command` allowlist does NOT cover (it is for the shell; write/edit do not go through
+it). It is the same pattern Pi cites as the canonical extension example.
 
-## Onde entra no AgentLoop
+## Where it enters the AgentLoop
 
 ```
 budget.check() → compactação? → BEFORE_LLM_CALL (filtro) → llm.complete()
@@ -44,17 +44,17 @@ budget.check() → compactação? → BEFORE_LLM_CALL (filtro) → llm.complete(
 → para cada tool_call: check_tool_call() → negado? bloqueia sem executar
                                           → permitido? tools.call() → AFTER_TOOL_CALL (filtro)
 ```
-`AGENT_SETTLED` dispara nos três caminhos de saída (concluído, orçamento estourado,
-máximo de iterações) — é "o loop acabou", independente do motivo, espelhando a
-definição do Pi.
+`AGENT_SETTLED` fires on the three exit paths (done, budget exceeded,
+maximum iterations) — it means "the loop ended", regardless of the reason, mirroring
+Pi's definition.
 
-## Consequências
+## Consequences
 
-**Fácil:** um hook novo é um arquivo — nenhum código do harness muda. Testado
-estruturalmente (`test_hooks.py`): a ferramenta vetada nunca é chamada de verdade,
-não é um "parece que funciona".
+**Easy:** a new hook is a file — no harness code changes. Tested
+structurally (`test_hooks.py`): the vetoed tool is never actually called;
+it is not a "seems to work".
 
-**Difícil:** hooks executam código arbitrário — não há sandboxing do hook em si
-(diferente do que o ADR-0009 faz para as ferramentas). Se isso se tornar um problema
-real, o gatilho é claro: sandboxar o carregamento de hooks também, não só a
-execução de tools.
+**Hard:** hooks execute arbitrary code — there is no sandboxing of the hook itself
+(unlike what ADR-0009 does for the tools). If that becomes a real
+problem, the trigger is clear: sandbox hook loading too, not just
+tool execution.

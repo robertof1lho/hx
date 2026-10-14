@@ -21,8 +21,8 @@ describe("wiki/briefing", () => {
     healthy(fx);
     const b = buildBriefing(fx.root, { task: "ajustar o loop" });
     expect(all(b)).toContain("<wiki>");
-    expect(all(b)).toContain("- ADR-0001 [aceito] Um loop só → docs/adr/ADR-0001-um-loop.md");
-    expect(all(b)).toContain("- SPEC-0001 [implementada] Fiação → docs/spec/SPEC-0001-fiacao.md");
+    expect(all(b)).toContain("- ADR-0001 [accepted] Um loop só → docs/adr/ADR-0001-um-loop.md");
+    expect(all(b)).toContain("- SPEC-0001 [implemented] Fiação → docs/spec/SPEC-0001-fiacao.md");
     expect(all(b)).not.toContain("Texto. Implementado em SPEC-0001.");
     expect(b?.preloaded).toEqual([]);
   });

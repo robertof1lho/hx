@@ -28,29 +28,27 @@ export interface LintOptions {
   staleConceptDays?: number;
 }
 
+// Chaves canônicas (inglês): `statusKey` já traduz o status escrito em português.
 const KNOWN_STATUS = new Set([
-  "proposta",
   "proposed",
-  "rascunho",
-  "aceito",
+  "draft",
   "accepted",
-  "implementada",
-  "implementado",
-  "concluida",
-  "concluido",
-  "parcial",
-  "substituido",
-  "superado",
-  "obsoleto",
-  "rejeitado",
-  "vigente",
-  "contestado",
-  "aberto",
-  "fechado",
+  "implemented",
+  "done",
+  "partial",
+  "superseded",
+  "obsolete",
+  "rejected",
+  "current",
+  "contested",
+  "open",
+  "closed",
+  "amended",
 ]);
 // Status de documentos que descrevem o passado: não cobramos que citem só caminhos vivos.
-const HISTORICAL = new Set(["substituido", "superado", "obsoleto", "rejeitado"]);
-const STALE_STATUS = new Set(["proposta", "proposed", "rascunho"]);
+export const HISTORICAL = new Set(["superseded", "obsolete", "rejected"]);
+export const OPEN_STATUS = new Set(["proposed", "draft"]);
+const STALE_STATUS = OPEN_STATUS;
 
 const CONCEPT_REQUIRED = ["title", "type", "status", "updated", "summary", "sources"];
 const RAW_REQUIRED = ["source_url", "ingested", "sha256"];
@@ -168,7 +166,7 @@ export function lintWiki(opts: LintOptions): Finding[] {
     if (idKinds) {
       const missing = [
         d.status ? null : "Status",
-        d.date ? null : "Data",
+        d.date ? null : "Date",
         d.title ? null : "título (H1)",
       ].filter((s): s is string => s !== null);
       if (missing.length > 0) {
@@ -276,7 +274,9 @@ export function lintWiki(opts: LintOptions): Finding[] {
     }
 
     // --- supersessão: o alvo precisa estar marcado como substituído ---
-    const supersedes = new Set(idsIn(d.fields.supersede ?? d.fields.substitui ?? ""));
+    const supersedes = new Set(
+      idsIn(d.fields.supersedes ?? d.fields.supersede ?? d.fields.substitui ?? ""),
+    );
     for (const id of supersedes) {
       const target = byId.get(id)?.[0];
       if (target && !HISTORICAL.has(target.statusKey ?? "")) {
@@ -420,7 +420,7 @@ export function featureLinkFindings(docs: WikiDoc[], root: string): FeatureLink[
 const CONTEXT_MAP = "docs/domain/mapa-de-contextos.md";
 const GLOSSARY = ".ai/CONTEXT.md";
 const GLOSSARY_DIR = ".ai/contexts";
-const NONE = /^(—|-|–|nenhum|nenhuma|n\/a|unico|único)?$/i;
+const NONE = /^(—|-|–|nenhum|nenhuma|none|n\/a|unico|único|single)?$/i;
 
 function readOr(path: string): string {
   try {
@@ -460,7 +460,7 @@ function hasWord(haystack: string, needle: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "u").test(haystack);
 }
 
-/** Contextos do mapa: primeira coluna das tabelas cujo cabeçalho começa por "Contexto". */
+/** Contextos do mapa: primeira coluna das tabelas cujo cabeçalho é "Contexto" ou "Context". */
 function mapContexts(root: string): Set<string> | null {
   const text = readOr(join(root, CONTEXT_MAP));
   if (text === "") return null;
@@ -474,7 +474,7 @@ function mapContexts(root: string): Set<string> | null {
     const cells = tableRows(line)[0];
     if (!cells) continue; // separador
     const first = fold(cells[0] ?? "");
-    if (/^contextos?$/.test(first)) inMap = true;
+    if (/^(contextos?|contexts?)$/.test(first)) inMap = true;
     else if (inMap && first !== "") out.add(first.replace(/`/g, ""));
   }
   return out;
@@ -516,29 +516,30 @@ function domainCoherence(root: string, docs: WikiDoc[]): Finding[] {
       out.push({ rule: "dominio-coerente", severity, path: d.path, message });
     };
     const secs = sections(stripFences(d.body));
-    const criteriaSec = sectionWhere(secs, /criterios/);
+    const criteriaSec = sectionWhere(secs, /criterios|criteria/);
     const criteria = (criteriaSec ? tableRows(criteriaSec).slice(1) : [])
       .map((r) => (r[0] ?? "").trim())
       .filter((id) => /^[A-Za-z]{0,4}\d+[a-z]?$/.test(id));
 
-    const domain = sectionWhere(secs, /^dominio\b/);
+    const domain = sectionWhere(secs, /^(dominio|domain)\b/);
     if (domain !== null) {
-      for (const ctx of listItems(bulletValue(domain, "Contexto"))) {
+      // "Context" casa também "Contexto" (o rótulo é prefixo); idem "Terms?" × "Termos?".
+      for (const ctx of listItems(bulletValue(domain, "Context"))) {
         contexts ??= mapContexts(root);
         if (contexts === null)
           add("error", `contexto '${ctx}' citado, mas ${CONTEXT_MAP} não existe`);
         else if (!contexts.has(fold(ctx)))
           add("error", `contexto '${ctx}' ausente de ${CONTEXT_MAP}`);
       }
-      for (const term of listItems(bulletValue(domain, "Termos?"))) {
+      for (const term of listItems(bulletValue(domain, "(?:Termos?|Terms?)"))) {
         glossary ??= glossaryHeadings(root);
         if (!glossary.some((h) => hasWord(h, fold(term))))
           add("warning", `termo '${term}' ausente do glossário (${GLOSSARY} ou ${GLOSSARY_DIR}/)`);
       }
     }
 
-    const model = sectionWhere(secs, /^modelo\b/);
-    const inv = model === null ? null : tableWith(model, "invariante");
+    const model = sectionWhere(secs, /^(modelo|model)\b/);
+    const inv = model === null ? null : tableWith(model, "invariant");
     for (const row of inv?.rows ?? []) {
       const cell = row[inv?.idx ?? 0] ?? "";
       if (cell === "" || cell.startsWith("<")) continue;
@@ -546,7 +547,7 @@ function domainCoherence(root: string, docs: WikiDoc[]): Finding[] {
         add("error", `invariante '${cell.slice(0, 60)}' não cita um ID de critério`);
     }
 
-    const plan = sectionWhere(secs, /^plano\b/);
+    const plan = sectionWhere(secs, /^(plano|plan)\b/);
     if (plan !== null) checkPlan(plan, criteria, add);
   }
   return out;
@@ -559,8 +560,14 @@ function checkPlan(
 ): void {
   const rows = tableRows(plan);
   const header = (rows[0] ?? []).map(fold);
-  const col = (prefix: string): number => header.findIndex((c) => c.startsWith(prefix));
-  const [cT, cCrit, cFiles, cDeps] = [col("t"), col("criterio"), col("altere"), col("depende")];
+  const col = (...prefixes: string[]): number =>
+    header.findIndex((c) => prefixes.some((p) => c.startsWith(p)));
+  const [cT, cCrit, cFiles, cDeps] = [
+    col("t"),
+    col("criteri"),
+    col("altere", "change"),
+    col("depend"),
+  ];
   if (cT < 0 || cCrit < 0) return;
   const tasks = new Map<string, { crit: string; files: string[]; deps: string[] }>();
   for (const r of rows.slice(1)) {

@@ -129,7 +129,7 @@ describe("workflow spec (ADR-0020)", () => {
     expect(fake.of("fake/reviewer")[0]).toContain("SPEC-0002");
     expect(fake.of("fake/reviewer")[0]).toContain("Como se verifica");
     expect(readFileSync(join(fx.root, "docs/log.md"), "utf-8")).toMatch(
-      /edit \| run .* atualizou docs\/spec\/SPEC-0002-fluxo-de-revisao\.md/,
+      /edit \| run .* updated docs\/spec\/SPEC-0002-fluxo-de-revisao\.md/,
     );
     expect(readFileSync(join(fx.root, "docs/index.md"), "utf-8")).toContain("SPEC-0002");
   });
@@ -150,7 +150,7 @@ describe("workflow spec (ADR-0020)", () => {
     expect(s.outcome).toBe("completed");
     expect(s.correctionLoops).toBe(1);
     const correction = fake.of("fake/coder").find((t) => t.includes("is incomplete")) ?? "";
-    expect(correction).toContain("sem 'Como se verifica'");
+    expect(correction).toContain("sem 'How to verify'");
   });
 
   test("escopo: curador que altera código fora de docs/ é reprovado", async () => {

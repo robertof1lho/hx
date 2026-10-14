@@ -1,120 +1,119 @@
-# SPEC-0002 — CLIProxy no lugar do litellm, e observabilidade via Langfuse
+# SPEC-0002 — CLIProxy in place of litellm, and observability via Langfuse
 
-- **Status:** implementada (merge `faa50da`) e validada contra modelo real em 2026-08-31.
-- **Data:** 2026-08-31
-- **Emendas pós-validação:** o `reviewer` **não** ficou em `claude -p` — passou a
-  `runtime: model` com Claude via CLIProxy (ver ADR-0013). E `max_subscription_calls`
-  foi recalibrado de `3` para a escala de `max_llm_calls` (a contagem por completion,
-  não por invocação de agente, tornou `3` inviável). As menções a "reviewer intacto em
-  `claude -p`" e ao teto "mesquinho" abaixo estão superadas pela ADR-0013.
-- **Escopo:** trocar a camada de acesso a modelos (`kernel/llm.py`) de `litellm` para
-  um cliente HTTP falando com o [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
-  local; adicionar custo estimado + avisos suaves ao orçamento; adicionar um exportador
-  Langfuse opcional acoplado ao `EventLog`. Não muda o contrato do `AgentLoop`, do
-  orquestrador, dos hooks nem da compactação — o `loop.py` ganha ~8 linhas aditivas e
-  desligáveis (aviso de orçamento, contagem de cota), sem alterar asserção de teste
-  existente.
+- **Status:** implemented (merge `faa50da`) and validated against a real model on 2026-08-31.
+- **Date:** 2026-08-31
+- **Post-validation amendments:** the `reviewer` did **not** stay on `claude -p` — it moved to
+  `runtime: model` with Claude via CLIProxy (see ADR-0013). And `max_subscription_calls`
+  was recalibrated from `3` to the scale of `max_llm_calls` (counting per completion,
+  not per agent invocation, made `3` unworkable). The mentions below of "reviewer intact on
+  `claude -p`" and of the "stingy" ceiling are superseded by ADR-0013.
+- **Scope:** swap the model access layer (`kernel/llm.py`) from `litellm` to an HTTP client
+  talking to the local [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI); add
+  estimated cost + soft warnings to the budget; add an optional Langfuse exporter coupled
+  to the `EventLog`. It does not change the contract of the `AgentLoop`, the orchestrator,
+  the hooks or compaction — `loop.py` gains ~8 additive lines that can be switched off
+  (budget warning, quota counting), without altering any existing test assertion.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-Hoje o núcleo depende de `litellm` para falar com qualquer provedor. O CLIProxy resolve
-o mesmo problema (roteamento multi-provedor, tradução para o dialeto OpenAI) **fora do
-processo Python**, e ainda expõe a assinatura Claude, a assinatura ChatGPT e o Gemini
-por uma porta só (`localhost:8317`), sem chave de API por provedor. Trocar para ele:
+Today the core depends on `litellm` to talk to any provider. CLIProxy solves the same
+problem (multi-provider routing, translation into the OpenAI dialect) **outside the Python
+process**, and also exposes the Claude subscription, the ChatGPT subscription and Gemini
+through a single port (`localhost:8317`), with no API key per provider. Switching to it:
 
-- remove a única dependência não-stdlib do núcleo (`AGENTS.md`: "sem dependências novas
-  sem ADR");
-- unifica assinatura e open-weights num único caminho de código (`runtime = "model"`);
-- move a matemática de custo em dólar para onde ela é mantida melhor (Langfuse tem
-  tabela de preços por modelo e deriva custo de `model + tokens`).
+- removes the only non-stdlib dependency of the core (`AGENTS.md`: "no new dependencies
+  without an ADR");
+- unifies subscription and open-weights into a single code path (`runtime = "model"`);
+- moves the dollar cost math to where it is better maintained (Langfuse has a price table
+  per model and derives cost from `model + tokens`).
 
-O `reviewer` **continua** em `claude -p` (`runtime = "claude_agent"`, ADR-0004): o proxy
-dá Claude-como-completion, mas `claude -p` dá Claude-como-agente, com as ferramentas e a
-compactação do Claude Code. Para revisar, o segundo ganha.
+The `reviewer` **stays** on `claude -p` (`runtime = "claude_agent"`, ADR-0004): the proxy
+gives Claude-as-completion, but `claude -p` gives Claude-as-agent, with Claude Code's tools
+and compaction. For reviewing, the latter wins.
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| B1 | Nenhum `import litellm` no repositório | `grep -r "litellm" harness/ pyproject.toml` vazio |
-| B2 | `LLMClient.complete()` mantém a assinatura; `LLMReply` só ganha campo com default | testes existentes de `loop.py`/`compaction.py` passam sem mudar asserção |
-| B3 | O núcleo roda offline, sem rede e sem chave | `pytest` verde com `[observability].enabled = false` (padrão) |
-| B4 | Tool calling sobrevive à troca | `test_llm_http.py` com servidor HTTP falso devolve `tool_calls` bem-formado |
-| B5 | Custo estimado aparece no `report.json` mesmo com o proxy devolvendo custo 0 | `spend.usd > 0` quando `[prices]` cobre o modelo; `== 0` quando não cobre |
-| B6 | Aviso suave é emitido sem parar a execução | `test_budget.py`: `budget_warning` no `EventLog`, execução continua |
-| B7 | Cota é contada por provedor | `test_quota.py`: estourar `codex` não bloqueia `claude` |
-| B8 | Exportador Langfuse só importa o SDK quando ligado | `test_observability.py`: `enabled = false` não importa `langfuse` |
-| B9 | `hx doctor` mostra a nova fiação (base_url, provedores de cota, observability) | inspeção da saída |
+| B1 | No `import litellm` in the repository | `grep -r "litellm" harness/ pyproject.toml` empty |
+| B2 | `LLMClient.complete()` keeps its signature; `LLMReply` only gains a field with a default | existing tests of `loop.py`/`compaction.py` pass without changing assertions |
+| B3 | The core runs offline, without network and without a key | `pytest` green with `[observability].enabled = false` (default) |
+| B4 | Tool calling survives the swap | `test_llm_http.py` with a fake HTTP server returns well-formed `tool_calls` |
+| B5 | Estimated cost appears in `report.json` even with the proxy returning cost 0 | `spend.usd > 0` when `[prices]` covers the model; `== 0` when it does not |
+| B6 | A soft warning is emitted without stopping the run | `test_budget.py`: `budget_warning` in the `EventLog`, run continues |
+| B7 | Quota is counted per provider | `test_quota.py`: exceeding `codex` does not block `claude` |
+| B8 | The Langfuse exporter only imports the SDK when switched on | `test_observability.py`: `enabled = false` does not import `langfuse` |
+| B9 | `hx doctor` shows the new wiring (base_url, quota providers, observability) | inspection of the output |
 
-### Fora de escopo (proposital)
+### Out of scope (on purpose)
 
-- **As 6 falhas de teste no Windows** (`test_gates.py`, `test_search.py`) — shell POSIX
-  assumido em `gates.py`/`search.py`. Problema pré-existente, spec própria.
-- **OAuth de Gemini** — a v7.2.146 do CLIProxy não tem `-gemini-login`; entra depois via
-  `-antigravity-login` ou chave do AI Studio. A fiação de cota já contempla `gemini`.
-- **Streaming** — o `LLMClient` de hoje não faz streaming; o novo também não.
-- **Langfuse hospedado por nós** (o `docker compose` do Langfuse) — decisão de operação,
-  não de código. A spec entrega o exportador; subir o Langfuse é do operador.
-- **Tabela de preços completa** — `[prices]` é parcial de propósito: só os 2-4 modelos
-  que o usuário realmente usa. Modelo sem entrada → custo estimado 0, tokens contados.
-
----
-
-## 2. Decisões estruturais
-
-**D1 — O CLIProxy é infraestrutura externa, não uma dependência.** O harness fala HTTP
-com ele por `urllib.request` (stdlib). Se o proxy estiver fora do ar, `LLMClient.complete()`
-levanta um erro claro de conexão — mesmo tratamento de qualquer falha de rede.
-
-**D2 — `LLMClient` é a única fronteira que muda.** A assinatura de `complete()`, o
-`LLMReply` e o `Usage` continuam idênticos. `loop.py`, `compaction.py`, `machine.py`,
-os hooks: nenhum toca. Isso é o que torna a troca um arquivo.
-
-**D3 — Custo estimado é responsabilidade do `LLMClient`, não do `Spend`.** O proxy não
-devolve custo. O `LLMClient` conhece o `model` e recebe a tabela `[prices]`; ele calcula
-`cost_usd = (in·p_in + out·p_out) / 1e6` e devolve no `Usage.cost_usd` **exatamente como
-o litellm devolvia**. O `Spend` acumula sem saber que a fonte mudou. `[budget].max_usd`
-continua sendo um teto rígido de backstop.
-
-**D4 — Custo oficial vive no Langfuse; o Budget só avisa.** O `report.json` e o
-`max_usd` usam a *estimativa* de D3. O número que vale para análise histórica é o do
-Langfuse (tabela de preços mantida upstream). O Budget ganha limiares **suaves**
-(`warn_tokens`, `warn_usd`) que emitem evento e seguem — não param.
-
-**D5 — Cota é por provedor.** `Spend.subscription_calls` e `Budget.max_subscription_calls`
-deixam de ser `int` e viram `dict[str, int]`. O provedor de um modelo é resolvido por
-glob no id (`[quota]` no `config.toml`), sem chamada extra ao proxy.
-
-**D6 — O exportador Langfuse é um assinante do `EventLog`.** `EventLog.emit()` ganha uma
-lista opcional de callbacks; o exportador é registrado só quando `[observability].enabled`.
-O SDK `langfuse` é `optional-dependencies`, importado dentro do `__init__` do exportador.
+- **The 6 test failures on Windows** (`test_gates.py`, `test_search.py`) — POSIX shell
+  assumed in `gates.py`/`search.py`. A pre-existing problem, its own spec.
+- **Gemini OAuth** — CLIProxy v7.2.146 has no `-gemini-login`; it comes later via
+  `-antigravity-login` or an AI Studio key. The quota wiring already covers `gemini`.
+- **Streaming** — today's `LLMClient` does not stream; the new one does not either.
+- **Langfuse hosted by us** (Langfuse's `docker compose`) — an operations decision, not a
+  code one. The spec delivers the exporter; bringing up Langfuse is the operator's job.
+- **Complete price table** — `[prices]` is partial on purpose: only the 2-4 models the user
+  actually uses. A model without an entry → estimated cost 0, tokens counted.
 
 ---
 
-## 3. O que muda, por arquivo
+## 2. Structural decisions
 
-| Arquivo | Mudança | Risco |
+**D1 — CLIProxy is external infrastructure, not a dependency.** The harness talks HTTP to
+it through `urllib.request` (stdlib). If the proxy is down, `LLMClient.complete()` raises a
+clear connection error — the same treatment as any network failure.
+
+**D2 — `LLMClient` is the only boundary that changes.** The signature of `complete()`,
+`LLMReply` and `Usage` remain identical. `loop.py`, `compaction.py`, `machine.py`, the
+hooks: none of them is touched. This is what makes the swap a single file.
+
+**D3 — Estimated cost is the responsibility of `LLMClient`, not of `Spend`.** The proxy does
+not return cost. `LLMClient` knows the `model` and receives the `[prices]` table; it computes
+`cost_usd = (in·p_in + out·p_out) / 1e6` and returns it in `Usage.cost_usd` **exactly as
+litellm used to**. `Spend` accumulates without knowing the source changed.
+`[budget].max_usd` remains a hard backstop ceiling.
+
+**D4 — Official cost lives in Langfuse; the Budget only warns.** `report.json` and
+`max_usd` use the *estimate* from D3. The number that counts for historical analysis is
+Langfuse's (price table maintained upstream). The Budget gains **soft** thresholds
+(`warn_tokens`, `warn_usd`) that emit an event and carry on — they do not stop.
+
+**D5 — Quota is per provider.** `Spend.subscription_calls` and `Budget.max_subscription_calls`
+stop being `int` and become `dict[str, int]`. A model's provider is resolved by a glob on
+the id (`[quota]` in `config.toml`), without an extra call to the proxy.
+
+**D6 — The Langfuse exporter is a subscriber of the `EventLog`.** `EventLog.emit()` gains an
+optional list of callbacks; the exporter is registered only when `[observability].enabled`.
+The `langfuse` SDK is in `optional-dependencies`, imported inside the exporter's `__init__`.
+
+---
+
+## 3. What changes, per file
+
+| File | Change | Risk |
 |---|---|---|
-| `harness/kernel/llm.py` | Reescrito: `urllib.request` no lugar de `litellm`. Novo campo `prices` no `__init__`. Cálculo de `cost_usd` local. Novo campo `provider` no `LLMReply`. | médio — é o coração da troca |
-| `harness/kernel/budget.py` | `subscription_calls` e `max_subscription_calls` viram `dict[str,int]`. Novo `Spend.bump_subscription(provider)`. `check()` itera provedores. `Budget.child()` fatia o dict. Novos `warn_tokens`/`warn_usd`. `Spend.warnings(b)`. | médio — `frozen=True` + dict exige `field(default_factory=...)` |
-| `harness/kernel/loop.py` | Após `add_llm`: se `reply.provider`, `spend.bump_subscription(reply.provider)`; checa `spend.warnings(budget)` e emite `budget_warning` uma vez por limiar. | baixo — 8 linhas |
-| `harness/kernel/runners.py` | `ClaudeAgentRunner`: `subscription_calls` vira `subscription_calls["claude"]`; `bump("subscription_calls")` vira `bump_subscription("claude")`. `ApiClaudeRunner`: idem no ajuste de -1. | baixo |
-| `harness/kernel/events.py` | `EventLog.__init__` ganha `subscribers: list[Callable] | None`. `emit()` chama cada um com o `rec` após escrever no JSONL. Exceção de assinante é capturada e escrita direto em `stderr` — **nunca re-emitida como evento** (evita recursão em `emit`). | baixo |
-| `harness/kernel/quota.py` | **Novo.** `provider_for(model, quota_map) -> str | None` via `fnmatch`, testando as chaves na ordem do arquivo (`tomllib` preserva ordem de inserção); primeiro match vence. ~12 linhas. | baixo |
-| `harness/observability/__init__.py` | **Novo.** Vazio ou re-export. | — |
-| `harness/observability/langfuse.py` | **Novo.** `LangfuseExporter(cfg)` — `import langfuse` dentro do `__init__`. Mapeia `llm_call` → generation; `run_start`/`run_end` → trace. | baixo — isolado |
-| `harness/config.py` | Lê `[llm]`, `[prices]`, `[quota]`, `[observability]`. `[budget].max_subscription_calls` agora aceita tabela inline. | baixo |
-| `harness/orchestrator/machine.py` | Constrói `LLMClient` com `base_url`/`api_key`/`prices` do config. Registra `LangfuseExporter` como subscriber do `EventLog` se `[observability].enabled`. Passa `quota_map` ao `LLMClient`. | baixo |
-| `harness/cli.py` | `hx doctor` imprime `base_url`, o mapa de cota resolvido, `observability`, e faz um `GET {base_url}/models` com timeout curto — avisa se o proxy não responde (não falha). | baixo |
-| `config.toml` | Novas seções (ver §5). `[models]` aponta para ids do proxy. | — |
-| `pyproject.toml` | Remove `litellm` de `dependencies`. Adiciona `observability = ["langfuse>=2"]` em `optional-dependencies`. | — |
-| `AGENTS.md` (até 2026-10-06 em .ai/) | "depende apenas da stdlib + litellm" → "depende apenas da stdlib". | — |
+| `harness/kernel/llm.py` | Rewritten: `urllib.request` in place of `litellm`. New `prices` field in `__init__`. Local `cost_usd` computation. New `provider` field in `LLMReply`. | medium — it is the heart of the swap |
+| `harness/kernel/budget.py` | `subscription_calls` and `max_subscription_calls` become `dict[str,int]`. New `Spend.bump_subscription(provider)`. `check()` iterates providers. `Budget.child()` slices the dict. New `warn_tokens`/`warn_usd`. `Spend.warnings(b)`. | medium — `frozen=True` + dict requires `field(default_factory=...)` |
+| `harness/kernel/loop.py` | After `add_llm`: if `reply.provider`, `spend.bump_subscription(reply.provider)`; checks `spend.warnings(budget)` and emits `budget_warning` once per threshold. | low — 8 lines |
+| `harness/kernel/runners.py` | `ClaudeAgentRunner`: `subscription_calls` becomes `subscription_calls["claude"]`; `bump("subscription_calls")` becomes `bump_subscription("claude")`. `ApiClaudeRunner`: same in the -1 adjustment. | low |
+| `harness/kernel/events.py` | `EventLog.__init__` gains `subscribers: list[Callable] | None`. `emit()` calls each one with the `rec` after writing to the JSONL. A subscriber's exception is caught and written straight to `stderr` — **never re-emitted as an event** (avoids recursion in `emit`). | low |
+| `harness/kernel/quota.py` | **New.** `provider_for(model, quota_map) -> str | None` via `fnmatch`, testing the keys in file order (`tomllib` preserves insertion order); first match wins. ~12 lines. | low |
+| `harness/observability/__init__.py` | **New.** Empty or re-export. | — |
+| `harness/observability/langfuse.py` | **New.** `LangfuseExporter(cfg)` — `import langfuse` inside `__init__`. Maps `llm_call` → generation; `run_start`/`run_end` → trace. | low — isolated |
+| `harness/config.py` | Reads `[llm]`, `[prices]`, `[quota]`, `[observability]`. `[budget].max_subscription_calls` now accepts an inline table. | low |
+| `harness/orchestrator/machine.py` | Builds `LLMClient` with `base_url`/`api_key`/`prices` from the config. Registers `LangfuseExporter` as a subscriber of the `EventLog` if `[observability].enabled`. Passes `quota_map` to `LLMClient`. | low |
+| `harness/cli.py` | `hx doctor` prints `base_url`, the resolved quota map, `observability`, and does a `GET {base_url}/models` with a short timeout — warns if the proxy does not respond (does not fail). | low |
+| `config.toml` | New sections (see §5). `[models]` points at proxy ids. | — |
+| `pyproject.toml` | Removes `litellm` from `dependencies`. Adds `observability = ["langfuse>=2"]` to `optional-dependencies`. | — |
+| `AGENTS.md` (until 2026-10-06 in .ai/) | "depends only on stdlib + litellm" → "depends only on stdlib". | — |
 
 ---
 
-## 4. Contrato do novo `LLMClient`
+## 4. Contract of the new `LLMClient`
 
 ```python
 class LLMClient:
@@ -127,28 +126,28 @@ class LLMClient:
                  model: str | None = None) -> LLMReply: ...
 ```
 
-- **Requisição:** `POST {base_url}/chat/completions`, header
-  `Authorization: Bearer {api_key}`, corpo `{model, messages, tools, temperature}`.
-  `tools` omitido quando vazio (o proxy rejeita `tools: []` em alguns upstreams).
-- **Resposta esperada** (verificada na spike, 2026-08-31 com `gpt-5.5`):
+- **Request:** `POST {base_url}/chat/completions`, header
+  `Authorization: Bearer {api_key}`, body `{model, messages, tools, temperature}`.
+  `tools` omitted when empty (the proxy rejects `tools: []` on some upstreams).
+- **Expected response** (verified in the spike, 2026-08-31 with `gpt-5.5`):
   `choices[0].message.tool_calls[*].{id, function.name, function.arguments}`,
   `choices[0].finish_reason`, `usage.{prompt_tokens, completion_tokens}`.
-  Campos extras (`reasoning_content`, `native_finish_reason`) são ignorados.
-- **`LLMReply`** ganha `provider: str | None` — resultado de
-  `quota.provider_for(model, quota_map)`. `None` = não conta como cota (ex.: open-weight
-  via `openai-compatibility` no proxy).
+  Extra fields (`reasoning_content`, `native_finish_reason`) are ignored.
+- **`LLMReply`** gains `provider: str | None` — the result of
+  `quota.provider_for(model, quota_map)`. `None` = does not count as quota (e.g. open-weight
+  via `openai-compatibility` in the proxy).
 - **`Usage.cost_usd`** = `(prompt_tokens·p_in + completion_tokens·p_out) / 1_000_000`,
-  com `p_in`/`p_out` de `prices[model]`. `model` ausente da tabela → `0.0`.
-- **Erro de conexão / HTTP != 2xx:** levanta `LLMError(str)` com corpo truncado. O
-  `AgentLoop` já trata exceção do `complete()` como fim de iteração com `reason`.
-- **Sem `litellm.completion_cost`, sem `resp.choices[0].message` (objeto):** tudo é
-  `dict` de `json.loads`.
+  with `p_in`/`p_out` from `prices[model]`. `model` missing from the table → `0.0`.
+- **Connection error / HTTP != 2xx:** raises `LLMError(str)` with a truncated body. The
+  `AgentLoop` already treats an exception from `complete()` as the end of an iteration with a `reason`.
+- **No `litellm.completion_cost`, no `resp.choices[0].message` (object):** everything is a
+  `dict` from `json.loads`.
 
 ---
 
-## 5. Orçamento e `config.toml`
+## 5. Budget and `config.toml`
 
-### 5.1 Novas seções
+### 5.1 New sections
 
 ```toml
 [llm]
@@ -182,7 +181,7 @@ public_key_env = "LANGFUSE_PUBLIC_KEY"
 secret_key_env = "LANGFUSE_SECRET_KEY"
 ```
 
-### 5.2 `[budget]` — cota vira tabela, novos avisos
+### 5.2 `[budget]` — quota becomes a table, new warnings
 
 ```toml
 [budget]
@@ -193,12 +192,12 @@ warn_tokens = 180000                   # idem
 max_subscription_calls = { codex = 3, claude = 3, gemini = 3 }
 ```
 
-- `warn_*` = 0 ou ausente → aviso desligado.
-- `max_subscription_calls` como `int` (formato antigo) continua aceito: `Config.load`
-  converte para `{"_default": N}` e o `check()` compara qualquer provedor contra
-  `_default` quando não há chave específica. Mantém compatibilidade com quem não migrou.
+- `warn_*` = 0 or absent → warning switched off.
+- `max_subscription_calls` as an `int` (old format) is still accepted: `Config.load`
+  converts it to `{"_default": N}` and `check()` compares any provider against
+  `_default` when there is no specific key. Keeps compatibility for those who have not migrated.
 
-### 5.3 `Spend.check()` — novo laço de cota
+### 5.3 `Spend.check()` — new quota loop
 
 ```python
 for provider, used in self.subscription_calls.items():
@@ -207,7 +206,7 @@ for provider, used in self.subscription_calls.items():
         raise BudgetExceeded(f"max_subscription_calls[{provider}]", used, cap)
 ```
 
-### 5.4 `Budget.child()` — fatia o dict
+### 5.4 `Budget.child()` — slices the dict
 
 ```python
 max_subscription_calls={k: max(1, v // 2) for k, v in self.max_subscription_calls.items()}
@@ -215,7 +214,7 @@ max_subscription_calls={k: max(1, v // 2) for k, v in self.max_subscription_call
 
 ---
 
-## 6. Exportador Langfuse
+## 6. Langfuse exporter
 
 `harness/observability/langfuse.py`:
 
@@ -233,51 +232,51 @@ class LangfuseExporter:
         elif kind == "run_end":  ...             # fecha trace com o spend
 ```
 
-- Registrado em `Orchestrator.__init__` quando `cfg.observability["enabled"]`:
+- Registered in `Orchestrator.__init__` when `cfg.observability["enabled"]`:
   `self.log = EventLog(self.run_dir, subscribers=[LangfuseExporter(cfg)])`.
-- Falha do exportador (Langfuse fora do ar, chave errada) → `EventLog.emit` captura a
-  exceção, escreve uma linha em `stderr` e segue. **Não** re-emite evento (recursão) e
-  **não** interrompe a execução. Observabilidade nunca derruba trabalho.
-- `pyproject.toml`: `observability = ["langfuse>=2"]` em `optional-dependencies`.
-  Instalação: `pip install -e ".[dev,observability]"`.
+- Exporter failure (Langfuse down, wrong key) → `EventLog.emit` catches the exception,
+  writes a line to `stderr` and carries on. It does **not** re-emit an event (recursion) and
+  does **not** interrupt the run. Observability never brings down work.
+- `pyproject.toml`: `observability = ["langfuse>=2"]` in `optional-dependencies`.
+  Installation: `pip install -e ".[dev,observability]"`.
 
 ---
 
-## 7. ADRs a criar como parte desta spec
+## 7. ADRs to create as part of this spec
 
-- **ADR-0010 — CLIProxy substitui o litellm.** Emenda explícita à ADR-0004: a linha da
-  tabela de alternativas que rejeitou "token OAuth para alimentar o loop" com *"não é
-  caminho suportado"* é revista — o CLIProxy é esse caminho, empacotado e mantido por
-  terceiros, e a decisão foi tomada com o risco (ToS, fragilidade do OAuth) na mesa.
-  Documenta também o borramento cota-vs-dólar: com ChatGPT/Gemini/Claude atrás do proxy,
-  quase todo caminho consome cota, não dólar — daí a cota per-provedor de D5.
-- **ADR-0011 — Observabilidade via Langfuse self-hosted.** Fecha a lacuna
-  "Langfuse/Phoenix" do [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md). Registra: exportador é plugin do
-  `EventLog`, nunca dependência do núcleo; custo oficial sai do harness; dados ficam na
-  máquina do operador (self-hosted), não em SaaS — foi por isso que Langfuse ganhou de
-  LangSmith.
+- **ADR-0010 — CLIProxy replaces litellm.** An explicit amendment to ADR-0004: the row of
+  the alternatives table that rejected "OAuth token to feed the loop" with *"not a supported
+  path"* is revised — CLIProxy is that path, packaged and maintained by third parties, and
+  the decision was made with the risk (ToS, OAuth fragility) on the table. It also documents
+  the quota-vs-dollar blurring: with ChatGPT/Gemini/Claude behind the proxy, almost every
+  path consumes quota, not dollars — hence the per-provider quota of D5.
+- **ADR-0011 — Observability via self-hosted Langfuse.** Closes the "Langfuse/Phoenix" gap
+  in [Gaps and triggers](../concepts/lacunas-e-gatilhos.md). It records: the exporter is a
+  plugin of the `EventLog`, never a dependency of the core; official cost comes out of the
+  harness; data stays on the operator's machine (self-hosted), not in a SaaS — that is why
+  Langfuse won over LangSmith.
 
 ---
 
-## 8. Riscos conhecidos
+## 8. Known risks
 
-| Risco | Mitigação nesta spec | Mitigação futura |
+| Risk | Mitigation in this spec | Future mitigation |
 |---|---|---|
-| Proxy fora do ar trava toda execução | `LLMError` claro; `hx doctor` faz um ping em `/v1/models` e avisa | supervisor do proxy (systemd/nssm) fora do harness |
-| Tradução OpenAI do proxy diverge de um upstream específico | `test_llm_http.py` com servidor falso fixa o contrato que o harness espera; spike validou `gpt-5.5` | matriz de teste por provedor quando um segundo entrar |
-| `[prices]` desatualizada → `max_usd` de backstop mente | é backstop, não governança; Langfuse tem o número certo; `warn_usd` dá folga antes do teto | detectar janela/preço via API do proxy se ele passar a expor |
-| OAuth do proxy quebra numa atualização da OpenAI/Anthropic | risco aceito no ADR-0010; `runtime: claude_api` continua sendo o plano B para o Claude | — |
-| Cota per-provider vira config a mais para manter errada | formato `int` antigo ainda aceito (`_default`); `hx doctor` mostra o mapa resolvido | — |
-| Exportador Langfuse vaza credencial em log | chaves lidas de env, nunca do `config.toml`; o exportador nunca loga o payload, só metadados | — |
+| Proxy down stalls every run | clear `LLMError`; `hx doctor` pings `/v1/models` and warns | proxy supervisor (systemd/nssm) outside the harness |
+| The proxy's OpenAI translation diverges for a specific upstream | `test_llm_http.py` with a fake server pins the contract the harness expects; the spike validated `gpt-5.5` | test matrix per provider when a second one comes in |
+| Outdated `[prices]` → the backstop `max_usd` lies | it is a backstop, not governance; Langfuse has the right number; `warn_usd` gives slack before the ceiling | detect window/price via the proxy's API if it starts exposing it |
+| The proxy's OAuth breaks in an OpenAI/Anthropic update | risk accepted in ADR-0010; `runtime: claude_api` remains plan B for Claude | — |
+| Per-provider quota becomes one more config to keep wrong | the old `int` format is still accepted (`_default`); `hx doctor` shows the resolved map | — |
+| Langfuse exporter leaks a credential into a log | keys read from env, never from `config.toml`; the exporter never logs the payload, only metadata | — |
 
 ---
 
-## 9. Gatilhos para depois (não construir agora)
+## 9. Triggers for later (do not build now)
 
-| Construir | Só quando |
+| Build | Only when |
 |---|---|
-| OAuth de Gemini no proxy | a v do CLIProxy ganhar `-gemini-login`, ou o AI Studio free tier não bastar |
-| Cota agregada → detalhada por janela (5h/semanal) | uma execução real bater a cota e o contador de chamadas não explicar por quê |
-| Segundo backend de observabilidade (Phoenix, OTel) | o exportador Langfuse não der conta de um caso de análise |
-| Matriz de teste de tradução por provedor | um segundo provedor entrar pelo proxy e divergir do contrato de `gpt-5.5` |
-| `docker compose` do Langfuse versionado no repo | o setup manual do Langfuse virar atrito recorrente |
+| Gemini OAuth in the proxy | the CLIProxy version gains `-gemini-login`, or the AI Studio free tier is not enough |
+| Aggregate quota → detailed per window (5h/weekly) | a real run hits the quota and the call counter does not explain why |
+| Second observability backend (Phoenix, OTel) | the Langfuse exporter cannot handle an analysis case |
+| Translation test matrix per provider | a second provider comes in through the proxy and diverges from the `gpt-5.5` contract |
+| Langfuse `docker compose` versioned in the repo | manual Langfuse setup becomes recurring friction |

@@ -1,64 +1,64 @@
-# ADR-0004: Claude por assinatura é um agente, não um modelo
+# ADR-0004: Claude by subscription is an agent, not a model
 
-- **Status:** substituído por ADR-0013 (a premissa "a assinatura não expõe completions" deixou de valer; o CLIProxy do ADR-0010 expõe Claude como modelo)
-- **Data:** 2026-08-30
+- **Status:** superseded by ADR-0013 (the premise "the subscription does not expose completions" no longer holds; the CLIProxy of ADR-0010 exposes Claude as a model)
+- **Date:** 2026-08-30
 
-## Contexto
+## Context
 
-Temos duas fontes de capacidade com naturezas diferentes:
+We have two sources of capability of different natures:
 
-1. **Modelos open-weights via API** (GLM, DeepSeek, MiniMax, Qwen) — completions cruas
-   com tool calling, pagas por token. Encaixam no nosso `AgentLoop`.
-2. **Assinatura Claude** — não expõe um endpoint de completion para uso próprio.
-   A doc oficial é explícita: em `--bare`, o Claude Code nunca lê credenciais OAuth nem
-   o keychain e exige `ANTHROPIC_API_KEY`. Bare mode não usa o login da assinatura.
-   Extrair token OAuth para alimentar o LiteLLM não é caminho suportado.
+1. **Open-weights models via API** (GLM, DeepSeek, MiniMax, Qwen) — raw completions
+   with tool calling, paid per token. They fit our `AgentLoop`.
+2. **Claude subscription** — does not expose a completion endpoint for our own use.
+   The official docs are explicit: in `--bare`, Claude Code never reads OAuth credentials nor
+   the keychain and requires `ANTHROPIC_API_KEY`. Bare mode does not use the subscription login.
+   Extracting the OAuth token to feed LiteLLM is not a supported path.
 
-O caminho sancionado para a assinatura é `claude -p` (Agent SDK via CLI), sem `--bare`.
-Mas `claude -p` **não é um modelo**: é um agente completo, com o próprio loop, as
-próprias ferramentas e o próprio gerenciamento de contexto. Você entrega uma tarefa e
-recebe um resultado.
+The sanctioned path for the subscription is `claude -p` (Agent SDK via CLI), without `--bare`.
+But `claude -p` **is not a model**: it is a complete agent, with its own loop, its
+own tools and its own context management. You hand it a task and
+get a result back.
 
-Estado de faturamento (verificado em 30/08/2026): a Anthropic anunciou em 14/05/2026 que
-uso programático migraria para um crédito mensal separado, e **pausou a mudança em
-15/06/2026**. O artigo 15036540 da Central de Ajuda segue exibindo o aviso de pausa: por
-ora, Agent SDK, `claude -p` e apps de terceiros continuam consumindo os limites da
-assinatura. É uma pausa, não uma decisão final.
+Billing state (verified on 30/08/2026): Anthropic announced on 14/05/2026 that
+programmatic use would move to a separate monthly credit, and **paused the change on
+15/06/2026**. Help Center article 15036540 still shows the pause notice: for
+now, the Agent SDK, `claude -p` and third-party apps keep consuming the subscription's
+limits. It is a pause, not a final decision.
 
-## Decisão
+## Decision
 
-O perfil de agente ganha o campo `runtime`, com três valores:
+The agent profile gains the `runtime` field, with three values:
 
-| `runtime` | Executor | Loop | Ferramentas | Recurso escasso |
+| `runtime` | Executor | Loop | Tools | Scarce resource |
 |---|---|---|---|---|
-| `model` | `AgentLoop` (nosso) | nosso | nossas, com *least privilege* | dólar (`max_usd`) |
-| `claude_agent` | `claude -p` | do Claude Code | do Claude Code (`--allowedTools`) | **cota** (`max_subscription_calls`) |
-| `claude_api` | `claude -p` + `ANTHROPIC_API_KEY` | do Claude Code | do Claude Code | dólar |
+| `model` | `AgentLoop` (ours) | ours | ours, with *least privilege* | dollars (`max_usd`) |
+| `claude_agent` | `claude -p` | Claude Code's | Claude Code's (`--allowedTools`) | **quota** (`max_subscription_calls`) |
+| `claude_api` | `claude -p` + `ANTHROPIC_API_KEY` | Claude Code's | Claude Code's | dollars |
 
-Consequências no orçamento: sobre assinatura **não existe cobrança por token**, então
-`total_cost_usd` do `--output-format json` é registrado como `usd_equivalent` (referência
-de grandeza) e **não** entra em `max_usd`. O teto que vale ali é `max_subscription_calls`,
-porque a cota é compartilhada com o seu Claude Code interativo: estourar o orçamento do
-harness significa ficar sem Claude Code para trabalhar.
+Consequences for the budget: on the subscription **there is no per-token charge**, so
+the `total_cost_usd` from `--output-format json` is recorded as `usd_equivalent` (an order-of-magnitude
+reference) and does **not** count toward `max_usd`. The ceiling that applies there is `max_subscription_calls`,
+because the quota is shared with your interactive Claude Code: blowing the
+harness's budget means being left without Claude Code to work with.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não |
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Token OAuth no LiteLLM | Claude como modelo no nosso loop | não é caminho suportado; quebra a qualquer atualização | descartada |
-| Só API key para Claude | previsível, sem cota | paga o que a assinatura já cobre | vira `claude_api`, não default |
-| Só open-weights | mais barato | perde o revisor mais forte | perfil por papel resolve |
-| `runtime` no perfil | troca é 1 linha de markdown | duas semânticas de orçamento no código | **escolhida** |
+| OAuth token in LiteLLM | Claude as a model in our loop | not a supported path; breaks on any update | discarded |
+| API key only for Claude | predictable, no quota | pays for what the subscription already covers | becomes `claude_api`, not the default |
+| Open-weights only | cheaper | loses the strongest reviewer | a profile per role solves it |
+| `runtime` in the profile | switching is 1 line of markdown | two budget semantics in the code | **chosen** |
 
-## Consequências
+## Consequences
 
-**Fácil:** trocar qualquer papel entre assinatura e API editando uma linha de frontmatter.
-Se a Anthropic retomar a mudança de faturamento, `runtime: claude_agent` → `claude_api`
-e a economia do harness continua funcionando (Reversibility).
+**Easy:** switching any role between subscription and API by editing one frontmatter line.
+If Anthropic resumes the billing change, `runtime: claude_agent` → `claude_api`
+and the harness's economics keep working (Reversibility).
 
-**Difícil:** perfis `claude_agent` não respeitam nosso `ToolRegistry` — as ferramentas são
-as do Claude Code, controladas por `--allowedTools`. Duas superfícies de permissão para
-manter. Aceito: em troca vem o context management do Claude Code de graça.
+**Hard:** `claude_agent` profiles do not respect our `ToolRegistry` — the tools are
+Claude Code's, controlled by `--allowedTools`. Two permission surfaces to
+maintain. Accepted: in exchange we get Claude Code's context management for free.
 
-**Cuidado operacional:** cada `claude -p` pode consumir centenas de milhares de tokens da
-cota. `max_subscription_calls = 3` é deliberadamente mesquinho.
+**Operational caution:** each `claude -p` can consume hundreds of thousands of tokens of the
+quota. `max_subscription_calls = 3` is deliberately stingy.

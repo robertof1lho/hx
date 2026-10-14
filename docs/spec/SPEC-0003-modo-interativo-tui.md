@@ -1,95 +1,94 @@
-# SPEC-0003 — Modo interativo: TUI de terminal estilo Claude Code
+# SPEC-0003 — Interactive mode: a Claude Code-style terminal TUI
 
-- **Status:** implementada (o plano de execução foi removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`).
-- **Data:** 2026-08-31
-- **Escopo:** um REPL de terminal onde o usuário conversa com o agente `manager` e
-  vê o time trabalhando em tempo real (eventos + streaming de token), com steering
-  (Ctrl+C limpo e fila ao vivo) e validação determinística nas fronteiras de turno.
-  O modo headless atual continua existindo, atrás de `--headless`.
+- **Status:** implemented (the execution plan was removed on 2026-10-06; it is in the git history: `git log --all -- docs/superpowers`).
+- **Date:** 2026-08-31
+- **Scope:** a terminal REPL where the user talks to the `manager` agent and sees the team
+  working in real time (events + token streaming), with steering (clean Ctrl+C and a live
+  queue) and deterministic validation at turn boundaries. The current headless mode keeps
+  existing, behind `--headless`.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-Hoje `hx` é headless: uma tarefa entra, o `report.json` sai. Falta a experiência do
-Claude Code — uma sessão viva onde você redireciona o agente, vê as tool calls
-rolando, e a prosa aparecendo enquanto ele gera. Isso fecha a lacuna **Steering** do
-`ROADMAP` e dispara o item **Presentation layer própria**.
+Today `hx` is headless: a task goes in, `report.json` comes out. What is missing is the
+Claude Code experience — a live session where you redirect the agent, see the tool calls
+scrolling by, and the prose appearing while it generates. This closes the **Steering** gap
+in the `ROADMAP` and triggers the **Own presentation layer** item.
 
-O modo interativo **reusa** o `AgentLoop`, o `runner_for`, o `with_eager_skills`, o
-`EventLog.subscribers` (SPEC-0002) e a máquina de gates. As mudanças no kernel são
-aditivas — três parâmetros no `AgentLoop`, um modo de streaming no `LLMClient` — e
-todos os defaults preservam o comportamento headless byte a byte.
+The interactive mode **reuses** the `AgentLoop`, `runner_for`, `with_eager_skills`,
+`EventLog.subscribers` (SPEC-0002) and the gate machinery. The kernel changes are additive
+— three parameters in `AgentLoop`, a streaming mode in `LLMClient` — and every default
+preserves the headless behavior byte for byte.
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| C1 | `hx` sem args abre a TUI; `hx --headless "x"` roda o caminho de hoje | `test_cli_surface.py` |
-| C2 | `AgentSession.send()` mantém `messages` entre chamadas | `test_session.py`: 2º `send` vê o histórico do 1º |
-| C3 | Ctrl+C para o loop no início da próxima iteração, nunca no meio de uma tool call | `test_session.py`: `cancel` setado após tool call → retorno `interrupted`, tool não re-executa |
-| C4 | Steering enfileirado é injetado como turno de usuário na fronteira | `test_session.py`: `steering.put` durante o loop → aparece `[steering]` em `messages` |
-| C5 | Após settle, se o agente alterou arquivos no turno (`loop.mutated`), os gates rodam; falha re-executa o loop (limitado) | `test_session.py` com `FakeLLM` + gate falso |
-| C6 | `LLMClient` com `on_chunk` streama deltas e ainda devolve o mesmo `LLMReply` | `test_llm_http.py`: servidor SSE falso |
-| C7 | `on_chunk` sem `usage` no stream → tokens estimados, execução não quebra | `test_llm_http.py`: stream sem chunk de usage |
-| C8 | `render.py` mapeia cada tipo de evento para um renderable | `test_render.py`: `Console(file=StringIO)` |
-| C9 | A TUI roda sem TTY nos testes (pipe input + DummyOutput) | `test_tui_app.py` |
-| C10 | Núcleo headless continua instalável e testável sem `prompt_toolkit`/`rich` | `pytest` verde com o extra `[interactive]` não instalado |
-| C11 | Headless não regride | os 112 testes atuais passam sem edição de asserção |
+| C1 | `hx` with no args opens the TUI; `hx --headless "x"` runs today's path | `test_cli_surface.py` |
+| C2 | `AgentSession.send()` keeps `messages` between calls | `test_session.py`: the 2nd `send` sees the history of the 1st |
+| C3 | Ctrl+C stops the loop at the start of the next iteration, never in the middle of a tool call | `test_session.py`: `cancel` set after a tool call → returns `interrupted`, tool does not re-run |
+| C4 | Queued steering is injected as a user turn at the boundary | `test_session.py`: `steering.put` during the loop → `[steering]` appears in `messages` |
+| C5 | After settle, if the agent changed files in the turn (`loop.mutated`), the gates run; a failure re-runs the loop (bounded) | `test_session.py` with `FakeLLM` + fake gate |
+| C6 | `LLMClient` with `on_chunk` streams deltas and still returns the same `LLMReply` | `test_llm_http.py`: fake SSE server |
+| C7 | `on_chunk` with no `usage` in the stream → estimated tokens, run does not break | `test_llm_http.py`: stream with no usage chunk |
+| C8 | `render.py` maps each event type to a renderable | `test_render.py`: `Console(file=StringIO)` |
+| C9 | The TUI runs without a TTY in tests (pipe input + DummyOutput) | `test_tui_app.py` |
+| C10 | The headless core stays installable and testable without `prompt_toolkit`/`rich` | `pytest` green with the `[interactive]` extra not installed |
+| C11 | Headless does not regress | the current 112 tests pass without editing assertions |
 
-### Fora de escopo (proposital)
+### Out of scope (on purpose)
 
-- **Config cascade global→projeto, MCP** → SPEC-0004 (o gatilho do MCP disparou; fica
-  logo depois desta).
-- **Plugins** (bundle de skills+agents+hooks+mcp) → SPEC-0005.
-- **Memória de longo prazo** (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) → SPEC-0006;
-  gatilho ("mesmo erro corrigido 3×") ainda não disparou.
-- **Layout full-screen / mouse / painéis** (Textual). A TUI é scrollback, como o
-  Claude Code.
-- **Retomada de sessão após crash** — o `state.json` continua write-only (lacuna do
-  ROADMAP, gatilho próprio).
-- **Falar direto com `researcher`/`reviewer`** — você fala com o `manager`, assiste o
-  resto.
-- **As 6 falhas de teste de Windows** (`test_gates`, `test_search`) — shell POSIX,
-  spec própria.
+- **Global→project config cascade, MCP** → SPEC-0004 (the MCP trigger fired; it comes
+  right after this one).
+- **Plugins** (bundle of skills+agents+hooks+mcp) → SPEC-0005.
+- **Long-term memory** (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) → SPEC-0006;
+  the trigger ("same error corrected 3×") has not fired yet.
+- **Full-screen layout / mouse / panels** (Textual). The TUI is scrollback, like Claude
+  Code.
+- **Session resumption after a crash** — `state.json` remains write-only (a ROADMAP gap,
+  its own trigger).
+- **Talking directly to `researcher`/`reviewer`** — you talk to the `manager`, and watch the
+  rest.
+- **The 6 Windows test failures** (`test_gates`, `test_search`) — POSIX shell, its own spec.
 
 ---
 
-## 2. Decisões estruturais
+## 2. Structural decisions
 
-**D1 — Threads, não `asyncio`.** O workload é I/O-bound (99% do wall-clock esperando
-o LLM e subprocessos). Uma thread bloqueada em `urlopen` custa desprezível. `asyncio`
-exigiria reescrever `AgentLoop`, `LLMClient`, `compaction`, `runners`, `spawn_team` e
-toda função de ferramenta, e apagar o design de `Spend._lock` + `ThreadPoolExecutor`
-que acabou de estabilizar. Ver ADR-0012.
+**D1 — Threads, not `asyncio`.** The workload is I/O-bound (99% of wall-clock time waiting
+on the LLM and subprocesses). A thread blocked in `urlopen` costs next to nothing. `asyncio`
+would require rewriting `AgentLoop`, `LLMClient`, `compaction`, `runners`, `spawn_team` and
+every tool function, and erasing the `Spend._lock` + `ThreadPoolExecutor` design that has
+just stabilized. See ADR-0012.
 
-**D2 — A TUI é camada de apresentação. Nunca importa de `kernel/`.** Ela consome
-`AgentSession` e o `Channel` (ambos em `orchestrator/`), e assina o `EventLog`. Mesma
-disciplina do exportador Langfuse (ADR-0011).
+**D2 — The TUI is a presentation layer. It never imports from `kernel/`.** It consumes
+`AgentSession` and the `Channel` (both in `orchestrator/`), and subscribes to the
+`EventLog`. Same discipline as the Langfuse exporter (ADR-0011).
 
-**D3 — `AgentSession` é a sessão viva.** Nova classe em `orchestrator/session.py` que
-possui a lista `messages` (sobrevive entre inputs), um `AgentLoop` do perfil `manager`,
-o `cancel` (threading.Event), a `steering` (queue.Queue) e o `on_chunk`. `send(texto)`
-roda até assentar ou o cancel disparar. O `AgentLoop.run()` de hoje fica intocado para
-o headless.
+**D3 — `AgentSession` is the live session.** A new class in `orchestrator/session.py` that
+owns the `messages` list (survives between inputs), an `AgentLoop` of the `manager`
+profile, the `cancel` (threading.Event), the `steering` (queue.Queue) and the `on_chunk`.
+`send(texto)` runs until it settles or the cancel fires. Today's `AgentLoop.run()` stays
+untouched for headless.
 
-**D4 — Execução híbrida: loop vivo + gates no settle.** É a lógica
-`IMPLEMENT→VALIDATE→CORRECT` da `machine.py`, mas disparada por *assentamento do
-agente* em vez de estados fixos, e só quando houve mutação. Limitada por
+**D4 — Hybrid execution: live loop + gates at settle.** It is the
+`IMPLEMENT→VALIDATE→CORRECT` logic of `machine.py`, but triggered by *the agent settling*
+instead of fixed states, and only when there was a mutation. Bounded by
 `budget.max_correction_loops`.
 
-**D5 — Streaming é aditivo no `LLMClient`.** `complete(..., on_chunk=None)` — `None` é
-o caminho de hoje. Callable liga `"stream": true` + `stream_options.include_usage`. O
-parser monta `content` (→ `on_chunk` por delta) e `tool_calls` (acumulado, sem
-callback por fragmento) e devolve o mesmo `LLMReply`.
+**D5 — Streaming is additive in `LLMClient`.** `complete(..., on_chunk=None)` — `None` is
+today's path. A callable switches on `"stream": true` + `stream_options.include_usage`. The
+parser assembles `content` (→ `on_chunk` per delta) and `tool_calls` (accumulated, with no
+callback per fragment) and returns the same `LLMReply`.
 
-**D6 — `prompt_toolkit`/`rich` vão para o extra `[interactive]`, não para
-`dependencies`.** O caminho headless/CI continua com **zero dependência** fora da
-stdlib. `hx` sem o extra imprime a instrução de instalação e sai.
+**D6 — `prompt_toolkit`/`rich` go into the `[interactive]` extra, not into
+`dependencies`.** The headless/CI path keeps **zero dependencies** outside the stdlib. `hx`
+without the extra prints the installation instruction and exits.
 
 ---
 
-## 3. Arquitetura da fiação
+## 3. Wiring architecture
 
 ```
   thread principal (TUI)                     thread worker (agente)
@@ -109,59 +108,59 @@ stdlib. `hx` sem o extra imprime a instrução de instalação e sai.
                                               ◄──      (settle) → run_gates() se mutou
 ```
 
-Um único `EventLog` com dois assinantes possíveis: o exportador Langfuse (SPEC-0002,
-se `[observability].enabled`) e o *bridge* da TUI (empurra `rec` para o `Channel`).
+A single `EventLog` with two possible subscribers: the Langfuse exporter (SPEC-0002, if
+`[observability].enabled`) and the TUI *bridge* (pushes `rec` into the `Channel`).
 
 ---
 
-## 4. O que muda, por arquivo
+## 4. What changes, per file
 
-| Arquivo | Mudança | Risco |
+| File | Change | Risk |
 |---|---|---|
-| `harness/kernel/llm.py` | `complete(..., *, on_chunk=None)`. Com callable: `stream:true` + `stream_options.include_usage`, parser SSE que monta `content` e `tool_calls`, fallback de `usage` estimado. | **médio** — parser de streaming com tool_calls fragmentados |
-| `harness/kernel/loop.py` | `__init__(..., cancel=None, on_chunk=None, steering=None)`. `cancel.is_set()` no topo da iteração → `AgentResult(reason="interrupted")`, `messages` preservada. `steering` drenada na fronteira → `{"role":"user","content":"[steering] "+m}`, emite `steering_injected`. `on_chunk` repassado ao `complete`. `self.mutated: bool` setado quando roda tool `mutates=True`. | baixo — condições novas em pontos existentes |
-| `harness/orchestrator/session.py` | **Novo.** `AgentSession` (possui `messages`, roda `send()`, orquestra gates no settle) + `Channel` (wrapper de `queue.Queue` + tipos de mensagem). | médio — é a peça central nova |
-| `harness/orchestrator/machine.py` | `Orchestrator` ganha `open_session() -> AgentSession` reusando `runner_for`/`with_eager_skills`/`registry`. `run()`/`run_agentic()` intocados. | baixo |
-| `harness/tui/__init__.py` | **Novo.** vazio/re-export. | — |
-| `harness/tui/app.py` | **Novo.** `run_tui(cfg, initial_task=None)` — abre `AgentSession`, registra o *bridge* `EventLog`→`Channel` (`lambda rec: channel.put(("event", rec))`) como assinante, `PromptSession`, render loop, keybindings, gestão das threads worker. | médio — UX |
-| `harness/tui/render.py` | **Novo.** `event_to_renderable(kind, payload) -> RenderableType`. Funções puras. | baixo |
-| `harness/cli.py` | `hx` sem subcomando e sem `--headless` → `run_tui`. `hx "texto"` → seed. `run`/`check`/`doctor` mantidos. `--headless` no parser raiz. | baixo |
+| `harness/kernel/llm.py` | `complete(..., *, on_chunk=None)`. With a callable: `stream:true` + `stream_options.include_usage`, an SSE parser that assembles `content` and `tool_calls`, estimated `usage` fallback. | **medium** — streaming parser with fragmented tool_calls |
+| `harness/kernel/loop.py` | `__init__(..., cancel=None, on_chunk=None, steering=None)`. `cancel.is_set()` at the top of the iteration → `AgentResult(reason="interrupted")`, `messages` preserved. `steering` drained at the boundary → `{"role":"user","content":"[steering] "+m}`, emits `steering_injected`. `on_chunk` passed on to `complete`. `self.mutated: bool` set when a `mutates=True` tool runs. | low — new conditions at existing points |
+| `harness/orchestrator/session.py` | **New.** `AgentSession` (owns `messages`, runs `send()`, orchestrates gates at settle) + `Channel` (`queue.Queue` wrapper + message types). | medium — it is the new central piece |
+| `harness/orchestrator/machine.py` | `Orchestrator` gains `open_session() -> AgentSession` reusing `runner_for`/`with_eager_skills`/`registry`. `run()`/`run_agentic()` untouched. | low |
+| `harness/tui/__init__.py` | **New.** empty/re-export. | — |
+| `harness/tui/app.py` | **New.** `run_tui(cfg, initial_task=None)` — opens `AgentSession`, registers the `EventLog`→`Channel` *bridge* (`lambda rec: channel.put(("event", rec))`) as a subscriber, `PromptSession`, render loop, keybindings, management of the worker threads. | medium — UX |
+| `harness/tui/render.py` | **New.** `event_to_renderable(kind, payload) -> RenderableType`. Pure functions. | low |
+| `harness/cli.py` | `hx` with no subcommand and no `--headless` → `run_tui`. `hx "texto"` → seed. `run`/`check`/`doctor` kept. `--headless` on the root parser. | low |
 | `pyproject.toml` | `[project.optional-dependencies] interactive = ["prompt_toolkit>=3", "rich>=13"]`. | — |
-| `docs/adr/ADR-0012-*.md` | **Novo.** | — |
-| `README.md`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) | seção "Modo interativo"; Steering → Fechadas; fila SPEC-0004/0005/0006. | — |
+| `docs/adr/ADR-0012-*.md` | **New.** | — |
+| `README.md`, [Gaps and triggers](../concepts/lacunas-e-gatilhos.md) | "Interactive mode" section; Steering → Closed; queue SPEC-0004/0005/0006. | — |
 
 ---
 
-## 5. Contratos novos
+## 5. New contracts
 
 ### `LLMClient.complete(messages, tools=None, model=None, *, on_chunk=None)`
 
-- `on_chunk=None` → idêntico a hoje.
-- `on_chunk: Callable[[str], None]` → corpo ganha `"stream": true` e
-  `"stream_options": {"include_usage": true}`. Lê a resposta SSE (`data: {json}\n\n`,
-  termina em `data: [DONE]`). Para cada chunk:
-  - `choices[0].delta.content` não-vazio → `on_chunk(content)` e acumula.
-  - `choices[0].delta.tool_calls[i].function.arguments` → concatena por índice `i`
-    (fragmentos parciais); `.id`/`.name` chegam no primeiro fragmento de cada `i`.
-  - chunk final com `usage` → usa. **Ausente** → estima
-    `output_tokens ≈ len(texto_acumulado)//4`, `input_tokens = 0`, emite evento
-    `usage_estimated` no log. `cost_usd` calculado igual (de `[prices]`).
-- Retorno: o mesmo `LLMReply(content, tool_calls, raw, usage, provider)`.
-- `LLMError` em qualquer falha de conexão/HTTP, como hoje.
+- `on_chunk=None` → identical to today.
+- `on_chunk: Callable[[str], None]` → the body gains `"stream": true` and
+  `"stream_options": {"include_usage": true}`. Reads the SSE response (`data: {json}\n\n`,
+  ends with `data: [DONE]`). For each chunk:
+  - non-empty `choices[0].delta.content` → `on_chunk(content)` and accumulate.
+  - `choices[0].delta.tool_calls[i].function.arguments` → concatenate by index `i`
+    (partial fragments); `.id`/`.name` arrive in the first fragment of each `i`.
+  - final chunk with `usage` → use it. **Absent** → estimate
+    `output_tokens ≈ len(texto_acumulado)//4`, `input_tokens = 0`, emit a
+    `usage_estimated` event in the log. `cost_usd` computed the same way (from `[prices]`).
+- Return: the same `LLMReply(content, tool_calls, raw, usage, provider)`.
+- `LLMError` on any connection/HTTP failure, as today.
 
 ### `AgentLoop.__init__(..., cancel=None, on_chunk=None, steering=None)`
 
-- `cancel`: objeto com `.is_set() -> bool` (um `threading.Event`). Checado no topo de
-  cada iteração, imediatamente após `spend.check`. Setado → `return AgentResult(False,
-  "interrompido pelo usuário", i, "interrupted")`; `self.messages` fica no objeto.
-- `steering`: `queue.Queue[str]`. Antes de montar o próximo turno, `while not
-  steering.empty(): messages.append({"role":"user","content":"[steering] "+q})` e
+- `cancel`: an object with `.is_set() -> bool` (a `threading.Event`). Checked at the top of
+  each iteration, right after `spend.check`. Set → `return AgentResult(False,
+  "interrompido pelo usuário", i, "interrupted")`; `self.messages` stays on the object.
+- `steering`: `queue.Queue[str]`. Before assembling the next turn, `while not
+  steering.empty(): messages.append({"role":"user","content":"[steering] "+q})` and
   `log.emit("steering_injected", text=q[:200])`.
-- `on_chunk`: repassado a `self.llm.complete`.
-- `self.mutated`: `False` no início de `run()`, vira `True` quando `_execute_tool_call`
-  roda uma ferramenta com `mutates=True`.
-- `run()` passa a guardar `self.messages = messages` (hoje é local) para o
-  `AgentSession` continuar de onde parou.
+- `on_chunk`: passed on to `self.llm.complete`.
+- `self.mutated`: `False` at the start of `run()`, becomes `True` when `_execute_tool_call`
+  runs a tool with `mutates=True`.
+- `run()` now stores `self.messages = messages` (today it is local) so the `AgentSession`
+  can continue from where it stopped.
 
 ### `AgentSession` (`orchestrator/session.py`)
 
@@ -183,12 +182,12 @@ class AgentSession:
 
 ### `Channel` (`orchestrator/session.py`)
 
-Wrapper fino de `queue.Queue`. Itens: `("event", rec)`, `("chunk", str)`,
-`("send_result", SendResult)`. A TUI drena; o worker/`EventLog`-bridge põe.
+A thin wrapper of `queue.Queue`. Items: `("event", rec)`, `("chunk", str)`,
+`("send_result", SendResult)`. The TUI drains; the worker/`EventLog`-bridge puts.
 
 ---
 
-## 6. Execução híbrida — ciclo de um `send()`
+## 6. Hybrid execution — the cycle of a `send()`
 
 ```
 send("adiciona validação de e-mail no cadastro")
@@ -211,58 +210,58 @@ send("adiciona validação de e-mail no cadastro")
  └─ TUI mostra resumo (outcome, gasto, gates) e volta ao prompt
 ```
 
-O `commit` (ferramenta do `manager`, ADR-0006) mantém a garantia própria dele — roda
-`run_gates` internamente e recusa se falhar, independente do que a sessão fez. O
-`reviewer` continua sendo escolha do `manager` via `delegate`/`spawn_team`.
+`commit` (a tool of the `manager`, ADR-0006) keeps its own guarantee — it runs `run_gates`
+internally and refuses if it fails, regardless of what the session did. The `reviewer`
+remains the `manager`'s choice via `delegate`/`spawn_team`.
 
 ---
 
 ## 7. Steering
 
-| Ação | Mecânica | Efeito |
+| Action | Mechanics | Effect |
 |---|---|---|
-| **Ctrl+C** (agente rodando) | keybinding → `session.cancel.set()` | Loop retorna `interrupted` no topo da próxima iteração. Nunca corta tool call no meio. `messages` intacta. TUI: `⏸ interrompido`. Próximo `send()` continua. |
-| **Ctrl+C** (ocioso) ou **2× em ~1s** | — | Sai da TUI (`patch_stdout` restaurado, `session.cancel.set()` por garantia). |
-| **Enter com agente rodando** | `session.steering.put(texto)` | TUI mostra `⏳ na fila: <texto>`. Injetado como `[steering] <texto>` na próxima fronteira. Agente não para. |
-| **Enter ocioso** | `session.send(texto)` em nova thread worker | — |
+| **Ctrl+C** (agent running) | keybinding → `session.cancel.set()` | The loop returns `interrupted` at the top of the next iteration. Never cuts a tool call in the middle. `messages` intact. TUI: `⏸ interrompido`. The next `send()` continues. |
+| **Ctrl+C** (idle) or **2× within ~1s** | — | Exits the TUI (`patch_stdout` restored, `session.cancel.set()` to be safe). |
+| **Enter with the agent running** | `session.steering.put(texto)` | TUI shows `⏳ na fila: <texto>`. Injected as `[steering] <texto>` at the next boundary. The agent does not stop. |
+| **Enter while idle** | `session.send(texto)` in a new worker thread | — |
 
-`cancel` é reusado a cada `send()` (`.clear()` no início). A `steering` persiste na
-sessão (uma fila só).
+`cancel` is reused on each `send()` (`.clear()` at the start). The `steering` persists in
+the session (a single queue).
 
 ---
 
-## 8. A TUI
+## 8. The TUI
 
 ### Render (`render.py` — `event_to_renderable`)
 
-| kind / fluxo | Renderable |
+| kind / flow | Renderable |
 |---|---|
-| `chunk` | texto no bloco "assistente falando", incremental |
-| `tool_call` | `● {tool}  {args resumidos}` (dim, 1 linha) |
-| resultado de tool | indentado, dim, ≤2 linhas, truncado |
+| `chunk` | text in the "assistant speaking" block, incremental |
+| `tool_call` | `● {tool}  {args resumidos}` (dim, 1 line) |
+| tool result | indented, dim, ≤2 lines, truncated |
 | `agent_start` (depth>0) | `↳ {agent}  «{task}»` |
-| `llm_call` | spinner + `· {agent} · iteração {i}` (transiente) |
+| `llm_call` | spinner + `· {agent} · iteração {i}` (transient) |
 | `steering_injected` | `→ [steering] {text}` |
-| `validation` | painel `sintaxe ✓  lint ✓  testes ✗` |
-| `budget_warning` | amarelo `⚠ {limit} — ${usd} estimado` |
-| `budget_stop` / `halted_*` | vermelho, com o motivo |
-| `send_result` | resumo compacto: outcome, gasto (`spend.to_dict`), gates |
+| `validation` | panel `sintaxe ✓  lint ✓  testes ✗` |
+| `budget_warning` | yellow `⚠ {limit} — ${usd} estimado` |
+| `budget_stop` / `halted_*` | red, with the reason |
+| `send_result` | compact summary: outcome, spend (`spend.to_dict`), gates |
 
 ### Keybindings
 
-`Enter` enviar/enfileirar · `Alt+Enter` nova linha · `Ctrl+C` interromper (2× = sair) ·
-`Ctrl+D` sair (linha vazia) · `Ctrl+L` limpar scrollback · `↑`/`↓` histórico
+`Enter` send/queue · `Alt+Enter` new line · `Ctrl+C` interrupt (2× = exit) ·
+`Ctrl+D` exit (empty line) · `Ctrl+L` clear scrollback · `↑`/`↓` history
 (`~/.hx/history` via `FileHistory`).
 
 ### CLI
 
 `hx` → TUI · `hx "texto"` → TUI + seed · `hx --headless "texto"` / `hx run "texto"` →
-headless de hoje · `hx check` / `hx doctor` intocados. Sem `prompt_toolkit`/`rich`
-instalados, `hx` (TUI) imprime `pip install -e ".[interactive]"` e sai com código 1.
+today's headless · `hx check` / `hx doctor` untouched. Without `prompt_toolkit`/`rich`
+installed, `hx` (TUI) prints `pip install -e ".[interactive]"` and exits with code 1.
 
 ---
 
-## 9. Dependências
+## 9. Dependencies
 
 `pyproject.toml`:
 
@@ -273,59 +272,59 @@ observability = ["langfuse>=2,<4"]
 interactive = ["prompt_toolkit>=3", "rich>=13"]
 ```
 
-Ambas puro-Python, sem extensão C. `[project.dependencies]` permanece `[]`.
+Both pure Python, with no C extension. `[project.dependencies]` remains `[]`.
 
 ---
 
-## 10. Testes
+## 10. Tests
 
-| Unidade | Como |
+| Unit | How |
 |---|---|
-| `AgentSession` (`test_session.py`) | `FakeLLM` headless — `send()` acumula `messages`; `cancel` após tool call → `interrupted` sem re-executar; `steering.put` no meio → `[steering]` em `messages`; gate falso falha → re-roda, esgota em `max_correction_loops` |
-| `LLMClient` streaming (`test_llm_http.py` +) | servidor SSE falso — `on_chunk` chamado por delta de `content`; `tool_calls` fragmentados montados; `LLMReply` final igual ao não-streaming; **stream sem `usage` → `usage_estimated` + execução ok** |
-| `Channel` (`test_session.py`) | put/get, tipos |
-| `render.py` (`test_render.py`) | `Console(file=StringIO)` — cada kind → substring esperada |
-| `tui/app.py` (`test_tui_app.py`) | `prompt_toolkit.input.create_pipe_input()` + `DummyOutput` — teclas → `send`; Ctrl+C → `cancel.set()`; digitar com worker vivo → `steering.put` |
-| headless (regressão) | os 112 testes atuais passam sem editar asserção (C11) |
+| `AgentSession` (`test_session.py`) | headless `FakeLLM` — `send()` accumulates `messages`; `cancel` after a tool call → `interrupted` without re-running; `steering.put` in the middle → `[steering]` in `messages`; fake gate fails → re-runs, runs out at `max_correction_loops` |
+| `LLMClient` streaming (`test_llm_http.py` +) | fake SSE server — `on_chunk` called per `content` delta; fragmented `tool_calls` assembled; final `LLMReply` equal to the non-streaming one; **stream with no `usage` → `usage_estimated` + run ok** |
+| `Channel` (`test_session.py`) | put/get, types |
+| `render.py` (`test_render.py`) | `Console(file=StringIO)` — each kind → expected substring |
+| `tui/app.py` (`test_tui_app.py`) | `prompt_toolkit.input.create_pipe_input()` + `DummyOutput` — keys → `send`; Ctrl+C → `cancel.set()`; typing with a live worker → `steering.put` |
+| headless (regression) | the current 112 tests pass without editing assertions (C11) |
 
-Suíte inteira offline, sem TTY, sem os extras `interactive`/`observability` instalados
-(os testes de streaming usam servidor `http.server`; os de TUI usam pipe input — nenhum
-importa `rich`/`prompt_toolkit` de verdade… **exceto** `test_render.py` e
-`test_tui_app.py`, que são marcados para pular se o extra não estiver instalado —
+The whole suite runs offline, without a TTY, without the `interactive`/`observability`
+extras installed (the streaming tests use an `http.server` server; the TUI tests use pipe
+input — none of them really imports `rich`/`prompt_toolkit`… **except** `test_render.py` and
+`test_tui_app.py`, which are marked to skip if the extra is not installed —
 `pytest.importorskip`).
 
 ---
 
-## 11. ADR-0012 — Modo interativo (TUI)
+## 11. ADR-0012 — Interactive mode (TUI)
 
-Registra: threads-não-asyncio e o raciocínio I/O-bound; TUI como apresentação que
-nunca importa `kernel/`; `AgentSession` em `orchestrator/`; execução híbrida (loop
-vivo + gates no settle); steering = Ctrl+C limpo + fila; headless preservado atrás de
-`--headless`; `prompt_toolkit`/`rich` em extra, `[dependencies]` segue vazio. Fecha a
-lacuna **Steering** do `ROADMAP`; dispara **Presentation layer própria**.
-
----
-
-## 12. Riscos conhecidos
-
-| Risco | Mitigação nesta spec | Mitigação futura |
-|---|---|---|
-| Parser de streaming diverge do que o CLIProxy emite (tool_calls fragmentados, `usage`) | `test_llm_http.py` fixa o contrato com servidor falso; fallback de `usage` estimado; spike na Task 1 contra o proxy real | matriz por provedor quando um 2º entrar |
-| `patch_stdout()` + thread worker embaralha a saída | Aider usa esse exato padrão em produção há anos; render só na thread principal via `Channel`, worker só faz `Channel.put` | — |
-| Ctrl+C durante subprocess de tool (`pytest` num `run_command`) não interrompe o subprocess | `cancel` só age na fronteira de iteração — o subprocess termina, depois o loop para. Documentado. | timeout por tool já existe; SIGINT propagado como gatilho futuro |
-| `AgentSession` viva acumula `messages` sem limite | compactação (ADR-0007) já roda dentro do `AgentLoop` — vale para a sessão igual | resumo de sessão em arquivo (curto prazo, se preciso) |
-| TUI vira o caminho não-testável de sempre | `render.py` puro + `create_pipe_input`/`DummyOutput` cobrem a fiação; UX fina é manual | — |
-| Dois Ctrl+C rápidos vs. um Ctrl+C legítimo | janela de ~1s explícita; 1º sempre interrompe o agente, 2º só sai se dentro da janela | configurável se incomodar |
+It records: threads-not-asyncio and the I/O-bound reasoning; the TUI as presentation that
+never imports `kernel/`; `AgentSession` in `orchestrator/`; hybrid execution (live loop +
+gates at settle); steering = clean Ctrl+C + queue; headless preserved behind `--headless`;
+`prompt_toolkit`/`rich` in an extra, `[dependencies]` stays empty. Closes the **Steering**
+gap in the `ROADMAP`; triggers **Own presentation layer**.
 
 ---
 
-## 13. Fila de specs (atualiza o ROADMAP)
+## 12. Known risks
 
-| Spec | Tema | Depende de |
+| Risk | Mitigation in this spec | Future mitigation |
 |---|---|---|
-| **0003** (esta) | Modo interativo TUI | — |
-| 0004 | Config cascade global→projeto + MCP | — |
-| 0005 | Plugins (bundle skills+agents+hooks+mcp) | 0004 |
-| 0006 | Memória de longo prazo (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) | 0004; gatilho "mesmo erro 3×" |
-| — | Retomada de sessão após crash (`state.json` lido) | gatilho próprio (execução longa cai) |
-| — | Consertar as 6 falhas POSIX de Windows em `gates.py`/`search.py` | spec própria |
+| The streaming parser diverges from what CLIProxy emits (fragmented tool_calls, `usage`) | `test_llm_http.py` pins the contract with a fake server; estimated `usage` fallback; spike in Task 1 against the real proxy | per-provider matrix when a 2nd one comes in |
+| `patch_stdout()` + worker thread scrambles the output | Aider has used this exact pattern in production for years; rendering only on the main thread via `Channel`, the worker only does `Channel.put` | — |
+| Ctrl+C during a tool's subprocess (`pytest` in a `run_command`) does not interrupt the subprocess | `cancel` only acts at the iteration boundary — the subprocess finishes, then the loop stops. Documented. | a per-tool timeout already exists; propagated SIGINT as a future trigger |
+| A live `AgentSession` accumulates `messages` without limit | compaction (ADR-0007) already runs inside the `AgentLoop` — it applies to the session the same way | session summary in a file (short term, if needed) |
+| The TUI becomes the usual untestable path | pure `render.py` + `create_pipe_input`/`DummyOutput` cover the wiring; fine UX is manual | — |
+| Two quick Ctrl+C vs. one legitimate Ctrl+C | explicit ~1s window; the 1st always interrupts the agent, the 2nd only exits if within the window | configurable if it gets annoying |
+
+---
+
+## 13. Spec queue (updates the ROADMAP)
+
+| Spec | Theme | Depends on |
+|---|---|---|
+| **0003** (this one) | Interactive TUI mode | — |
+| 0004 | Global→project config cascade + MCP | — |
+| 0005 | Plugins (bundle of skills+agents+hooks+mcp) | 0004 |
+| 0006 | Long-term memory (`<projeto>/.ai/memory/`, Akita `ai-memory` via MCP) | 0004; trigger "same error 3×" |
+| — | Session resumption after a crash (`state.json` read) | its own trigger (a long run goes down) |
+| — | Fix the 6 POSIX failures on Windows in `gates.py`/`search.py` | its own spec |

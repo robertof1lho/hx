@@ -1,48 +1,48 @@
-# SPEC-0012 — Fase 8a: contrato de design web declarativo
+# SPEC-0012 — Phase 8a: declarative web design contract
 
-- **Status:** implementada (8a.1–8a.4; 8a.4 finalizado, informado pelo operador em 2026-10-07)
-- **Data:** 2026-09-14
-- **Depende de:** ADR-0002, ADR-0014, ADR-0016, ADR-0017
-- **Implementação prevista:** TypeScript estrito, zero dependência de runtime no núcleo
+- **Status:** implemented (8a.1–8a.4; 8a.4 finished, reported by the operator on 2026-10-07)
+- **Date:** 2026-09-14
+- **Depends on:** ADR-0002, ADR-0014, ADR-0016, ADR-0017
+- **Planned implementation:** strict TypeScript, zero runtime dependencies in the core
 
-## 1. Problema
+## 1. Problem
 
-Em projetos web, requisitos de produto não descrevem por si só a experiência visual.
-Sem uma fonte versionada para direção visual, os agentes recebem instruções incompletas
-ou contraditórias e não existe um critério comum para implementar e revisar frontend.
+In web projects, product requirements do not by themselves describe the visual experience.
+Without a versioned source for visual direction, agents receive incomplete or contradictory
+instructions and there is no common criterion for implementing and reviewing frontend.
 
-## 2. Objetivo e não objetivos
+## 2. Goal and non-goals
 
-### Objetivo
+### Goal
 
-Permitir que um projeto declare, em `<projeto>/.ai/design.md`, a intenção visual, regras de
-layout, componentes, estados e restrições de acessibilidade de uma aplicação web. O
-`hx` deve descobrir o contrato sem carregar seu corpo sempre, disponibilizá-lo para
-tarefas de UI e reportar sua aplicação no resultado do run.
+Let a project declare, in `<projeto>/.ai/design.md`, the visual intent, layout
+rules, components, states and accessibility constraints of a web application.
+`hx` must discover the contract without always loading its body, make it available to
+UI tasks and report its application in the run result.
 
-### Não objetivos
+### Non-goals
 
-- Não gerar CSS, JSX, tokens executáveis ou biblioteca de componentes.
-- Não impor framework, CSS framework, fonte, tema ou design system.
-- Não validar automaticamente aparência por screenshot nesta fase.
-- Não transformar requisitos narrativos em uma autorização para escrita, rede ou
-  comandos; capabilities e sandbox permanecem independentes.
-- Não bloquear tarefas sem UI quando não houver contrato.
+- Do not generate CSS, JSX, executable tokens or a component library.
+- Do not impose a framework, CSS framework, font, theme or design system.
+- Do not automatically validate appearance by screenshot in this phase.
+- Do not turn narrative requirements into an authorization for writing, network or
+  commands; capabilities and sandbox remain independent.
+- Do not block tasks without UI when there is no contract.
 
-## 3. Linguagem ubíqua
+## 3. Ubiquitous language
 
-| Termo | Significado |
+| Term | Meaning |
 |---|---|
-| **Contrato de design** | Arquivo `<projeto>/.ai/design.md` com direção visual e critérios de frontend do projeto. |
-| **Resumo de design** | Versão curta, determinística e sem Markdown livre usada no catálogo de contexto. |
-| **Tarefa de UI** | Tarefa que cria ou altera interface renderizada, estilos, componentes ou fluxos visuais. |
-| **Regra negativa** | Restrição explícita: algo que a interface não pode usar ou fazer. |
-| **Critério visual** | Condição revisável de layout, tipografia, cores, estados ou acessibilidade. |
+| **Design contract** | File `<projeto>/.ai/design.md` with the project's visual direction and frontend criteria. |
+| **Design summary** | Short, deterministic version without free-form Markdown, used in the context catalog. |
+| **UI task** | Task that creates or changes rendered interface, styles, components or visual flows. |
+| **Negative rule** | Explicit constraint: something the interface must not use or do. |
+| **Visual criterion** | Reviewable condition on layout, typography, colors, states or accessibility. |
 
-## 4. Formato do contrato
+## 4. Contract format
 
-`<projeto>/.ai/design.md` é opcional. Quando presente, deve usar as seções abaixo, nesta ordem.
-Cada seção pode conter texto e listas. Seções vazias devem declarar `Não aplicável`.
+`<projeto>/.ai/design.md` is optional. When present, it must use the sections below, in this order.
+Each section may contain text and lists. Empty sections must declare `Não aplicável`.
 
 ```md
 # Nome da direção visual
@@ -80,14 +80,14 @@ Cada seção pode conter texto e listas. Seções vazias devem declarar `Não ap
 - Checklist visual específico do projeto que uma pessoa ou reviewer pode verificar.
 ```
 
-O parser aceita somente UTF-8, máximo de 32 KiB e cabeçalhos `##` da lista. Cabeçalho
-desconhecido, duplicado ou faltante produz diagnóstico em `hx doctor`; não impede
-execuções que não sejam de UI. A primeira linha H1 e a seção `Direção visual` formam
-o resumo de design, limitado a 800 caracteres.
+The parser accepts only UTF-8, at most 32 KiB, and `##` headings from the list. An unknown,
+duplicate or missing heading produces a diagnostic in `hx doctor`; it does not prevent
+runs that are not UI runs. The first H1 line and the `Direção visual` section form
+the design summary, limited to 800 characters.
 
-## 5. Descoberta e contexto
+## 5. Discovery and context
 
-O `hx` adiciona `DesignContract` ao contexto carregado do projeto:
+`hx` adds `DesignContract` to the project's loaded context:
 
 ```ts
 type DesignContract = {
@@ -99,31 +99,31 @@ type DesignContract = {
 };
 ```
 
-No início de todo run, o catálogo contém apenas `title`, `summary`, existência e
-diagnósticos. O corpo não entra automaticamente no histórico. Uma tarefa é de UI
-quando a descrição inclui o marcador `ui` ou quando o workflow/perfil a declara como
-tal; a classificação não é decidida pelo modelo.
+At the start of every run, the catalog contains only `title`, `summary`, existence and
+diagnostics. The body does not enter the history automatically. A task is a UI task
+when the description includes the `ui` marker or when the workflow/profile declares it as
+such; the classification is not decided by the model.
 
-Para uma tarefa de UI válida, o loop carrega o contrato inteiro no contexto antes do
-planejamento. Workers que alterem UI recebem a mesma versão limitada a 32 KiB, desde
-que a política efetiva permita leitura de `<projeto>/.ai/design.md`. Reviewers de UI recebem o
-contrato e o diff. Sem permissão, o spawn falha antes do modelo, em vez de omitir o
-contrato silenciosamente.
+For a valid UI task, the loop loads the whole contract into the context before
+planning. Workers that change UI receive the same version limited to 32 KiB, provided
+the effective policy allows reading `<projeto>/.ai/design.md`. UI reviewers receive the
+contract and the diff. Without permission, the spawn fails before the model, instead of omitting the
+contract silently.
 
-Nesta primeira fase, `hx run --ui "..."` é o marcador explícito de CLI. Workflows
-podem marcar metadados `ui: true`. A detecção automática poderá ser considerada se
-o marcador resultar em atrito repetido.
+In this first phase, `hx run --ui "..."` is the explicit CLI marker. Workflows
+can set `ui: true` metadata. Automatic detection may be considered if
+the marker results in repeated friction.
 
-## 6. Revisão e relatório
+## 6. Review and report
 
-O reviewer de uma tarefa de UI recebe uma instrução adicional para verificar:
+The reviewer of a UI task receives an additional instruction to check:
 
-1. aderência aos critérios de revisão e restrições negativas;
-2. cobertura dos estados declarados para o fluxo alterado;
-3. semântica, foco por teclado e contraste onde o contrato os exige;
-4. inconsistências entre UI alterada e tokens/layout documentados.
+1. adherence to the review criteria and negative constraints;
+2. coverage of the declared states for the changed flow;
+3. semantics, keyboard focus and contrast where the contract requires them;
+4. inconsistencies between the changed UI and the documented tokens/layout.
 
-O resultado do run inclui:
+The run result includes:
 
 ```json
 {
@@ -136,110 +136,110 @@ O resultado do run inclui:
 }
 ```
 
-Isso registra contexto usado, não prova automaticamente a qualidade visual.
+This records the context used; it does not automatically prove visual quality.
 
-## 7. Caso de validação: planejador de estudos de sistemas operacionais
+## 7. Validation case: operating systems study planner
 
-A primeira aplicação que exerce este contrato é um novo repositório irmão do `hx`.
-Ela organiza estudos para uma prova de sistemas operacionais em **2026-10-02**.
+The first application that exercises this contract is a new sibling repository of `hx`.
+It organizes study for an operating systems exam on **2026-10-02**.
 
-### 7.1 Stack e persistência
+### 7.1 Stack and persistence
 
-- frontend React + Vite e TypeScript;
-- backend local Bun + TypeScript, com API HTTP e SQLite;
-- execução offline; a base SQLite é local e não deve entrar no Git;
-- nenhum login, sincronização remota ou deploy é necessário na primeira versão.
+- React + Vite and TypeScript frontend;
+- local Bun + TypeScript backend, with an HTTP API and SQLite;
+- offline execution; the SQLite database is local and must not go into Git;
+- no login, remote sync or deploy is needed in the first version.
 
-### 7.2 Fluxos iniciais
+### 7.2 Initial flows
 
-- cadastrar tópicos de sistemas operacionais e sessões de estudo;
-- planejar sessões entre a data atual e 2026-10-02;
-- concluir/reabrir sessões e acompanhar progresso por tópico e por período;
-- agendar e registrar revisões;
-- cadastrar simulados, data, resultado, notas e pontos a retomar;
-- apresentar um dashboard que evidencie a próxima ação e o risco de atrasar o plano.
+- register operating systems topics and study sessions;
+- plan sessions between the current date and 2026-10-02;
+- complete/reopen sessions and track progress by topic and by period;
+- schedule and record reviews;
+- register mock exams, date, result, notes and points to revisit;
+- present a dashboard that highlights the next action and the risk of falling behind the plan.
 
-### 7.3 Contrato inicial da demo
+### 7.3 Initial demo contract
 
-- direção: sóbria, focada, clara e densa sem parecer administrativa;
-- prioridade: próxima sessão, progresso até a prova e decisões de planejamento;
-- layout: conteúdo em coluna legível, dashboard de resumo e formulários sem excesso de
-  modais; responsivo para uso em desktop e celular;
-- componentes: navegação simples, cards de sessão/revisão/simulado, progresso textual
-  e visual, estados vazio/erro/carregando/foco;
-- acessibilidade: HTML semântico, foco visível, teclado, contraste AA e nenhum estado
-  transmitido somente por cor;
-- restrições: sem gradientes, carrosséis, gamificação, animações decorativas ou excesso
-  de cards concorrentes;
-- microcopy: direta, em português brasileiro, focada em ação e sem linguagem de culpa.
+- direction: sober, focused, clear and dense without looking administrative;
+- priority: next session, progress toward the exam and planning decisions;
+- layout: content in a readable column, summary dashboard and forms without excessive
+  modals; responsive for desktop and phone use;
+- components: simple navigation, session/review/mock-exam cards, textual and
+  visual progress, empty/error/loading/focus states;
+- accessibility: semantic HTML, visible focus, keyboard, AA contrast and no state
+  conveyed by color alone;
+- constraints: no gradients, carousels, gamification, decorative animations or an excess
+  of competing cards;
+- microcopy: direct, in Brazilian Portuguese, action-focused and without guilt language.
 
-O repositório da demo inicia com `<projeto>/.ai/design.md` contendo esse contrato e com uma
-especificação local de domínio/API antes da implementação.
+The demo repository starts with `<projeto>/.ai/design.md` containing this contract and with a
+local domain/API specification before the implementation.
 
-## 8. Fatiamento de implementação
+## 8. Implementation slicing
 
-| Incremento | Entrega | Critério de saída |
+| Increment | Delivery | Exit criterion |
 |---|---|---|
-| **8a.1 — Modelo** | parser, tipo `DesignContract`, diagnósticos e `hx doctor` | arquivo válido, ausente e inválido têm comportamento determinístico |
-| **8a.2 — Contexto** | catálogo, marcador `--ui` e injeção limitada em loops/workers | tarefa UI vê contrato; tarefa comum não carrega corpo |
-| **8a.3 — Revisão** | checklist de UI e bloco `design` no report | reviewer recebe contrato/diff e run registra aplicação |
-| **8a.4 — Demo** | planejador de estudos local com contrato preenchido | fluxos de sessões, revisões e simulados funcionam contra API SQLite |
+| **8a.1 — Model** | parser, `DesignContract` type, diagnostics and `hx doctor` | valid, absent and invalid file have deterministic behavior |
+| **8a.2 — Context** | catalog, `--ui` marker and bounded injection into loops/workers | UI task sees the contract; ordinary task does not load the body |
+| **8a.3 — Review** | UI checklist and `design` block in the report | reviewer receives contract/diff and run records application |
+| **8a.4 — Demo** | local study planner with a filled-in contract | sessions, reviews and mock-exam flows work against the SQLite API |
 
-## 9. Critérios de aceite
+## 9. Acceptance criteria
 
-| ID | Critério | Como se verifica |
+| ID | Criterion | How to verify |
 |---|---|---|
-| F38 | `<projeto>/.ai/design.md` ausente mantém comportamento atual; arquivo válido é descoberto sem carregar corpo completo. | `test/design/contract.test.ts`: "F38: ausente devolve null…", "F38: catálogo traz título/resumo/diagnósticos, nunca o corpo"; `test/orchestrator/design.test.ts`: "F38: design.md ausente — prompt idêntico…" |
-| F39 | Parser aceita o formato definido, limita tamanho e emite diagnósticos determinísticos para seções inválidas. | `contract.test.ts`: os 5 testes "F39: …" (formato válido, resumo ≤ 800, seções inválidas, seção vazia/H1, 32 KiB/UTF-8) |
-| F40 | `hx doctor` apresenta título/resumo/diagnósticos sem imprimir conteúdo fora do contrato. | `test/cli.test.ts`: "F40: hx doctor sem .ai/design.md informa ausência", "F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o corpo" |
-| F41 | `hx run --ui` e workflows `ui: true` carregam o contrato antes de planejar; runs comuns não o carregam. | `test/orchestrator/design.test.ts`: "F41: hx run --ui carrega o contrato inteiro…", "F41: workflow ui: true…", "F38/F41: run comum com contrato vê só o catálogo…" |
-| F42 | Worker/reviewer de UI recebe o mesmo contrato somente se sua capacidade permite ler `<projeto>/.ai/design.md`; caso contrário, o spawn falha. | `design.test.ts`: "F42: reviewer de UI sem permissão de leitura falha antes do modelo", "F42: worker de UI sem read_paths…", "F42: readAllowed…" |
-| F43 | Review de UI usa restrições, estados, acessibilidade e critérios documentados. | `design.test.ts`: "F43: checklist cobre restrições, estados, acessibilidade e tokens/layout", "F43/F44: reviewer de UI recebe contrato + checklist…" |
-| F44 | `report.json` registra título, caminho, diagnósticos e se o contrato foi aplicado. | `design.test.ts`: "F44: bloco de report com caminho, título, aplicado e diagnósticos", "F43/F44: …", "U1–U3: …" (review inconclusivo/sem veredito/rejeitado) |
-| F45 | A demo usa React/Vite + API Bun/SQLite local, tem sessões, revisões, simulados e planejamento até 2026-10-02. | inspeção do repo `os-study-planner` (React/Vite + `server/` Bun/SQLite) e `hx doctor --root` (design ok) |
-| F46 | A demo atende ao seu `<projeto>/.ai/design.md`, inclusive visual sóbrio/focado, responsividade e requisitos básicos de acessibilidade. | `hx run --ui` por sala na demo com portões `bun test` + `bun run build` verdes e `report.json` → `design.applied: true`; revisão contra `<projeto>/.ai/design.md` |
+| F38 | Absent `<projeto>/.ai/design.md` keeps the current behavior; a valid file is discovered without loading the full body. | `test/design/contract.test.ts`: "F38: ausente devolve null…", "F38: catálogo traz título/resumo/diagnósticos, nunca o corpo"; `test/orchestrator/design.test.ts`: "F38: design.md ausente — prompt idêntico…" |
+| F39 | The parser accepts the defined format, limits size and emits deterministic diagnostics for invalid sections. | `contract.test.ts`: the 5 tests "F39: …" (valid format, summary ≤ 800, invalid sections, empty section/H1, 32 KiB/UTF-8) |
+| F40 | `hx doctor` shows title/summary/diagnostics without printing content outside the contract. | `test/cli.test.ts`: "F40: hx doctor sem .ai/design.md informa ausência", "F40: hx doctor com design.md inválido lista diagnósticos sem imprimir o corpo" |
+| F41 | `hx run --ui` and `ui: true` workflows load the contract before planning; ordinary runs do not load it. | `test/orchestrator/design.test.ts`: "F41: hx run --ui carrega o contrato inteiro…", "F41: workflow ui: true…", "F38/F41: run comum com contrato vê só o catálogo…" |
+| F42 | A UI worker/reviewer receives the same contract only if its capability allows reading `<projeto>/.ai/design.md`; otherwise, the spawn fails. | `design.test.ts`: "F42: reviewer de UI sem permissão de leitura falha antes do modelo", "F42: worker de UI sem read_paths…", "F42: readAllowed…" |
+| F43 | UI review uses the documented constraints, states, accessibility and criteria. | `design.test.ts`: "F43: checklist cobre restrições, estados, acessibilidade e tokens/layout", "F43/F44: reviewer de UI recebe contrato + checklist…" |
+| F44 | `report.json` records title, path, diagnostics and whether the contract was applied. | `design.test.ts`: "F44: bloco de report com caminho, título, aplicado e diagnósticos", "F43/F44: …", "U1–U3: …" (inconclusive review/no verdict/rejected) |
+| F45 | The demo uses React/Vite + local Bun/SQLite API, has sessions, reviews, mock exams and planning up to 2026-10-02. | inspection of the `os-study-planner` repo (React/Vite + `server/` Bun/SQLite) and `hx doctor --root` (design ok) |
+| F46 | The demo meets its `<projeto>/.ai/design.md`, including the sober/focused look, responsiveness and basic accessibility requirements. | `hx run --ui` per room in the demo with `bun test` + `bun run build` gates green and `report.json` → `design.applied: true`; review against `<projeto>/.ai/design.md` |
 
-## 10. Fases posteriores
+## 10. Later phases
 
-1. Classificação determinística mais ergonômica de tarefas UI, se `--ui` se tornar
-   repetitivo.
-2. Preview/screenshot e avaliação visual, somente após definir ambiente reproduzível.
-3. Exportação de tokens para formatos de framework, se múltiplos projetos repetirem os
-   mesmos tokens.
-4. Editor visual, integração com ferramentas de design ou biblioteca de componentes,
-   apenas com demanda concreta.
+1. More ergonomic deterministic classification of UI tasks, if `--ui` becomes
+   repetitive.
+2. Preview/screenshot and visual evaluation, only after defining a reproducible environment.
+3. Export of tokens to framework formats, if multiple projects repeat the
+   same tokens.
+4. Visual editor, integration with design tools or a component library,
+   only with concrete demand.
 
-## 11. Decisões de implementação (8a.1–8a.3)
+## 11. Implementation decisions (8a.1–8a.3)
 
-Onde o texto acima era ambíguo, a implementação escolheu o menor default reversível:
+Where the text above was ambiguous, the implementation chose the smallest reversible default:
 
-- **Marcador de UI:** só `hx run --ui` e `ui: true` no objeto `Workflow`. O marcador
-  `ui` dentro da descrição da tarefa não é interpretado (evita falso positivo em texto
-  livre); pode ser somado depois.
-- **Contrato inválido em tarefa de UI:** o run não falha; o corpo não é injetado,
-  `design.applied = false`, os diagnósticos vão para `report.json` e o evento
-  `design_not_applied` é emitido. Runs sem UI veem apenas o catálogo.
-- **Catálogo:** entra em todo bloco de contexto quando o arquivo existe (título, resumo,
-  diagnósticos, sem corpo). Ausente, o prompt é byte a byte o de antes.
-- **Permissão (F42):** worker de UI exige que os `read_paths` efetivos (política ∩
-  grant) cubram `<projeto>/.ai/design.md`; reviewer de UI com `tools` explícitas exige `read_file`.
-  Em ambos, o erro é lançado antes de qualquer chamada ao modelo.
-- **Diff do reviewer:** o reviewer recebe o contrato e o checklist inline e é instruído a
-  ler a mudança com `git diff` (como já fazia); o diff não é pré-computado no prompt.
-- **report.json:** chave própria `design` (só quando há contrato ou a tarefa é de UI),
-  com `review` sempre que o reviewer de UI rodou: `{ checklist: true, approved, status }`.
-  Com veredito, `approved: true|false` e `status: "approved"|"rejected"` (formato
-  anterior preservado). Sem conclusão, `approved: null` e `status: "inconclusive"`
-  (com `reason`: `max_iterations`, `budget_exceeded`, `interrupted`…) ou
-  `status: "no_verdict"` (sem APROVADO/REPROVADO na 1ª linha). O run segue nos dois
-  casos (portões já passaram), mas o report registra que a checklist não concluiu.
-- **Orçamento do reviewer de UI:** a revisão de UI usa
+- **UI marker:** only `hx run --ui` and `ui: true` on the `Workflow` object. The `ui`
+  marker inside the task description is not interpreted (avoids false positives in free
+  text); it can be added later.
+- **Invalid contract in a UI task:** the run does not fail; the body is not injected,
+  `design.applied = false`, the diagnostics go to `report.json` and the
+  `design_not_applied` event is emitted. Runs without UI see only the catalog.
+- **Catalog:** enters every context block when the file exists (title, summary,
+  diagnostics, no body). When absent, the prompt is byte for byte what it was before.
+- **Permission (F42):** a UI worker requires the effective `read_paths` (policy ∩
+  grant) to cover `<projeto>/.ai/design.md`; a UI reviewer with explicit `tools` requires `read_file`.
+  In both, the error is thrown before any call to the model.
+- **Reviewer's diff:** the reviewer receives the contract and the checklist inline and is instructed to
+  read the change with `git diff` (as it already did); the diff is not precomputed in the prompt.
+- **report.json:** its own `design` key (only when there is a contract or the task is a UI task),
+  with `review` whenever the UI reviewer ran: `{ checklist: true, approved, status }`.
+  With a verdict, `approved: true|false` and `status: "approved"|"rejected"` (previous
+  format preserved). Without a conclusion, `approved: null` and `status: "inconclusive"`
+  (with `reason`: `max_iterations`, `budget_exceeded`, `interrupted`…) or
+  `status: "no_verdict"` (no APROVADO/REPROVADO on the 1st line). The run continues in both
+  cases (gates have already passed), but the report records that the checklist did not conclude.
+- **UI reviewer budget:** the UI review uses
   `max(max_iterations do perfil, [validation] ui_review_max_iterations)` (default 30);
-  o review comum mantém o `max_iterations` do perfil. Motivo: no 1º `hx run --ui`
-  real o reviewer padrão (12) esgotou iterações lendo contrato + checklist + diff;
-  um piso só na revisão de UI não infla o review comum e reverte com uma chave.
-  `runWorkflow` não escreve `report.json` hoje; o bloco fica restrito a `hx run`.
-- **Diagnósticos:** códigos estáveis `too_large`, `invalid_utf8`, `missing_title`,
+  the ordinary review keeps the profile's `max_iterations`. Reason: in the 1st real `hx run --ui`
+  the default reviewer (12) ran out of iterations reading contract + checklist + diff;
+  a floor only on the UI review does not inflate the ordinary review and is reverted with one key.
+  `runWorkflow` does not write `report.json` today; the block is restricted to `hx run`.
+- **Diagnostics:** stable codes `too_large`, `invalid_utf8`, `missing_title`,
   `unknown_section`, `duplicate_section`, `out_of_order`, `missing_section`,
-  `empty_section` (e `absent` no report). Resumo = `título — Direção visual`, espaços
-  colapsados, cortado em 800 caracteres.
+  `empty_section` (and `absent` in the report). Summary = `título — Direção visual`, whitespace
+  collapsed, cut at 800 characters.

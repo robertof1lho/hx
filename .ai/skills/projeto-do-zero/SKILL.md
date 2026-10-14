@@ -27,11 +27,11 @@ runs: the first writes questions, the CLI collects answers, the second writes th
    between answers takes the narrower scope and goes into the SPEC's risks. *Done when* each
    topic has one decision and its reason.
 2. **Vision SPEC.** Problem = the product goal and its users; Decisions cite the ADRs; the
-   first-version features are criteria rows, each with a `Como se verifica` a test or a command
+   first-version features are criteria rows, each with a `How to verify` a test or a command
    can answer; everything else the person mentioned goes under out of scope as the backlog.
    *Done when* the SPEC passes the `wiki` skill's SPEC checklist.
 3. **One ADR per stack choice** (language and runtime, framework, test tool, deploy target),
-   status `proposta`, with the alternatives the person or you weighed. A choice that is cheap to
+   status `proposed`, with the alternatives the person or you weighed. A choice that is cheap to
    change later (a lint rule) is a line in AGENTS.md instead. *Done when* every hard-to-reverse
    choice has its ADR.
 4. **AGENTS.md.** Replace every TODO: what the project is, the check command, the planned
@@ -46,5 +46,5 @@ runs: the first writes questions, the CLI collects answers, the second writes th
    design choice.
 
 The scaffold runs as its own `hx run`, which the end of `hx onboard` hands to Claude Code (or
-prints as a command): the ADRs stay `proposta` until the person accepts them, and code built on a
+prints as a command): the ADRs stay `proposed` until the person accepts them, and code built on a
 rejected stack is wasted, so the person decides when it starts.

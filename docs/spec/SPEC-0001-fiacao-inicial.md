@@ -1,61 +1,61 @@
-# SPEC-0001 — Fiação inicial do harness `hx`
+# SPEC-0001 — Initial wiring of the `hx` harness
 
-- **Status:** implementado (fase 1)
-- **Data:** 2026-08-30
-- **Escopo:** o mínimo necessário para executar uma tarefa de desenvolvimento de ponta a
-  ponta, com sub-agentes, skills e workflow agêntico já *fiados* — ainda que rasos.
+- **Status:** implemented (phase 1)
+- **Date:** 2026-08-30
+- **Scope:** the minimum needed to run a development task end to end, with sub-agents,
+  skills and an agentic workflow already *wired* — even if shallow.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-Sair do Claude Code (harness fechado, ótimo, mas de outra pessoa) para um harness próprio
-e generalista, sem reconstruir o Claude Code. Esta spec cobre a **bala traçante**: uma
-fatia vertical fina que atravessa todas as camadas e passa nos testes, para que cada
-camada possa engordar depois sem redesenho.
+Move away from Claude Code (a closed harness, great, but someone else's) to a harness of our
+own that is general-purpose, without rebuilding Claude Code. This spec covers the **tracer
+bullet**: a thin vertical slice that crosses every layer and passes the tests, so that each
+layer can grow later without a redesign.
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| A1 | Uma tarefa roda de ponta a ponta sem intervenção | `hx run "..."` retorna `outcome=completed` |
-| A2 | O fluxo é determinístico, não decidido pelo LLM | `orchestrator/machine.py` não consulta LLM para transicionar |
-| A3 | Validação determinística roda antes de qualquer LLM revisor | ordem dos estados; `test_end_to_end_fake_llm.py` |
-| A4 | O orçamento corta a execução | `test_orcamento_estoura_e_a_execucao_para_sem_gastar_mais` |
-| A5 | Sub-agente roda com contexto isolado e ferramentas reduzidas | `ToolRegistry.subset` + `Budget.child` |
-| A6 | Skills não custam tokens até serem abertas | `test_catalogo_expoe_apenas_nome_e_descricao` |
-| A7 | O revisor usa modelo de família diferente do coder | `test_ciclo_completo...` checa `models_used` |
-| A8 | Todo o núcleo é testável sem rede e sem chave de API | `pytest` passa offline (15 testes) |
-| A9 | O harness se valida | `hx check` verde no próprio repositório |
+| A1 | A task runs end to end without intervention | `hx run "..."` returns `outcome=completed` |
+| A2 | The flow is deterministic, not decided by the LLM | `orchestrator/machine.py` does not consult an LLM to transition |
+| A3 | Deterministic validation runs before any reviewer LLM | order of the states; `test_end_to_end_fake_llm.py` |
+| A4 | The budget cuts the run | `test_orcamento_estoura_e_a_execucao_para_sem_gastar_mais` |
+| A5 | A sub-agent runs with isolated context and reduced tools | `ToolRegistry.subset` + `Budget.child` |
+| A6 | Skills cost no tokens until they are opened | `test_catalogo_expoe_apenas_nome_e_descricao` |
+| A7 | The reviewer uses a model from a different family than the coder | `test_ciclo_completo...` checks `models_used` |
+| A8 | The whole core is testable without network and without an API key | `pytest` passes offline (15 tests) |
+| A9 | The harness validates itself | `hx check` green on its own repository |
 
-### Fora de escopo nesta fase (proposital)
+### Out of scope in this phase (on purpose)
 
-Postgres, memória de longo prazo, embeddings, tracing OTel/Langfuse, fila de jobs,
-execução paralela, UI web, sandbox por container, MCP. Cada um tem gatilho definido na
-§7. Construir qualquer deles agora é complexidade sem demanda.
-
----
-
-## 2. Decisões estruturais
-
-As três que definem o formato de tudo o mais:
-
-**D1 — Existe UM loop de agente.** `kernel/loop.py` é o único lugar onde um LLM conversa
-com ferramentas. Agente principal, pesquisador e revisor são o mesmo código rodando com
-perfis diferentes. Não há hierarquia de classes de agente.
-
-**D2 — Agente, skill e ferramenta são DADOS, não código.** Um agente é um `.md` com
-frontmatter em `.ai/agents/`. Uma skill é um `SKILL.md` em `.ai/skills/`. Adicionar
-qualquer um dos dois não exige tocar em Python. Isso é o que torna o harness generalista:
-ele não sabe nada sobre o domínio da tarefa.
-
-**D3 — O orquestrador é código, não um LLM.** Nenhum modelo decide o próximo estado,
-quando parar, quando escalar ou quando estourou o orçamento. Modelos são chamados dentro
-dos estados; nunca entre eles.
+Postgres, long-term memory, embeddings, OTel/Langfuse tracing, job queue, parallel
+execution, web UI, container sandbox, MCP. Each one has a trigger defined in §7. Building
+any of them now is complexity without demand.
 
 ---
 
-## 3. Arquitetura da fiação
+## 2. Structural decisions
+
+The three that define the shape of everything else:
+
+**D1 — There is ONE agent loop.** `kernel/loop.py` is the only place where an LLM talks to
+tools. Main agent, researcher and reviewer are the same code running with different
+profiles. There is no hierarchy of agent classes.
+
+**D2 — Agent, skill and tool are DATA, not code.** An agent is a `.md` with frontmatter in
+`.ai/agents/`. A skill is a `SKILL.md` in `.ai/skills/`. Adding either one does not require
+touching Python. This is what makes the harness general-purpose: it knows nothing about the
+task's domain.
+
+**D3 — The orchestrator is code, not an LLM.** No model decides the next state, when to
+stop, when to escalate or when the budget ran out. Models are called inside the states;
+never between them.
+
+---
+
+## 3. Wiring architecture
 
 ```
                        hx run "tarefa"
@@ -94,30 +94,30 @@ dos estados; nunca entre eles.
                                                     contexto isolado
 ```
 
-Fluxo de dados de uma execução: tudo em `.ai/runs/<run_id>/` — `events.jsonl` (trace),
-`state.json` (checkpoint), `NOTES.md` (scratchpad), `report.json` (resumo com custo).
+Data flow of a run: everything in `.ai/runs/<run_id>/` — `events.jsonl` (trace),
+`state.json` (checkpoint), `NOTES.md` (scratchpad), `report.json` (summary with cost).
 
 ---
 
-## 4. Componentes
+## 4. Components
 
-| Componente | Arquivo | Responsabilidade | Estado | Custo |
+| Component | File | Responsibility | State | Cost |
 |---|---|---|---|---|
-| Orchestrator | `orchestrator/machine.py` | Máquina de estados, correção, escalonamento, relatório | `RunState` em disco | $0 |
-| AgentLoop | `kernel/loop.py` | LLM ↔ ferramentas até resposta sem tool call | mensagens (efêmero) | tokens |
-| Budget/Spend | `kernel/budget.py` | Tetos e circuit breaker | contadores | $0 |
-| LLMClient | `kernel/llm.py` | Única porta para modelos; contabiliza uso e custo | nenhum | tokens |
-| EventLog | `kernel/events.py` | Trace JSONL append-only | arquivo | $0 |
-| ToolRegistry | `tools/__init__.py` | Schemas, despacho, *least privilege* via `subset()` | nenhum | $0 |
-| Skills | `skills/loader.py` | Catálogo barato + `skill_open` sob demanda | arquivos | ~15 tok/skill |
-| Perfis | `subagents/profiles.py` | Agente como arquivo `.md` | arquivos | $0 |
-| Delegate | `tools/subagent.py` | Sub-agente com orçamento filho e limite de profundidade | nenhum | tokens |
-| Gates | `validation/gates.py` | Portões determinísticos, para no primeiro erro | nenhum | ~$0 |
-| Config | `config.py` | `config.toml` lido uma vez | imutável | $0 |
+| Orchestrator | `orchestrator/machine.py` | State machine, correction, escalation, report | `RunState` on disk | $0 |
+| AgentLoop | `kernel/loop.py` | LLM ↔ tools until a response with no tool call | messages (ephemeral) | tokens |
+| Budget/Spend | `kernel/budget.py` | Ceilings and circuit breaker | counters | $0 |
+| LLMClient | `kernel/llm.py` | The only door to models; accounts for usage and cost | none | tokens |
+| EventLog | `kernel/events.py` | Append-only JSONL trace | file | $0 |
+| ToolRegistry | `tools/__init__.py` | Schemas, dispatch, *least privilege* via `subset()` | none | $0 |
+| Skills | `skills/loader.py` | Cheap catalog + `skill_open` on demand | files | ~15 tok/skill |
+| Profiles | `subagents/profiles.py` | Agent as a `.md` file | files | $0 |
+| Delegate | `tools/subagent.py` | Sub-agent with child budget and depth limit | none | tokens |
+| Gates | `validation/gates.py` | Deterministic gates, stops at the first error | none | ~$0 |
+| Config | `config.py` | `config.toml` read once | immutable | $0 |
 
 ---
 
-## 5. O ciclo de uma tarefa
+## 5. The cycle of a task
 
 ```
 hx run "adicionar endpoint GET /users/{id}"
@@ -131,22 +131,22 @@ hx run "adicionar endpoint GET /users/{id}"
  └─ DONE        report.json: outcome, loops, gasto, portões
 ```
 
-**Regras operacionais gravadas em código:**
+**Operational rules written into code:**
 
-- *Quando delegar:* só leitura ampla (`researcher`) e revisão independente (`reviewer`).
-  Escrita é single-threaded — o agente principal é o único que escreve.
-- *Quando parar:* portões verdes + revisor aprovado. "Bom o suficiente" é o critério.
-- *Como evitar loop infinito:* `max_correction_loops`, `max_iterations` por perfil,
-  `max_subagent_depth`, e o `Spend.check()` antes de cada chamada cara.
-- *Como tratar falha:* a saída do portão volta como instrução de correção. Erro de
-  ferramenta volta como texto ao modelo, nunca como exceção que derruba o loop.
-- *Rollback:* a tarefa roda num branch; desfazer é `git reset --hard`.
+- *When to delegate:* only broad reading (`researcher`) and independent review (`reviewer`).
+  Writing is single-threaded — the main agent is the only one that writes.
+- *When to stop:* green gates + approving reviewer. "Good enough" is the criterion.
+- *How to avoid an infinite loop:* `max_correction_loops`, `max_iterations` per profile,
+  `max_subagent_depth`, and `Spend.check()` before each expensive call.
+- *How to handle failure:* the gate's output comes back as a correction instruction. A tool
+  error comes back to the model as text, never as an exception that brings down the loop.
+- *Rollback:* the task runs on a branch; undoing is `git reset --hard`.
 
 ---
 
-## 6. Interfaces de extensão (o que faz dele "generalista")
+## 6. Extension interfaces (what makes it "general-purpose")
 
-**Novo agente** — crie `<projeto>/.ai/agents/dba.md`:
+**New agent** — create `<projeto>/.ai/agents/dba.md`:
 ```markdown
 ---
 name: dba
@@ -156,68 +156,68 @@ max_iterations: 12
 ---
 Você é um DBA revisor. ...
 ```
-Já aparece em `delegate` na próxima execução. Zero linhas de Python.
+It already shows up in `delegate` on the next run. Zero lines of Python.
 
-**Nova skill** — crie `<projeto>/.ai/skills/migracao/SKILL.md` com `name` e `description` no
-frontmatter. Entra no catálogo custando ~15 tokens; o corpo só é lido se o agente chamar
-`skill_open`. É o mecanismo de divulgação progressiva.
+**New skill** — create `<projeto>/.ai/skills/migracao/SKILL.md` with `name` and `description` in
+the frontmatter. It enters the catalog costing ~15 tokens; the body is only read if the agent
+calls `skill_open`. This is the progressive disclosure mechanism.
 
-**Nova ferramenta** — uma função + um `Tool(...)` no registry. Contrato: recebe kwargs
-JSON-serializáveis, devolve `str`, e **erro é texto de retorno, não exceção**.
+**New tool** — one function + one `Tool(...)` in the registry. Contract: it receives
+JSON-serializable kwargs, returns `str`, and **an error is return text, not an exception**.
 
-**Novo portão** — um bloco `[[validation.gates]]` no `config.toml`. Ordene do mais barato
-ao mais caro; a execução para no primeiro que falhar.
+**New gate** — a `[[validation.gates]]` block in `config.toml`. Order from cheapest to most
+expensive; the run stops at the first one that fails.
 
 ---
 
-## 7. Gatilhos para a próxima fase
+## 7. Triggers for the next phase
 
-Não construa antes do gatilho disparar.
+Do not build before the trigger fires.
 
-| Construir | Só quando |
+| Build | Only when |
 |---|---|
-| Compactação de contexto | uma execução real estourar `max_tokens` |
-| Memória em markdown (`<projeto>/.ai/memory/`; hoje `ai-memory`, ADR-0021) | o mesmo erro for corrigido em 3 tarefas diferentes |
-| PostgreSQL + pgvector | busca por texto na memória ficar insuficiente, ou >1 worker |
-| Fila SKIP LOCKED | precisar rodar tarefas em paralelo ou retomar após crash |
-| Langfuse/Phoenix | o `events.jsonl` deixar de ser suficiente para depurar custo |
-| Sandbox em container | o harness rodar código não confiável |
-| MCP | precisar de ferramentas de terceiros (aí o `ai-memory` do Akita entra como servidor) |
+| Context compaction | a real run exceeds `max_tokens` |
+| Markdown memory (`<projeto>/.ai/memory/`; today `ai-memory`, ADR-0021) | the same error is corrected in 3 different tasks |
+| PostgreSQL + pgvector | text search over memory becomes insufficient, or >1 worker |
+| SKIP LOCKED queue | tasks need to run in parallel or resume after a crash |
+| Langfuse/Phoenix | `events.jsonl` stops being enough to debug cost |
+| Container sandbox | the harness runs untrusted code |
+| MCP | third-party tools are needed (then Akita's `ai-memory` comes in as a server) |
 
 ---
 
-## 8. Riscos conhecidos
+## 8. Known risks
 
-| Risco | Mitigação nesta fase | Mitigação futura |
+| Risk | Mitigation in this phase | Future mitigation |
 |---|---|---|
-| Agente executa comando destrutivo | allowlist por prefixo em `config.toml`; `--yolo` explícito | container descartável |
-| Custo descontrolado | circuit breaker antes de cada chamada; orçamento filho para sub-agentes | limite de gasto no LiteLLM |
-| Revisor com viés de auto-preferência | `models.reviewer` obrigatoriamente de outra família | rubrica + amostragem humana |
-| Contexto estourado silenciosamente | `max_iterations` e `max_tokens` cortam | compactação com preservação de decisões |
-| `AGENTS.md` crescer e ser ignorado | teto de ~100 linhas declarado no próprio arquivo | mover detalhe para skills |
-| Sub-agente devolver ruído | perfil obriga resposta ≤ ~40 linhas; só o texto final volta | avaliação do resumo |
+| Agent runs a destructive command | prefix allowlist in `config.toml`; explicit `--yolo` | disposable container |
+| Runaway cost | circuit breaker before each call; child budget for sub-agents | spend limit in LiteLLM |
+| Reviewer with self-preference bias | `models.reviewer` must be from another family | rubric + human sampling |
+| Context silently overflowing | `max_iterations` and `max_tokens` cut it | compaction that preserves decisions |
+| `AGENTS.md` grows and gets ignored | ~100-line ceiling declared in the file itself | move detail into skills |
+| Sub-agent returns noise | profile requires a response of ≤ ~40 lines; only the final text comes back | evaluation of the summary |
 
 ---
 
-## Anexo A — Roteamento entre open-weights e assinatura Claude
+## Annex A — Routing between open-weights and the Claude subscription
 
-Duas fontes de capacidade, com recursos escassos diferentes. O perfil declara qual usar
-pelo campo `runtime`; o orquestrador não sabe de modelos. Ver ADR-0004.
+Two sources of capacity, with different scarce resources. The profile declares which one to
+use through the `runtime` field; the orchestrator knows nothing about models. See ADR-0004.
 
-### Política recomendada
+### Recommended policy
 
-| Papel | `runtime` | Modelo | Volume | Por quê |
+| Role | `runtime` | Model | Volume | Why |
 |---|---|---|---|---|
-| `main` (implementar/corrigir) | `model` | GLM-5.2 / DeepSeek V4 | alto — 80% das chamadas | é onde o volume mora; pagar por token sai barato e não toca na cota |
-| escalonamento | `model` | DeepSeek V4 Pro | raro | só quando os loops de correção esgotam |
-| `researcher` | `model` | GLM-5.2 | médio | leitura ampla é barata; não vale gastar cota |
-| `reviewer` | `claude_agent` | assinatura | baixo — 1-2 por tarefa | julgamento é onde a qualidade paga; volume baixo cabe na cota |
-| spec/plano de tarefa grande | `claude_agent` | assinatura | raro | decisão cara de errar |
+| `main` (implement/correct) | `model` | GLM-5.2 / DeepSeek V4 | high — 80% of calls | this is where the volume lives; paying per token is cheap and does not touch the quota |
+| escalation | `model` | DeepSeek V4 Pro | rare | only when the correction loops run out |
+| `researcher` | `model` | GLM-5.2 | medium | broad reading is cheap; not worth spending quota on |
+| `reviewer` | `claude_agent` | subscription | low — 1-2 per task | judgment is where quality pays off; low volume fits in the quota |
+| spec/plan of a large task | `claude_agent` | subscription | rare | a decision that is expensive to get wrong |
 
-A regra de revisor cross-family sai de graça: coder open-weights (família chinesa) +
-revisor Claude são famílias distintas, então o viés de auto-preferência não se aplica.
+The cross-family reviewer rule comes for free: an open-weights coder (Chinese family) + a
+Claude reviewer are distinct families, so the self-preference bias does not apply.
 
-### Dois orçamentos, não um
+### Two budgets, not one
 
 ```
 max_usd                 → caminho LiteLLM.  Estoura = você pagou demais.
@@ -225,18 +225,18 @@ max_subscription_calls  → caminho claude -p. Estoura = você ficou sem Claude 
                           interativo, porque a cota é a mesma.
 ```
 
-`total_cost_usd` reportado pelo `claude -p --output-format json` é estimativa do cliente
-e, na assinatura, não é fatura. O harness registra em `spend.usd_equivalent` como
-referência de grandeza e mantém fora de `max_usd`.
+The `total_cost_usd` reported by `claude -p --output-format json` is the client's estimate
+and, on the subscription, it is not an invoice. The harness records it in
+`spend.usd_equivalent` as an order-of-magnitude reference and keeps it out of `max_usd`.
 
-### Cuidados operacionais
+### Operational cautions
 
-- **Nunca `--bare` no caminho da assinatura.** Bare mode não lê OAuth nem keychain e
-  exige `ANTHROPIC_API_KEY` — silenciosamente vira cobrança por token.
-- **Permissões são duas superfícies.** Perfis `model` usam nosso `ToolRegistry.subset()`;
-  perfis `claude_agent` usam `--allowedTools` do Claude Code. Mantenha as duas restritas.
-- **Sem `--bare`, um `-p` roda hooks e conecta servidores MCP do repositório**, mesmo em
-  pasta nunca confiada, e sem diálogo de confiança. Só aponte o harness para repositórios
-  que você confia.
-- **A pausa de 15/06/2026 pode ser revertida.** Se o crédito separado voltar, troque
-  `runtime: claude_agent` por `claude_api` e a economia volta a ser em dólar. Um campo.
+- **Never `--bare` on the subscription path.** Bare mode does not read OAuth or the keychain
+  and requires `ANTHROPIC_API_KEY` — it silently turns into per-token billing.
+- **Permissions are two surfaces.** `model` profiles use our `ToolRegistry.subset()`;
+  `claude_agent` profiles use Claude Code's `--allowedTools`. Keep both restricted.
+- **Without `--bare`, a `-p` runs hooks and connects the repository's MCP servers**, even in
+  a folder never trusted, and without a trust dialog. Only point the harness at repositories
+  you trust.
+- **The 2026-06-15 pause may be reverted.** If the separate credit comes back, switch
+  `runtime: claude_agent` to `claude_api` and the savings are in dollars again. One field.

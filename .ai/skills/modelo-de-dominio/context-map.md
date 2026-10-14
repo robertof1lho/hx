@@ -1,31 +1,32 @@
 # Context map: format and patterns
 
 Open this from step 3 of `modelo-de-dominio` when the project has, or is about to have, two or
-more bounded contexts. The map is a pt-BR wiki page at `docs/domain/mapa-de-contextos.md`,
+more bounded contexts. The map is an English wiki page at `docs/domain/mapa-de-contextos.md`,
 created together with its first two contexts.
 
 ## File format
 
-`hx wiki lint` reads the first column of the table whose header starts with `Contexto` as the
+`hx wiki lint` reads the first column of the table whose header is `Context` (or the older
+`Contexto`) as the
 list of contexts. Keep that table first; the relationship table follows it.
 
 ```markdown
-# Mapa de contextos
+# Context map
 
-| Contexto | Propósito | Glossário |
+| Context | Purpose | Glossary |
 |---|---|---|
-| Faturamento | Cobra o cliente pelo que foi entregue; não define preço | .ai/CONTEXT.md#faturamento |
-| Catálogo | Descreve o que se vende e por quanto | .ai/contexts/catalogo.md |
+| Billing | Charges the customer for what was delivered; does not set prices | .ai/CONTEXT.md#billing |
+| Catalog | Describes what is sold and for how much | .ai/contexts/catalog.md |
 
-## Relações
-| De (upstream) | Para (downstream) | Padrão | Por quê |
+## Relations
+| From (upstream) | To (downstream) | Pattern | Why |
 |---|---|---|---|
-| Catálogo | Faturamento | Customer/Supplier | Faturamento precisa do preço vigente; Catálogo prioriza o pedido |
+| Catalog | Billing | Customer/Supplier | Billing needs the current price; Catalog prioritizes the request |
 ```
 
-- **Propósito**: one sentence on what the context decides, in its own vocabulary, plus what it
+- **Purpose**: one sentence on what the context decides, in its own vocabulary, plus what it
   leaves to others when a reader would assume otherwise.
-- **Glossário**: where its terms live (`.ai/CONTEXT.md` section or `.ai/contexts/<ctx>.md`).
+- **Glossary**: where its terms live (`.ai/CONTEXT.md` section or `.ai/contexts/<ctx>.md`).
 - **Direction**: upstream is the side whose model the other depends on; downstream adapts.
   Symmetric patterns (Partnership, Shared Kernel, Separate Ways) list either side first.
 
@@ -54,7 +55,7 @@ boundary of its own and is reached only through an ACL.
 - A glossary term needs two definitions: split it per context, or the boundary is wrong.
 - A context's vocabulary is ambiguous inside itself: it is too large; split it.
 - A simple operation needs several contexts in lockstep: they are too small; merge them.
-- A spec's §Modelo has an invariant spanning two contexts: the relationship is missing or
+- A spec's §Model has an invariant spanning two contexts: the relationship is missing or
   misclassified.
 - A downstream context keeps breaking on upstream changes: Conformist should become ACL, or
   Customer/Supplier should be made explicit.
