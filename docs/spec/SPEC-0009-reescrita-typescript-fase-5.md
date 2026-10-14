@@ -1,76 +1,75 @@
-# SPEC-0009 — Reescrita em TypeScript, Fase 5: compactação de contexto
+# SPEC-0009 — TypeScript rewrite, Phase 5: context compaction
 
-- **Status:** implementada
-- **Data:** 2026-09-04
-- **Depende de:** SPEC-0005..0008 (Fases 1-4, `main` `936bfb5`), ADR-0007 (compactação), ADR-0015 (charter).
-- **Porta:** `reference/harness/kernel/compaction.py` + `reference/tests/test_compaction.py`.
-- **Fecha:** o charter da ADR-0015 (5 fases, SPEC-0005..0009). Depois desta fase: apagar
-  `reference/`, retomar o backlog "Fases 6+" ([Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md)).
+- **Status:** implemented
+- **Date:** 2026-09-04
+- **Depends on:** SPEC-0005..0008 (Phases 1-4, `main` `936bfb5`), ADR-0007 (compaction), ADR-0015 (charter).
+- **Ports:** `reference/harness/kernel/compaction.py` + `reference/tests/test_compaction.py`.
+- **Closes:** the ADR-0015 charter (5 phases, SPEC-0005..0009). After this phase: delete
+  `reference/`, resume the "Phases 6+" backlog ([Gaps and triggers](../concepts/lacunas-e-gatilhos.md)).
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-O `AgentLoop` não tem hoje nenhuma proteção contra estourar a janela de contexto do
-modelo — uma tarefa longa o bastante (muitos ciclos de correção no modo
-determinístico, ou o `manager` coordenando várias rodadas de `delegate`/`spawn_team`
-no modo agêntico) simplesmente quebra contra o limite, sem aviso. A ADR-0007 já
-decidiu o design (comparando com o Pi/pi.dev); esta fase só porta a implementação
-Python já em produção — mesmo gatilho, mesmo corte, mesmo prompt de resumo.
+Today the `AgentLoop` has no protection at all against overflowing the model's context
+window — a long enough task (many correction cycles in deterministic mode, or the
+`manager` coordinating several rounds of `delegate`/`spawn_team` in agentic mode) simply
+breaks against the limit, without warning. ADR-0007 already decided the design (comparing
+with Pi/pi.dev); this phase only ports the Python implementation already in production —
+same trigger, same cut, same summary prompt.
 
-**O gatilho é determinístico, o resumo usa um LLM.** `LLMReply.usage.inputTokens` já
-vem de graça em toda resposta — comparar contra um teto configurável não pede
-biblioteca de contagem de tokens. Decidir *o que descartar sem perder informação
-relevante* é o único ponto que exige compreensão semântica.
+**The trigger is deterministic, the summary uses an LLM.** `LLMReply.usage.inputTokens`
+already comes for free in every response — comparing it against a configurable ceiling
+does not need a token-counting library. Deciding *what to discard without losing relevant
+information* is the only point that requires semantic understanding.
 
-**O corte só acontece em fronteira de turno completo.** Um turno = uma mensagem do
-assistente (com ou sem `tool_calls`) mais os `tool_result`s dela. Cortar no meio
-separaria um `tool_call` do seu resultado — a próxima chamada à API rejeitaria a
-requisição.
+**The cut only happens at a complete turn boundary.** A turn = one assistant message (with
+or without `tool_calls`) plus its `tool_result`s. Cutting in the middle would separate a
+`tool_call` from its result — the next API call would reject the request.
 
-### O que carrega das Fases 1-4 (não muda de contrato)
+### What carries over from Phases 1-4 (contract does not change)
 
-`AgentLoop.run()` — toda a estrutura de iteração, hooks, cancel/steering/onChunk
-(SPEC-0008), `mutated`, budget — intocada. `Spend.addLlm()` já existe e é reaproveitado
-pela chamada de resumo. `EventLog.emit()` já existe. Nenhuma asserção das Fases 1-4
-muda — a compactação é aditiva.
+`AgentLoop.run()` — the whole iteration structure, hooks, cancel/steering/onChunk
+(SPEC-0008), `mutated`, budget — untouched. `Spend.addLlm()` already exists and is reused
+by the summary call. `EventLog.emit()` already exists. No assertion of Phases 1-4 changes —
+compaction is additive.
 
-### O que muda
+### What changes
 
-| Módulo | Mudança |
+| Module | Change |
 |---|---|
-| `src/kernel/compaction.ts` | **novo** — `CompactionConfig`, `needsCompaction()`, `turnBoundaries()`, `compact()` — porta `compaction.py` |
-| `src/kernel/loop.ts` | `AgentLoop` `opts` ganha `compaction?: CompactionConfig`; `run()` rastreia `lastInputTokens` entre iterações e chama `needsCompaction`/`compact()` logo após `spend.check`, antes do dreno de steering |
-| `src/config/index.ts` | `Config` ganha `compaction: CompactionConfig`, lido de `[context]` no `config.toml` |
-| `config.toml` | novo bloco `[context]` com os defaults documentados |
-| `src/orchestrator/machine.ts` | `runnerFor()` e `openSession()`'s `loopFactory` passam `compaction: this.cfg.compaction` ao construir `AgentLoop` |
-| `docs/adr/ADR-0007-compactacao-de-contexto.md` | status → "portado para TS na SPEC-0009" |
+| `src/kernel/compaction.ts` | **new** — `CompactionConfig`, `needsCompaction()`, `turnBoundaries()`, `compact()` — ports `compaction.py` |
+| `src/kernel/loop.ts` | `AgentLoop` `opts` gains `compaction?: CompactionConfig`; `run()` tracks `lastInputTokens` between iterations and calls `needsCompaction`/`compact()` right after `spend.check`, before the steering drain |
+| `src/config/index.ts` | `Config` gains `compaction: CompactionConfig`, read from `[context]` in `config.toml` |
+| `config.toml` | new `[context]` block with the documented defaults |
+| `src/orchestrator/machine.ts` | `runnerFor()` and `openSession()`'s `loopFactory` pass `compaction: this.cfg.compaction` when building `AgentLoop` |
+| `docs/adr/ADR-0007-compactacao-de-contexto.md` | status → "ported to TS in SPEC-0009" |
 
-### Critérios de aceitação (verificáveis, 1:1 com `test_compaction.py`)
+### Acceptance criteria (verifiable, 1:1 with `test_compaction.py`)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| E1 | Abaixo do teto não dispara | `needsCompaction(50_000, cfg)` com `thresholdTokens: 200_000` → `false` |
-| E2 | Acima do teto dispara | `needsCompaction(250_000, cfg)` → `true` |
-| E3 | `enabled: false` nunca dispara, mesmo com teto ínfimo | `needsCompaction(999_999, { enabled: false, thresholdTokens: 1 })` → `false` |
-| E4 | `turnBoundaries` aponta para cada mensagem `assistant` | 3 turnos → 3 índices |
-| E5 | `compact()` preserva a cabeça (`system` + tarefa original) intacta | `out[0] === messages[0]`, `out[1] === messages[1]` |
-| E6 | Preserva os últimos `keepLastTurns` turnos verbatim na cauda | com `keepLastTurns: 3`, os últimos 6 elementos (3 turnos × 2 msgs) batem exatamente com o original |
-| E7 | Nunca separa `tool_call` do seu `tool_result` (propriedade estrutural) | validador que percorre a saída inteira e confirma pareamento — não um caso específico |
-| E8 | Encolhe a lista quando há meio suficiente | `out.length < messages.length`, e algum elemento contém `"resumo de"` |
-| E9 | Contabiliza a chamada de resumo no `Spend` | `spend.llmCalls === 1`, `spend.inputTokens === 1000` (do usage do resumidor fake) |
-| E10 | Não faz nada — nem chama o resumidor — se já cabe tudo na cauda | `out === messages` (mesma referência/conteúdo), `fake.calls === 0` |
-| E11 | Ponta a ponta: `AgentLoop` compacta sozinho ao ultrapassar o teto, sem pedido externo | `ScriptedLLM` força `inputTokens` alto nas 3 primeiras chamadas; uma chamada seguinte enviou menos mensagens que o pico — emite `context_compacted` |
-| D-carry | Fases 1-4 não regridem | os ~172 testes existentes passam sem mudança de asserção; `AgentLoop` com `opts.compaction` ausente usa o `CompactionConfig` default (`enabled: true, thresholdTokens: 200_000`) — nenhum teste atual chega perto desse teto, então nenhum comportamento observado muda |
-| T1 | Zero dependência de runtime | nenhuma lib de contagem de tokens; `compaction.ts` só usa o `usage.inputTokens` que a API já devolve |
-| T2 | Strict, sem `any` implícito | `tsc --noEmit` limpo |
-| T3 | Paridade | `// paridade:` em `compaction.ts` e no teste |
+| E1 | Below the ceiling it does not fire | `needsCompaction(50_000, cfg)` with `thresholdTokens: 200_000` → `false` |
+| E2 | Above the ceiling it fires | `needsCompaction(250_000, cfg)` → `true` |
+| E3 | `enabled: false` never fires, even with a tiny ceiling | `needsCompaction(999_999, { enabled: false, thresholdTokens: 1 })` → `false` |
+| E4 | `turnBoundaries` points at each `assistant` message | 3 turns → 3 indices |
+| E5 | `compact()` keeps the head (`system` + original task) intact | `out[0] === messages[0]`, `out[1] === messages[1]` |
+| E6 | Keeps the last `keepLastTurns` turns verbatim in the tail | with `keepLastTurns: 3`, the last 6 elements (3 turns × 2 msgs) match the original exactly |
+| E7 | Never separates a `tool_call` from its `tool_result` (structural property) | a validator that walks the whole output and confirms the pairing — not a specific case |
+| E8 | Shrinks the list when there is enough middle | `out.length < messages.length`, and some element contains `"resumo de"` |
+| E9 | Accounts for the summary call in `Spend` | `spend.llmCalls === 1`, `spend.inputTokens === 1000` (from the fake summarizer's usage) |
+| E10 | Does nothing — does not even call the summarizer — if everything already fits in the tail | `out === messages` (same reference/content), `fake.calls === 0` |
+| E11 | End to end: `AgentLoop` compacts on its own when it exceeds the ceiling, with no external request | `ScriptedLLM` forces a high `inputTokens` on the first 3 calls; a following call sent fewer messages than the peak — emits `context_compacted` |
+| D-carry | Phases 1-4 do not regress | the ~172 existing tests pass without assertion changes; `AgentLoop` with `opts.compaction` absent uses the default `CompactionConfig` (`enabled: true, thresholdTokens: 200_000`) — no current test gets near that ceiling, so no observed behavior changes |
+| T1 | Zero runtime dependencies | no token-counting lib; `compaction.ts` only uses the `usage.inputTokens` the API already returns |
+| T2 | Strict, no implicit `any` | `tsc --noEmit` clean |
+| T3 | Parity | `// paridade:` in `compaction.ts` and in the test |
 
 ---
 
-## 2. Contratos dos módulos
+## 2. Contracts of the modules
 
-### `src/kernel/compaction.ts` (novo — porta `compaction.py`)
+### `src/kernel/compaction.ts` (new — ports `compaction.py`)
 
 ```ts
 // paridade: reference/harness/kernel/compaction.py
@@ -114,37 +113,37 @@ export async function compact(
 ): Promise<Message[]>;
 ```
 
-**`compact()`** — porta `compaction.py::compact` linha a linha:
-1. `messages.length < 2` → devolve `messages` sem tocar.
-2. `head = messages.slice(0, 2)` (system + tarefa original — nunca compactados); `rest = messages.slice(2)`.
-3. `boundaries = turnBoundaries(rest)`. `boundaries.length <= cfg.keepLastTurns` → `log.emit("compaction_skipped", { reason: "poucos_turnos", turns: boundaries.length })` e devolve `messages` **sem chamar o LLM**.
-4. `cut = boundaries[boundaries.length - cfg.keepLastTurns]`; `middle = rest.slice(0, cut)`, `tail = rest.slice(cut)`. `middle.length === 0` → devolve `messages`.
+**`compact()`** — ports `compaction.py::compact` line by line:
+1. `messages.length < 2` → returns `messages` untouched.
+2. `head = messages.slice(0, 2)` (system + original task — never compacted); `rest = messages.slice(2)`.
+3. `boundaries = turnBoundaries(rest)`. `boundaries.length <= cfg.keepLastTurns` → `log.emit("compaction_skipped", { reason: "poucos_turnos", turns: boundaries.length })` and returns `messages` **without calling the LLM**.
+4. `cut = boundaries[boundaries.length - cfg.keepLastTurns]`; `middle = rest.slice(0, cut)`, `tail = rest.slice(cut)`. `middle.length === 0` → returns `messages`.
 5. `rep = await llm.complete([{role:"system", content: SUMMARIZER_SYSTEM}, {role:"user", content: render(middle)}], undefined, cfg.summarizerModel ?? defaultModel)`.
 6. `spend.addLlm(rep.usage)`.
 7. `summaryText = (rep.content ?? "").trim().slice(0, MAX_SUMMARY_CHARS)` (`MAX_SUMMARY_CHARS = 4_000`).
 8. `summaryMsg = { role: "user", content: \`[resumo de ${middle.length} mensagens anteriores, compactadas automaticamente]\n${summaryText}\` }`.
 9. `log.emit("compaction", { droppedMessages: middle.length, keptTurns: cfg.keepLastTurns, summaryTokens: rep.usage.outputTokens })`.
-10. Devolve `[...head, summaryMsg, ...tail]`.
+10. Returns `[...head, summaryMsg, ...tail]`.
 
-`render(messages)` (privado) — porta `_render`: `MAX_RENDER_CHARS_PER_MSG = 500`. Para
-cada mensagem: `assistant` com `tool_calls` → `[assistant chamou ferramentas: <nomes separados por vírgula>]` + (se tiver `content`) `assistant: <content truncado>`; `tool` → `[resultado de <name>]: <content truncado>`; senão → `<role>: <content truncado>`. Junta com `\n`.
+`render(messages)` (private) — ports `_render`: `MAX_RENDER_CHARS_PER_MSG = 500`. For each
+message: `assistant` with `tool_calls` → `[assistant chamou ferramentas: <nomes separados por vírgula>]` + (if it has `content`) `assistant: <content truncado>`; `tool` → `[resultado de <name>]: <content truncado>`; otherwise → `<role>: <content truncado>`. Joins with `\n`.
 
-`SUMMARIZER_SYSTEM` (privado, string constante) — mesma instrução da versão Python
-(traduzida, já em pt-BR no original): resume o histórico para SUBSTITUIR o bruto,
-como memória de trabalho do próprio agente, não para leitura humana; preserva
-decisões e por quê, erros e como foram resolvidos, arquivos/módulos tocados, fatos
-para não repetir trabalho; descarta saídas de ferramenta já cumpridas e exploração
-sem resultado; denso, sem preâmbulo.
+`SUMMARIZER_SYSTEM` (private, constant string) — the same instruction as the Python version
+(translated, already in pt-BR in the original): summarizes the history to REPLACE the raw
+one, as the agent's own working memory, not for human reading; preserves decisions and
+why, errors and how they were solved, files/modules touched, facts so as not to repeat
+work; discards tool outputs that have already served their purpose and exploration
+without results; dense, no preamble.
 
-### `src/kernel/loop.ts` (aditivo)
+### `src/kernel/loop.ts` (additive)
 
-`AgentLoop` constructor `opts` ganha `compaction?: CompactionConfig`. Campo
-`readonly compaction: CompactionConfig` (default `DEFAULT_COMPACTION` quando ausente).
+The `AgentLoop` constructor `opts` gains `compaction?: CompactionConfig`. Field
+`readonly compaction: CompactionConfig` (default `DEFAULT_COMPACTION` when absent).
 
-Em `run()`: variável local `lastInputTokens = 0` no topo (reset a cada `run()`,
-junto de `this.mutated = false`). Dentro do `for`, **logo após** o bloco
-`try { this.spend.check(this.budget); } catch (...) { ... }` e **antes** do dreno de
-steering (`if (this.steering) { ... }`):
+In `run()`: local variable `lastInputTokens = 0` at the top (reset on each `run()`,
+together with `this.mutated = false`). Inside the `for`, **right after** the
+`try { this.spend.check(this.budget); } catch (...) { ... }` block and **before** the
+steering drain (`if (this.steering) { ... }`):
 
 ```ts
       if (needsCompaction(lastInputTokens, this.compaction)) {
@@ -162,21 +161,21 @@ steering (`if (this.steering) { ... }`):
       }
 ```
 
-E logo após `this.spend.addLlm(rep.usage);` (mesma linha onde hoje já lê
-`rep.usage`): `lastInputTokens = rep.usage.inputTokens;`.
+And right after `this.spend.addLlm(rep.usage);` (the same line where it already reads
+`rep.usage` today): `lastInputTokens = rep.usage.inputTokens;`.
 
-`this.messages = messages;` continua sendo re-apontado após o filtro
-`BEFORE_LLM_CALL` (Fase 4) — a compactação acontece ANTES desse filtro, então a
-lista que o filtro recebe já é a pós-compactação; nenhuma mudança no ponto onde
-`this.messages` é re-sincronizado.
+`this.messages = messages;` keeps being re-pointed after the `BEFORE_LLM_CALL` filter
+(Phase 4) — compaction happens BEFORE that filter, so the list the filter receives is
+already the post-compaction one; no change at the point where `this.messages` is
+resynchronized.
 
-**Byte-identical quando `opts.compaction` ausente e nenhum teste chega perto do
-teto:** `DEFAULT_COMPACTION.thresholdTokens = 200_000`; `FakeLLM`s de teste usam
-`usage.inputTokens` na casa de dezenas — `needsCompaction` nunca retorna `true`
-nos ~172 testes atuais, `compact()` nunca é chamado, `lastInputTokens` é escrito
-mas nunca lido de forma observável fora desse guard.
+**Byte-identical when `opts.compaction` is absent and no test gets near the ceiling:**
+`DEFAULT_COMPACTION.thresholdTokens = 200_000`; the test `FakeLLM`s use
+`usage.inputTokens` in the tens — `needsCompaction` never returns `true` in the ~172
+current tests, `compact()` is never called, `lastInputTokens` is written but never read in
+an observable way outside that guard.
 
-### `src/config/index.ts` (aditivo)
+### `src/config/index.ts` (additive)
 
 ```ts
 export interface Config {
@@ -185,12 +184,12 @@ export interface Config {
 }
 ```
 
-`loadConfig()`: `compaction: compactionFromToml(raw.context ?? {})`, onde
-`compactionFromToml` segue o mesmo padrão de `budgetFromToml` (snake_case →
-camelCase, aplica sobre `DEFAULT_COMPACTION`). `RawConfig` ganha
+`loadConfig()`: `compaction: compactionFromToml(raw.context ?? {})`, where
+`compactionFromToml` follows the same pattern as `budgetFromToml` (snake_case →
+camelCase, applied over `DEFAULT_COMPACTION`). `RawConfig` gains
 `context?: { enabled?: boolean; threshold_tokens?: number; keep_last_turns?: number; summarizer_model?: string }`.
 
-### `config.toml` (aditivo)
+### `config.toml` (additive)
 
 ```toml
 [context]
@@ -204,7 +203,7 @@ keep_last_turns  = 6
 # summarizer_model = "gpt-5.5"   # comentado = usa o modelo do próprio agente
 ```
 
-### `src/orchestrator/machine.ts` (aditivo, 2 pontos)
+### `src/orchestrator/machine.ts` (additive, 2 points)
 
 `runnerFor()`: `new AgentLoop(this.llm, this.log, this.spend, budget, { depth, hooks: this.hooks, compaction: this.cfg.compaction })`.
 
@@ -212,40 +211,40 @@ keep_last_turns  = 6
 
 ---
 
-## 3. Testes
+## 3. Tests
 
-| Arquivo | Porta | Cobre |
+| File | Ports | Covers |
 |---|---|---|
-| `test/kernel/compaction.test.ts` | `test_compaction.py` (todos os casos exceto o ponta-a-ponta) | E1-E10 |
-| `test/kernel/loop.test.ts` (adição) | `test_compaction.py::test_loop_compacta_sozinho...` | E11 — `AgentLoop` com `compaction` configurado e um `ScriptedLLM` que força `inputTokens` alto nas 3 primeiras respostas; confirma que uma chamada posterior enviou menos mensagens que o pico e que `context_compacted` foi emitido |
-| `test/config.test.ts` (adição) | — | `[context]` lido do TOML com `snake_case`; defaults quando a seção falta |
+| `test/kernel/compaction.test.ts` | `test_compaction.py` (all cases except the end-to-end one) | E1-E10 |
+| `test/kernel/loop.test.ts` (addition) | `test_compaction.py::test_loop_compacta_sozinho...` | E11 — `AgentLoop` with `compaction` configured and a `ScriptedLLM` that forces a high `inputTokens` on the first 3 responses; confirms that a later call sent fewer messages than the peak and that `context_compacted` was emitted |
+| `test/config.test.ts` (addition) | — | `[context]` read from the TOML with `snake_case`; defaults when the section is missing |
 
-`bun run check` verde no fim. Nenhum teste das Fases 1-4 muda de asserção.
-
----
-
-## 4. Riscos conhecidos (herdados da ADR-0007, sem mudança na porta)
-
-1. **Não é medida de economia.** `[budget].maxUsd`/`maxTokens` continuam cumulativos
-   — compactar reduz o tamanho de UMA requisição, não o gasto total; a chamada de
-   resumo é uma chamada extra, contabilizada.
-2. **`threshold_tokens` genérico.** O padrão (200k) é conservador; um modelo com
-   janela de 1M pode compactar cedo demais. Detectar a janela real por modelo fica
-   como gatilho futuro (não implementado agora, igual à versão Python).
-3. **Risco assumido do resumo.** É gerado por LLM; pode, em tese, descartar algo
-   relevante que não foi capturado pelo prompt de resumo. Mitigação existente:
-   disciplina de `note_append` (scratchpad) para decisões importantes.
-4. **Interação com a Fase 4 (sessão viva).** A compactação torna sessões
-   interativas longas mais robustas (risco #4 da SPEC-0008 §4), mas não é
-   automática só por existir — se `[context].enabled = false` num projeto, o risco
-   antigo continua. Não é um requisito desta fase mudar esse default.
+`bun run check` green at the end. No test of Phases 1-4 changes an assertion.
 
 ---
 
-## 5. Primeiro passo
+## 4. Known risks (inherited from ADR-0007, no change in the port)
+
+1. **It is not a savings measure.** `[budget].maxUsd`/`maxTokens` remain cumulative —
+   compacting reduces the size of ONE request, not the total spend; the summary call is an
+   extra call, accounted for.
+2. **Generic `threshold_tokens`.** The default (200k) is conservative; a model with a 1M
+   window may compact too early. Detecting the real window per model stays as a future
+   trigger (not implemented now, same as the Python version).
+3. **Accepted risk of the summary.** It is generated by an LLM; it may, in theory, discard
+   something relevant that was not captured by the summary prompt. Existing mitigation:
+   the `note_append` (scratchpad) discipline for important decisions.
+4. **Interaction with Phase 4 (live session).** Compaction makes long interactive sessions
+   more robust (risk #4 of SPEC-0008 §4), but it is not automatic just by existing — if
+   `[context].enabled = false` in a project, the old risk remains. Changing that default is
+   not a requirement of this phase.
+
+---
+
+## 5. First step
 
 ```bash
 git switch -c ts-fase-5
 ```
 
-Depois: `writing-plans` a partir desta spec.
+Then: `writing-plans` from this spec.

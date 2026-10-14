@@ -1,122 +1,123 @@
-# SPEC-0004 — Higiene de contexto e feedback barato
+# SPEC-0004 — Context hygiene and cheap feedback
 
-- **Status:** implementada em 2026-10-01 (adaptada ao TS): D1–D6 na T3a, D7–D9/D11 na T3b + fechamento, D10/D12 na T5; lint por `biome` no lugar do `ruff`
-- **Data:** 2026-09-02
-- **Origem:** `docs/research/RESEARCH-0003-arquitetura-decode-vs-hx.md` (itens C1, C2, C4,
-  C5, C12, C19) + um defeito achado no QA manual da SPEC-0003.
-- **Escopo:** quatro melhorias de contexto/feedback que **não exigem dependência nova
-  nem infraestrutura**, mais um lote de correções contra ADRs já aceitos. Nada aqui
-  adiciona um componente ao harness: tudo cabe em arquivos que já existem.
+- **Status:** implemented on 2026-10-01 (adapted to TS): D1–D6 in T3a, D7–D9/D11 in T3b + closing, D10/D12 in T5; lint by `biome` in place of `ruff`
+- **Date:** 2026-09-02
+- **Origin:** `docs/research/RESEARCH-0003-arquitetura-decode-vs-hx.md` (items C1, C2, C4,
+  C5, C12, C19) + a defect found in the manual QA of SPEC-0003.
+- **Scope:** four context/feedback improvements that **require no new dependency or
+  infrastructure**, plus a batch of fixes against already accepted ADRs. Nothing here adds
+  a component to the harness: everything fits in files that already exist.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-A SPEC-0003 criou sessões interativas longas. Uma sessão longa acumula saída de
-ferramenta no histórico muito mais rápido que uma execução headless — e a única
-resposta que o `hx` tem hoje é a compactação por LLM do ADR-0007, que custa uma chamada
-extra e só dispara no teto. Falta o degrau barato: **elidir saída de ferramenta que já
-cumpriu seu papel, sem chamar modelo nenhum.**
+SPEC-0003 created long interactive sessions. A long session accumulates tool output in the
+history much faster than a headless run — and the only answer `hx` has today is the LLM
+compaction of ADR-0007, which costs an extra call and only fires at the ceiling. What is
+missing is the cheap step: **elide tool output that has already served its purpose, without
+calling any model.**
 
-No mesmo movimento, quatro coisas baratas que a pesquisa expôs: o resumo da compactação
-não tem estrutura, o manifesto de arquivos de uma skill é inutilizável (caminhos
-relativos à pasta da skill, que o agente não conhece), não existe feedback automático
-depois de uma escrita de código, e três defeitos observáveis contra ADRs já aceitos.
+In the same move, four cheap things the research exposed: the compaction summary has no
+structure, a skill's file manifest is unusable (paths relative to the skill folder, which
+the agent does not know), there is no automatic feedback after a code write, and three
+observable defects against already accepted ADRs.
 
-**O que esta spec deliberadamente NÃO faz:** adotar o LSP (`ty` + JSON-RPC), memória
-auto-extraída, `--resume`, permissions ask/deny. Todos têm gatilho nomeado no ROADMAP e
-**nenhum disparou** — ver §7.
+**What this spec deliberately does NOT do:** adopt LSP (`ty` + JSON-RPC), auto-extracted
+memory, `--resume`, permissions ask/deny. All of them have a named trigger in the ROADMAP
+and **none has fired** — see §7.
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| D1 | Microcompactação elide saída de ferramenta **sem chamar LLM** | `test_microcompaction.py`: `spend.llm_calls` inalterado antes/depois |
-| D2 | Microcompactação nunca separa `tool_call` do seu `tool_result` | mesmo validador estrutural do ADR-0007, aplicado à saída de `microcompact()` |
-| D3 | Cabeça (system + tarefa original) e cauda (`keep_last_turns`) intactas | `test_microcompaction.py` compara identidade das mensagens preservadas |
-| D4 | Microcompactação é idempotente | rodar 2× produz o mesmo resultado; placeholder não é re-elidido |
-| D5 | O `tool_call` do assistente sobrevive à elisão (o agente pode reexecutar) | `test_microcompaction.py`: `messages[i]["tool_calls"]` preservados |
-| D6 | Resumo da compactação pede as 6 seções | `test_compaction.py`: `_SUMMARIZER_SYSTEM` contém os 6 rótulos |
-| D7 | `skill_open` devolve caminhos que o agente consegue abrir | `test_skills.py`: todo caminho do manifesto existe a partir do `project_root` |
-| D8 | Escrita de `.py` com erro de lint anexa diagnóstico ao resultado da ferramenta | `test_hook_diagnostics.py` com `ruff` real |
-| D9 | Arquivo limpo / `ruff` ausente → resultado inalterado | idem, dois casos |
-| D10 | Ctrl+C esvazia a fila de steering | `test_session.py`: `steering.put` → `cancel.set()` → `send()` não vê o texto |
-| D11 | `commit` e os portões executam pelo `Operations` configurado | `test_agentic_tools.py` / `test_gates.py` com `Operations` falso capturando comandos |
-| D12 | Exceção no turno da TUI vira linha de erro, não traceback | `test_tui_app.py`: `session.send` levanta → `SendResult` de erro no `Channel`, thread viva |
+| D1 | Microcompaction elides tool output **without calling an LLM** | `test_microcompaction.py`: `spend.llm_calls` unchanged before/after |
+| D2 | Microcompaction never separates a `tool_call` from its `tool_result` | the same structural validator as ADR-0007, applied to the output of `microcompact()` |
+| D3 | Head (system + original task) and tail (`keep_last_turns`) intact | `test_microcompaction.py` compares the identity of the preserved messages |
+| D4 | Microcompaction is idempotent | running it 2× produces the same result; the placeholder is not re-elided |
+| D5 | The assistant's `tool_call` survives the elision (the agent can re-run it) | `test_microcompaction.py`: `messages[i]["tool_calls"]` preserved |
+| D6 | The compaction summary asks for the 6 sections | `test_compaction.py`: `_SUMMARIZER_SYSTEM` contains the 6 labels |
+| D7 | `skill_open` returns paths the agent can open | `test_skills.py`: every manifest path exists from the `project_root` |
+| D8 | Writing a `.py` with a lint error appends a diagnostic to the tool result | `test_hook_diagnostics.py` with real `ruff` |
+| D9 | Clean file / `ruff` absent → result unchanged | same, two cases |
+| D10 | Ctrl+C empties the steering queue | `test_session.py`: `steering.put` → `cancel.set()` → `send()` does not see the text |
+| D11 | `commit` and the gates run through the configured `Operations` | `test_agentic_tools.py` / `test_gates.py` with a fake `Operations` capturing commands |
+| D12 | An exception in the TUI turn becomes an error line, not a traceback | `test_tui_app.py`: `session.send` raises → error `SendResult` in the `Channel`, thread alive |
 
-### Fora de escopo (com gatilho nomeado — ver §7)
+### Out of scope (with a named trigger — see §7)
 
-LSP (`ty`), `MEMORY.md` auto-extraído, memory compression, descoberta recursiva de
-`AGENTS.md`, skills user-invocable-only, `/clear`, fila de follow-up (Alt+Enter),
-eventos como dataclasses, `--resume`, gVisor/microVM, Modal, permissions ask/deny,
-camada de evals, `AgentDeps` como objeto único.
-
----
-
-## 2. Decisões estruturais
-
-**E1 — Microcompactação é determinística; compactação é semântica.** O ADR-0007 decidiu
-que "o gatilho é determinístico; o que fazer com o excesso usa um LLM". Esta spec
-acrescenta um degrau **anterior**, onde nem o excesso precisa de LLM: a saída de uma
-ferramenta já foi consumida pelo turno seguinte, e o *input* dela continua no histórico
-— então elidir o `content` não perde informação recuperável. É a aplicação mais literal
-possível de "LLM só quando agrega valor".
-
-**E2 — Elidir, nunca remover.** A mensagem de `tool` continua no histórico, com o mesmo
-`tool_call_id` e `name`; só o `content` vira placeholder. Isso é o que mantém o
-pareamento `tool_call`/`tool_result` intacto por construção (D2), sem precisar de
-fronteira de turno para a elisão — diferente do corte da compactação cheia.
-
-**E3 — O feedback barato entra por hook, não por kernel.** O valor central do
-"Diagnostics Enricher" (lição 4 do Decode) é anexar erro de código ao resultado da
-escrita, sem turno extra. O `hx` já tem o ponto exato: o filtro `AFTER_TOOL_CALL`
-(ADR-0008) recebe o resultado e pode transformá-lo. O enricher vira um arquivo em
-`.ai/hooks/`, com **zero dependência nova** (`ruff` já é portão no `config.toml`) e zero
-componente novo. O LSP completo continua adiado (§7).
-
-**E4 — Correções contra ADR aceito não esperam gatilho.** Os três defeitos do §5.5 não
-são features: são divergências entre o que um ADR aceito promete e o que o código faz.
-Vão junto porque são baratos e porque deixá-los pendentes corrói a confiança nos ADRs.
+LSP (`ty`), auto-extracted `MEMORY.md`, memory compression, recursive discovery of
+`AGENTS.md`, user-invocable-only skills, `/clear`, follow-up queue (Alt+Enter),
+events as dataclasses, `--resume`, gVisor/microVM, Modal, permissions ask/deny,
+evals layer, `AgentDeps` as a single object.
 
 ---
 
-## 3. O que muda, por arquivo
+## 2. Structural decisions
 
-| Arquivo | Mudança | Risco |
+**E1 — Microcompaction is deterministic; compaction is semantic.** ADR-0007 decided that
+"the trigger is deterministic; what to do with the excess uses an LLM". This spec adds a
+step **before** it, where not even the excess needs an LLM: a tool's output has already
+been consumed by the following turn, and its *input* remains in the history — so eliding
+the `content` loses no recoverable information. It is the most literal possible application
+of "LLM only when it adds value".
+
+**E2 — Elide, never remove.** The `tool` message stays in the history, with the same
+`tool_call_id` and `name`; only the `content` becomes a placeholder. This is what keeps the
+`tool_call`/`tool_result` pairing intact by construction (D2), without needing a turn
+boundary for the elision — unlike the cut of full compaction.
+
+**E3 — Cheap feedback comes in through a hook, not through the kernel.** The core value of
+the "Diagnostics Enricher" (Decode's lesson 4) is appending a code error to the result of
+the write, with no extra turn. `hx` already has the exact point: the `AFTER_TOOL_CALL`
+filter (ADR-0008) receives the result and can transform it. The enricher becomes a file in
+`.ai/hooks/`, with **zero new dependencies** (`ruff` is already a gate in `config.toml`)
+and zero new components. Full LSP remains postponed (§7).
+
+**E4 — Fixes against an accepted ADR do not wait for a trigger.** The three defects in §5.5
+are not features: they are divergences between what an accepted ADR promises and what the
+code does. They go along because they are cheap and because leaving them pending erodes
+trust in the ADRs.
+
+---
+
+## 3. What changes, per file
+
+| File | Change | Risk |
 |---|---|---|
-| `harness/kernel/compaction.py` | `microcompact(messages, cfg) -> list[dict]`; `needs_microcompaction(...)`; `CompactionConfig` ganha `micro_threshold_tokens` e `micro_placeholder`; `_SUMMARIZER_SYSTEM` reescrito com as 6 seções | baixo — funções puras |
-| `harness/kernel/loop.py` | após a checagem de compactação cheia, `elif needs_microcompaction(...)`; e **`args=final_args` no `run_filter(AFTER_TOOL_CALL, ...)`** | baixo — 2 pontos, aditivos |
-| `harness/skills/loader.py:67-69` | manifesto do `skill_open` passa a emitir caminhos relativos ao `project_root`, não à pasta da skill | baixo |
-| `harness/tools/agentic.py:36-41` | `git add`/`git commit` passam pelo `Operations` em vez de `subprocess.run` direto | **médio** — muda o contrato do `commit` |
-| `harness/validation/gates.py:54` | `run_gates` aceita um `Operations` opcional; `run_shell` local vira o default | **médio** — `run_gates` é chamado de 4 lugares |
-| `harness/orchestrator/session.py:71` | `send()` drena `self.steering` depois de `cancel.clear()` | baixo — 3 linhas |
-| `harness/tui/app.py:64-68` | `_run_send` captura exceção e emite `SendResult` de erro pelo `Channel` | baixo |
-| `harness/tools/__init__.py` | `Tool.dangerous`: honrar ou remover (§5.5.3) | baixo |
-| `.ai/hooks/diagnostics.ts` (nasceu como `diagnostics.py`, tag `v0-python`) | **Novo.** Enricher de lint pós-escrita | baixo — desligável por `[hooks].enabled` |
-| `config.toml` | `[context].micro_threshold_tokens`; comentário do bloco | — |
-| `docs/adr/ADR-0014-*.md` | **Novo.** Microcompactação + enricher por hook | — |
-| `README.md`, `ROADMAP` | seção de compactação atualizada; itens fechados | — |
+| `harness/kernel/compaction.py` | `microcompact(messages, cfg) -> list[dict]`; `needs_microcompaction(...)`; `CompactionConfig` gains `micro_threshold_tokens` and `micro_placeholder`; `_SUMMARIZER_SYSTEM` rewritten with the 6 sections | low — pure functions |
+| `harness/kernel/loop.py` | after the full compaction check, `elif needs_microcompaction(...)`; and **`args=final_args` in `run_filter(AFTER_TOOL_CALL, ...)`** | low — 2 points, additive |
+| `harness/skills/loader.py:67-69` | the `skill_open` manifest now emits paths relative to the `project_root`, not to the skill folder | low |
+| `harness/tools/agentic.py:36-41` | `git add`/`git commit` go through `Operations` instead of a direct `subprocess.run` | **medium** — changes the `commit` contract |
+| `harness/validation/gates.py:54` | `run_gates` accepts an optional `Operations`; local `run_shell` becomes the default | **medium** — `run_gates` is called from 4 places |
+| `harness/orchestrator/session.py:71` | `send()` drains `self.steering` after `cancel.clear()` | low — 3 lines |
+| `harness/tui/app.py:64-68` | `_run_send` catches the exception and emits an error `SendResult` through the `Channel` | low |
+| `harness/tools/__init__.py` | `Tool.dangerous`: honor or remove (§5.5.3) | low |
+| `.ai/hooks/diagnostics.ts` (born as `diagnostics.py`, tag `v0-python`) | **New.** Post-write lint enricher | low — can be switched off by `[hooks].enabled` |
+| `config.toml` | `[context].micro_threshold_tokens`; the block's comment | — |
+| `docs/adr/ADR-0014-*.md` | **New.** Microcompaction + enricher via hook | — |
+| `README.md`, `ROADMAP` | compaction section updated; items closed | — |
 
 ---
 
-## 4. Contratos novos
+## 4. New contracts
 
 ### `needs_microcompaction(last_input_tokens: int, cfg: CompactionConfig) -> bool`
 `cfg.enabled and cfg.micro_threshold_tokens > 0 and last_input_tokens >= cfg.micro_threshold_tokens`
 
 ### `microcompact(messages: list[dict], cfg: CompactionConfig) -> list[dict]`
 
-- Preserva `messages[:2]` (system + tarefa original) por identidade.
-- Calcula a cauda com o mesmo `turn_boundaries()` do ADR-0007 e `cfg.keep_last_turns`.
-- No **meio**, para toda mensagem com `role == "tool"` cujo `content` ainda não seja o
-  placeholder, devolve uma cópia com `content = cfg.micro_placeholder`.
-- Não toca mensagens `assistant` (os `tool_calls` sobrevivem — D5), nem `user`, nem a cauda.
-- **Não muta a lista de entrada** — devolve lista nova, como `compact()`.
-- Se nada foi elidido, devolve a lista original (o chamador não emite evento).
+- Preserves `messages[:2]` (system + original task) by identity.
+- Computes the tail with the same `turn_boundaries()` as ADR-0007 and `cfg.keep_last_turns`.
+- In the **middle**, for every message with `role == "tool"` whose `content` is not yet the
+  placeholder, returns a copy with `content = cfg.micro_placeholder`.
+- Does not touch `assistant` messages (the `tool_calls` survive — D5), nor `user`, nor the tail.
+- **Does not mutate the input list** — returns a new list, like `compact()`.
+- If nothing was elided, returns the original list (the caller does not emit an event).
 
-Placeholder padrão: `"[saída elidida por microcompactação — reexecute a ferramenta se precisar]"`.
+Default placeholder: `"[saída elidida por microcompactação — reexecute a ferramenta se precisar]"`.
 
-### Ordem no `AgentLoop.run`
+### Order in `AgentLoop.run`
 
 ```
 if needs_compaction(last_input_tokens, cfg):        # 200k — resumo por LLM
@@ -127,120 +128,121 @@ elif needs_microcompaction(last_input_tokens, cfg): # 150k — elisão sem LLM
 self.messages = messages   # a re-atribuição da SPEC-0003 continua valendo
 ```
 
-Cheia primeiro: se ela dispara, a microcompactação é redundante no mesmo ciclo.
+Full first: if it fires, microcompaction is redundant in the same cycle.
 
 ### `run_filter(AFTER_TOOL_CALL, result, agent=, tool=, args=)`
 
-`args` é novo — o dicionário de argumentos já resolvido (`final_args` em
-`_execute_tool_call`). Sem ele um hook não tem como saber **qual arquivo** foi escrito;
-extrair o caminho da string de resultado seria acoplamento frágil ao texto da
-ferramenta. Hooks existentes ignoram o kwarg extra.
+`args` is new — the already resolved argument dictionary (`final_args` in
+`_execute_tool_call`). Without it a hook has no way to know **which file** was written;
+extracting the path from the result string would be fragile coupling to the tool's text.
+Existing hooks ignore the extra kwarg.
 
 ### `run_gates(gates, cwd, timeout=300, stop_on_first_failure=True, ops=None)`
 
-`ops=None` → `run_shell` local (comportamento de hoje, todos os testes atuais valem).
-`ops` fornecido → `ops.run(cmd, timeout)`. O `Orchestrator` passa o `Operations` que já
-construiu.
+`ops=None` → local `run_shell` (today's behavior, all current tests still hold).
+`ops` provided → `ops.run(cmd, timeout)`. The `Orchestrator` passes the `Operations` it has
+already built.
 
 ---
 
-## 5. As cinco entregas
+## 5. The five deliverables
 
-### 5.1 Microcompactação (RESEARCH-0003 C1)
-Ver §4. ~25 linhas em `compaction.py`, 1 config, 1 ramo no loop, 4 testes (D1-D5).
+### 5.1 Microcompaction (RESEARCH-0003 C1)
+See §4. ~25 lines in `compaction.py`, 1 config, 1 branch in the loop, 4 tests (D1-D5).
 
-### 5.2 Resumo em 6 seções (C2)
-`_SUMMARIZER_SYSTEM` passa a pedir explicitamente, nesta ordem: **objetivo**,
-**restrições e preferências**, **progresso**, **decisões-chave**, **próximos passos**,
-**contexto crítico**. Custo ~0; melhora a re-resumibilidade que o `hx` já tem de graça
-(o resumo é mensagem sintética que a próxima compactação re-resume). Mantém a instrução
-atual de densidade e de "sem preâmbulo".
+### 5.2 Summary in 6 sections (C2)
+`_SUMMARIZER_SYSTEM` now explicitly asks for, in this order: **goal**,
+**constraints and preferences**, **progress**, **key decisions**, **next steps**,
+**critical context**. Cost ~0; it improves the re-summarizability `hx` already has for free
+(the summary is a synthetic message that the next compaction re-summarizes). It keeps the
+current instruction about density and "no preamble".
 
-### 5.3 Manifesto de skill utilizável (C4)
-Hoje (`loader.py:67-69`) o manifesto lista `str(p.relative_to(s.dir))` — `<skill>/scripts/x.py`
-relativo à pasta da skill, que o agente não conhece. Passa a listar o caminho relativo ao
-`project_root`, com uma linha dizendo como abrir (`read_file`) ou executar
-(`run_command`). É correção de usabilidade do ADR-0002, não feature.
+### 5.3 Usable skill manifest (C4)
+Today (`loader.py:67-69`) the manifest lists `str(p.relative_to(s.dir))` — `<skill>/scripts/x.py`
+relative to the skill folder, which the agent does not know. It now lists the path relative
+to the `project_root`, with a line saying how to open (`read_file`) or run
+(`run_command`). It is a usability fix to ADR-0002, not a feature.
 
-### 5.4 Enricher de diagnóstico por hook (C5)
-`.ai/hooks/diagnostics.ts` (nasceu como `diagnostics.py`, tag `v0-python`), com `register(hooks, cfg)`:
+### 5.4 Diagnostics enricher via hook (C5)
+`.ai/hooks/diagnostics.ts` (born as `diagnostics.py`, tag `v0-python`), with `register(hooks, cfg)`:
 
-- Assina `AFTER_TOOL_CALL`.
-- Age só quando `tool in ("write_file", "edit_file")` e `args["path"]` termina em `.py`
-  e o resultado indica sucesso.
-- Roda `ruff check --output-format=concise <path>` pelo `Operations` do projeto,
-  timeout curto.
-- Anexa no máximo **10** linhas de erro ao resultado, sob um cabeçalho explícito.
-- **Silencioso** em arquivo limpo, `ruff` ausente, timeout ou qualquer exceção — hook que
-  quebra escrita seria pior que hook nenhum.
+- Subscribes to `AFTER_TOOL_CALL`.
+- Acts only when `tool in ("write_file", "edit_file")` and `args["path"]` ends in `.py`
+  and the result indicates success.
+- Runs `ruff check --output-format=concise <path>` through the project's `Operations`,
+  with a short timeout.
+- Appends at most **10** error lines to the result, under an explicit header.
+- **Silent** on a clean file, absent `ruff`, timeout or any exception — a hook that breaks
+  writing would be worse than no hook at all.
 
-Entrega a maior parte do "feedback loop mais barato do sistema" sem processo de fundo,
-sem JSON-RPC e sem dependência nova.
+It delivers most of "the cheapest feedback loop in the system" without a background
+process, without JSON-RPC and without a new dependency.
 
-### 5.5 Lote de correções
+### 5.5 Batch of fixes
 
-**5.5.1 Ctrl+C não esvazia a fila de steering (C12).** `session.py:71` — `send()` faz
-`cancel.clear()` mas nunca drena `self.steering`. Texto enfileirado antes de um Ctrl+C
-reaparece no turno seguinte, contra o ADR-0012 ("abort limpa"). ~3 linhas + 1 teste (D10).
+**5.5.1 Ctrl+C does not empty the steering queue (C12).** `session.py:71` — `send()` does
+`cancel.clear()` but never drains `self.steering`. Text queued before a Ctrl+C reappears in
+the following turn, against ADR-0012 ("abort cleans up"). ~3 lines + 1 test (D10).
 
-**5.5.2 `commit` e portões furam o `Operations` (C19).** `agentic.py:36-41` chama
-`subprocess.run(["git", ...])` direto; `gates.py:54` usa `run_shell` local. Com
-`[operations].backend = ssh|container` o agente **edita remoto e valida/commita local** —
-o ADR-0009 promete que "só o `read`/`write`/`edit`/`bash` cruza", mas validação e commit
-são exatamente o que decide se o trabalho remoto presta. Correção em §4 (D11).
+**5.5.2 `commit` and gates bypass `Operations` (C19).** `agentic.py:36-41` calls
+`subprocess.run(["git", ...])` directly; `gates.py:54` uses local `run_shell`. With
+`[operations].backend = ssh|container` the agent **edits remotely and validates/commits
+locally** — ADR-0009 promises that "only `read`/`write`/`edit`/`bash` crosses", but
+validation and commit are exactly what decides whether the remote work is any good. Fix in
+§4 (D11).
 
-**5.5.3 `Tool.dangerous` é campo morto.** Escrito em `shell.py:40`, lido em lugar
-nenhum. Duas saídas honestas: remover o campo, ou honrá-lo (recusar sem `--yolo`). A
-segunda antecipa parte do C22 (permissions), que está adiado — **remover** é o que a
-disciplina do projeto pede; quando o gatilho de permissions disparar, o campo volta com
-consumidor.
+**5.5.3 `Tool.dangerous` is a dead field.** Written in `shell.py:40`, read nowhere. Two
+honest ways out: remove the field, or honor it (refuse without `--yolo`). The second
+anticipates part of C22 (permissions), which is postponed — **removing** is what the
+project's discipline calls for; when the permissions trigger fires, the field comes back
+with a consumer.
 
-**5.5.4 Exceção no worker da TUI vira traceback (novo — QA manual da SPEC-0003).**
-`app.py:64-68`: `_run_send` tem `try/finally` sem `except`. Um `LLMError` (proxy fora,
-chave errada, rede) mata a thread e despeja traceback cru na TUI, sem linha de erro e sem
-`SendResult` — observado ao vivo em 2026-09-02 com `HTTP 401 do proxy`. Captura
-`Exception`, emite `SendResult("error", text=str(exc))` pelo `Channel`, mantém o
-`finally`. O `render.result_summary` ganha o caso de erro (D12).
+**5.5.4 An exception in the TUI worker becomes a traceback (new — manual QA of SPEC-0003).**
+`app.py:64-68`: `_run_send` has a `try/finally` with no `except`. An `LLMError` (proxy down,
+wrong key, network) kills the thread and dumps a raw traceback into the TUI, with no error
+line and no `SendResult` — observed live on 2026-09-02 with `HTTP 401 do proxy`. Catch
+`Exception`, emit `SendResult("error", text=str(exc))` through the `Channel`, keep the
+`finally`. `render.result_summary` gains the error case (D12).
 
-> Este é o único achado desta spec que veio de execução real, não de leitura de código —
-> registrar que os 151 testes automatizados não o pegaram e o primeiro `python -m harness`
-> pegou em 30 segundos.
-
----
-
-## 6. Riscos conhecidos
-
-| Risco | Mitigação nesta spec | Mitigação futura |
-|---|---|---|
-| Microcompactação elide algo ainda necessário | O `tool_call` (input) sobrevive — o agente reexecuta. É por isso que a Anthropic chama tool-result clearing de "o toque mais leve e seguro" | se reexecução virar padrão observável, subir `keep_last_turns` |
-| Dois limiares confundem quem configura | `micro_threshold_tokens < threshold_tokens` documentado no `config.toml`; `hx doctor` mostra ambos | validar a ordem no `Config.load` se alguém inverter |
-| `run_gates(ops=)` muda uma função chamada de 4 lugares | `ops=None` preserva o comportamento atual; os testes existentes não mudam | — |
-| Enricher de lint atrasa toda escrita de `.py` | timeout curto; silencioso em falha; desligável por `[hooks].enabled=false` ou removendo o arquivo | cache por hash se incomodar |
-| `commit` pelo `Operations` quebra o backend local | `LocalOperations.run` já é o default e é o mesmo `run_shell` de hoje | validar `ssh`/`container` contra infra real (ainda pendente para `ssh`: [Limitações conhecidas](../concepts/limitacoes-conhecidas.md)) |
-| Remover `Tool.dangerous` apaga intenção de design | o ADR-0014 registra por que saiu e sob qual gatilho volta | — |
+> This is the only finding in this spec that came from a real run, not from reading code —
+> record that the 151 automated tests did not catch it and the first `python -m harness`
+> caught it in 30 seconds.
 
 ---
 
-## 7. Gatilhos — o que NÃO construir agora
+## 6. Known risks
 
-| Item | Gatilho | Estado |
+| Risk | Mitigation in this spec | Future mitigation |
 |---|---|---|
-| LSP tool + servidor `ty` | `ROADMAP:30` — "muda a natureza da exploração de código" | não disparou; §5.4 entrega parte do valor por ~1% do custo |
-| `MEMORY.md` auto-extraído | `SPEC-0001:180` — "mesmo erro corrigido em 3 tarefas diferentes" | não disparou — o `hx` nem tem corpus (nunca rodou `--agentic` com modelo real) |
-| Memory compression, `/clear` | dependem do anterior | — |
-| Descoberta recursiva de `AGENTS.md` | apontar o `hx` para repo com >1 subprojeto de convenções distintas | não disparou |
-| `--resume` / session log | `ROADMAP:21` — "quando uma execução longa cair" | não disparou, mas **vigiar**: a TUI torna a perda de sessão muito mais frequente que um crash de horas. Se incomodar 2×, considerar disparado |
-| Eventos como dataclasses frozen | quando um 3º consumidor exigir os mesmos campos com garantia (persistência é o candidato) | não disparou |
-| Permissions ask/deny com modos | ADR-0009 — "usado por quem não é o dono do repo", ou execução sem supervisão | não disparou; exige `Channel` bidirecional |
-| gVisor/microVM | ADR-0009 — quando `container` se mostrar insuficiente | não disparou; validar `ssh`/`container` contra infra real vem antes |
-| Fila de follow-up (Alt+Enter) | uso reportado de "ele vê isso só quando terminar" | não disparou |
+| Microcompaction elides something still needed | The `tool_call` (input) survives — the agent re-runs it. That is why Anthropic calls tool-result clearing "the lightest, safest touch" | if re-running becomes an observable pattern, raise `keep_last_turns` |
+| Two thresholds confuse whoever configures them | `micro_threshold_tokens < threshold_tokens` documented in `config.toml`; `hx doctor` shows both | validate the order in `Config.load` if someone inverts them |
+| `run_gates(ops=)` changes a function called from 4 places | `ops=None` preserves the current behavior; existing tests do not change | — |
+| The lint enricher delays every `.py` write | short timeout; silent on failure; can be switched off with `[hooks].enabled=false` or by removing the file | cache by hash if it gets annoying |
+| `commit` through `Operations` breaks the local backend | `LocalOperations.run` is already the default and is the same `run_shell` as today | validate `ssh`/`container` against real infra (still pending for `ssh`: [Known limitations](../concepts/limitacoes-conhecidas.md)) |
+| Removing `Tool.dangerous` erases design intent | ADR-0014 records why it left and under which trigger it comes back | — |
 
-## 8. Fila de specs (renumerada)
+---
 
-| Spec | Tema | Estado |
+## 7. Triggers — what NOT to build now
+
+| Item | Trigger | State |
 |---|---|---|
-| 0001-0003 | fiação, CLIProxy+Langfuse, TUI | implementadas |
-| **0004** | **esta** | implementada |
-| 0005 | Config cascade global→projeto + MCP | não escrita (era 0004) |
-| 0006 | Plugins (bundle skills+agents+hooks+mcp) | não escrita; depende de 0005 |
-| 0007 | Memória de longo prazo | não escrita; gatilho não disparou |
+| LSP tool + `ty` server | `ROADMAP:30` — "changes the nature of code exploration" | has not fired; §5.4 delivers part of the value for ~1% of the cost |
+| Auto-extracted `MEMORY.md` | `SPEC-0001:180` — "same error corrected in 3 different tasks" | has not fired — `hx` does not even have a corpus (it never ran `--agentic` with a real model) |
+| Memory compression, `/clear` | depend on the previous one | — |
+| Recursive discovery of `AGENTS.md` | pointing `hx` at a repo with >1 subproject with distinct conventions | has not fired |
+| `--resume` / session log | `ROADMAP:21` — "when a long run goes down" | has not fired, but **watch it**: the TUI makes losing a session much more frequent than an hours-long crash. If it bothers us 2×, consider it fired |
+| Events as frozen dataclasses | when a 3rd consumer requires the same fields with a guarantee (persistence is the candidate) | has not fired |
+| Permissions ask/deny with modes | ADR-0009 — "used by someone who is not the repo owner", or unsupervised execution | has not fired; requires a bidirectional `Channel` |
+| gVisor/microVM | ADR-0009 — when `container` proves insufficient | has not fired; validating `ssh`/`container` against real infra comes first |
+| Follow-up queue (Alt+Enter) | reported use of "it only sees this when it finishes" | has not fired |
+
+## 8. Spec queue (renumbered)
+
+| Spec | Theme | State |
+|---|---|---|
+| 0001-0003 | wiring, CLIProxy+Langfuse, TUI | implemented |
+| **0004** | **this one** | implemented |
+| 0005 | Global→project config cascade + MCP | not written (was 0004) |
+| 0006 | Plugins (bundle of skills+agents+hooks+mcp) | not written; depends on 0005 |
+| 0007 | Long-term memory | not written; trigger has not fired |
