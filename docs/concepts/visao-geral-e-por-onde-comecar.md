@@ -29,6 +29,10 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 [Lacunas e gatilhos](lacunas-e-gatilhos.md)). Por isso tantos itens da fila aparecem como
 "só com gatilho".
 
+As decisões do dono sobre o que o hx precisa continuar sendo (generalista, fácil de usar,
+qualquer provedor, nada entra sem prova) estão na [Carta do hx](carta-do-hx.md): toda
+proposta de evolução é avaliada contra ela antes de virar tarefa.
+
 ## Mapa da wiki
 
 | Pergunta | Página |

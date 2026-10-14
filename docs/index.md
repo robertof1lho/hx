@@ -88,6 +88,7 @@ Histórico de operações: [log.md](log.md).
 
 | Página | Resumo | Status |
 |---|---|---|
+| [Carta do hx](concepts/carta-do-hx.md) | As decisões do dono sobre o que o hx precisa continuar sendo, em itens verificáveis; a régua contra a qual toda proposta de evolução (do radar, de um agente ou de uma pessoa) é avaliada antes de virar código. | rascunho |
 | [Cuidados não óbvios](concepts/cuidados-nao-obvios.md) | Armadilhas que o código não deixa óbvias — hooks com privilégio total, opt-out do sandbox, orçamentos, custo de assinatura, id do Langfuse, .hx/ versionado, eval e proxy — e o porquê de cada uma. | vigente |
 | [Entregar pelo GitHub com o hx](concepts/entregar-pelo-github-com-o-hx.md) | Como o hx abre PR rascunho no fim de um run (--pr, hx pr), parte de uma issue (--issue) e corrige a CI (hx fix-ci), sempre pelo CLI gh e só com portões verdes (SPEC-0015 G1–G4). | vigente |
 | [Estado atual do hx](concepts/estado-atual-do-hx.md) | O que o hx faz hoje (main @ 88ef982, release v0.2.0 e as pendências de 2026-10-12), cada capacidade com o item da SPEC-0013, o ADR, o arquivo ou o teste que a sustenta. | vigente |
