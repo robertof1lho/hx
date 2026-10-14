@@ -209,3 +209,11 @@ through the field, as before.
 **Rejected alternative:** use `prefer` with Claude-first chains. `prefer` defers every same-family
 candidate until the other family is exhausted, so the judge would still start on OpenAI. That is
 the opposite of the owner's decision.
+
+## Amendment (2026-10-14): Sonnet 5 follows Sonnet 5.5
+
+Owner decision: wherever `claude-sonnet-5-5` appears in a fallback chain, `claude-sonnet-5` comes
+right after it; in Sonnet 5.5's own chain it is the first reserve. This reverses the 2026-10-13
+removal of Sonnet 5 from all chains, both in `DEFAULT_FALLBACK_MODELS` and in this repository's
+`.hx/config.toml`. With `family_guard = "model"`, a judge skips Sonnet 5.5 when it is the `main`
+model but may use Sonnet 5, which is not an implementer model unless `main` fell back to it.
