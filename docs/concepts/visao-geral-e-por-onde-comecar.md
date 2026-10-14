@@ -29,9 +29,9 @@ caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7
 [Lacunas e gatilhos](lacunas-e-gatilhos.md)). Por isso tantos itens da fila aparecem como
 "só com gatilho".
 
-As decisões do dono sobre o que o hx precisa continuar sendo (generalista, fácil de usar,
-qualquer provedor, nada entra sem prova) estão na [Carta do hx](carta-do-hx.md): toda
-proposta de evolução é avaliada contra ela antes de virar tarefa.
+The owner's decisions about what hx must keep being (general-purpose, easy to use, any
+provider, nothing lands without proof) are in the [hx Charter](carta-do-hx.md): every proposed
+change is checked against it before it becomes a task.
 
 ## Mapa da wiki
 

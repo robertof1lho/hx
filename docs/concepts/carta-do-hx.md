@@ -1,117 +1,118 @@
 ---
-title: Carta do hx
+title: hx Charter
 type: concept
-status: rascunho
+status: draft
 updated: 2026-10-14
 confidence: medium
-summary: As decisões do dono sobre o que o hx precisa continuar sendo, em itens verificáveis; a régua contra a qual toda proposta de evolução (do radar, de um agente ou de uma pessoa) é avaliada antes de virar código.
+summary: The owner's decisions about what hx must keep being, as verifiable items; the yardstick every proposed change (from the news radar, an agent or a person) is checked against before it becomes code.
 sources: docs/concepts/visao-geral-e-por-onde-comecar.md, docs/concepts/lacunas-e-gatilhos.md, docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0001-um-unico-loop-de-agente.md, docs/adr/ADR-0003-orquestrador-deterministico.md, docs/adr/ADR-0014-worktree-dedicado-por-funcionalidade.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0027-executavel-para-windows-alem-de-linux.md, docs/adr/ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md, docs/adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md, docs/adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md
 ---
 
-# Carta do hx
+# hx Charter
 
-A Carta junta, num lugar só, as decisões do dono sobre **o que o hx é e precisa continuar
-sendo**. Ela não descreve como o código funciona (isso fica nos ADRs e specs); ela diz o que
-nenhuma evolução pode quebrar.
+The Charter gathers in one place the owner's decisions about **what hx is and must keep
+being**. It does not describe how the code works (ADRs and specs do that); it states what no
+change may break.
 
-## Para que serve
+## What it is for
 
-- **Régua das propostas.** Toda proposta de mudança no hx — vinda do radar de notícias, de um
-  agente ou de uma pessoa — é comparada com cada item abaixo antes de virar tarefa. A
-  avaliação cita os itens que a proposta respeita, toca ou contraria.
-- **Contrariar não é proibido, mas não é automático.** Uma proposta que contraria um item só
-  avança como **pedido de mudança da Carta**, decidido pelo dono. Ela nunca é implementada
-  "por dentro" de outra tarefa.
-- **Só o dono muda a Carta.** Agentes propõem; a mudança entra por commit revisado pelo dono,
-  com a data e o motivo na seção [Histórico](#histórico).
+- **Yardstick for proposals.** Every proposed change to hx — from the news radar, an agent or a
+  person — is compared with each item below before it becomes a task. The assessment names the
+  items the proposal respects, touches or contradicts.
+- **Contradicting is allowed, but never automatic.** A proposal that contradicts an item only
+  moves forward as a **Charter change request**, decided by the owner. It is never implemented
+  "inside" another task.
+- **Only the owner changes the Charter.** Agents propose; a change lands through a commit the
+  owner reviews, with the date and the reason in [History](#history).
 
-Cada item tem um id estável (`C1`, `C2`…), a regra, o porquê e como se verifica. Ids não são
-reaproveitados: um item retirado fica no histórico.
+Each item has a stable id (`C1`, `C2`…), the rule, the reason and how it is checked. Ids are
+never reused: a retired item stays in the history.
 
-## Produto
+## Product
 
-- **C1 — Generalista.** O hx serve a projetos de qualquer tipo, linguagem e tamanho, não a um
-  caso de uso do dono. *Por quê:* o hx nasceu para sair de um harness fechado e de outra
-  pessoa para um próprio e generalista (SPEC-0001). *Verifica:* nenhuma regra, prompt ou
-  padrão supõe uma pilha, um framework ou um projeto específico; o que é específico vem do
-  projeto (`.hx/config.toml`, `.ai/`), detectado ou declarado.
-- **C2 — Fácil de usar por quem não é o dono.** Do download ao primeiro `hx run` em poucos
-  comandos (`hx init`, `hx setup`, `hx doctor`), com mensagens que dizem o que falta e como
-  corrigir. *Verifica:* uma proposta nova não acrescenta passo obrigatório de configuração;
-  todo erro novo diz a chave de config ou o comando que resolve.
-- **C3 — Qualquer provedor de modelo.** O hx fala com qualquer endpoint compatível com OpenAI
-  com tool calling; nenhum provedor, proxy ou assinatura é obrigatório. *Verifica:* o caminho
-  feliz funciona só com `[llm] base_url`, `api_key_env` e dois modelos.
-- **C4 — O que é público não expõe o setup do dono.** Binário, README do `hx-releases`,
-  mensagens ao usuário e padrões gerados não nomeiam as ferramentas, contas ou máquinas do
-  dono. *Verifica:* `hx help`, `hx doctor` e o README não citam ferramentas do dono; os
-  padrões do dono vivem na config dele, não no produto. (Decisão de 2026-10-13.)
-- **C5 — Defaults seguros e desligáveis.** O que é novo e opcional entra desligado ou com o
-  padrão mais conservador, e liga por uma chave de config. *Verifica:* sem a chave nova, o
-  comportamento e a saída de `hx init` são os de antes.
+- **C1 — General-purpose.** hx serves projects of any kind, language and size, not one use case
+  of the owner. *Why:* hx was born to move from a closed harness owned by someone else to an own,
+  general-purpose one (SPEC-0001). *Check:* no rule, prompt or default assumes a stack, a
+  framework or a specific project; what is specific comes from the project (`.hx/config.toml`,
+  `.ai/`), detected or declared.
+- **C2 — Easy for people who are not the owner.** From download to the first `hx run` in a few
+  commands (`hx init`, `hx setup`, `hx doctor`), with messages that say what is missing and how to
+  fix it. *Check:* a new proposal adds no mandatory setup step; every new error names the config
+  key or command that solves it.
+- **C3 — Any model provider.** hx talks to any OpenAI-compatible endpoint with tool calling; no
+  provider, proxy or subscription is required. *Check:* the happy path works with only
+  `[llm] base_url`, `api_key_env` and two models.
+- **C4 — What is public does not expose the owner's setup.** The binary, the `hx-releases`
+  README, user-facing messages and generated defaults do not name the owner's tools, accounts
+  or machines. *Check:* `hx help`, `hx doctor` and the README name none of the owner's tools; the
+  owner's defaults live in the owner's config, not in the product. (Decision of 2026-10-13.)
+- **C5 — Safe, switchable defaults.** Anything new and optional ships off, or with the most
+  conservative default, and turns on through a config key. *Check:* without the new key, behavior
+  and `hx init` output are what they were.
 
-## Arquitetura
+## Architecture
 
-- **C6 — O princípio.** "Poucos componentes, responsabilidades claras, máximo de validação
-  determinística, mínimo de contexto desperdiçado, LLM só quando agrega valor." Entre "mais
-  robusto com mais componente" e "mais simples com um gatilho para evoluir", fica o segundo, e
-  o gatilho é anotado em [Lacunas e gatilhos](lacunas-e-gatilhos.md).
-- **C7 — Um loop, perfis como dados.** Um único loop de agente; comportamento novo de agente
-  vem de perfil, skill ou prompt, não de outro loop (ADR-0001).
-- **C8 — Orquestração é código.** Fases, gates, merge e decisões que um script toma sem errar
-  são código determinístico, não modelo (ADR-0003). *Verifica:* a proposta não troca uma
-  checagem determinística por um julgamento de LLM.
-- **C9 — Zero dependência de runtime no núcleo.** Bun cobre TS, testes, spawn e fetch;
-  `ink`+`react` são a exceção da TUI. Dependência nova exige ADR (ADR-0015, `AGENTS.md`).
-- **C10 — Um binário portável.** Linux x64/ARM64 e Windows x64, sem Bun, Node ou Go na máquina
-  de quem usa (ADR-0027). O que não é do produto (radar, scripts do dono) fica fora do
-  binário.
+- **C6 — The principle.** "Few components, clear responsibilities, as much deterministic
+  validation as possible, as little wasted context as possible, an LLM only where it adds value."
+  Between "more robust with one more component" and "simpler with a trigger to evolve later", the
+  second wins, and the trigger is recorded in [Gaps and triggers](lacunas-e-gatilhos.md).
+- **C7 — One loop, profiles as data.** A single agent loop; new agent behavior comes from a
+  profile, skill or prompt, not from another loop (ADR-0001).
+- **C8 — Orchestration is code.** Phases, gates, merges and decisions a script makes without
+  error are deterministic code, not a model (ADR-0003). *Check:* the proposal does not replace a
+  deterministic check with an LLM judgment.
+- **C9 — Zero runtime dependencies in the core.** Bun covers TS, tests, spawn and fetch;
+  `ink`+`react` are the TUI exception. A new dependency needs an ADR (ADR-0015, `AGENTS.md`).
+- **C10 — One portable binary.** Linux x64/ARM64 and Windows x64, with no Bun, Node or Go on the
+  user's machine (ADR-0027). What is not part of the product (the radar, the owner's scripts)
+  stays out of the binary.
 
-## Qualidade e segurança
+## Quality and safety
 
-- **C11 — Nada entra sem prova.** Uma mudança só chega ao `main` com todos os testes, lints e
-  typecheck verdes **e** aprovada pelos juízes e revisores. Revisão inconclusiva não aprova
-  (ADR-0031, ADR-0043). (Decisão de 2026-10-13 para a integração automática.)
-- **C12 — Juízes independentes.** O juiz nunca usa o modelo do implementador e prefere outra
-  família (ADR-0030).
-- **C13 — Piso determinístico de segurança.** Agentes não fazem push no `main`, force push,
-  nem tocam segredos ou o que está fora do projeto; caminhos protegidos (`docs/adr/**`,
-  config) só com autoridade (ADR-0024). Automação nova passa pelo piso, não ao lado dele.
-- **C14 — Trabalho isolado.** Funcionalidade nova roda em worktree dedicado e entra no `main`
-  por merge `--no-ff` (ADR-0014).
+- **C11 — Nothing lands without proof.** A change only reaches `main` with every test, lint and
+  typecheck green **and** approval from the judges and reviewers. An inconclusive review does
+  not approve (ADR-0031, ADR-0043). (Decision of 2026-10-13 for automatic integration.)
+- **C12 — Independent judges.** A judge never uses the implementer's model and prefers another
+  model family (ADR-0030).
+- **C13 — Deterministic safety floor.** Agents do not push to `main`, force push, or touch
+  secrets or anything outside the project; protected paths (`docs/adr/**`, config) need
+  authority (ADR-0024). New automation goes through the floor, not around it.
+- **C14 — Isolated work.** New functionality runs in a dedicated worktree and reaches `main`
+  through a `--no-ff` merge (ADR-0014).
 
-## Autonomia
+## Autonomy
 
-- **C15 — Sem humano no meio do trabalho.** Dentro de uma tarefa, os agentes decidem,
-  registram e seguem; a barreira é o jail e o piso, não um pedido de aprovação (ADR-0024).
-- **C16 — O dono decide o rumo, não o passo.** O dono aprova o que entra (propostas do radar,
-  mudanças da Carta) e o que é irreversível fora do repositório (publicação no npm, que exige
-  o 2FA dele). O resto — implementar, revisar, integrar — é automático. (Decisões de
-  2026-10-13/14.)
+- **C15 — No human in the middle of the work.** Inside a task, agents decide, record and move on;
+  the barrier is the jail and the floor, not an approval request (ADR-0024).
+- **C16 — The owner sets the direction, not the steps.** The owner approves what comes in (radar
+  proposals, Charter changes) and what is irreversible outside the repository (publishing to
+  npm, which needs the owner's 2FA). Everything else — implementing, reviewing, integrating — is
+  automatic. (Decisions of 2026-10-13/14.)
 
-## Agentes e prompts
+## Agents, prompts and language
 
-- **C17 — Agentes recebem só a tarefa.** O prompt diz o que fazer e com que regras; não diz
-  que o agente está dentro de um harness nem como o hx funciona por dentro. (Decisão de
-  2026-10-13.)
-- **C18 — Prompts em inglês, wiki em português.** Tarefas e prompts para agentes 100% em
-  inglês; páginas de `docs/` em português do Brasil (`AGENTS.md`).
-- **C19 — Conhecimento na wiki.** Decisão e conhecimento do projeto vão para `docs/` pela
-  `hx wiki`, com fonte; nada importante vive só numa conversa (ADR-0019).
+- **C17 — Agents get only the task.** A prompt says what to do and under which rules; it does not
+  tell the agent it is inside a harness nor how hx works inside. (Decision of 2026-10-13.)
+- **C18 — English everywhere, Portuguese only in the final answer.** Prompts, tasks and the wiki
+  (`docs/`) are written in English; only the final reply of each interaction with the owner is in
+  Portuguese. (Decision of 2026-10-14; previously the wiki was Brazilian Portuguese.)
+- **C19 — Knowledge lives in the wiki.** Project decisions and knowledge go to `docs/` through
+  `hx wiki`, with sources; nothing important lives only in a conversation (ADR-0019).
 
-## Observabilidade
+## Observability
 
-- **C20 — Observatório é trace, e é TUI.** O observatório mostra runs, VMs e o proxy; não vira
-  gerenciador de sessões nem ganha frontend web (decisões do dono).
+- **C20 — The observatório is a trace, and a TUI.** It shows runs, VMs and the proxy; it does not
+  become a session manager nor get a web frontend (owner's decisions).
 
-## Histórico
+## History
 
-| Data | Mudança | Motivo |
+| Date | Change | Reason |
 |---|---|---|
-| 2026-10-14 | Rascunho inicial (C1–C20) | Régua para o radar de notícias e para a evolução automática do hx |
+| 2026-10-14 | Initial draft (C1–C20) | Yardstick for the news radar and for the automatic evolution of hx |
+| 2026-10-14 | C18: wiki in English, only the final answer in Portuguese | Owner's decision |
 
-## Contradições
+## Contradictions
 
-- **C3 × padrões do dono.** Os padrões de `hx init` sem flags ainda apontam para o endpoint
-  local e os modelos do dono. C3 se cumpre pelos flags de `hx init`/`hx setup` (0.4.0); um
-  padrão neutro de verdade fica como gatilho: a primeira reclamação de quem não é o dono.
+- **C3 × the owner's defaults.** `hx init` without flags still points at the owner's local
+  endpoint and models. C3 is met through the `hx init`/`hx setup` flags (0.4.0); a truly neutral
+  default is a recorded trigger: the first complaint from someone who is not the owner.
