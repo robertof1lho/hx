@@ -151,6 +151,30 @@ test("chainAdvice: primário inutilizável diz qual reserva responde, ou que nã
   ]);
 });
 
+test("chainAdvice: model — a reserva segue a cadeia e sai marcada se for da família do main", () => {
+  const down = (model: string): ModelProbe => ({ model, status: "sem cota", detail: "" });
+  const up = (model: string): ModelProbe => ({ model, status: "ok", detail: "" });
+  const probes = new Map<string, ModelProbe>(
+    [down("opus"), up("sonnet"), up("opus-5"), up("terra")].map((p) => [p.model, p]),
+  );
+  const advice = chainAdvice(
+    [{ owner: "perfil reviewer", models: ["opus", "sonnet", "opus-5", "terra"], guarded: true }],
+    probes,
+    (m) => m !== "sonnet", // o main
+    undefined,
+    (m) => m !== "terra", // família do main
+  );
+  expect(advice).toEqual([
+    {
+      model: "opus",
+      owners: ["perfil reviewer"],
+      probe: down("opus"),
+      fallback: "opus-5",
+      degraded: true,
+    },
+  ]);
+});
+
 test("sonda: RESOURCE_EXHAUSTED aninhado é sem cota, com a volta pelo 'Resets in' (mesma regra do LLMClient)", async () => {
   const [p] = await probeModels(
     { baseUrl: `http://127.0.0.1:${proxy.port}/v1`, apiKey: KEY, now: () => NOW },

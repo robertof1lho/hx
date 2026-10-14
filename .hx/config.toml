@@ -13,41 +13,57 @@ main     = "claude-sonnet-5-5"
 # Escalonamento: vazio até o Opus 5.5 responder no CLIProxy (o proxy se apresenta como
 # Claude Code 2.1.258 e o Opus 5.5 exige 2.1.280+). Um strong mais fraco que o main rebaixaria.
 strong   = ""
-# reviewer usa o `model:` do proprio perfil (.ai/agents/reviewer.md → gpt-5.6-terra,
-# via CLIProxy). Ver ADR-0013. Preencha aqui só para sobrescrever esse padrão.
+# reviewer: vazio = o modelo do perfil, já remapeado em [models.profiles] abaixo (ADR-0013).
+# Preencha aqui só para sobrescrever.
 reviewer = ""
-# Guarda de família dos juízes (ADR-0030, emenda 2026-10-09): "strict" = sem modelo de outra
-# família, o juiz falha fechado. O padrão do hx é "prefer"; este repo fica strict porque os
-# evals não podem misturar famílias no julgamento.
-family_guard = "strict"
+# Guarda de família dos juízes (ADR-0030, emenda 2026-10-14, decisão do dono): só a assinatura
+# Claude está em uso, então todo agente deste repo tem um Claude como primeira escolha e a OpenAI
+# só como reserva. "model" = o juiz segue a própria cadeia na ordem e nunca usa um modelo do
+# implementador (o main e os que o serviram neste run); família desconhecida segue recusada. Juiz
+# da família Claude sai marcado como "julgamento sem independência de família" (familyDegraded),
+# e a revisão ganha o painel de outra família de panel_reviewer (padrão gemini-3-flash, ADR-0043);
+# sem esse painel a integração automática recusa o run (ADR-0044, review_degraded).
+# Para os evals: julgamentos deste repo não têm mais independência de família por padrão. Um eval
+# que mede o juiz contra outra família declara o próprio config (family_guard = "strict" e juiz
+# de outra família); os runs daqui ficam marcados no report e o observatório os conta à parte.
+family_guard = "model"
 # planner (fase PLAN, `hx run --plan`, SPEC-0013 Q36): vazio = `model:` do perfil
 # (.ai/agents/planner.md → claude-opus-5-5).
 planner  = ""
 
+# Perfil → modelo, só neste repo (os `model:` de .ai/agents/ são o padrão do produto, Carta C4).
+# Juízes no Opus 5.5 (diferente do main, Sonnet 5.5); leitura no Haiku. manager e planner já usam
+# o Opus 5.5 pelo próprio perfil.
+[models.profiles]
+completion-judge      = "claude-opus-5-5"
+oracle                = "claude-opus-5-5"
+proposal-arbiter      = "claude-opus-5-5"
+reviewer              = "claude-opus-5-5"
+security-reviewer     = "claude-opus-5-5"
+selection-judge       = "claude-opus-5-5"
+silent-failure-hunter = "claude-opus-5-5"
+reader                = "claude-haiku-4-5-20251001"
+researcher            = "claude-haiku-4-5-20251001"
+
 # Fallback em 429 (cota/cooldown do provedor), 5xx ou timeout: o LLMClient tenta, em ordem, as
 # alternativas do modelo PEDIDO e, esgotadas, a cadeia própria do último que falhou
 # (`fallbackOrder`). O llm_call registra o modelo que respondeu de fato; o `hx doctor` sonda cada
-# modelo e diz qual está sem cota agora. Iguais às cadeias padrão do hx (DEFAULT_FALLBACK_MODELS,
-# conferidas no CLIProxy em 2026-10-08, cota Codex esgotada): ficam aqui por documentação.
+# modelo e diz qual está sem cota agora.
 [fallback_models]
-# main: a cadeia toda na família Claude. A família que serve o main entra na guarda dos juízes
-# (ADR-0030); um fallback do main no Gemini bloquearia a reserva deles. Por isso o haiku não tem
-# cadeia própria (antes ia ao gemini-3.1-flash-lite e viraria a 3ª reserva do main).
-# A Anthropic é a assinatura principal (2026-10-13): todo papel tem a escada Claude e toda cadeia
-# termina no Haiku. O main sobe para o Opus quando o Sonnet falha.
-claude-sonnet-5-5 = ["claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
-# Orquestração (perfil manager): Opus 5.5 → Opus 5 → Sonnet 5.5 → Haiku em 429/5xx/timeout. O Sonnet
-# da escada é o 5.5 (2026-10-13); o Sonnet 5 saiu de todas as cadeias.
-claude-opus-5-5 = ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]
-# Revisão e juízes (gpt-5.6-terra): família diferente da implementação (ADR-0013, ADR-0030). O
-# fallback também fica fora da família Claude do implementador: Gemini. O gpt-5.5 não entra,
-# divide a cota Codex com o terra. O gpt-oss saiu (não age como juiz com ferramentas, run
-# 20261009T002344-b53543). A escada Claude no fim (Haiku incluso) só vale com family_guard =
-# "prefer"; este repo é strict, então aqui a guarda a recusa e a chamada falha fechado sem esperar.
-# O gemini-3-flash fica fora de propósito: viraria juiz único e desligaria o painel (ADR-0043).
+# Emenda 2026-10-14 (decisão do dono): a escada Claude primeiro, a OpenAI só no fim. Com
+# family_guard = "model" a família que serve o main não bloqueia mais os juízes; o que eles nunca
+# usam é o modelo que serviu o main (se o Sonnet cair para o Opus 5.5, o juiz desce ao Opus 5).
+claude-sonnet-5-5 = ["claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001", "gpt-5.6-terra"]
+# Juízes (Opus 5.5) e orquestração (manager/planner): Opus 5 → Sonnet 5.5 → Haiku → OpenAI. O
+# Sonnet 5.5 da escada é o main: o juiz o pula (modelo do implementador).
+claude-opus-5-5 = ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001", "gpt-5.6-terra"]
+# Leitura (reader/researcher, sem guarda de família): Haiku → Sonnet 5.5 → gpt-oss → Gemini barato.
+claude-haiku-4-5-20251001 = ["claude-sonnet-5-5", "gpt-oss-120b-medium", "gemini-3-flash"]
+# Cadeias dos modelos padrão dos perfis do produto (gpt-5.6-terra nos juízes, gpt-oss na leitura),
+# mantidas por completude: valem se um perfil voltar a pedir esses modelos. O gpt-5.5 não entra
+# (divide a cota Codex com o terra); o gemini-3-flash fica fora da cadeia do juiz (ADR-0043).
 "gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
-# Papéis de leitura (reader/researcher), sem guarda de família. O gpt-oss é instável no provedor
-# (timeouts e 400 intermitente em 2026-10-04): cai no Gemini barato, depois no Sonnet 5.5 e no Haiku.
+# O gpt-oss é instável no provedor (timeouts e 400 intermitente em 2026-10-04).
 gpt-oss-120b-medium = ["gemini-3-flash", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]
 
 # Roteamento opt-in: com [model_pools].executor, o executor sai do pool pelo

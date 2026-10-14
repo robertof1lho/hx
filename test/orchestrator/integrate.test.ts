@@ -249,6 +249,27 @@ test("--agentic: aprova só com o juiz de conclusão COMPLETE no events.jsonl", 
   expect(integrationRefusal(report, { ...cfg, gates: [] })?.reason).toBe("no_gates");
 });
 
+// ADR-0030, emenda 2026-10-14: juiz Claude por `family_guard = "model"` não bloqueia sozinho —
+// com o painel de outra família (ADR-0043) aprovado, integra; sem painel, recusa como antes (C11).
+test("family_guard = model: juiz da família do main integra com painel, recusa sem", () => {
+  const cfg = { reviewEnabled: true, gates: [{ name: "t", cmd: "true" }] };
+  const base: IntegrationReport = {
+    runId: "r",
+    outcome: "completed",
+    runDir: "/nao-usado",
+    review: { status: "approved" },
+    familyDegraded: [{ agent: "reviewer", model: "claude-opus-5-5", reason: "family_guard_model" }],
+  };
+  expect(integrationRefusal(base, cfg)?.reason).toBe("review_degraded");
+  const comPainel = {
+    ...base,
+    reviewPanels: [
+      { judges: ["claude-opus-5-5", "gemini-3-flash"], verdicts: ["approved", "approved"] },
+    ],
+  };
+  expect(integrationRefusal(comPainel, cfg)).toBeUndefined();
+});
+
 test("I4: [integrate] desligado por padrão; require_review = false é recusado", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hx-integrate-cfg-"));
   dirs.push(dir);

@@ -131,7 +131,7 @@ export interface ChainAdvice {
   owners: string[];
   probe: ModelProbe;
   fallback: string | null;
-  /** ADR-0030 `prefer`: a reserva é da família do implementador (juiz sem independência). */
+  /** ADR-0030 `prefer`/`model`: a reserva é da família do implementador (juiz sem independência). */
   degraded?: boolean;
 }
 
@@ -146,6 +146,8 @@ export function chainAdvice(
   allowed: (model: string) => boolean = () => true,
   /** `family_guard = "prefer"`: reserva aceita só quando nenhuma de outra família responde. */
   degradedOk?: (model: string) => boolean,
+  /** `family_guard = "model"`: reserva aceita por `allowed`, mas sem independência de família. */
+  sameFamily?: (model: string) => boolean,
 ): ChainAdvice[] {
   const out: ChainAdvice[] = [];
   for (const chain of chains) {
@@ -154,7 +156,7 @@ export function chainAdvice(
     if (primary === undefined || probe === undefined || probe.status === "ok") continue;
     const up = (m: string) => probes.get(m)?.status === "ok";
     let fallback = rest.find((m) => up(m) && (!chain.guarded || allowed(m))) ?? null;
-    let degraded = false;
+    let degraded = fallback !== null && chain.guarded === true && sameFamily?.(fallback) === true;
     if (fallback === null && chain.guarded && degradedOk) {
       fallback = rest.find((m) => up(m) && degradedOk(m)) ?? null;
       degraded = fallback !== null;

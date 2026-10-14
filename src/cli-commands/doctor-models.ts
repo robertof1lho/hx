@@ -2,6 +2,7 @@
 // dos modelos em uso (sondagem). A forma técnica (chave de config, status HTTP) fica no `--json`
 // e no `--verbose`; a linha simples é a que o operador lê.
 import { endpointName } from "../kernel/endpoint.ts";
+import type { FamilyGuardMode } from "../kernel/model-family.ts";
 import { type ChainAdvice, type ModelProbe, formatReset } from "../kernel/model-probe.ts";
 import type { BlockedJudge } from "../kernel/preflight.ts";
 
@@ -92,7 +93,9 @@ export function probeText(p: ModelProbe, verbose = false): string {
 export const SEM_INDEPENDENCIA = "julgamento sem independência de família";
 
 /** `[models] family_guard` em português simples, para a linha `juízes:` do doctor. */
-export function familyGuardText(mode: "strict" | "prefer"): string {
+export function familyGuardText(mode: FamilyGuardMode): string {
+  if (mode === "model")
+    return 'seguem a cadeia de modelos na ordem e nunca usam o modelo do main; juiz da mesma família do main fica marcado como "julgamento sem independência de família" e a revisão ganha o painel de outra família (family_guard = "model")';
   return mode === "prefer"
     ? 'preferem outra família de modelo; se nenhuma responder, usam um modelo diferente da família do main e o run fica marcado como "julgamento sem independência de família" (family_guard = "prefer")'
     : 'só julgam com outra família de modelo; se nenhuma responder, o juiz falha e o run para (family_guard = "strict")';
@@ -122,7 +125,7 @@ export function adviceProblem(a: ChainAdvice): DoctorProblem {
 export function judgesProblem(
   blocked: readonly BlockedJudge[],
   mainModel: string,
-  familyGuard: "strict" | "prefer",
+  familyGuard: FamilyGuardMode,
 ): DoctorProblem {
   const nomes = blocked.map((b) => b.profile).join(", ");
   const familiaDesconhecida = blocked.some((b) => b.reason === "implementer_family_unknown");
@@ -130,7 +133,9 @@ export function judgesProblem(
     ? `a família de ${mainModel} (main) é desconhecida, então nenhum juiz prova independência`
     : familyGuard === "strict"
       ? `com family_guard = "strict" o juiz precisa de um modelo de outra família que não a de ${mainModel} (main)`
-      : `o juiz precisa de um modelo diferente de ${mainModel} (main), de preferência de outra família`;
+      : familyGuard === "model"
+        ? `com family_guard = "model" o juiz precisa de um modelo de família conhecida diferente de ${mainModel} (main)`
+        : `o juiz precisa de um modelo diferente de ${mainModel} (main), de preferência de outra família`;
   const exemplo = blocked[0]?.profile ?? "reviewer";
   return {
     simples: `juízes: ${nomes} sem modelo permitido — ${porque}; mapeie-os em [models.profiles] (ex.: ${exemplo} = "<outro modelo>"), declare famílias em [model_families] ou desligue a revisão (hx run --no-review ou [validation] review_enabled = false)`,

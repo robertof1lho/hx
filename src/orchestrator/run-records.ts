@@ -48,7 +48,7 @@ export class RunRecords {
   }
 
   /**
-   * ADR-0030 `prefer`: um `model_family_degraded` do LLMClient. O aviso entra no mesmo array dos
+   * ADR-0030 `prefer`/`model`: um `model_family_degraded` do LLMClient. O aviso entra no mesmo array dos
    * avisos do run — todo report (agentic, workflow, legado) e o resumo impresso no fim o mostram.
    */
   noteFamilyDegraded(rec: Record<string, unknown>): void {
@@ -60,8 +60,13 @@ export class RunRecords {
     };
     if (this.familyDegraded.some((d) => d.agent === entry.agent && d.model === entry.model)) return;
     this.familyDegraded.push(entry);
+    // `model` (emenda 2026-10-14): a cadeia escolhida pelo dono pôs o juiz na família do main.
+    const motivo =
+      entry.reason === "family_guard_model"
+        ? 'family_guard = "model"'
+        : `${entry.requested} e a outra família sem modelo utilizável`;
     this.warnings.push(
-      `julgamento sem independência de família: ${entry.agent} julgou com ${entry.model} (${entry.requested} e a outra família sem modelo utilizável)`,
+      `julgamento sem independência de família: ${entry.agent} julgou com ${entry.model} (${motivo})`,
     );
   }
 

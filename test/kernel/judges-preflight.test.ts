@@ -114,3 +114,26 @@ test("listModels: endpoint inacessível não nomeia a ferramenta do proxy, nem n
   expect(r.message).not.toMatch(/cliproxy/i);
   expect(r.message).toContain("[llm].base_url");
 });
+
+test("family_guard = model: juiz na família do main passa; só o próprio main (ou desconhecido) bloqueia", () => {
+  const base = {
+    fallbackModels: {},
+    mainModel: "claude-sonnet-5-5",
+    familyGuard: "model" as const,
+  };
+  expect(blockedJudges({ ...base, profiles: { reviewer: judge("claude-opus-5-5") } })).toEqual([]);
+  expect(blockedJudges({ ...base, profiles: { reviewer: judge(null) } })).toEqual([
+    { profile: "reviewer", models: ["claude-sonnet-5-5"], reason: "same_model" },
+  ]);
+  // o main na cadeia é pulado; o próximo da cadeia basta
+  expect(
+    blockedJudges({
+      ...base,
+      profiles: { reviewer: judge("claude-sonnet-5-5") },
+      fallbackModels: { "claude-sonnet-5-5": ["claude-haiku-4-5-20251001"] },
+    }),
+  ).toEqual([]);
+  expect(
+    blockedJudges({ ...base, profiles: { reviewer: judge("modelo-estranho") } })[0]?.reason,
+  ).toBe("unknown_family");
+});
