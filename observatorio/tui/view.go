@@ -307,7 +307,12 @@ func (m model) renderRunsPanel(width int) string {
 		if r.Paused {
 			task = "[pausado] " + task
 		}
-		line := truncate(fixed+truncate(task, room), width)
+		// Run vivo: a etapa atual (como na statusline) em coluna fixa antes da tarefa.
+		stage := ""
+		if r.Outcome == "running" && !r.Paused {
+			stage = stageColumn(r.Stage, room)
+		}
+		line := truncate(fixed+stage+truncate(task, room-lipgloss.Width(stage)), width)
 		if i == m.runIdx && m.focus == focusRuns {
 			line = styleSelected.Render(padRight(line, width))
 		}
