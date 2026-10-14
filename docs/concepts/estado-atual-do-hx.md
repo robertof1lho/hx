@@ -2,7 +2,7 @@
 title: Current state of hx
 type: concept
 status: current
-updated: 2026-10-13
+updated: 2026-10-14
 confidence: high
 summary: What hx does today (main @ 88ef982, release v0.2.0 and the open items of 2026-10-12), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it.
 sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
@@ -44,7 +44,7 @@ it goes stale with every merge.
   (`--permission-mode auto`). In auto the barrier is the jail plus a floor that nobody
   authorizes; destructive actions run only for a profile with `authority: true` (the `manager`) or with
   its `authorize`. Audit via `hx authorizations --json` (`src/permissions/auto.ts`).
-  The shell does not get around a protected path: without authority, the change is undone and comes back BLOCKED (`src/permissions/shell-guard.ts`, local/jail; ADR-0024, amendment 2026-10-13).
+  The shell does not get around a protected path: without authority, the change is undone and comes back BLOCKED (`src/permissions/shell-guard.ts`, local/jail; ADR-0024, amendment 2026-10-13). The command filter is faithful to bash (Q53): backslashes handled as in bash.
 - **Honest agentic mode** (Q52): manager and children use `[budget_agentic]`; `commit`
   passes the git identity resolved on the host (project → `[git]` → `hx <hx@localhost>`,
   `src/tools/agentic.ts`); a failed commit or delegation becomes `halted_commit_failed` /
@@ -56,7 +56,7 @@ it goes stale with every merge.
   A negative verdict from a delegated judge also prevents `completed`. `spawn_team` with `select: "best"`
   applies only the winner that `selection-judge` picks consistently in both orders. `commit` returns the sha.
 - **The curator's ADR** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): the `spec` worker delivers the ADR in its report; the harness writes it at the reserved number, as `proposta`.
-- **Command filter faithful to bash** (Q53): backslashes handled as in bash.
+- **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
   (`.hx/config.toml`). The exploration cutoff has already fired in real runs (L13, Q62).

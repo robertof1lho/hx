@@ -235,6 +235,7 @@ const COMMANDS = [
   "continue",
   "runs",
   "projects",
+  "worktrees",
   "observatorio",
   "cc",
   "run",
@@ -1136,6 +1137,10 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   // apagar um run de fora dele (src/observability/run-admin.ts; o MCP e o observatório usam o mesmo).
   const { runsAdminCommand } = await import("./cli-commands/runs-admin.ts");
   process.exit(await runsAdminCommand(cmd, rest, root, { home: globalConfigDir() }));
+} else if (cmd === "worktrees") {
+  // hx worktrees clean [--dry-run] — ADR-0044: remove os worktrees já integrados no alvo.
+  const { worktreesCommand } = await import("./cli-commands/worktrees.ts");
+  process.exit(await worktreesCommand(rest, await loadConfig(root)));
 } else if (cmd === "projects") {
   // hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz> — esquecer/mostrar um projeto
   // no observatório e, com --runs, apagar só os .ai/runs/<id> dele (src/observability/project-admin.ts).
@@ -1300,6 +1305,13 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const cfg = await loadConfig(root);
   if (budgetUsd !== undefined) (cfg.budget as { maxUsd: number }).maxUsd = budgetUsd;
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
+  // ADR-0044: `--integrate` liga `[integrate]` para este run; a fotografia do repositório sai
+  // antes de qualquer edição (só o que aparecer depois é trabalho do run).
+  if (rest.includes("--integrate")) cfg.integrate.enabled = true;
+  const integrateModule = cfg.integrate.enabled
+    ? await import("./orchestrator/integrate.ts")
+    : undefined;
+  const baseline = integrateModule ? await integrateModule.runBaseline(cfg.projectRoot) : undefined;
   // SPEC-0015 I1: imagens validadas (formato, existência, teto) antes de qualquer chamada ao modelo.
   let images: ImageAttachment[] = [];
   try {
@@ -1372,6 +1384,26 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
         ...(seed ? { seed } : {}),
       });
       if (delivered !== 0) return trap.exitCode(outcomeExit(summary.outcome) || delivered);
+    }
+    // ADR-0044: integração determinística (merge --no-ff, portões, push, limpeza) só com
+    // `[integrate] enabled` ou `--integrate`; recusa ou falha sai ≠ 0 com o motivo.
+    if (integrateModule && baseline) {
+      const integration = await integrateModule.integrateRun({
+        cfg,
+        report: summary,
+        baseline,
+        log: orch.log,
+        task,
+      });
+      const where = `${integration.branch ?? "?"} → ${integration.remote}/${integration.target}`;
+      if (integration.status === "integrated") {
+        console.log(`integrado: ${where} (merge ${integration.mergeCommit?.slice(0, 12)})`);
+      } else {
+        console.error(
+          `hx: integração ${integration.status} (${integration.reason}): ${integration.detail ?? ""} [${where}]`,
+        );
+        return trap.exitCode(outcomeExit(summary.outcome) || 1);
+      }
     }
     return trap.exitCode(outcomeExit(summary.outcome));
   });

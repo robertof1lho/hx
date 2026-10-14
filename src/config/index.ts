@@ -22,11 +22,13 @@ import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing
 import { builtinFloor } from "./builtin-floor.ts";
 import { modelLists, modelsTable, withDefaultChains } from "./models.ts";
 import {
+  type IntegrateConfig,
   type SetupConfig,
   type WorkflowSteps,
   authHeaderName,
   budgetFromToml,
   compactionFromToml,
+  integrateFromToml,
   lspServersFromToml,
   mcpServersFromToml,
   modelEffortFromToml,
@@ -285,6 +287,8 @@ export interface Config {
    * portões e de novo quando um manifesto muda. Ausente ou sem comandos = nenhum setup.
    */
   setup?: SetupConfig;
+  /** ADR-0044: `[integrate]` — integração determinística do run aprovado (desligada por padrão). */
+  integrate: IntegrateConfig;
 }
 
 interface RawConfig {
@@ -354,6 +358,7 @@ interface RawConfig {
   workflows?: { enabled?: boolean };
   workflow?: unknown;
   setup?: unknown;
+  integrate?: unknown;
   skills?: { strict_eager?: boolean };
   mcp?: {
     max_session_usd?: number;
@@ -589,5 +594,6 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     resources: resourcesFromToml(raw.resources ?? {}),
     workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
     setup: setupFromToml(raw.setup),
+    integrate: integrateFromToml(raw.integrate),
   };
 }

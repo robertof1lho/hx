@@ -30,11 +30,14 @@ describe("Q32 security_monitor alinhado ao parser de src/tools/shell.ts (Q04.2)"
     expect(allowsCommand("git diff -- a.ts")).toBe(true);
     expect(allowsCommand('grep -n "=>" src/a.ts')).toBe(true);
     expect(allowsCommand("grep -rn kill src")).toBe(true);
+    // Descartar saída em /dev/null não escreve nada (run 20261014T131652-88b498 do finance-plan).
+    expect(allowsCommand("cat a 2>/dev/null")).toBe(true);
+    expect(allowsCommand("bun run lint > /dev/null 2>&1")).toBe(true);
   });
 
   test("redirecionamento real e destrutivos por outra grafia continuam bloqueados", () => {
     expect(allowsCommand("echo x > a.txt")).toBe(false);
-    expect(allowsCommand("cat a 2>/dev/null")).toBe(false);
+    expect(allowsCommand("cat a 2>err.log")).toBe(false);
     expect(allowsCommand("rm --recursive --force x")).toBe(false);
     expect(allowsCommand("rm -R x")).toBe(false);
     expect(allowsCommand("ls && rm -f x")).toBe(false);

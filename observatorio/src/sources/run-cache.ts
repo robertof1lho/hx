@@ -18,6 +18,7 @@ import {
   type RunEventsState,
   type RunSummary,
 } from "./runs.ts";
+import { statePhaseFromText } from "./stage.ts";
 import { sortTimeline, timelineEventOf, type TimelineEvent } from "./timeline.ts";
 
 /** Linhas do tempo guardadas ao mesmo tempo (o detalhe aberto e os últimos vistos). */
@@ -45,6 +46,8 @@ interface SummaryEntry {
   report: Small<{ report: ReportJson | null; warnings: string[] }>;
   pause: Small<boolean>;
   cc: Small<string | null>;
+  /** `.phase` do state.json, para a etapa atual; só é lido enquanto o run não tem fim gravado. */
+  state: Small<string | null>;
   /** Carimbo de tudo o que entrou em `summary`. */
   key: string;
   summary: RunSummary | null;
@@ -84,6 +87,7 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
         report: { stamp: null, value: { report: null, warnings: [] } },
         pause: { stamp: null, value: false },
         cc: { stamp: null, value: null },
+        state: { stamp: null, value: null },
         key: "",
         summary: null,
       };
@@ -103,12 +107,16 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
     );
     e.pause = small(e.pause, join2(runDir, "pause.json"), (t) => pausedFromText(t), false);
     e.cc = small(e.cc, join2(runDir, "cc-session.json"), ccSessionIdFromText, null);
+    // state.json é reescrito a cada fase e pode ser grande: run terminado não precisa dele.
+    if (e.events.runEnd === undefined && e.report.stamp === null) {
+      e.state = small(e.state, join2(runDir, "state.json"), statePhaseFromText, null);
+    }
     if (step.missing && e.report.stamp === null) {
       // Pasta sem nada (ou apagada): não guarda estado para ela.
       summaries.delete(runDir);
     }
 
-    const key = `${e.cursor.size}:${e.cursor.mtimeMs}|${e.report.stamp}|${e.pause.stamp}|${e.cc.stamp}`;
+    const key = `${e.cursor.size}:${e.cursor.mtimeMs}|${e.report.stamp}|${e.pause.stamp}|${e.cc.stamp}|${e.state.stamp}`;
     if (e.summary !== null && key === e.key) return e.summary;
     // Linha final sem `\n`: avaliada numa cópia, sem consumir (pode estar sendo escrita).
     let events = e.events;
@@ -124,6 +132,7 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
       reportWarnings: e.report.value.warnings,
       paused: e.pause.value,
       ccSessionId: e.cc.value,
+      statePhase: e.report.stamp === null ? e.state.value : null,
     });
     e.key = key;
     return e.summary;

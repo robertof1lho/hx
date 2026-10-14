@@ -191,6 +191,8 @@ type RunSummary struct {
 	Warnings     []string `json:"warnings"`
 	// Paused: congelado por `hx pause` (o run segue vivo; `p` continua).
 	Paused bool `json:"paused"`
+	// Stage: etapa atual (`▶ etapa (agente)` da statusline); nil fora de run em andamento.
+	Stage *RunStage `json:"stage"`
 }
 
 // TimelineEvent é um item de `timeline` em `GET /api/projects/:name/runs/:runId`.
