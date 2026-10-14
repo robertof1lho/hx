@@ -459,3 +459,61 @@ export function setupFromToml(raw: unknown): SetupConfig {
   }
   return out;
 }
+
+/**
+ * ADR-0044: `[integrate]` — integração determinística de um run aprovado no `target`. Desligada
+ * por padrão (C5); `hx run --integrate` liga para um run. `require_review` existe só para ser
+ * explícito: `false` é recusado (C11: nada chega ao `target` sem a aprovação dos juízes).
+ */
+export interface IntegrateConfig {
+  enabled: boolean;
+  /** Branch que recebe o merge `--no-ff` e o push (padrão `main`). */
+  target: string;
+  /** Remoto do fetch e do push (padrão `origin`). */
+  remote: string;
+  /** Depois do push: remove o worktree e a branch do run e varre os worktrees já integrados. */
+  cleanup: boolean;
+  requireReview: true;
+}
+
+export const DEFAULT_INTEGRATE: IntegrateConfig = {
+  enabled: false,
+  target: "main",
+  remote: "origin",
+  cleanup: true,
+  requireReview: true,
+};
+
+const INTEGRATE_KEYS = ["enabled", "target", "remote", "cleanup", "require_review"];
+/** Nome de branch/remoto: sem espaço, sem `..`, sem começar por `-` (viraria flag do git). */
+const REF_NAME = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/;
+
+/** ADR-0044: `[integrate]`. Chave desconhecida, tipo errado ou `require_review = false` falham. */
+export function integrateFromToml(raw: unknown): IntegrateConfig {
+  const out: IntegrateConfig = { ...DEFAULT_INTEGRATE };
+  if (raw === undefined) return out;
+  if (!isPlainObject(raw)) throw new Error("[integrate]: esperado uma tabela");
+  for (const key of Object.keys(raw)) {
+    if (!INTEGRATE_KEYS.includes(key))
+      throw new Error(`[integrate].${key}: chave desconhecida (use ${INTEGRATE_KEYS.join(", ")})`);
+  }
+  for (const key of ["enabled", "cleanup", "require_review"] as const) {
+    const v = raw[key];
+    if (v !== undefined && typeof v !== "boolean")
+      throw new Error(`[integrate].${key} ${JSON.stringify(v)}: esperado true ou false`);
+  }
+  if (raw.require_review === false)
+    throw new Error(
+      "[integrate].require_review = false não é permitido: a integração exige revisão aprovada (remova a chave)",
+    );
+  for (const key of ["target", "remote"] as const) {
+    const v = raw[key];
+    if (v === undefined) continue;
+    if (typeof v !== "string" || !REF_NAME.test(v))
+      throw new Error(`[integrate].${key} ${JSON.stringify(v)}: esperado um nome de branch/remoto`);
+    out[key] = v;
+  }
+  out.enabled = raw.enabled === true;
+  out.cleanup = raw.cleanup !== false;
+  return out;
+}

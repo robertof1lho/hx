@@ -52,6 +52,7 @@ Operation history: [log.md](log.md).
 | [ADR-0041](adr/ADR-0041-tui-do-observatorio-embutida-no-binario-do-hx.md) | The observatório TUI embedded in the hx binary | The hx binary carries both halves of the observatório: | proposed |
 | [ADR-0042](adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md) | Reasoning effort per model: [model_effort] and effort in llm_call | Effort is configured per model in the `[model_effort]` table of `config.toml`, which binds a glob on the model id to a `reasoning_effort` in the OpenAI format… | accepted |
 | [ADR-0043](adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md) | Per-criterion review, rounds by progress and a judge panel | The `implement` review becomes per criterion and evidence-based. | accepted |
+| [ADR-0044](adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md) | Deterministic integration of approved runs and cleanup of finished worktrees | hx itself, in deterministic code (`src/orchestrator/integrate.ts`), integrates a run when `[integrate] enabled = true` or `hx run --integrate` is given. | accepted |
 
 ## SPECs
 

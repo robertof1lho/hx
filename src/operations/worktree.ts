@@ -374,6 +374,57 @@ export async function addJudgingDir(repoRoot: string): Promise<JudgingDir> {
   };
 }
 
+/** Scratch `wt-*` com dono (SPEC-0014 R7): a limpeza na partida distingue órfão de vivo. */
+async function ownedScratch(repoRoot: string): Promise<string> {
+  const scratch = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
+  const owner: ScratchOwner = {
+    pid: process.pid,
+    host: hostname(),
+    createdAt: new Date().toISOString(),
+  };
+  writeFileSync(join(scratch, OWNER_FILE), JSON.stringify(owner), "utf8");
+  return scratch;
+}
+
+export interface ScratchWorktree {
+  path: string;
+  /** Diretório `wt-*` que contém o worktree (e o que mais o chamador puser nele). */
+  scratch: string;
+  /** Remove o worktree e o scratch (idempotente; nunca lança). */
+  remove(): Promise<void>;
+}
+
+/**
+ * ADR-0044: worktree destacado em `ref`, no scratch com dono — a integração faz nele o merge e
+ * roda os portões, sem tocar no checkout do operador. Um run que morre no meio deixa um `wt-*`
+ * órfão que a limpeza na partida remove.
+ */
+export async function addDetachedWorktree(
+  repoRoot: string,
+  label: string,
+  ref: string,
+): Promise<ScratchWorktree> {
+  const scratch = await ownedScratch(repoRoot);
+  const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
+  const r = await git(repoRoot, ["worktree", "add", "--detach", path, ref]);
+  if (r.code !== 0) {
+    rmSync(scratch, { recursive: true, force: true });
+    throw new Error(`git worktree add falhou: ${r.stderr.trim()}`);
+  }
+  let removed = false;
+  return {
+    path,
+    scratch,
+    async remove() {
+      if (removed) return;
+      removed = true;
+      await git(repoRoot, ["worktree", "remove", "--force", path]);
+      rmSync(scratch, { recursive: true, force: true });
+      await git(repoRoot, ["worktree", "prune"]);
+    },
+  };
+}
+
 /**
  * Cria um worktree destacado a partir do working tree atual de `repoRoot` (o filho
  * vê o que o pai vê, inclusive sujo); `node_modules` por cópia (`copyNodeModules`).
@@ -383,14 +434,7 @@ export async function addWorktree(
   label: string,
   onNotice?: (n: CopyNotice) => void,
 ): Promise<ChildWorktree> {
-  const scratch = mkdtempSync(join(await scratchRoot(repoRoot), "wt-"));
-  // SPEC-0014 R7: o dono do scratch, para a limpeza na partida distinguir órfão de vivo.
-  const owner: ScratchOwner = {
-    pid: process.pid,
-    host: hostname(),
-    createdAt: new Date().toISOString(),
-  };
-  writeFileSync(join(scratch, OWNER_FILE), JSON.stringify(owner), "utf8");
+  const scratch = await ownedScratch(repoRoot);
   const path = join(scratch, label.replace(/[^A-Za-z0-9_.-]/g, "_"));
   let baseSha: string;
   try {
