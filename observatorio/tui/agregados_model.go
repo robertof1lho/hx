@@ -8,8 +8,89 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// gastosDias: janela, em dias, pedida a /api/aggregates.
-const gastosDias = 7
+// gastosDias: janela, em dias, pedida a /api/aggregates (o padrão do servidor também é 10).
+const gastosDias = 10
+
+// FerramentaAgg é um item de `ferramentas` (top 10 por chamadas).
+type FerramentaAgg struct {
+	Ferramenta string  `json:"ferramenta"`
+	Chamadas   int     `json:"chamadas"`
+	Erros      int     `json:"erros"`
+	Bloqueados int     `json:"bloqueados"`
+	TaxaErro   float64 `json:"taxaErro"`
+	Parcela    float64 `json:"parcela"`
+}
+
+// SkillAgg é um item de `skills`: cargas explícitas (skill_open) e eager, e runs que a usaram.
+type SkillAgg struct {
+	Skill      string `json:"skill"`
+	Explicitas int    `json:"explicitas"`
+	Eager      int    `json:"eager"`
+	Runs       int    `json:"runs"`
+}
+
+// TaxasErro: contagens e taxas (nil = denominador 0) de um dia ou da janela.
+type TaxasErro struct {
+	Dia                  string   `json:"dia,omitempty"`
+	ChamadasFerramenta   int      `json:"chamadasFerramenta"`
+	ErrosFerramenta      int      `json:"errosFerramenta"`
+	BloqueadosFerramenta int      `json:"bloqueadosFerramenta"`
+	TaxaErroFerramenta   *float64 `json:"taxaErroFerramenta"`
+	TaxaBloqueio         *float64 `json:"taxaBloqueio"`
+	ChamadasLlm          int      `json:"chamadasLlm"`
+	ErrosLlm             int      `json:"errosLlm"`
+	TaxaErroLlm          *float64 `json:"taxaErroLlm"`
+	RunsEncerrados       int      `json:"runsEncerrados"`
+	RunsFalhos           int      `json:"runsFalhos"`
+	TaxaFalhaRuns        *float64 `json:"taxaFalhaRuns"`
+}
+
+// TaxasErroAgg é `taxasErro`: por dia e o total da janela.
+type TaxasErroAgg struct {
+	PorDia []TaxasErro `json:"porDia"`
+	Total  TaxasErro   `json:"total"`
+}
+
+// Aprovacao: runs revisados e aprovados de primeira (sem CORRECT antes da 1ª REVIEW).
+type Aprovacao struct {
+	Dia        string   `json:"dia,omitempty"`
+	Revisados  int      `json:"revisados"`
+	DePrimeira int      `json:"dePrimeira"`
+	Taxa       *float64 `json:"taxa"`
+}
+
+// AprovacaoAgg é `aprovacaoPrimeira`.
+type AprovacaoAgg struct {
+	PorDia []Aprovacao `json:"porDia"`
+	Total  Aprovacao   `json:"total"`
+}
+
+// CustoConcluidoAgg é `custoPorConcluido`; UsdPorConcluido nil sem concluídos.
+type CustoConcluidoAgg struct {
+	Runs            int      `json:"runs"`
+	Concluidos      int      `json:"concluidos"`
+	UsdTotal        float64  `json:"usdTotal"`
+	UsdPorConcluido *float64 `json:"usdPorConcluido"`
+	CustoConhecido  bool     `json:"custoConhecido"`
+}
+
+// BloqueioMotivoAgg é um item de `bloqueiosPorMotivo`.
+type BloqueioMotivoAgg struct {
+	Classe   string `json:"classe"`
+	N        int    `json:"n"`
+	Exemplo  string `json:"exemplo"`
+	ExemploN int    `json:"exemploN"`
+}
+
+// PortaoAgg é um item de `portoes` (top 10 por falhas).
+type PortaoAgg struct {
+	Portao       string  `json:"portao"`
+	Execucoes    int     `json:"execucoes"`
+	Falhas       int     `json:"falhas"`
+	TaxaFalha    float64 `json:"taxaFalha"`
+	Runs         int     `json:"runs"`
+	RunsComFalha int     `json:"runsComFalha"`
+}
 
 type aggregatesMsg struct {
 	agg Aggregates
@@ -21,11 +102,12 @@ type alertsMsg struct {
 	err    error
 }
 
-// gastosState: o último /api/aggregates recebido.
+// gastosState: o último /api/aggregates recebido e a rolagem da tela de agregados (j/k).
 type gastosState struct {
 	agg    *Aggregates
 	err    error
 	loaded bool
+	scroll int
 }
 
 func fetchAggregatesCmd(c *Client) tea.Cmd {

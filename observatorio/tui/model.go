@@ -116,7 +116,7 @@ type model struct {
 
 	// evals: estado da tela de evals (tui/evals_model.go).
 	evals evalsState
-	// gastos: os agregados de 7 dias (F6), mostrados na tela de gastos com `t`.
+	// gastos: os agregados dos últimos 10 dias (F6), mostrados na tela de gastos com `t`.
 	gastos gastosState
 	// rel: o relatório da tela de gastos (gastos_model.go, ADR-0040 do hx).
 	rel relState

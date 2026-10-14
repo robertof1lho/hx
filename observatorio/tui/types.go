@@ -118,6 +118,9 @@ type ModeloAgg struct {
 	Chamadas       int      `json:"chamadas"`
 	Usd            float64  `json:"usd"`
 	Tokens         int      `json:"tokens"`
+	InTokens       int      `json:"inTokens"`
+	CachedTokens   int      `json:"cachedTokens"`
+	OutTokens      int      `json:"outTokens"`
 	CacheHitRate   float64  `json:"cacheHitRate"`
 	DuracaoMediaMs *float64 `json:"duracaoMediaMs"`
 	Fallbacks      int      `json:"fallbacks"`
@@ -144,8 +147,10 @@ type ErroFrequente struct {
 	Exemplo string `json:"exemplo"`
 }
 
-// Aggregates é a resposta de `GET /api/aggregates?dias=N`.
+// Aggregates é a resposta de `GET /api/aggregates?dias=N`. Os tipos das métricas de ferramentas,
+// skills, erros, revisão, custo, bloqueios e portões estão em agregados_model.go.
 type Aggregates struct {
+	JanelaDias      int             `json:"janelaDias"`
 	PorDia          []DiaAgg        `json:"porDia"`
 	PorModelo       []ModeloAgg     `json:"porModelo"`
 	PorPapel        []PapelAgg      `json:"porPapel"`
@@ -153,6 +158,14 @@ type Aggregates struct {
 	Desfechos       map[string]int  `json:"desfechos"`
 	ClassesDeFalha  map[string]int  `json:"classesDeFalha"`
 	ErrosFrequentes []ErroFrequente `json:"errosFrequentes"`
+
+	Ferramentas        []FerramentaAgg     `json:"ferramentas"`
+	Skills             []SkillAgg          `json:"skills"`
+	TaxasErro          TaxasErroAgg        `json:"taxasErro"`
+	AprovacaoPrimeira  AprovacaoAgg        `json:"aprovacaoPrimeira"`
+	CustoPorConcluido  CustoConcluidoAgg   `json:"custoPorConcluido"`
+	BloqueiosPorMotivo []BloqueioMotivoAgg `json:"bloqueiosPorMotivo"`
+	Portoes            []PortaoAgg         `json:"portoes"`
 }
 
 // Alert é um item de `GET /api/alerts` (nivel: "critico" | "atencao"; desde: ISO).

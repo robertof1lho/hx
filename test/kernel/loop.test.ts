@@ -12,6 +12,7 @@ import {
   AgentLoop,
   MAX_STALLED_NUDGES,
   blockedResult,
+  eagerSkillsIn,
 } from "../../src/kernel/loop.ts";
 import { setLogPayloads } from "../../src/kernel/redact.ts";
 import type { ToolContext } from "../../src/tools/registry.ts";
@@ -1845,4 +1846,30 @@ test("Q54.4: alias de complete_task encerra com require_completion", async () =>
   const r = await loop.run({ ...profile(), requireCompletion: true }, new ToolRegistry(), "faça");
   expect(r).toMatchObject({ ok: true, output: "feito", reason: "completed" });
   expect(kinds(events, "tool_alias_resolved")[0]).toMatchObject({ tool: "complete_task" });
+});
+
+test("agent_start lista as skills eager que entraram no prompt (blocos <skill name>), sem campo quando não há", async () => {
+  expect(
+    eagerSkillsIn(
+      's\n\n<skill name="wiki">\ncorpo <skill name="x"> no meio\n</skill>\n\n<skill name="tdd">\nb\n</skill>',
+    ),
+  ).toEqual(["wiki", "tdd"]);
+  const seen: Record<string, unknown>[] = [];
+  const log = new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] });
+  const withEager = { ...profile(), systemPrompt: 's\n\n<skill name="wiki">\nW\n</skill>' };
+  await new AgentLoop(
+    new FakeLLM([reply({ content: "ok" })]),
+    log,
+    new Spend(),
+    defaultBudget(),
+  ).run(withEager, new ToolRegistry(), "faça");
+  await new AgentLoop(
+    new FakeLLM([reply({ content: "ok" })]),
+    log,
+    new Spend(),
+    defaultBudget(),
+  ).run(profile(), new ToolRegistry(), "faça");
+  const starts = seen.filter((e) => e.kind === "agent_start");
+  expect(starts[0]?.eagerSkills).toEqual(["wiki"]);
+  expect(starts[1]).not.toHaveProperty("eagerSkills");
 });

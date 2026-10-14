@@ -273,7 +273,8 @@ describe("leitura incremental e sem payload", () => {
     expect(json).not.toContain("PAYLOAD-LLM"); // input/output do llm_call descartados
     expect(json).not.toContain("x".repeat(250)); // result de tool_call truncado
     expect(agg.errosFrequentes[0]?.exemplo.length).toBeLessThanOrEqual(200);
-    expect(json.length).toBeLessThan(1500);
+    // Sem payload: ~2 KB são as linhas por dia de taxas/aprovação da janela de 2 dias.
+    expect(json.length).toBeLessThan(3000);
     // fixtures: o JSON agregado é minúsculo frente aos ~400 KB de payload
     const fixAgg = computeAggregates([{ name: "fix", root: fixRoot }], { dias: 7, now: NOW, git: failGit });
     expect(JSON.stringify(fixAgg).length).toBeLessThan(5000);
@@ -493,16 +494,33 @@ describe("rotas /api/aggregates e /api/alerts", () => {
     createServer(config, undefined, { sessions: { git: failGit }, now: () => NOW, ssh: async () => ({ code: 255, stdout: "", stderr: "x" }) });
   const get = async (h: Handler, path: string): Promise<unknown> => (await h.fetch(new Request(`http://localhost${path}`))).json();
 
-  test("/api/aggregates?dias=7 devolve porDia com 7 entradas; inválido volta a 7; 1..90", async () => {
+  test("/api/aggregates?dias=7 devolve porDia com 7 entradas; sem dias ou inválido volta a 10; 1..90", async () => {
     const h = app(fixCfg());
     const agg = (await get(h, "/api/aggregates?dias=7")) as Aggregates;
     expect(agg.porDia).toHaveLength(7);
     expect(agg.porDia.at(-1)?.dia).toBe("2026-10-05");
-    expect(Object.keys(agg).sort()).toEqual(["classesDeFalha", "desfechos", "errosFrequentes", "porDia", "porModelo", "porPapel", "porProjeto"]);
+    expect(Object.keys(agg).sort()).toEqual([
+      "aprovacaoPrimeira",
+      "bloqueiosPorMotivo",
+      "classesDeFalha",
+      "custoPorConcluido",
+      "desfechos",
+      "errosFrequentes",
+      "ferramentas",
+      "janelaDias",
+      "porDia",
+      "porModelo",
+      "porPapel",
+      "porProjeto",
+      "portoes",
+      "skills",
+      "taxasErro",
+    ]);
+    expect(agg.janelaDias).toBe(7);
     expect(agg.porProjeto[0]?.projeto).toBe("fix");
-    expect(((await get(h, "/api/aggregates")) as Aggregates).porDia).toHaveLength(7);
+    expect(((await get(h, "/api/aggregates")) as Aggregates).porDia).toHaveLength(10);
     for (const bad of ["0", "91", "abc", "-3", "2.5"]) {
-      expect(((await get(h, `/api/aggregates?dias=${bad}`)) as Aggregates).porDia).toHaveLength(7);
+      expect(((await get(h, `/api/aggregates?dias=${bad}`)) as Aggregates).porDia).toHaveLength(10);
     }
     expect(((await get(h, "/api/aggregates?dias=3")) as Aggregates).porDia).toHaveLength(3);
     expect(((await get(h, "/api/aggregates?dias=90")) as Aggregates).porDia).toHaveLength(90);
