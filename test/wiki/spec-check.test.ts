@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { loadDocs } from "../../src/wiki/docs.ts";
 import { DOMAIN_REQUIRED_FROM, checkSpecComplete } from "../../src/wiki/spec-check.ts";
 import { TEMPLATES } from "../../src/wiki/templates.ts";
+import { ENGLISH_SPEC } from "./fixture.ts";
 import { type Fixture, makeFixture } from "./fixture.ts";
 
 const COMPLETE = `# SPEC-0002 — Fluxo de revisão
@@ -62,7 +63,7 @@ describe("wiki/spec-check", () => {
 
   it("seção obrigatória ausente", () => {
     put(COMPLETE.replace("## 4. Fora de escopo\nRevisão humana.\n\n", ""));
-    expect(checkSpecComplete(fx.root, "SPEC-0002")).toContain("falta a seção 'Fora de escopo'");
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toContain("falta a seção 'Out of scope'");
   });
 
   it("critério sem 'Como se verifica' preenchido", () => {
@@ -93,16 +94,24 @@ describe("wiki/spec-check", () => {
   const NEW = COMPLETE.replace("2026-10-03", DOMAIN_REQUIRED_FROM);
   const DOMAIN = "## 2. Domínio\n- **Contexto:** —\n- **Termos:** Revisor\n\n## 2. Decisões";
 
-  it("o template traz §Domínio, §Modelo e §Plano opcionais e a dica EARS", () => {
+  it("o template traz §Domain, §Model e §Plan opcionais e a dica EARS, em inglês", () => {
     for (const piece of [
-      "## 2. Domínio",
-      "- **Contexto:**",
-      "- **Termos:**",
-      "## 4. Modelo (opcional)",
-      "| Invariante | Comando | Evento | Estados |",
-      "## 6. Plano (opcional)",
-      "| T# | Critérios | Altere | Depende |",
-      "QUANDO <gatilho>, O SISTEMA DEVE <resposta>",
+      "- **Status:** proposed",
+      "- **Date:** {{DATE}}",
+      "## 1. Problem",
+      "## 2. Domain",
+      "- **Context:**",
+      "- **Terms:**",
+      "## 3. Decisions",
+      "## 4. Model (optional)",
+      "| Invariant | Command | Event | States |",
+      "## 5. Acceptance criteria",
+      "| # | Criterion | How to verify |",
+      "## 6. Plan (optional)",
+      "| T# | Criteria | Change | Depends |",
+      "## 7. Out of scope",
+      "## 8. Risks and open questions",
+      "WHEN <trigger>, THE SYSTEM SHALL <response>",
     ]) {
       expect(TEMPLATES.SPEC).toContain(piece);
     }
@@ -110,7 +119,7 @@ describe("wiki/spec-check", () => {
 
   it("spec nova sem §Domínio reprova", () => {
     put(NEW);
-    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual(["falta a seção 'Domínio'"]);
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual(["falta a seção 'Domain'"]);
   });
 
   it("spec nova com §Domínio e sem §Modelo/§Plano passa", () => {
@@ -142,7 +151,34 @@ describe("wiki/spec-check", () => {
 
   it("spec anterior ao corte não precisa de §Domínio", () => {
     put(COMPLETE);
-    expect(checkSpecComplete(fx.root, "SPEC-0002")).not.toContain("falta a seção 'Domínio'");
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).not.toContain("falta a seção 'Domain'");
+  });
+
+  it("spec em inglês completa não tem pendências", () => {
+    put(ENGLISH_SPEC("SPEC-0002", DOMAIN_REQUIRED_FROM));
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual([]);
+  });
+
+  it("spec em inglês sem §Domain e sem §Out of scope reprova", () => {
+    put(
+      ENGLISH_SPEC("SPEC-0002", DOMAIN_REQUIRED_FROM)
+        .replace(/## 2\. Domain\n[\s\S]*?(?=## 3\.)/, "")
+        .replace("## 7. Out of scope\nHuman review.\n\n", ""),
+    );
+    expect(checkSpecComplete(fx.root, "SPEC-0002")).toEqual([
+      "falta a seção 'Out of scope'",
+      "falta a seção 'Domain'",
+    ]);
+  });
+
+  it("texto do template antigo em português ainda reprova", () => {
+    put(
+      COMPLETE.replace(
+        "Revisão humana.",
+        "O que esta spec deliberadamente não faz, e o gatilho para fazer depois.",
+      ),
+    );
+    expect(checkSpecComplete(fx.root, "SPEC-0002").join("\n")).toContain("texto do template");
   });
 
   it("nenhuma spec existente do repositório passa a reprovar por §Domínio", () => {
@@ -150,7 +186,7 @@ describe("wiki/spec-check", () => {
     const specs = loadDocs(root).filter((d) => d.kind === "spec" && d.id !== null);
     expect(specs.length).toBeGreaterThan(0);
     for (const d of specs) {
-      expect(checkSpecComplete(root, d.id ?? "")).not.toContain("falta a seção 'Domínio'");
+      expect(checkSpecComplete(root, d.id ?? "")).not.toContain("falta a seção 'Domain'");
     }
   });
 });

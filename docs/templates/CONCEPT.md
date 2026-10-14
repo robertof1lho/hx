@@ -1,7 +1,7 @@
 ---
 title: {{TITLE}}
 type: concept
-status: rascunho
+status: draft
 updated: {{DATE}}
 confidence: medium
 summary:
@@ -10,9 +10,9 @@ sources:
 
 # {{TITLE}}
 
-Síntese compilada a partir das fontes listadas em `sources`. Cada parágrafo de síntese
-com 3 ou mais fontes termina com a proveniência `^[docs/raw/fonte.md]`.
+Synthesis compiled from the sources listed in `sources`. Each synthesis paragraph with 3 or
+more sources ends with its provenance `^[docs/raw/source.md]`.
 
-## Contradições
-Se duas fontes divergem, registre as duas posições com data e fonte, e marque
-`status: contestado` no frontmatter. Não sobrescreva em silêncio.
+## Contradictions
+If two sources disagree, record both positions with date and source, and set
+`status: contested` in the frontmatter. Do not overwrite silently.

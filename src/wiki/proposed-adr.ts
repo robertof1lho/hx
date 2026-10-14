@@ -1,6 +1,6 @@
 // ADR proposto pelo curador worker (ADR-0035). `docs/adr/**` segue protegido para todo agente:
 // o worker devolve o texto no relatório (`ADR proposta`) e o harness o grava no número que
-// reservou, sempre com status `proposta`, só em número livre ou na página que esta run gravou.
+// reservou, sempre com status `proposed`, só em número livre ou na página que esta run gravou.
 // decisão: ADR-0035
 import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,12 +33,12 @@ export function extractProposedAdr(report: string, number: string): ProposedAdr 
   return null;
 }
 
-/** Status forçado a `proposta`: o curador redige, não aceita decisões. */
+/** Status forçado a `proposed`: o curador redige, não aceita decisões. */
 function asProposal(text: string): string {
-  if (STATUS_RE.test(text)) return text.replace(STATUS_RE, "- **Status:** proposta");
+  if (STATUS_RE.test(text)) return text.replace(STATUS_RE, "- **Status:** proposed");
   const [h1, ...rest] = text.split("\n");
   const body = rest.join("\n").replace(/^\n+/, "");
-  return `${h1}\n\n- **Status:** proposta\n${body}`;
+  return `${h1}\n\n- **Status:** proposed\n${body}`;
 }
 
 /**
@@ -59,7 +59,7 @@ export function deliverProposedAdr(
 
 /**
  * Grava `adr` no número reservado (o H1 do texto é reescrito com esse número), sempre com
- * status `proposta`. Mesma regra de posse do `deliverProposedAdr`; o `onboard` (ADR-0037) usa
+ * status `proposed`. Mesma regra de posse do `deliverProposedAdr`; o `onboard` (ADR-0037) usa
  * direto, com os ADRs de pilha que o onboarder devolve no JSON.
  */
 export function writeProposedAdr(

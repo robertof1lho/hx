@@ -319,7 +319,8 @@ TODO: one line per top-level source directory once it exists.
 - Search \`docs/index.md\` before creating a page; create with
   \`hx wiki new <adr|spec|research|concept> "<title>"\`, sources with \`hx wiki ingest\`.
 - \`docs/index.md\`, \`docs/log.md\` and \`docs/raw/\` change only through \`hx wiki\`.
-- Replace, never delete: \`Supersede:\` on the new page, \`substituído por ID\` on the old one.
+- Wiki pages are written in English.
+- Replace, never delete: \`Supersedes:\` on the new page, \`superseded by ID\` on the old one.
 - Close every change with \`hx wiki index\` and \`hx wiki lint\`.
 
 ## Done means
@@ -354,41 +355,41 @@ with tests, under the real source tree. Record what it taught in the wiki (\`doc
 
 function entryPage(name: string, day: string): string {
   return `---
-title: Visão geral e por onde começar
+title: Overview and where to start
 type: concept
-status: rascunho
+status: draft
 updated: ${day}
 confidence: low
-summary: Porta de entrada de ${name} - o que o projeto é, onde mora cada verdade e o roteiro de uma sessão de trabalho com agentes.
+summary: Entry page of ${name} - what the project is, where each truth lives and the outline of a work session with agents.
 sources: AGENTS.md
 ---
 
-# Visão geral e por onde começar
+# Overview and where to start
 
-## O que é ${name}
-TODO: o problema que o projeto resolve, para quem, e o estado atual em três linhas.
+## What ${name} is
+TODO: the problem the project solves, for whom, and its current state in three lines.
 
-## Onde mora cada verdade
-| Pergunta | Onde |
+## Where each truth lives
+| Question | Where |
 |---|---|
-| Como trabalhar aqui (comandos, convenções) | \`AGENTS.md\` |
-| Por que algo é assim | \`docs/adr/\` |
-| O que construir e como verificar | \`docs/spec/\` (critérios com \`Como se verifica\`) |
-| O que existe hoje | \`docs/concepts/\` |
-| O vocabulário do domínio | \`.ai/CONTEXT.md\` |
-| Fontes externas | \`docs/raw/\` (imutáveis, via \`hx wiki ingest\`) |
-| O que aconteceu em cada run | \`.ai/runs/<id>/\` (\`hx stats\`, \`hx_inspect\`) |
+| How to work here (commands, conventions) | \`AGENTS.md\` |
+| Why something is the way it is | \`docs/adr/\` |
+| What to build and how to verify it | \`docs/spec/\` (criteria with \`How to verify\`) |
+| What exists today | \`docs/concepts/\` |
+| The domain vocabulary | \`.ai/CONTEXT.md\` |
+| External sources | \`docs/raw/\` (immutable, through \`hx wiki ingest\`) |
+| What happened in each run | \`.ai/runs/<id>/\` (\`hx stats\`, \`hx_inspect\`) |
 
-## Roteiro de uma sessão
-1. \`hx wiki orient\` e \`docs/index.md\`.
-2. Direção nova vira spec: \`hx run --workflow spec "<pedido>"\`.
-3. Spec vira tarefa no formato \`docs/templates/TAREFA.md\` (em inglês, cabeçalhos incluídos) e roda com
-   \`hx run --spec SPEC-NNNN "<tarefa>"\` (sequencial) ou \`hx run --agentic "<tarefa>"\`
-   (partes independentes).
-4. Fechamento: portões verdes, revisor aprovou, wiki atualizada (\`hx wiki index\`, \`hx wiki lint\`).
+## Outline of a session
+1. \`hx wiki orient\` and \`docs/index.md\`.
+2. A new direction becomes a spec: \`hx run --workflow spec "<request>"\`.
+3. The spec becomes a task in the \`docs/templates/TAREFA.md\` format (in English, headings included) and runs with
+   \`hx run --spec SPEC-NNNN "<task>"\` (sequential) or \`hx run --agentic "<task>"\`
+   (independent parts).
+4. Closing: gates green, reviewer approved, wiki updated (\`hx wiki index\`, \`hx wiki lint\`).
 
-## Contradições
-Nenhuma registrada.
+## Contradictions
+None recorded.
 `;
 }
 

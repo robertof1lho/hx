@@ -108,8 +108,8 @@ const link = (p: string): string => `[\`${p}\`](${p})`;
 /** O brief (inglês, < 80 linhas) a partir das páginas que o onboarding deixou na wiki. */
 export function briefText(b: BriefInput): string {
   const docs = loadDocs(b.root);
-  const specs = docs.filter((d) => d.kind === "spec" && d.statusKey !== "substituido");
-  const adrs = docs.filter((d) => d.kind === "adr" && d.statusKey !== "substituido");
+  const specs = docs.filter((d) => d.kind === "spec" && d.statusKey !== "superseded");
+  const adrs = docs.filter((d) => d.kind === "adr" && d.statusKey !== "superseded");
   const page = (d: (typeof docs)[number]) =>
     `- ${link(d.path)}${d.title ? ` - ${d.title}` : ""}${d.status ? ` (status: ${d.status})` : ""}`;
   const hx = b.hx.join(" ");
@@ -192,8 +192,8 @@ export function briefText(b: BriefInput): string {
     '  inside hx runs; never ask "can I commit?" or "can I go on?".',
     "- When a run fails or leaves criteria pending, read its report and start a corrective task right",
     "  away: at most 2 corrective attempts per task, each one changing something from the last.",
-    "- Accept the `proposta` pages the work depends on after the decision check below: set the status",
-    "  to `aceito` with one line of rationale.",
+    "- Accept the `proposed` pages the work depends on after the decision check below: set the status",
+    "  to `accepted` with one line of rationale.",
     "- Do not write code yourself; plan, write tasks and delegate to hx.",
     "",
     "Decision check, when the spec, the ADRs or the code do not settle a choice:",

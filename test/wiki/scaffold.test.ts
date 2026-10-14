@@ -50,11 +50,11 @@ describe("wiki/scaffold", () => {
     expect(path).toBe("docs/spec/SPEC-0001-fluxo-de-specs-v1.md");
     const text = readFileSync(join(fx.root, path), "utf-8");
     expect(text.startsWith("# SPEC-0001 — Fluxo de specs: v1")).toBe(true);
-    expect(text).toContain("- **Status:** proposta");
-    expect(text).toContain("- **Data:** 2026-10-03");
+    expect(text).toContain("- **Status:** proposed");
+    expect(text).toContain("- **Date:** 2026-10-03");
     expect(text).not.toContain("{{");
     expect(readFileSync(join(fx.root, "docs/log.md"), "utf-8")).toContain(
-      "## [2026-10-03] spec | criada docs/spec/SPEC-0001-fluxo-de-specs-v1.md",
+      "## [2026-10-03] spec | created docs/spec/SPEC-0001-fluxo-de-specs-v1.md",
     );
   });
 

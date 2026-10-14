@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
-import { type Finding, lintWiki } from "./lint.ts";
+import { type Finding, OPEN_STATUS, lintWiki } from "./lint.ts";
 
 export interface WikiRun {
   /** Chaves dos achados que já existiam quando a run começou. */
@@ -32,15 +32,14 @@ const REGRESSION_WARNINGS = new Set([
   "pagina-longa",
   "feature-vinculo",
 ]);
-const OPEN = new Set(["proposta", "rascunho"]);
 
 const HINT: Record<string, string> = {
   "caminho-quebrado": "aponte para o caminho atual ou remova a citação",
   "link-quebrado": "corrija o link relativo ou crie o arquivo",
   "ref-quebrada": "corrija o ID no cabeçalho ou crie a página citada",
   "ref-corpo": "corrija o ID ou crie a página citada",
-  supersessao: "marque a página antiga como `substituído por ID`",
-  "cabecalho-ausente": "complete o cabeçalho (Status e Data) conforme docs/templates",
+  supersessao: "marque a página antiga como `superseded by ID`",
+  "cabecalho-ausente": "complete o cabeçalho (Status e Date) conforme docs/templates",
   "frontmatter-incompleto": "preencha o frontmatter exigido",
   "fonte-ausente": "liste só fontes que existem em `sources`",
   "raw-alterado": "restaure docs/raw/ (fontes brutas são imutáveis) e corrija a página compilada",
@@ -101,15 +100,15 @@ export function checkWikiGate(root: string, run: WikiRun, now: Date = new Date()
     const spec = loadDocs(root).find((d) => d.id === run.spec);
     if (!spec) {
       blocks.push(`A spec alvo ${run.spec} não existe em docs/spec/.`);
-    } else if (OPEN.has(spec.statusKey ?? "")) {
+    } else if (OPEN_STATUS.has(spec.statusKey ?? "")) {
       blocks.push(
-        `${run.spec} ainda está '${spec.status}'. Atualize o status no cabeçalho para \`implementada\` (ou \`parcial\`, se algum critério ficou de fora), com a evidência no próprio texto do status, e confira cada critério da tabela.`,
+        `${run.spec} ainda está '${spec.status}'. Atualize o status no cabeçalho para \`implemented\` (ou \`partial\`, se algum critério ficou de fora), com a evidência no próprio texto do status, e confira cada critério da tabela.`,
       );
     }
     const missing = spec ? specEvidenceProblems(root, spec) : [];
     if (missing.length > 0) {
       blocks.push(
-        `[spec-evidencia] ${run.spec}: a tabela de critérios precisa de \`Estado\` e \`Evidência\` em toda linha, com evidência que exista:`,
+        `[spec-evidencia] ${run.spec}: a tabela de critérios precisa de \`State\` e \`Evidence\` em toda linha, com evidência que exista:`,
         ...missing.slice(0, 20).map((m) => `- ${m}`),
       );
       if (missing.length > 20) blocks.push(`(+${missing.length - 20} problema(s))`);
@@ -133,8 +132,16 @@ export interface CriteriaRow {
   evidence: string;
 }
 
+// Coluna em português (dobrada) → nome canônico em inglês.
+const COLUMN_CANON: Record<string, string> = {
+  criterio: "criterion",
+  "como se verifica": "how to verify",
+  estado: "state",
+  evidencia: "evidence",
+};
+
 export interface CriteriaTable {
-  /** Colunas dobradas (minúsculas, sem acento), na ordem do cabeçalho. */
+  /** Colunas dobradas (minúsculas, sem acento) e em inglês, na ordem do cabeçalho. */
   columns: string[];
   rows: CriteriaRow[];
 }
@@ -149,15 +156,18 @@ export function tableCells(line: string): string[] {
   return inner.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
 }
 
-/** A tabela de critérios da spec: a primeira cujo cabeçalho tem `#` e `Critério`. D1: sem
- *  tabela, null — o portão só cobra uma seção quando ela existe. */
+/** A tabela de critérios da spec: a primeira cujo cabeçalho tem `#` e `Criterion` (ou
+ *  `Critério`). D1: sem tabela, null — o portão só cobra uma seção quando ela existe. As
+ *  colunas são normalizadas para o nome inglês, venha a tabela em que língua vier. */
 export function criteriaTable(body: string): CriteriaTable | null {
   const lines = body.replace(/^```[\s\S]*?^```/gm, "").split("\n");
   for (let i = 0; i < lines.length - 1; i++) {
     const head = lines[i]?.trim() ?? "";
     if (!head.startsWith("|") || !/^\|[\s:|-]+\|$/.test(lines[i + 1]?.trim() ?? "")) continue;
-    const columns = tableCells(head).map(foldCell);
-    if (columns[0] !== "#" || !columns.includes("criterio")) continue;
+    const columns = tableCells(head)
+      .map(foldCell)
+      .map((c) => COLUMN_CANON[c] ?? c);
+    if (columns[0] !== "#" || !columns.includes("criterion")) continue;
     const at = (name: string) => columns.indexOf(name);
     const rows: CriteriaRow[] = [];
     for (let j = i + 2; j < lines.length; j++) {
@@ -167,10 +177,10 @@ export function criteriaTable(body: string): CriteriaTable | null {
       const get = (name: string) => (at(name) >= 0 ? (cells[at(name)] ?? "") : "");
       rows.push({
         id: cells[0] ?? "",
-        criterion: get("criterio"),
-        verify: get("como se verifica"),
-        state: get("estado"),
-        evidence: get("evidencia"),
+        criterion: get("criterion"),
+        verify: get("how to verify"),
+        state: get("state"),
+        evidence: get("evidence"),
       });
     }
     return { columns, rows };
@@ -178,7 +188,7 @@ export function criteriaTable(body: string): CriteriaTable | null {
   return null;
 }
 
-const EMPTY_CELL = /^(?:|-|—|–|\?|n\/a|tbd|a preencher)$/i;
+const EMPTY_CELL = /^(?:|-|—|–|\?|n\/a|tbd|a preencher|to be filled)$/i;
 const FILE_LINE = /(?:^|[\s`(\[,;])([\w.][\w./-]*\.[A-Za-z0-9]+):(\d+)/g;
 const TEST_PATH = /(?:^|[\s`(\[,;])(test\/[^\s`),;:]+)/g;
 
@@ -213,23 +223,23 @@ export function evidenceProblems(root: string, evidence: string): string[] {
   return out;
 }
 
-/** SPEC-0016 L2: com `--spec`, cada critério tem `Estado` e `Evidência`, e a evidência
- *  citada como caminho existe. Lista vazia = em dia. */
+/** SPEC-0016 L2: com `--spec`, cada critério tem `State` e `Evidence` (ou `Estado` e
+ *  `Evidência`), e a evidência citada como caminho existe. Lista vazia = em dia. */
 export function specEvidenceProblems(root: string, spec: WikiDoc): string[] {
   const table = criteriaTable(spec.body);
   if (!table) return [];
-  const missingCols = ["estado", "evidencia"].filter((c) => !table.columns.includes(c));
+  const missingCols = ["state", "evidence"].filter((c) => !table.columns.includes(c));
   if (missingCols.length > 0) {
     return [
-      `faltam as colunas ${missingCols.map((c) => (c === "estado" ? "`Estado`" : "`Evidência`")).join(" e ")} na tabela de critérios`,
+      `faltam as colunas ${missingCols.map((c) => (c === "state" ? "`State`" : "`Evidence`")).join(" e ")} na tabela de critérios`,
     ];
   }
   const out: string[] = [];
   for (const row of table.rows) {
     const label = row.id || "(sem #)";
-    if (EMPTY_CELL.test(row.state.trim())) out.push(`${label}: \`Estado\` vazio`);
+    if (EMPTY_CELL.test(row.state.trim())) out.push(`${label}: \`State\` vazio`);
     if (EMPTY_CELL.test(row.evidence.trim())) {
-      out.push(`${label}: \`Evidência\` vazia`);
+      out.push(`${label}: \`Evidence\` vazia`);
       continue;
     }
     for (const p of evidenceProblems(root, row.evidence)) out.push(`${label}: ${p}`);

@@ -8,13 +8,12 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { type WikiDoc, loadDocs } from "./docs.ts";
 import { INDEX_PATH } from "./index-gen.ts";
+import { HISTORICAL, OPEN_STATUS as OPEN } from "./lint.ts";
 
 export const DEFAULT_MAX_PRELOAD_BYTES = 24 * 1024;
 export const DEFAULT_MAX_CATALOG = 60;
 const MAX_PAGE_BYTES = 12 * 1024;
 const MAX_HINTS = 3;
-const HISTORICAL = new Set(["substituido", "superado", "obsoleto", "rejeitado"]);
-const OPEN = new Set(["proposta", "rascunho"]);
 const STOP = new Set([
   "sobre",
   "ajustar",
@@ -138,13 +137,13 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
   const open = live.filter((d) => OPEN.has(d.statusKey ?? "") && d.id);
   const lines = [
     "<wiki>",
-    "The project's knowledge base lives in docs/ (schema: docs/WIKI.md); its pages are written in",
-    "Brazilian Portuguese. The `wiki-regressao` gate checks the wiki: a cited path that",
-    "does not exist, a broken link or a target SPEC still 'proposta' fails validation.",
+    "The project's knowledge base lives in docs/ (schema: docs/WIKI.md); write its pages in English",
+    "(older pages may still be in Brazilian Portuguese). The `wiki-regressao` gate checks the wiki: a",
+    "cited path that does not exist, a broken link or a target SPEC still 'proposed' fails validation.",
     '- Search the catalog before creating a page. New pages: `hx wiki new <adr|spec|research|concept> "<title>"`.',
     "- Changed code that a page cites? Update that page. Leave docs/index.md, docs/log.md and docs/raw/",
     "  alone (the index and log are regenerated for you).",
-    "- Supersede, do not delete: `- **Supersede:** ID` in the new page and `substituído por ID` in the old one.",
+    "- Supersede, do not delete: `- **Supersedes:** ID` in the new page and `superseded by ID` in the old one.",
   ];
   if (open.length > 0) lines.push(`Open proposals: ${open.map((d) => d.id).join(", ")}`);
   lines.push("Catalog:");

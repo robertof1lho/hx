@@ -46,7 +46,7 @@ describe("hx wiki", () => {
     expect(run("orient")).toBe(0);
     expect(output()).toContain("SPEC-0001");
     expect(output()).toContain("propostas em aberto");
-    expect(output()).toContain("2026-10-03 spec | criada docs/spec/SPEC-0001-fluxo-de-specs.md");
+    expect(output()).toContain("2026-10-03 spec | created docs/spec/SPEC-0001-fluxo-de-specs.md");
   });
 
   it("new com tipo inválido ou sem título: exit 2", () => {

@@ -459,7 +459,7 @@ describe("hx onboard de ponta a ponta (LLM falso)", () => {
     const adrs = readdirSync(join(root, "docs/adr"));
     expect(adrs).toEqual(["ADR-0001-typescript-com-bun.md"]);
     expect(readFileSync(join(root, "docs/adr", adrs[0] ?? ""), "utf8")).toContain(
-      "- **Status:** proposta",
+      "- **Status:** proposed",
     );
     expect(existsSync(join(root, "docs/spec/SPEC-0001-faturas.md"))).toBe(true);
     expect(readFileSync(join(root, "AGENTS.md"), "utf8")).not.toContain("TODO");

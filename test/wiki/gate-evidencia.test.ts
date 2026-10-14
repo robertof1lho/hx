@@ -59,14 +59,14 @@ describe("wiki/gate spec-evidencia (SPEC-0016 L2)", () => {
     );
     expect(out.passed).toBe(false);
     expect(out.output).toContain("[spec-evidencia]");
-    expect(out.output).toContain("`Estado` e `Evidência`");
+    expect(out.output).toContain("`State` e `Evidence`");
   });
 
   it("falha com Estado ou Evidência vazios", () => {
     const out = gate(spec("| F1 | a | teste |  | `src/loop.ts:1` |\n| F2 | b | teste | ok | — |"));
     expect(out.passed).toBe(false);
-    expect(out.output).toContain("F1: `Estado` vazio");
-    expect(out.output).toContain("F2: `Evidência` vazia");
+    expect(out.output).toContain("F1: `State` vazio");
+    expect(out.output).toContain("F2: `Evidence` vazia");
   });
 
   it("falha com test/ ou arquivo:linha inexistentes (ou linha além do fim)", () => {
