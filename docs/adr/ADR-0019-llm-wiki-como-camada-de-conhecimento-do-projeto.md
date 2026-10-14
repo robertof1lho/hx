@@ -1,63 +1,63 @@
-# ADR-0019: LLM wiki como camada de conhecimento do projeto
+# ADR-0019: LLM wiki as the project's knowledge layer
 
-- **Status:** aceito
-- **Data:** 2026-10-03
-- **Relacionados:** ADR-0001, ADR-0002, ADR-0003, ADR-0014, ADR-0018
+- **Status:** accepted
+- **Date:** 2026-10-03
+- **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0014, ADR-0018
 
-## Contexto
+## Context
 
-A documentação do `hx` (`docs/adr`, `docs/spec`, `docs/research`) já é, na prática, uma
-base de conhecimento lida e escrita por agentes. Mas não tinha operações nem garantias:
-nada impedia um link quebrado, uma ADR substituída sem marca, uma spec que cita arquivo que
-sumiu, nem duas páginas sobre o mesmo assunto. Um agente que lê uma página desatualizada
-recebe contexto confiantemente errado, que é pior que contexto nenhum.
+The `hx` documentation (`docs/adr`, `docs/spec`, `docs/research`) is already, in practice, a
+knowledge base read and written by agents. But it had no operations or guarantees:
+nothing prevented a broken link, an ADR superseded without a mark, a spec citing a file that
+was gone, or two pages on the same subject. An agent that reads an outdated page
+gets confidently wrong context, which is worse than no context at all.
 
-O padrão "LLM wiki" (Karpathy, abr/2026) descreve o remédio: fontes brutas imutáveis, uma
-wiki Markdown mantida pelo agente, e um esquema que fixa as convenções; com três operações,
-ingerir, consultar e linter. A pesquisa que embasou esta decisão (conversa de 2026-10-03)
-separa o que é evidência do que é opinião: o ganho de acumular conhecimento compilado é
-plausível, mas as afirmações de eficiência em blogs não têm metodologia, o limite de escala
-(~100 a 1.000 páginas) é heurística, e o risco central é a wiki envelhecer sem aviso.
+The "LLM wiki" pattern (Karpathy, Apr/2026) describes the remedy: immutable raw sources, a
+Markdown wiki maintained by the agent, and a schema that fixes the conventions; with three operations,
+ingest, query and lint. The research that grounded this decision (conversation of 2026-10-03)
+separates what is evidence from what is opinion: the gain of accumulating compiled knowledge is
+plausible, but the efficiency claims in blogs have no methodology, the scale limit
+(~100 to 1,000 pages) is a heuristic, and the central risk is the wiki aging without warning.
 
-## Decisão
+## Decision
 
-`docs/` passa a ser a wiki do projeto, com três camadas e operações determinísticas:
+`docs/` becomes the project's wiki, with three layers and deterministic operations:
 
-1. **Fontes brutas** em `docs/raw/`, imutáveis, com `source_url`, `ingested` e `sha256`.
-2. **Wiki**: ADRs, SPECs, pesquisas (formato legado, cabeçalho em bullets) e **conceitos** em
-   `docs/concepts/` (frontmatter). Não migramos as páginas existentes.
-3. **Esquema**: `docs/WIKI.md`, mais a skill `wiki` e o perfil `curator` para os agentes.
+1. **Raw sources** in `docs/raw/`, immutable, with `source_url`, `ingested` and `sha256`.
+2. **Wiki**: ADRs, SPECs, research (legacy format, bullet header) and **concepts** in
+   `docs/concepts/` (frontmatter). We do not migrate the existing pages.
+3. **Schema**: `docs/WIKI.md`, plus the `wiki` skill and the `curator` profile for the agents.
 
-Tudo o que dá para decidir sem LLM é código (`src/wiki/`, comando `hx wiki`): numeração e
-templates (`new`), ingestão com hash (`ingest`), índice gerado (`index`), log só de
-acréscimos (`log`), resumo de sessão (`orient`) e **lint** (`lint`). O lint é portão do
-`hx check`: erros reprovam, avisos são a fila de manutenção. O LLM entra só onde há
-julgamento: compilar uma fonte num conceito, redigir uma spec, resolver uma contradição.
+Everything that can be decided without an LLM is code (`src/wiki/`, the `hx wiki` command): numbering and
+templates (`new`), ingestion with a hash (`ingest`), generated index (`index`), append-only
+log (`log`), session summary (`orient`) and **lint** (`lint`). The lint is a gate of
+`hx check`: errors fail, warnings are the maintenance queue. The LLM comes in only where there is
+judgment: compiling a source into a concept, drafting a spec, resolving a contradiction.
 
-Regras de consistência fixadas aqui: fonte bruta não muda; contradição é registrada, não
-apagada; substituição, não deleção; todo conceito cita fontes que existem; um único
-escritor (o `curator`) grava em `docs/`, com o PR como gate humano.
+Consistency rules fixed here: a raw source does not change; a contradiction is recorded, not
+deleted; supersession, not deletion; every concept cites sources that exist; a single
+writer (the `curator`) writes to `docs/`, with the PR as the human gate.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Alternativa | Por que não |
+| Alternative | Why not |
 |---|---|
-| Só `CLAUDE.md`/`AGENTS.md` | Não escala: a skill do repo manda mantê-lo curto, e ele não guarda decisão, glossário e fontes. |
-| RAG sobre `docs/` (embeddings) | Infra e dependência (T1) para um corpus de dezenas de páginas; índice + contexto bastam nessa escala. Gatilho para reabrir: passar de ~200 páginas. |
-| Migrar todos os docs para frontmatter | Reescreve 31 documentos de ganho nulo; o parser lê os dois formatos. |
-| Lint feito pelo LLM | Caro, não reprodutível e não pode ser portão. Os checks são de regra, não de julgamento. |
-| Hook que atualiza a wiki ao fim de cada tarefa | Automação sem gate humano é o modo de falha mais citado do padrão. Fica para depois, atrás do `curator`. |
+| Only `CLAUDE.md`/`AGENTS.md` | Does not scale: the repo's skill says to keep it short, and it does not hold decisions, glossary and sources. |
+| RAG over `docs/` (embeddings) | Infra and dependency (T1) for a corpus of dozens of pages; index + context are enough at this scale. Trigger to reopen: going past ~200 pages. |
+| Migrate all docs to frontmatter | Rewrites 31 documents for zero gain; the parser reads both formats. |
+| Lint done by the LLM | Expensive, not reproducible and cannot be a gate. The checks are about rules, not judgment. |
+| Hook that updates the wiki at the end of each task | Automation without a human gate is the pattern's most cited failure mode. It is left for later, behind the `curator`. |
 
-## Consequências
+## Consequences
 
-- Mais fácil: criar e numerar docs, achar o que já existe, detectar link quebrado, página
-  órfã, fonte alterada e spec que cita código que sumiu; onboarding de agente em 3 passos.
-- Mais difícil: toda página nova de conceito precisa de `summary` e `sources`, senão o lint
-  reprova. É intencional: página sem fonte é o que o padrão proíbe.
-- O lint não detecta uma premissa que ficou falsa por motivo externo. Só um humano ou o
-  `curator`, revalidando, pega isso; o aviso `conceito-parado` (90 dias) é só um lembrete.
-- `caminho-quebrado` e `supersessao` já acusaram 19 avisos reais nos docs existentes (ex.:
-  SPEC-0008 cita arquivos da TUI que não existem mais). Ficam como backlog; não bloqueiam o
+- Easier: creating and numbering docs, finding what already exists, detecting a broken link, an orphan
+  page, an altered source and a spec citing code that is gone; agent onboarding in 3 steps.
+- Harder: every new concept page needs `summary` and `sources`, otherwise the lint
+  fails. It is intentional: a page without a source is what the pattern forbids.
+- The lint does not detect a premise that became false for an external reason. Only a human or the
+  `curator`, revalidating, catches that; the `conceito-parado` warning (90 days) is only a reminder.
+- `caminho-quebrado` and `supersessao` have already flagged 19 real warnings in the existing docs (e.g.:
+  SPEC-0008 cites TUI files that no longer exist). They stay as backlog; they do not block
   `hx check`.
-- Gatilho para revisar: wiki acima de ~200 páginas (considerar busca híbrida), ou mais de um
-  agente precisando escrever em `docs/` ao mesmo tempo (considerar locking).
+- Trigger to revisit: wiki above ~200 pages (consider hybrid search), or more than one
+  agent needing to write to `docs/` at the same time (consider locking).

@@ -1,156 +1,156 @@
-# ADR-0030: Juízes nunca caem na família do implementador
+# ADR-0030: Judges never fall into the implementer's family
 
-- **Status:** aceito
-- **Data:** 2026-10-08
-- **Relacionados:** [ADR-0013](ADR-0013-reviewer-via-cliproxy-nao-claude-p.md) (diversidade de
-  família entre implementação e revisão), ADR-0010 (CLIProxy), SPEC-0013 Q54 (cadeias de fallback)
+- **Status:** accepted
+- **Date:** 2026-10-08
+- **Related:** [ADR-0013](ADR-0013-reviewer-via-cliproxy-nao-claude-p.md) (family
+  diversity between implementation and review), ADR-0010 (CLIProxy), SPEC-0013 Q54 (fallback chains)
 
-## Contexto
-O ADR-0013 fixa como invariante que quem julga a mudança é de outra família de modelo que quem a
-implementou, para não reintroduzir auto-preferência. Os perfis escolhem o modelo pelo `model:`
-do frontmatter (o `reviewer` usa `gpt-5.6-terra`), e o `LLMClient` troca de modelo em 429/5xx
-pela cadeia de `[fallback_models]`. A cadeia era `"gpt-5.6-terra" = ["claude-sonnet-5"]`, e o
-implementador e o planner rodam em Claude. Com a cota Codex esgotada (vista em 2026-10-08:
-`usage_limit_reached` no `gpt-5.5` e no `gpt-5.6-luna`), o revisor "independente" virava um
-Claude revisando Claude, sem nenhum sinal no run. A cadeia é por modelo, não por papel, então
-corrigir só a configuração não impede que outra cadeia, de outro projeto, faça o mesmo.
+## Context
+ADR-0013 fixes as an invariant that whoever judges the change belongs to a different model family than whoever
+implemented it, so as not to reintroduce self-preference. Profiles choose the model through the frontmatter's
+`model:` (the `reviewer` uses `gpt-5.6-terra`), and the `LLMClient` switches models on 429/5xx
+through the `[fallback_models]` chain. The chain was `"gpt-5.6-terra" = ["claude-sonnet-5"]`, and the
+implementer and the planner run on Claude. With the Codex quota exhausted (seen on 2026-10-08:
+`usage_limit_reached` on `gpt-5.5` and on `gpt-5.6-luna`), the "independent" reviewer became a
+Claude reviewing Claude, without any signal in the run. The chain is per model, not per role, so
+fixing only the configuration does not prevent another chain, from another project, from doing the same.
 
-## Decisão
-O perfil declara a restrição no frontmatter, `avoid_family: implementer`, e o `LLMClient` a
-aplica em toda chamada desse agente (`trace.agent`). Regras:
+## Decision
+The profile declares the restriction in the frontmatter, `avoid_family: implementer`, and the `LLMClient`
+applies it to every call from that agent (`trace.agent`). Rules:
 
-1. **Família de um modelo.** `[model_families]` (glob no id → família, primeiro que casa vence)
-   e, sem casamento, o prefixo do id: `claude-*` anthropic; `gpt-*`, `chatgpt-*`, `codex-*`,
-   `o<N>*` openai; `gemini-*`, `gemma-*` google; além de deepseek, qwen, meta, mistral, xai,
-   moonshot e zhipu. Ids `provedor/modelo` usam o trecho depois da última `/`. O `gpt-oss-*` é
-   openai mesmo servido pelo antigravity: família é quem treinou os pesos, não por onde passa.
-2. **Família do implementador.** A do modelo default no momento da chamada (`models.main`, ou o
-   que a TUI trocou) somada à de cada modelo que de fato respondeu a `main` ou `implementer`
-   neste run, fallback incluso. Se o main caiu do Claude para o Gemini, o juiz evita os dois.
-3. **O que é recusado.** Modelo da família do implementador, modelo de família desconhecida e,
-   se a família do implementador for desconhecida, qualquer modelo: nada disso prova
-   diversidade. Vale para o modelo pedido e para cada fallback. Recusado não é chamado.
-4. **Falha fechado.** Sem alternativa permitida, a chamada lança `LLMError` não-fallbackable com
-   `BLOCKED:` e `avoid_family` na mensagem e o status do último erro. Os chamadores já tratam
-   `LLMError` como `halted_llm_error`: o run não é aprovado nem concluído.
-5. **Eventos.** `model_family_blocked` (`agent`, `requested`, `model`, `family`,
-   `implementerFamilies`, `reason`) para cada modelo recusado; `model_family_exhausted`
-   (`agent`, `requested`, `blocked`, `implementerFamilies`, `status`) antes da falha; e o
-   `model_fallback` passa a levar `agent`, `fromFamily` e `toFamily`.
-6. **Cadeia padrão do revisor.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low"]` (ampliada na nota de
-   2026-10-08 abaixo), no piso
-   (`DEFAULT_FALLBACK_MODELS`) e no `.hx/config.toml`. O `gpt-5.5` não entra: divide a cota
-   Codex com o terra.
+1. **A model's family.** `[model_families]` (glob on the id → family, first match wins)
+   and, without a match, the id's prefix: `claude-*` anthropic; `gpt-*`, `chatgpt-*`, `codex-*`,
+   `o<N>*` openai; `gemini-*`, `gemma-*` google; plus deepseek, qwen, meta, mistral, xai,
+   moonshot and zhipu. `provedor/modelo` ids use the part after the last `/`. `gpt-oss-*` is
+   openai even when served by antigravity: the family is whoever trained the weights, not the route it takes.
+2. **The implementer's family.** That of the default model at the time of the call (`models.main`, or
+   whatever the TUI switched to) plus that of each model that actually answered for `main` or `implementer`
+   in this run, fallback included. If main fell from Claude to Gemini, the judge avoids both.
+3. **What is refused.** A model of the implementer's family, a model of unknown family and,
+   if the implementer's family is unknown, any model: none of that proves
+   diversity. It applies to the requested model and to each fallback. A refused model is not called.
+4. **Fail closed.** With no permitted alternative, the call throws a non-fallbackable `LLMError` with
+   `BLOCKED:` and `avoid_family` in the message and the status of the last error. Callers already treat
+   `LLMError` as `halted_llm_error`: the run is neither approved nor concluded.
+5. **Events.** `model_family_blocked` (`agent`, `requested`, `model`, `family`,
+   `implementerFamilies`, `reason`) for each refused model; `model_family_exhausted`
+   (`agent`, `requested`, `blocked`, `implementerFamilies`, `status`) before the failure; and
+   `model_fallback` now carries `agent`, `fromFamily` and `toFamily`.
+6. **The reviewer's default chain.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low"]` (extended in the
+   2026-10-08 note below), in the floor
+   (`DEFAULT_FALLBACK_MODELS`) and in `.hx/config.toml`. `gpt-5.5` is not included: it shares the Codex
+   quota with terra.
 
-Campo do perfil: `avoid_family: implementer` (único valor aceito; ausente ou vazio = sem
-restrição; outro valor recusa o perfil no carregamento). Destina-se ao `reviewer`, aos juízes,
-ao oráculo e às passadas de segurança e de falha silenciosa. Perfil sem o campo segue a cadeia
-como antes.
+Profile field: `avoid_family: implementer` (the only accepted value; absent or empty = no
+restriction; any other value rejects the profile at load time). It is meant for the `reviewer`, the judges,
+the oracle and the security and silent-failure passes. A profile without the field follows the chain
+as before.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Só trocar a cadeia do `gpt-5.6-terra` no config | Outra cadeia (de outro projeto, do usuário, um `[models.profiles]`) reintroduz o problema em silêncio; não há evento nem falha. |
-| Regra fixa pelo nome do papel (`reviewer`, `judge*`) | Juízes novos teriam de entrar no código; o perfil é dado (AGENTS.md) e deve carregar a própria restrição. |
-| `model_family: different` | "Diferente de quê" fica implícito; `avoid_family: implementer` diz a referência e deixa espaço para outra (ex.: `planner`) sem mudar o formato. |
-| Família só por mapa explícito no config | Todo projeto teria de declarar o óbvio; o prefixo cobre os ids do CLIProxy e o mapa fica para exceções (aliases como `claude-gateway-gemini-*`). |
-| Usar o `[quota]` como família | Cota é a assinatura que paga, não quem treinou o modelo (`gpt-oss` passa pelo antigravity). |
-| Família do implementador só pelo `models.main` configurado | Ignora o fallback real do main: um juiz Gemini julgaria um main que caiu para Gemini. |
-| Cair num modelo da mesma família com aviso | Contradiz o ADR-0013; um aviso no `events.jsonl` não impede uma aprovação viciada. |
+| Only change the `gpt-5.6-terra` chain in the config | Another chain (from another project, from the user, a `[models.profiles]`) silently reintroduces the problem; there is neither an event nor a failure. |
+| A fixed rule by role name (`reviewer`, `judge*`) | New judges would have to go into the code; the profile is data (AGENTS.md) and should carry its own restriction. |
+| `model_family: different` | "Different from what" stays implicit; `avoid_family: implementer` states the reference and leaves room for another one (e.g. `planner`) without changing the format. |
+| Family only through an explicit map in the config | Every project would have to declare the obvious; the prefix covers the CLIProxy ids and the map is left for exceptions (aliases such as `claude-gateway-gemini-*`). |
+| Use `[quota]` as the family | Quota is the subscription that pays, not who trained the model (`gpt-oss` goes through antigravity). |
+| The implementer's family only from the configured `models.main` | Ignores main's real fallback: a Gemini judge would judge a main that fell to Gemini. |
+| Fall back to a same-family model with a warning | Contradicts ADR-0013; a warning in `events.jsonl` does not prevent a biased approval. |
 
-## Consequências
-Fica fácil marcar qualquer perfil juiz com uma linha e contar, no observatório e nos evals,
-quantas vezes a guarda recusou ou derrubou uma chamada. Fica mais difícil manter a revisão de pé
-com as cotas não-Claude esgotadas ao mesmo tempo: o run para em `halted_llm_error` em vez de
-seguir com um juiz da mesma família. Família desconhecida também bloqueia, então um modelo novo
-com id fora dos prefixos precisa de `[model_families]` antes de servir um juiz. Revisar se o
-hx passar a ter um implementador de várias famílias no mesmo run por desenho, ou se o CLIProxy
-expuser a família no `/models` (o `owned_by` hoje diz o canal, ex.: `antigravity`, não a família).
+## Consequences
+It becomes easy to mark any judge profile with one line and to count, in the observatório and in the evals,
+how many times the guard refused or brought down a call. It becomes harder to keep review running
+with the non-Claude quotas exhausted at the same time: the run stops in `halted_llm_error` instead of
+proceeding with a same-family judge. An unknown family also blocks, so a new model
+with an id outside the prefixes needs `[model_families]` before serving a judge. Revisit if
+hx comes to have, by design, an implementer from several families in the same run, or if the CLIProxy
+exposes the family in `/models` (`owned_by` today says the channel, e.g. `antigravity`, not the family).
 
-## Nota (2026-10-08): modelos padrão resilientes
+## Note (2026-10-08): resilient default models
 
-A cota Codex esgotou (429 `usage_limit_reached`, volta em ~22 dias) e um projeto novo, com
-`main = gpt-5.5` e sem cadeia, não rodava. Sem decisão nova: aplica-se a regra do item 2 (a
-família que serviu o main entra na guarda) aos padrões.
+The Codex quota ran out (429 `usage_limit_reached`, back in ~22 days) and a new project, with
+`main = gpt-5.5` and no chain, did not run. No new decision: the rule of item 2 (the
+family that served main enters the guard) is applied to the defaults.
 
-- **Main padrão `claude-sonnet-5-5`** (`DEFAULT_MAIN_MODEL`, no código e no template do
-  `hx init`), cadeia `["claude-sonnet-5", "claude-haiku-4-5-20251001"]`, **toda na família do
-  main**: um fallback do main em outra família somaria essa família à guarda e bloquearia a
-  reserva dos juízes. Por isso o haiku deixou de ter cadeia própria (ia ao Gemini).
-- **Juízes:** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent"]`, nunca Claude.
-  **Leitor** (sem guarda): `"gpt-oss-120b-medium" = ["gemini-3-flash", "claude-haiku-4-5-20251001"]`.
-- **Ordem da cadeia** (`src/kernel/fallback.ts`, `fallbackOrder`): a lista do modelo pedido, em
-  ordem; esgotada, a cadeia própria do último que falhou. Antes só a cadeia do que falhou valia,
-  e a 2ª alternativa de uma lista nunca era tentada. O `hx doctor` e o preflight usam a mesma
-  ordem.
-- **`hx doctor` sonda os modelos** (`src/kernel/model-probe.ts`): uma chamada mínima por modelo
-  em uso, em paralelo; diz `ok`, `sem cota` (com a data de volta), `não servido` ou `erro`, e qual
-  reserva o hx vai usar (respeitando esta guarda). Cadeia sem nenhum modelo utilizável reprova.
-  `--no-probe`/`--offline` pulam.
+- **Default main `claude-sonnet-5-5`** (`DEFAULT_MAIN_MODEL`, in the code and in the
+  `hx init` template), chain `["claude-sonnet-5", "claude-haiku-4-5-20251001"]`, **all in main's
+  family**: a main fallback in another family would add that family to the guard and block the
+  judges' reserve. That is why haiku no longer has its own chain (it went to Gemini).
+- **Judges:** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent"]`, never Claude.
+  **Reader** (no guard): `"gpt-oss-120b-medium" = ["gemini-3-flash", "claude-haiku-4-5-20251001"]`.
+- **Chain order** (`src/kernel/fallback.ts`, `fallbackOrder`): the requested model's list, in
+  order; once exhausted, the own chain of the last one that failed. Before, only the chain of the one that failed counted,
+  and the 2nd alternative of a list was never tried. `hx doctor` and the preflight use the same
+  order.
+- **`hx doctor` probes the models** (`src/kernel/model-probe.ts`): one minimal call per model
+  in use, in parallel; it says `ok`, `sem cota` (with the date it comes back), `não servido` or `erro`, and which
+  reserve hx will use (respecting this guard). A chain with no usable model fails.
+  `--no-probe`/`--offline` skip it.
 
-## Emenda (2026-10-09): `family_guard = "strict" | "prefer"`
+## Amendment (2026-10-09): `family_guard = "strict" | "prefer"`
 
-**Contexto.** No run `20261009T002344-b53543` (projeto pessoal, `hx run --agentic`) a cota Codex
-estava esgotada até 31/10 e a do Gemini por ~157 h. O `completion-judge` (`gpt-5.6-terra`) caiu
-para o `gpt-oss-120b-medium`, que respondeu 14 vezes sem chamar ferramenta nem `complete_task`; o
-loop cutucava sem fim, e cada chamada repedia os dois Gemini em 429. Com as duas famílias fora
-de cota por dias, a regra do item 4 (falha fechado) para **todo** run com juiz até a cota voltar.
+**Context.** In run `20261009T002344-b53543` (personal project, `hx run --agentic`) the Codex quota
+was exhausted until 31/10 and Gemini's for ~157 h. The `completion-judge` (`gpt-5.6-terra`) fell
+to `gpt-oss-120b-medium`, which answered 14 times without calling a tool or `complete_task`; the
+loop nudged endlessly, and each call retried both Gemini models with 429. With both families out
+of quota for days, the rule of item 4 (fail closed) stops **every** run with a judge until the quota comes back.
 
-**Decisão.**
+**Decision.**
 
-1. **`[models] family_guard`**, `"strict"` ou `"prefer"`. `strict` é o comportamento acima.
-   `prefer` tenta antes todos os modelos de outra família da cadeia; só quando todos estão
-   inutilizáveis (cooldown lembrado, 429, não servido, recusado) aceita um modelo da família do
-   implementador recusado por `same_family`, na ordem da cadeia, **nunca** o modelo que serve o
-   `main`/`implementer` neste run (o default e os que de fato o serviram). Família desconhecida
-   continua recusada. Não há ranking de força: a cadeia diz qual é o mais forte (o
-   `claude-opus-5-5` quando o main é `claude-sonnet-5-5`).
-2. **Sinal.** Cada modelo degradado escolhido sai em `model_family_degraded` (`agent`,
-   `requested`, `model`, `family`, `implementerFamilies`, `reason`, `unusable`). O run grava
-   `familyDegraded` (agente, pedido, modelo, motivo) no `report.json` (agentic, workflow e
-   legado) e o aviso `julgamento sem independência de família: <agente> julgou com <modelo> (…)`
-   em `warnings`, que o resumo final imprime. Os evals excluem ou marcam esses runs pelo campo.
-3. **Padrões.** O padrão embutido (`DEFAULT_FAMILY_GUARD`) e o template do `hx init` são
-   `prefer`: o operador valoriza que o run siga de pé, e a perda de independência fica visível no
-   report em vez de virar um `halted_llm_error` por dias. O `.hx/config.toml` deste repositório
-   fixa `strict`: os evals do hx medem o juiz e não podem misturar famílias. O `LLMClient` sem a
-   opção continua `strict` (quem o monta fora da config não degrada por acidente).
-4. **Cadeia dos juízes.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent",
-   "claude-opus-5-5"]`. Saem `gpt-oss-120b-medium` (provou não agir como juiz com ferramentas) e
-   `gemini-3.1-flash-lite`. O `claude-opus-5-5` só é alcançável com `prefer`; com `strict` a
-   guarda o recusa e a chamada falha fechado sem esperar. A cadeia do leitor fica como está.
-5. **`hx doctor`** mostra o modo em pt-BR na linha `juízes:` (e `familyGuard` no `--json`); com
-   `prefer`, a reserva degradada aparece como `o hx vai usar <modelo> (julgamento sem
-   independência de família)` em vez de reprovar.
+1. **`[models] family_guard`**, `"strict"` or `"prefer"`. `strict` is the behavior above.
+   `prefer` first tries all the models of another family in the chain; only when all are
+   unusable (remembered cooldown, 429, not served, refused) does it accept a model of the
+   implementer's family refused for `same_family`, in chain order, **never** the model that serves
+   `main`/`implementer` in this run (the default and the ones that actually served it). An unknown family
+   remains refused. There is no strength ranking: the chain says which is the strongest
+   (`claude-opus-5-5` when main is `claude-sonnet-5-5`).
+2. **Signal.** Each degraded model chosen is emitted in `model_family_degraded` (`agent`,
+   `requested`, `model`, `family`, `implementerFamilies`, `reason`, `unusable`). The run records
+   `familyDegraded` (agent, request, model, reason) in `report.json` (agentic, workflow and
+   legacy) and the warning `julgamento sem independência de família: <agente> julgou com <modelo> (…)`
+   in `warnings`, which the final summary prints. The evals exclude or mark those runs through the field.
+3. **Defaults.** The embedded default (`DEFAULT_FAMILY_GUARD`) and the `hx init` template are
+   `prefer`: the operator values the run staying up, and the loss of independence stays visible in the
+   report instead of becoming a `halted_llm_error` for days. This repository's `.hx/config.toml`
+   pins `strict`: hx's evals measure the judge and cannot mix families. The `LLMClient` without the
+   option remains `strict` (whoever builds it outside the config does not degrade by accident).
+4. **The judges' chain.** `"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent",
+   "claude-opus-5-5"]`. Removed: `gpt-oss-120b-medium` (proved not to act as a judge with tools) and
+   `gemini-3.1-flash-lite`. `claude-opus-5-5` is only reachable with `prefer`; with `strict` the
+   guard refuses it and the call fails closed without waiting. The reader's chain stays as it is.
+5. **`hx doctor`** shows the mode in pt-BR on the `juízes:` line (and `familyGuard` in `--json`); with
+   `prefer`, the degraded reserve appears as `o hx vai usar <modelo> (julgamento sem
+   independência de família)` instead of failing.
 
-Junto, sem decisão nova, dois consertos do mesmo run: o loop para um perfil que exige
-`complete_task` depois de 2 cutucadas seguidas sem ferramenta (`stalled_no_tool_calls`,
-`agent_stalled`; juiz que trava não conclui, e o turno final de veredito não roda para ele), e a
-memória de cota do `LLMClient` (SPEC-0013 Q60) passa a reconhecer `model_cooldown` e
-`RESOURCE_EXHAUSTED`, lembra o modelo até o reset dito pelo proxy (`reset_seconds`,
-`reset_time`, `Resets in …`; teto de 6 h por processo; sem reset, 15 min) e pula os lembrados
-sem chamada de rede (`model_cooldown_skip`, um por modelo lembrado), com a mesma regra
-(`src/kernel/cooldown.ts`) que a sonda do doctor usa para `sem cota até <data>`.
+Along with it, with no new decision, two fixes from the same run: the loop stops a profile that requires
+`complete_task` after 2 consecutive nudges without a tool (`stalled_no_tool_calls`,
+`agent_stalled`; a judge that stalls does not conclude, and the final verdict turn does not run for it), and the
+`LLMClient`'s quota memory (SPEC-0013 Q60) now recognizes `model_cooldown` and
+`RESOURCE_EXHAUSTED`, remembers the model until the reset stated by the proxy (`reset_seconds`,
+`reset_time`, `Resets in …`; a 6 h ceiling per process; without a reset, 15 min) and skips the remembered ones
+without a network call (`model_cooldown_skip`, one per remembered model), with the same rule
+(`src/kernel/cooldown.ts`) that the doctor's probe uses for `sem cota até <data>`.
 
-**Alternativa recusada:** manter `strict` como padrão embutido. Protege a invariante do ADR-0013
-em todo projeto, mas um operador sozinho, com duas assinaturas sem cota, fica dias sem run
-agêntico concluído; a marca no report preserva a auditoria sem parar o trabalho, e quem precisa
-da invariante (este repo, evals) declara `strict`.
+**Rejected alternative:** keep `strict` as the embedded default. It protects ADR-0013's invariant
+in every project, but a lone operator, with two subscriptions out of quota, goes days without a concluded
+agentic run; the mark in the report preserves auditability without stopping work, and whoever needs
+the invariant (this repo, evals) declares `strict`.
 
-## Emenda (2026-10-13): escada Claude em toda cadeia
+## Amendment (2026-10-13): Claude ladder in every chain
 
-Decisão do dono: a Anthropic é a assinatura principal. Por isso todo papel tem modelos Claude na
-cadeia e toda cadeia padrão termina no Haiku (`src/config/models.ts`, `DEFAULT_FALLBACK_MODELS`):
+Owner decision: Anthropic is the main subscription. That is why every role has Claude models in its
+chain and every default chain ends in Haiku (`src/config/models.ts`, `DEFAULT_FALLBACK_MODELS`):
 
-- juízes (`gpt-5.6-terra`): Gemini Pro (low, agent) → Opus 5.5 → Opus 5 → Haiku 4.5;
-- `main` (`claude-sonnet-5-5`, usado também pelos workers): Opus 5.5 → Opus 5 → Haiku;
-- orquestração (`claude-opus-5-5`): Opus 5 → Sonnet 5.5 → Haiku;
-- leitura (`gpt-oss-120b-medium`): `gemini-3-flash` → Sonnet 5.5 → Haiku.
+- judges (`gpt-5.6-terra`): Gemini Pro (low, agent) → Opus 5.5 → Opus 5 → Haiku 4.5;
+- `main` (`claude-sonnet-5-5`, also used by the workers): Opus 5.5 → Opus 5 → Haiku;
+- orchestration (`claude-opus-5-5`): Opus 5 → Sonnet 5.5 → Haiku;
+- reading (`gpt-oss-120b-medium`): `gemini-3-flash` → Sonnet 5.5 → Haiku.
 
-O Sonnet da escada é o 5.5; o Sonnet 5 saiu de todas as cadeias (decisão do dono, mesmo dia). O
-juiz não passa pelo Sonnet 5.5 porque ele é o `main` padrão; num projeto cujo `main` é outro (o
-finance-plan usa o Opus 5.5), o Sonnet 5.5 entra na cadeia do juiz no lugar do modelo do `main`.
+The Sonnet in the ladder is 5.5; Sonnet 5 was removed from all chains (owner decision, same day). The
+judge does not go through Sonnet 5.5 because it is the default `main`; in a project whose `main` is another one
+(finance-plan uses Opus 5.5), Sonnet 5.5 enters the judge's chain in place of the `main`'s model.
 
-A regra desta ADR continua: os modelos Claude só servem um juiz depois de toda a outra família e
-como juízo degradado (`family_guard = "prefer"`), nunca o próprio modelo do `main`. O `gemini-3-flash` fica fora da cadeia dos juízes: entraria
-como juiz único e desligaria o painel Claude + Gemini do ADR-0043, que é mais robusto.
+This ADR's rule still holds: the Claude models only serve a judge after the whole other family and
+as degraded judgment (`family_guard = "prefer"`), never the `main`'s own model. `gemini-3-flash` stays out of the judges' chain: it would come in
+as the sole judge and turn off the Claude + Gemini panel of ADR-0043, which is more robust.

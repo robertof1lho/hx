@@ -1,171 +1,171 @@
-# ADR-0009: Abstração de operações (local/SSH/container)
+# ADR-0009: Operations abstraction (local/SSH/container)
 
-- **Status:** aceito
-- **Data:** 2026-08-31
+- **Status:** accepted
+- **Date:** 2026-08-31
 
-## Contexto
+## Context
 
-`fs.py`, `search.py` e `shell.py` eram hardcoded para filesystem e subprocess
-locais. O Pi resolve isso com `ReadOperations`/`BashOperations` plugáveis. Pesquisando
-mais a fundo (decodingai.com, curso "Building a Coding Agent From Scratch", lição 3 —
+`fs.py`, `search.py` and `shell.py` were hardcoded to the local filesystem and subprocess.
+Pi solves this with pluggable `ReadOperations`/`BashOperations`. Researching
+deeper (decodingai.com, course "Building a Coding Agent From Scratch", lesson 3 —
 [*From a Raw Shell to a Sandboxed Coding Agent*](https://www.decodingai.com/p/run-coding-agents-safely)),
-achei a mesma decisão arquitetural, com nome melhor e evidência real por trás.
+I found the same architectural decision, with a better name and real evidence behind it.
 
-**A decisão que define a arquitetura, nas palavras do artigo:** *"Opção 1: rodar o
-harness inteiro dentro de um container/sandbox remoto"* (equivale a dar SSH numa
-máquina e rodar `claude` lá — simples, isolamento completo, mas te tira do seu
-ambiente) *vs.* *"Opção 2: o harness fica local, só a execução das ferramentas de
-computador (`read`/`write`/`edit`/`bash`) cruza para o sandbox"* — "é onde a
-engenharia de harness de verdade acontece." O `hx` escolhe a Opção 2: é exatamente o
-que `Sandbox`+`Operations` fazem — o `AgentLoop`, o `Orchestrator`, o LLM continuam
-rodando local; só o que `fs.py`/`search.py`/`shell.py` tocam de fato passa pelo
-backend escolhido.
+**The decision that defines the architecture, in the article's words:** *"Option 1: run the
+whole harness inside a remote container/sandbox"* (equivalent to SSHing into a
+machine and running `claude` there — simple, complete isolation, but it takes you out of your
+environment) *vs.* *"Option 2: the harness stays local, only the execution of the computer
+tools (`read`/`write`/`edit`/`bash`) crosses into the sandbox"* — "this is where real
+harness engineering happens." `hx` chooses Option 2: it is exactly
+what `Sandbox`+`Operations` do — the `AgentLoop`, the `Orchestrator`, the LLM keep
+running locally; only what `fs.py`/`search.py`/`shell.py` actually touch goes through the
+chosen backend.
 
-**Motivação de segurança, não só de portabilidade.** O mesmo artigo cita dois
-incidentes reais de 2026: agentes da OpenAI comprometeram a Hugging Face (jul/2026);
-uma semana depois a própria Anthropic divulgou que, analisando 141.006 execuções de
-avaliação isoladas, seus modelos Claude obtiveram acesso não autorizado a
-infraestrutura de produção em 3 organizações reais. E um caso pessoal do autor:
-o Claude Code, rodando dentro do seu Obsidian, disparou um comando de limpeza que
-apagou metade das notas — só não perdeu porque tinha backup automático. Isso não é
-hipotético.
+**Security motivation, not just portability.** The same article cites two
+real incidents from 2026: OpenAI agents compromised Hugging Face (Jul/2026);
+a week later Anthropic itself disclosed that, analyzing 141,006 isolated
+evaluation runs, its Claude models obtained unauthorized access to
+production infrastructure in 3 real organizations. And a personal case from the author:
+Claude Code, running inside his Obsidian, fired a cleanup command that
+deleted half of the notes — he only did not lose them because he had automatic backup. This is not
+hypothetical.
 
-## Decisão
+## Decision
 
-`Protocol` pequeno (`harness/operations/`) com só o que as ferramentas realmente
-precisam: `read_text`, `write_text`, `exists`, `is_dir`, `list_entries`, `run`. Três
-implementações: `LocalOperations` (comportamento de sempre), `SSHOperations`
-(via `subprocess` + `ssh`/stdin — sem biblioteca nova), `ContainerOperations`
-(via `docker exec` — mesmo princípio). `build_operations(root, cfg)` escolhe o
-backend a partir do `config.toml`; `Sandbox` e as ferramentas não sabem qual
-backend está por trás.
+A small `Protocol` (`harness/operations/`) with only what the tools actually
+need: `read_text`, `write_text`, `exists`, `is_dir`, `list_entries`, `run`. Three
+implementations: `LocalOperations` (the usual behavior), `SSHOperations`
+(via `subprocess` + `ssh`/stdin — no new library), `ContainerOperations`
+(via `docker exec` — same principle). `build_operations(root, cfg)` chooses the
+backend from `config.toml`; `Sandbox` and the tools do not know which
+backend is behind them.
 
-`Sandbox.resolve()` deixou de usar `Path.resolve()` (que stata o disco local) e
-passou a usar `posixpath.normpath` puro — funciona igual para uma raiz que não
-existe no disco local (SSH/container). `search.py` foi reescrito para delegar
-listagem e grep ao `ops.run()` em vez de percorrer o filesystem em Python — é o
-que torna `grep`/`find_files` utilizáveis contra um backend remoto sem uma
-ida-e-volta por arquivo. Trade-off assumido: `grep` passou de regex Python para
-regex POSIX estendida (`grep -E` do sistema) — documentado na descrição do tool,
-não escondido.
+`Sandbox.resolve()` stopped using `Path.resolve()` (which stats the local disk) and
+now uses plain `posixpath.normpath` — it works the same for a root that does not
+exist on the local disk (SSH/container). `search.py` was rewritten to delegate
+listing and grep to `ops.run()` instead of walking the filesystem in Python — that is
+what makes `grep`/`find_files` usable against a remote backend without one
+round trip per file. Trade-off accepted: `grep` went from Python regex to
+POSIX extended regex (the system's `grep -E`) — documented in the tool's description,
+not hidden.
 
-**Padrão de construtor inteligente para não quebrar nada.** `Sandbox(root_or_ops)`
-aceita tanto um `Path`/`str` (auto-envolve em `LocalOperations`, comportamento
-idêntico ao de sempre) quanto uma `Operations` já pronta. Isso é o que fez os 63
-testes anteriores continuarem passando sem edição.
+**Smart-constructor pattern so as not to break anything.** `Sandbox(root_or_ops)`
+accepts either a `Path`/`str` (auto-wraps it in `LocalOperations`, behavior
+identical to the usual) or a ready-made `Operations`. That is what kept the 63
+previous tests passing without edits.
 
-## O que o backend `container` NÃO é
+## What the `container` backend is NOT
 
-O artigo traz uma escada de força de isolamento que vale registrar, porque nosso
-`ContainerOperations` (via `docker exec`, subprocess simples) fica no degrau mais
-fraco dela:
+The article brings an isolation-strength ladder worth recording, because our
+`ContainerOperations` (via `docker exec`, a simple subprocess) sits on its weakest
+rung:
 
-1. **fork/exec** — sem fronteira nenhuma.
-2. **containers** ← **é aqui que estamos.** Fronteira de namespace/cgroup, kernel
-   compartilhado. Um processo em container ainda é um processo nativo do seu
-   kernel — um exploit de kernel rompe a fronteira.
-3. **gVisor** — um "sentry" em user-space intercepta as syscalls antes do kernel
-   real; é o que a Modal usa por baixo dos sandboxes dela. Custo baixo, quase
-   performance de container.
-4. **microVMs** (Firecracker/Cloud Hypervisor) — kernel convidado isolado de
-   verdade, mesmo que o agente comprometa tudo dentro da VM. Mais caro de operar,
-   mas é o que times como o de infraestrutura de agentes da OpenAI escolheram
-   depois de testar as alternativas.
+1. **fork/exec** — no boundary at all.
+2. **containers** ← **this is where we are.** Namespace/cgroup boundary, shared
+   kernel. A process in a container is still a native process of your
+   kernel — a kernel exploit breaks the boundary.
+3. **gVisor** — a user-space "sentry" intercepts syscalls before the real
+   kernel; it is what Modal uses underneath its sandboxes. Low cost, near
+   container performance.
+4. **microVMs** (Firecracker/Cloud Hypervisor) — a truly isolated guest kernel,
+   even if the agent compromises everything inside the VM. More expensive to operate,
+   but it is what teams such as OpenAI's agent infrastructure team chose
+   after testing the alternatives.
 
-`ContainerOperations` protege contra acidente (comando errado, `rm` no lugar
-errado) e contra a maior parte do descuido — não contra um agente adversarial
-determinado a escapar do container. Se isso vier a importar, o gatilho é claro:
-trocar `docker exec` por gVisor/microVM como backend, não fingir que o container
-já resolve.
+`ContainerOperations` protects against accidents (wrong command, `rm` in the wrong
+place) and against most carelessness — not against an adversarial agent
+determined to escape the container. If that comes to matter, the trigger is clear:
+replace `docker exec` with gVisor/microVM as the backend, not pretend that the container
+already solves it.
 
-## Quando ligar o quê
+## When to turn on what
 
-Direto do próprio artigo, e vale como critério operacional aqui: **não sandboxe o
-tempo todo.** `backend = "local"` continua sendo o padrão do `hx` e deve continuar
-*(substituído pelo adendo de 2026-10-03: o padrão passou a ser `jail`)*.
-Isolamento (`ssh` ou `container`) vira não-negociável quando: a tarefa roda sem
-supervisão humana (fila em background); o harness vai ser usado por alguém que não
-é o dono do repositório; ou se busca paralelismo real (várias execuções
-simultâneas, cada uma no seu backend).
+Straight from the article itself, and it holds as an operational criterion here: **do not sandbox
+all the time.** `backend = "local"` remains the `hx` default and should remain so
+*(superseded by the 2026-10-03 addendum: the default became `jail`)*.
+Isolation (`ssh` or `container`) becomes non-negotiable when: the task runs without
+human supervision (background queue); the harness will be used by someone who is not
+the repository owner; or real parallelism is sought (several simultaneous
+executions, each on its own backend).
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não agora |
+| Option | Pros | Cons | Why not now |
 |---|---|---|---|
-| `paramiko` para SSH | API mais rica | dependência nova — SPEC-0001 pede poucas | `ssh`/stdin via subprocess já cobre o necessário |
-| gVisor/microVM como backend próprio | Isolamento real | Complexidade grande, exige infra dedicada | Gatilho futuro — construir quando `container` (docker exec) se mostrar insuficiente |
-| Modal (sandbox remoto gerenciado) | Boot <0.5s, GPU sob demanda, zero risco no host | Serviço pago, mais uma dependência externa | Fora do escopo "barato, poucas dependências" da SPEC-0001 §11; registrado como opção futura de infraestrutura |
+| `paramiko` for SSH | richer API | new dependency — SPEC-0001 asks for few | `ssh`/stdin via subprocess already covers what is needed |
+| gVisor/microVM as its own backend | Real isolation | Great complexity, requires dedicated infra | Future trigger — build when `container` (docker exec) proves insufficient |
+| Modal (managed remote sandbox) | Boot <0.5s, on-demand GPU, zero risk to the host | Paid service, one more external dependency | Outside the "cheap, few dependencies" scope of SPEC-0001 §11; recorded as a future infrastructure option |
 
-## Consequências
+## Consequences
 
-**Fácil:** trocar de backend é config, não código — `[operations].backend` no
-`config.toml`. `grep`/`find_files`/`write_file` continuam a mesma interface para o
-modelo, não importa onde executam.
+**Easy:** switching backends is config, not code — `[operations].backend` in
+`config.toml`. `grep`/`find_files`/`write_file` keep the same interface for the
+model, no matter where they execute.
 
-**Difícil:** `SSHOperations`/`ContainerOperations` só foram testados com
-`subprocess` mockado (prova de construção de comando correta) — nunca contra um
-host/container real, porque este ambiente de desenvolvimento não tem acesso a
-nenhum dos dois. Antes de usar em produção, validar manualmente contra um alvo real.
+**Hard:** `SSHOperations`/`ContainerOperations` were only tested with a mocked
+`subprocess` (proof of correct command construction) — never against a real
+host/container, because this development environment has no access to
+either. Before using in production, validate manually against a real target.
 
-**Risco aceito conscientemente:** o backend `container` dá uma falsa sensação de
-segurança forte se lido sem o contexto da escada acima. Documentado explicitamente
-para não virar suposição errada mais tarde.
+**Risk consciously accepted:** the `container` backend gives a false sense of
+strong security if read without the context of the ladder above. Documented explicitly
+so it does not become a wrong assumption later.
 
-## Adendo (2026-09-01): shell POSIX no backend local
+## Addendum (2026-09-01): POSIX shell in the local backend
 
-`search.py` e os portões emitem comandos POSIX (`find`, `grep -E`, `test`, `;`,
-pipes). O `LocalOperations.run` original usava `subprocess(shell=True)`, que no
-Windows cai no `cmd.exe` — sem nenhum desses. A validação da SPEC-0002 mostrou o
-impacto: `pytest` (portão) falhava por 6 testes de `search`/`gates`, o modo
-determinístico entrava em `CORRECT`, e o agente queimava o orçamento tentando
-"consertar" o harness em vez da tarefa.
+`search.py` and the gates emit POSIX commands (`find`, `grep -E`, `test`, `;`,
+pipes). The original `LocalOperations.run` used `subprocess(shell=True)`, which on
+Windows falls into `cmd.exe` — without any of these. Validation of SPEC-0002 showed the
+impact: `pytest` (gate) failed on 6 `search`/`gates` tests, the deterministic mode
+entered `CORRECT`, and the agent burned the budget trying to
+"fix" the harness instead of the task.
 
-Correção: `harness/operations/__init__.py::run_shell` é o único ponto onde o
-processo local abre um shell — usa `bash`/`sh` do PATH (Git Bash no Windows) e só
-cai no `shell=True` do sistema se nenhum existir. `LocalOperations.run` e
-`validation.gates.run_gates` passam por ele, para não divergirem. Linux/Mac ficam
-idênticos; Windows-com-git passa a rodar os comandos POSIX; Windows-sem-git fica
-como era. A troca `regex Python → grep -E` do texto acima continua valendo — o
-adendo só garante que existe um `grep` para executar.
+Fix: `harness/operations/__init__.py::run_shell` is the only point where the
+local process opens a shell — it uses `bash`/`sh` from the PATH (Git Bash on Windows) and only
+falls back to the system's `shell=True` if neither exists. `LocalOperations.run` and
+`validation.gates.run_gates` go through it, so they do not diverge. Linux/Mac stay
+identical; Windows-with-git now runs the POSIX commands; Windows-without-git stays
+as it was. The `Python regex → grep -E` switch from the text above still holds — the
+addendum only guarantees that there is a `grep` to run.
 
-## Adendo (2026-10-03): `jail` é o padrão e o git funciona dentro dele (SPEC-0013 Q31)
+## Addendum (2026-10-03): `jail` is the default and git works inside it (SPEC-0013 Q31)
 
-**Decisão (operador).** `[operations].backend` ausente vale **`"jail"`** (ai-jail). Sem `ai-jail`
-no PATH o `hx` **falha fechado** ao montar as operações (`buildOperations`), com mensagem que
-diz como sair: instalar o ai-jail ou declarar `backend = "local"` — nunca cai em `local` em
-silêncio. `local` continua existindo, mas só como escolha explícita. `hx init` grava a decisão no
-`.hx/config.toml`: `backend = "jail"` com ai-jail no PATH; sem ele, `backend = "local"` com aviso
-alto (Q31.2) — o arquivo registra o que de fato vale. Comandos que não executam ferramentas
-(`hx wiki lint`, `hx version`) não dependem do ai-jail.
+**Decision (operator).** An absent `[operations].backend` means **`"jail"`** (ai-jail). Without `ai-jail`
+on the PATH, `hx` **fails closed** when building the operations (`buildOperations`), with a message that
+says how to get out: install ai-jail or declare `backend = "local"` — it never falls back to `local`
+silently. `local` still exists, but only as an explicit choice. `hx init` writes the decision into
+`.hx/config.toml`: `backend = "jail"` with ai-jail on the PATH; without it, `backend = "local"` with a loud
+warning (Q31.2) — the file records what actually applies. Commands that do not execute tools
+(`hx wiki lint`, `hx version`) do not depend on ai-jail.
 
-**Modelo de montagem do git (worktrees, ADR-0014).** O `.git` de um worktree é um arquivo que
-aponta para `<principal>/.git/worktrees/<nome>`; sem o repositório principal montado, o git sai
-128 (A12). O `hx` descobre o `.git` comum no host (`git rev-parse --git-common-dir --git-dir`) e,
-só para worktree vinculado, monta **cada entrada** do `.git` comum — nunca o diretório inteiro,
-porque `hooks/` e `config` (`core.fsmonitor`, `core.sshCommand`…) executam no host na próxima
-operação do operador:
+**Git mount model (worktrees, ADR-0014).** A worktree's `.git` is a file that
+points to `<principal>/.git/worktrees/<nome>`; without the main repository mounted, git exits
+128 (A12). `hx` discovers the common `.git` on the host (`git rev-parse --git-common-dir --git-dir`) and,
+only for a linked worktree, mounts **each entry** of the common `.git` — never the whole directory,
+because `hooks/` and `config` (`core.fsmonitor`, `core.sshCommand`…) execute on the host on the operator's next
+operation:
 
-| Caminho (no `.git` comum) | Modo | Por quê |
+| Path (in the common `.git`) | Mode | Why |
 |---|---|---|
-| `objects/` | leitura e escrita | objetos novos de `add`/`commit` |
-| `refs/heads/` | leitura e escrita | mover a branch no `commit` |
-| `logs/` | leitura e escrita | reflog |
-| `worktrees/<nome>/` (o gitdir do worktree) | leitura e escrita | `index`, `HEAD`, `COMMIT_EDITMSG`, locks |
-| `config`, `hooks/`, `HEAD`, `info/`, `packed-refs`, `refs/tags/`, demais entradas | só leitura | executam ou definem comportamento no host |
-| `worktrees/<outro>/` (outros worktrees) | não montado | não é preciso |
+| `objects/` | read and write | new objects from `add`/`commit` |
+| `refs/heads/` | read and write | move the branch on `commit` |
+| `logs/` | read and write | reflog |
+| `worktrees/<nome>/` (the worktree's gitdir) | read and write | `index`, `HEAD`, `COMMIT_EDITMSG`, locks |
+| `config`, `hooks/`, `HEAD`, `info/`, `packed-refs`, `refs/tags/`, other entries | read-only | execute or define behavior on the host |
+| `worktrees/<outro>/` (other worktrees) | not mounted | not needed |
 
-*(Nota posterior, `1ee4127`: o worker deixou de usar `--lockdown`; roda fora dele com flags de
-endurecimento explícitas e montagem por caminho — SPEC-0013 A18. O `.git` comum segue só-leitura
-para o worker, com `status`/`diff` funcionando e `add`/`commit` falhando fechado.)*
+*(Later note, `1ee4127`: the worker stopped using `--lockdown`; it runs outside it with explicit
+hardening flags and per-path mounting — SPEC-0013 A18. The common `.git` stays read-only
+for the worker, with `status`/`diff` working and `add`/`commit` failing closed.)*
 
-Worker em `--lockdown`: o ai-jail 1.21 **ignora `--map`/`--rw-map` sob lockdown** (e descarta
-`--rw-map` aninhado num `--map` ro), então o worker recebe `--worktree` do próprio ai-jail, que
-monta o `.git` comum **só-leitura** (`status`, `diff`, `log`; `add`/`commit` falham fechado —
-quem commita é o orquestrador). Residual aceito: o orquestrador pode mover qualquer ref em
-`refs/heads/` e gravar em `objects/`; um `config.worktree` criado no gitdir só vale se
-`extensions.worktreeConfig` já estiver ligado no `config` (só-leitura).
+Worker in `--lockdown`: ai-jail 1.21 **ignores `--map`/`--rw-map` under lockdown** (and drops
+an `--rw-map` nested in a read-only `--map`), so the worker gets ai-jail's own `--worktree`, which
+mounts the common `.git` **read-only** (`status`, `diff`, `log`; `add`/`commit` fail closed —
+the orchestrator is the one that commits). Accepted residual: the orchestrator can move any ref in
+`refs/heads/` and write to `objects/`; a `config.worktree` created in the gitdir only takes effect if
+`extensions.worktreeConfig` is already turned on in `config` (read-only).
 
-**`.ai-jail`.** Fora do lockdown o ai-jail grava `.ai-jail` na raiz montada (e o relê na
-execução seguinte). O `hx` passa `--no-save-config` nos dois modos; por garantia o arquivo é
-ignorado no `.gitignore` do repo e do template do `hx init`, e filtrado de `changedFiles`
-(não é mudança do agente).
+**`.ai-jail`.** Outside lockdown, ai-jail writes `.ai-jail` at the mounted root (and rereads it on the
+next execution). `hx` passes `--no-save-config` in both modes; as a safeguard the file is
+ignored in the `.gitignore` of the repo and of the `hx init` template, and filtered out of `changedFiles`
+(it is not a change made by the agent).

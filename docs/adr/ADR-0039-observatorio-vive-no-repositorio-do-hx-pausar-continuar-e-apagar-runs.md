@@ -1,143 +1,143 @@
-# ADR-0039: Observatório vive no repositório do hx; pausar, continuar e apagar runs
+# ADR-0039: The observatório lives in the hx repository; pausing, continuing and deleting runs
 
-- **Status:** proposta
-- **Data:** 2026-10-09
-- **Relacionados:** ADR-0025 (MCP como plano de controle), ADR-0019 (wiki); SPEC-0013 Q48 (recursos), Q51 (parede e ociosidade), Q56 (controle assíncrono)
+- **Status:** proposed
+- **Date:** 2026-10-09
+- **Related:** ADR-0025 (MCP as the control plane), ADR-0019 (wiki); SPEC-0013 Q48 (resources), Q51 (wall clock and idleness), Q56 (asynchronous control)
 
-## Contexto
-O observatório (painel TUI dos runs, VMs e CLIProxy) era um repositório à parte que lia o disco
-dos runs do hx e o registro central `$HX_HOME/runs/index.jsonl`. Ele entrou no hx em
-`observatorio/` por `git subtree`, com o histórico. Com os dois no mesmo repositório, o operador
-quer abrir o observatório pelo próprio hx e agir sobre um run de qualquer um dos dois: pausar um
-run que gasta à toa e continuar depois, ou apagar um run descartado. O hx só sabia interromper
-(`hx_interrupt`, SIGINT); um run interrompido termina e só volta por `hx resume`, em outro run.
+## Context
+The observatório (TUI panel of the runs, VMs and CLIProxy) was a separate repository that read the disk
+of hx's runs and the central registry `$HX_HOME/runs/index.jsonl`. It came into hx in
+`observatorio/` through `git subtree`, with its history. With both in the same repository, the operator
+wants to open the observatório from hx itself and act on a run from either of them: pause a
+run that is spending for nothing and continue later, or delete a discarded run. hx only knew how to interrupt
+(`hx_interrupt`, SIGINT); an interrupted run ends and only comes back through `hx resume`, in another run.
 
-## Decisão
-O observatório é uma parte do repositório do hx, com regras e portões próprios, e o hx ganha
-pausar, continuar e apagar runs no núcleo; o observatório só chama o CLI do hx.
+## Decision
+The observatório is a part of the hx repository, with its own rules and gates, and hx gains
+pausing, continuing and deleting runs in the core; the observatório only calls the hx CLI.
 
-- **Lugar e portões.** `observatorio/` mantém `package.json`, `tsconfig.json`, testes e o
-  `AGENTS.md` próprios. `bun run check` na raiz roda `check:observatorio` (`bun test` e
-  `bun run typecheck` em `observatorio/`). O `go test ./...` da TUI (`observatorio/tui/`) fica
-  fora do `check`, porque exige o toolchain Go; roda com `bun run tui:test` dentro de
-  `observatorio/`. Sem `[hx] root`, a raiz do hx do observatório é a pasta pai de
-  `observatorio/`, resolvida pela localização do módulo.
-- **`hx observatorio`.** Do checkout, roda `bun run tui` em `observatorio/` (compila a TUI Go,
-  que sobe a API `bun src/server.ts` e a encerra ao sair). No binário compilado a pasta não
-  existe: o comando explica como rodar a partir do repositório e sai com 2.
-- **Pausar (`hx pause <runId>`, MCP `hx_pause`).** Congela o processo do run e tudo o que ele
-  lançou. Com scope próprio (`hx-run-<pid>-*.scope`, Q48), usa o freezer do cgroup v2
-  (`systemctl --user freeze`; se o systemd recusar, `cgroup.freeze`). Sem scope próprio (cgroup
-  desligado, run filho que divide o scope do pai), SIGSTOP no grupo do run, se ele o lidera, e na
-  árvore de processos dele; um grupo alheio (terminal, run pai) nunca recebe sinal. O run grava
-  `process.json` (pid, `starttime` do `/proc`, scope) no primeiro evento, para quem pausa de fora
-  achar o processo e não sinalizar um pid reciclado; só os runs governados (`hx run`, `resume`,
-  `onboard`) gravam, nunca o servidor MCP nem a TUI.
-- **Eventos e estado.** Quem pausa grava `run_paused`/`run_continued` no `events.jsonl` (o run
-  congelado não escreve) e o estado em `<runDir>/pause.json` (`paused`, `since`, método, alvo e os
-  intervalos já fechados). O `EventLog` do run percebe linhas acrescentadas por fora e continua a
-  numeração depois delas. `hx_status` mostra `paused`; `hx_inspect` traz `paused` e `pausedS`; o
-  `spend` do report ganha `pausedS` quando o run foi pausado.
-- **Limites sem a pausa.** `hx continue` fecha o intervalo no `pause.json` antes de descongelar.
-  O run lê esse arquivo (relógio de pausa com cache por mtime, `src/kernel/pause.ts`): o
-  `Spend.elapsedSeconds` (base do `maxWallSeconds` e do prazo de cada iteração do loop) e o relógio
-  do watchdog ocioso descontam o tempo pausado, e o prazo herdado por um filho anda junto.
-- **LLM em voo.** Uma chamada que estava no ar quando o run congelou pode estourar o timeout ao
-  continuar; o cliente repete uma vez (antes da resposta, como já fazia na falha de conexão; no
-  meio do streaming, agora também).
-- **Apagar (`hx runs rm <runId> [--force]`, MCP `hx_delete_run`).** Remove só
-  `<projeto>/.ai/runs/<id>/` (com o repositório do snapshot), conferindo que o caminho é mesmo
-  `.ai/runs/<id>` e não um link simbólico, e acrescenta uma linha `deleted` ao registro central
-  (append-only); `readRunIndex` e o observatório pulam o run apagado. Run rodando ou pausado é
-  recusado; `--force` o interrompe antes (continua se pausado, SIGINT, segundo SIGINT, SIGKILL na
-  árvore). O formato `hx runs rm` segue o padrão substantivo + subcomando de `hx memory prune` e
-  `hx wiki new`, e espelha `hx_runs` no MCP.
-- **Observatório.** A API ganha `POST /api/projects/<p>/runs/<id>/pause`, `…/continue` e
-  `DELETE /api/projects/<p>/runs/<id>[?force=1]`, que chamam o CLI do hx da raiz configurada com
-  argv explícito (nunca shell) e devolvem `{ ok, message }` (200, 409 na recusa). Como a API agora
-  muda estado, ela escuta só em `127.0.0.1` e as ações exigem o cabeçalho `x-observatorio-acao: 1`
-  (um site aberto no navegador não consegue mandar um POST simples para a porta local). A TUI usa `p`
-  (pausar/continuar) e `d` (apagar, com confirmação `y/N`, padrão não) na lista de runs e no
-  detalhe; o congelamento da atualização da tela passou para o espaço. Run pausado aparece com o
-  selo `‖ pausado` e não vira `run_parado` nem `run_abandonado`.
+- **Place and gates.** `observatorio/` keeps its own `package.json`, `tsconfig.json`, tests and
+  `AGENTS.md`. `bun run check` at the root runs `check:observatorio` (`bun test` and
+  `bun run typecheck` in `observatorio/`). The TUI's `go test ./...` (`observatorio/tui/`) stays
+  out of `check`, because it requires the Go toolchain; it runs with `bun run tui:test` inside
+  `observatorio/`. Without `[hx] root`, the observatório's hx root is the parent folder of
+  `observatorio/`, resolved from the module's location.
+- **`hx observatorio`.** From the checkout, runs `bun run tui` in `observatorio/` (compiles the Go TUI,
+  which starts the `bun src/server.ts` API and shuts it down on exit). In the compiled binary the folder does not
+  exist: the command explains how to run it from the repository and exits with 2.
+- **Pause (`hx pause <runId>`, MCP `hx_pause`).** Freezes the run's process and everything it
+  launched. With its own scope (`hx-run-<pid>-*.scope`, Q48), it uses the cgroup v2 freezer
+  (`systemctl --user freeze`; if systemd refuses, `cgroup.freeze`). Without its own scope (cgroup
+  turned off, a child run sharing the parent's scope), SIGSTOP to the run's group, if it leads it, and to its
+  process tree; someone else's group (terminal, parent run) never gets a signal. The run writes
+  `process.json` (pid, `starttime` from `/proc`, scope) on the first event, so that whoever pauses from outside
+  finds the process and does not signal a recycled pid; only governed runs (`hx run`, `resume`,
+  `onboard`) write it, never the MCP server nor the TUI.
+- **Events and state.** Whoever pauses writes `run_paused`/`run_continued` to `events.jsonl` (the frozen
+  run does not write) and the state to `<runDir>/pause.json` (`paused`, `since`, method, target and the
+  intervals already closed). The run's `EventLog` notices lines appended from outside and continues the
+  numbering after them. `hx_status` shows `paused`; `hx_inspect` carries `paused` and `pausedS`; the
+  report's `spend` gains `pausedS` when the run was paused.
+- **Limits without the pause.** `hx continue` closes the interval in `pause.json` before unfreezing.
+  The run reads that file (a pause clock with an mtime cache, `src/kernel/pause.ts`): the
+  `Spend.elapsedSeconds` (basis for `maxWallSeconds` and for the deadline of each loop iteration) and the clock
+  of the idle watchdog discount the paused time, and the deadline inherited by a child moves along with it.
+- **LLM in flight.** A call that was in the air when the run froze may hit its timeout on
+  continuing; the client retries once (before the response, as it already did on a connection failure; in the
+  middle of streaming, now too).
+- **Delete (`hx runs rm <runId> [--force]`, MCP `hx_delete_run`).** Removes only
+  `<projeto>/.ai/runs/<id>/` (with the snapshot repository), checking that the path really is
+  `.ai/runs/<id>` and not a symbolic link, and appends a `deleted` line to the central registry
+  (append-only); `readRunIndex` and the observatório skip the deleted run. A running or paused run is
+  refused; `--force` interrupts it first (continues if paused, SIGINT, second SIGINT, SIGKILL on the
+  tree). The `hx runs rm` format follows the noun + subcommand pattern of `hx memory prune` and
+  `hx wiki new`, and mirrors `hx_runs` in MCP.
+- **Observatório.** The API gains `POST /api/projects/<p>/runs/<id>/pause`, `…/continue` and
+  `DELETE /api/projects/<p>/runs/<id>[?force=1]`, which call the hx CLI from the configured root with
+  explicit argv (never a shell) and return `{ ok, message }` (200, 409 on refusal). Since the API now
+  changes state, it listens only on `127.0.0.1` and the actions require the `x-observatorio-acao: 1` header
+  (a site open in the browser cannot send a simple POST to the local port). The TUI uses `p`
+  (pause/continue) and `d` (delete, with a `y/N` confirmation, default no) in the run list and in the
+  detail view; freezing the screen refresh moved to the space bar. A paused run appears with the
+  `‖ pausado` badge and does not become `run_parado` nor `run_abandonado`.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Manter o observatório em repositório separado | Duas versões do contrato dos runs (eventos, índice, pause.json) mudando em compassos diferentes; o hx não teria como abrir o observatório. |
-| Rodar `go test` no `bun run check` | Exige o toolchain Go em toda máquina e agente que roda o check do hx; a TUI muda pouco e tem `bun run tui:test`. |
-| Pausar só por SIGSTOP | Não alcança filhos que abriram grupo próprio (runners, comandos com timeout) sem andar a árvore; o freezer do cgroup congela o scope inteiro de uma vez e é o caminho do systemd. |
-| O run descontar a pausa medindo saltos do relógio | Não distingue pausa de suspensão da máquina nem de um passo lento; o `pause.json` é a fonte única e é o mesmo que os leitores de status usam. |
-| Reescrever o índice central para tirar o run apagado | Quebra o append-only (escrita concorrente de outros runs); uma linha `deleted` basta. |
-| O observatório importar os módulos do hx | Acopla os dois `tsconfig`/testes; o CLI é o contrato estável e já resolve a pasta do run. |
+| Keep the observatório in a separate repository | Two versions of the runs contract (events, index, pause.json) changing at different paces; hx would have no way to open the observatório. |
+| Run `go test` in `bun run check` | Requires the Go toolchain on every machine and agent that runs hx's check; the TUI changes little and has `bun run tui:test`. |
+| Pause only through SIGSTOP | Does not reach children that opened their own group (runners, commands with a timeout) without walking the tree; the cgroup freezer freezes the whole scope at once and is systemd's path. |
+| The run discounting the pause by measuring clock jumps | Does not distinguish a pause from machine suspension nor from a slow step; `pause.json` is the single source and is the same one the status readers use. |
+| Rewrite the central index to remove the deleted run | Breaks append-only (concurrent writes from other runs); a `deleted` line is enough. |
+| The observatório importing hx's modules | Couples the two `tsconfig`/test setups; the CLI is the stable contract and already resolves the run's folder. |
 
-## Consequências
-O operador abre o observatório com `hx observatorio` e pausa, continua ou apaga um run pelo CLI,
-pelo MCP ou pela TUI, com as mesmas regras. Uma mudança no observatório quebra o `bun run check`
-do hx. Pausa longa pode fazer o proxy fechar conexões e timeouts de ferramentas calculados antes da
-pausa (comando com prazo absoluto, runner externo) podem vencer logo ao continuar: viram observação
-de erro para o modelo, não fim do run. No Windows não há pausa. Revisar se o hx ganhar outro
-backend de recursos que não o systemd, ou se a TUI do observatório sair do repositório.
+## Consequences
+The operator opens the observatório with `hx observatorio` and pauses, continues or deletes a run through the CLI,
+through MCP or through the TUI, with the same rules. A change in the observatório breaks hx's `bun run check`.
+A long pause may make the proxy close connections, and tool timeouts computed before the
+pause (a command with an absolute deadline, an external runner) may expire right on continuing: they become an error
+observation for the model, not the end of the run. On Windows there is no pause. Revisit if hx gains another
+resource backend other than systemd, or if the observatório's TUI leaves the repository.
 
-## Adendo (2026-10-09): remover projetos do observatório
-O operador quer tirar do observatório um projeto que não acompanha mais, em dois níveis: esquecer
-(os runs ficam no disco) ou esquecer e apagar os runs. O código do projeto nunca é tocado.
+## Addendum (2026-10-09): removing projects from the observatório
+The operator wants to remove from the observatório a project they no longer follow, at two levels: forget
+(the runs stay on disk) or forget and delete the runs. The project's code is never touched.
 
-- **`hx projects rm <raiz> [--runs] [--force]`, MCP `hx_forget_project`.** Recebe caminho, não
-  nome (nomes colidem); o substantivo segue `hx runs rm`. Esquecer acrescenta
-  `{"event":"project_forgotten","projectRoot":…,"at":…}` ao registro central e põe a raiz em
-  `$HX_HOME/observatorio/ocultos.json`. `readRunIndex` e a descoberta do observatório escondem o
-  projeto e o que está dentro dele (worktrees em `.claude/worktrees/`); um `start` mais novo de
-  dentro dele o traz de volta. Quem só localiza a pasta de um run (`hx runs rm`, sessão do Claude
-  Code) ainda o acha (`includeForgotten`).
-- **`--runs`.** Antes de esquecer, apaga cada `.ai/runs/<id>` do projeto e dos worktrees git dele
-  (e os do registro sob a raiz) por `deleteRun`, com as mesmas travas: só pasta de run de verdade,
-  run vivo ou pausado recusado sem `--force`. Havendo recusa, nada é esquecido e o comando sai com 1,
-  dizendo quantos runs apagou e quantos recusou.
-- **Configurados.** Um projeto do `observatorio.toml` não some pelo registro (não depende de runs):
-  a lista de ocultos vale para ele até `hx projects show <raiz>`, que também desfaz o esquecimento
-  no registro (`project_shown`). Para um descoberto, a lista vale até um run mais novo.
-- **API e TUI.** `DELETE /api/projects/<nome>[?runs=1&force=1]`, `POST /api/projects/<nome>/show` e
-  `GET /api/projects?hidden=1`; as ações exigem o mesmo cabeçalho e respondem `{ ok, message }`
-  (200, 409 na recusa, 400 no uso). Na lista de projetos da TUI, `d` esquece, `D` esquece e apaga os
-  runs (com runs vivos, uma segunda confirmação antes de mandar `force=1`) e `H` lista os ocultos,
-  onde Enter mostra de novo. Toda pergunta tem padrão não.
+- **`hx projects rm <raiz> [--runs] [--force]`, MCP `hx_forget_project`.** Takes a path, not a
+  name (names collide); the noun follows `hx runs rm`. Forgetting appends
+  `{"event":"project_forgotten","projectRoot":…,"at":…}` to the central registry and puts the root in
+  `$HX_HOME/observatorio/ocultos.json`. `readRunIndex` and the observatório's discovery hide the
+  project and what is inside it (worktrees in `.claude/worktrees/`); a newer `start` from
+  inside it brings it back. Whoever only locates a run's folder (`hx runs rm`, a Claude
+  Code session) still finds it (`includeForgotten`).
+- **`--runs`.** Before forgetting, deletes each `.ai/runs/<id>` of the project and of its git worktrees
+  (and those in the registry under the root) through `deleteRun`, with the same safeguards: only a real run folder,
+  a live or paused run refused without `--force`. If there is a refusal, nothing is forgotten and the command exits with 1,
+  saying how many runs it deleted and how many it refused.
+- **Configured ones.** A project from `observatorio.toml` does not disappear through the registry (it does not depend on runs):
+  the hidden list applies to it until `hx projects show <raiz>`, which also undoes the forgetting
+  in the registry (`project_shown`). For a discovered one, the list applies until a newer run.
+- **API and TUI.** `DELETE /api/projects/<nome>[?runs=1&force=1]`, `POST /api/projects/<nome>/show` and
+  `GET /api/projects?hidden=1`; the actions require the same header and respond `{ ok, message }`
+  (200, 409 on refusal, 400 on misuse). In the TUI's project list, `d` forgets, `D` forgets and deletes the
+  runs (with live runs, a second confirmation before sending `force=1`) and `H` lists the hidden ones,
+  where Enter shows it again. Every question defaults to no.
 
-## Adendo (2026-10-09): pausa cooperativa para runs em processo hospedeiro
-`hx pause` só sabia congelar o processo do run, o que exige um processo que seja só do run. Há dois
-tipos de run que não têm isso, e a investigação mostrou onde cada um mora:
+## Addendum (2026-10-09): cooperative pause for runs in a host process
+`hx pause` only knew how to freeze the run's process, which requires a process that belongs only to the run. There are two
+kinds of run that do not have that, and the investigation showed where each one lives:
 
-- **`hx_start` (MCP) é destacado.** O servidor lança `hx run --run-id <id>` como processo próprio
-  (sessão nova), governado como qualquer `hx run`: ele mesmo grava o `process.json` (pid,
-  `starttime`, scope systemd). Pausar, continuar e apagar já funcionavam pelo caminho de sempre;
-  um teste com processo real e o Orchestrator real (`test/mcp/governed-run.test.ts`) fixa isso.
-- **Os `hx__<workflow>` síncronos do MCP e a sessão interativa (TUI) rodam dentro do processo
-  hospedeiro** (servidor MCP ou `hx`), que também hospeda outros runs, o terminal e o transporte.
-  Congelá-lo congelaria tudo isso, então não se congela e não se manda SIGINT ao pid dele.
+- **`hx_start` (MCP) is detached.** The server launches `hx run --run-id <id>` as its own process
+  (new session), governed like any `hx run`: it writes `process.json` itself (pid,
+  `starttime`, systemd scope). Pausing, continuing and deleting already worked through the usual path;
+  a test with a real process and the real Orchestrator (`test/mcp/governed-run.test.ts`) pins that.
+- **MCP's synchronous `hx__<workflow>` and the interactive session (TUI) run inside the host
+  process** (MCP server or `hx`), which also hosts other runs, the terminal and the transport.
+  Freezing it would freeze all of that, so it is not frozen and no SIGINT is sent to its pid.
 
-Decisão: o Orchestrator sem guard de recursos (o que não é `hx run`/`resume`/`onboard`) grava o
-`process.json` com `cooperative: true` (pid do hospedeiro) e liga um `PauseGate`
-(`src/kernel/pause-gate.ts`) no `Spend`, o ponto de contabilidade de limites que o laço já consulta.
+Decision: an Orchestrator without a resource guard (anything that is not `hx run`/`resume`/`onboard`) writes
+`process.json` with `cooperative: true` (the host's pid) and wires a `PauseGate`
+(`src/kernel/pause-gate.ts`) into `Spend`, the limit-accounting point that the loop already consults.
 
-- **Pausa.** `hx pause` escreve `paused` com `method: "cooperative"` no `pause.json` (rename
-  atômico) e volta na hora. O laço do agente chama `spend.checkpoint()` no início de cada
-  iteração e antes de cada ferramenta; pausado, ele grava `run_paused` e `run_pause_ack` (com o
-  `since` do pedido) e espera sem chamar o modelo nem gastar orçamento. `hx continue` fecha o
-  intervalo; o run sai da espera e grava `run_continued`. Quem escreve os eventos é o próprio run
-  (não está congelado), nunca o `hx pause`.
-- **O que não para.** Uma chamada de modelo ou um comando já em voo termina antes; a pausa vale na
-  próxima fronteira. Trabalho fora do laço do agente (portões, setup, snapshot) também termina.
-- **Estado.** Até o `run_pause_ack`, `hx_status` devolve `state: running` com `pausing: true`
-  ("pausando…"); depois, `paused`. O intervalo pausado conta desde o pedido, então os limites de
-  parede e ociosidade (que já descontam o `pause.json`) o excluem inteiro.
-- **Parar e apagar.** SIGINT no pid de um run cooperativo mataria o hospedeiro, então
-  `hx_interrupt` e `hx runs rm --force` escrevem `interrupt.json`; o run o vê na fronteira (ou em
-  até 300 ms, por um vigia, durante uma chamada longa), aborta pelo caminho do Ctrl+C
-  (`halted_user`) e só então a pasta é apagada. Sem `--force`, run cooperativo vivo (rodando,
-  pausando ou pausado) é recusado como qualquer outro. Numa sessão interativa o fim é "nenhum turno
-  em curso" depois do `run_interrupted`.
-- **Fim do run.** O hospedeiro segue vivo depois do fim de um run cooperativo; por isso, para ele,
-  o evento de fim vale mais que o pid vivo (`finished` e `alive: false`).
+- **Pause.** `hx pause` writes `paused` with `method: "cooperative"` to `pause.json` (atomic
+  rename) and returns right away. The agent loop calls `spend.checkpoint()` at the start of each
+  iteration and before each tool; when paused, it writes `run_paused` and `run_pause_ack` (with the
+  request's `since`) and waits without calling the model or spending budget. `hx continue` closes the
+  interval; the run leaves the wait and writes `run_continued`. Whoever writes the events is the run itself
+  (it is not frozen), never `hx pause`.
+- **What does not stop.** A model call or a command already in flight finishes first; the pause takes effect at the
+  next boundary. Work outside the agent loop (gates, setup, snapshot) also finishes.
+- **State.** Until `run_pause_ack`, `hx_status` returns `state: running` with `pausing: true`
+  ("pausando…"); afterwards, `paused`. The paused interval counts from the request, so the wall-clock
+  and idleness limits (which already discount `pause.json`) exclude it entirely.
+- **Stopping and deleting.** SIGINT to the pid of a cooperative run would kill the host, so
+  `hx_interrupt` and `hx runs rm --force` write `interrupt.json`; the run sees it at the boundary (or within
+  300 ms, through a watcher, during a long call), aborts through the Ctrl+C path
+  (`halted_user`) and only then is the folder deleted. Without `--force`, a live cooperative run (running,
+  pausing or paused) is refused like any other. In an interactive session the end is "no turn
+  in progress" after `run_interrupted`.
+- **End of the run.** The host remains alive after the end of a cooperative run; therefore, for it,
+  the end event counts more than the live pid (`finished` and `alive: false`).
 
-Revisar se um hospedeiro passar a rodar trabalho longo fora do laço do agente (então a fronteira
-precisa de novos pontos de checagem).
+Revisit if a host starts running long work outside the agent loop (then the boundary
+needs new checkpoints).

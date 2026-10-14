@@ -1,84 +1,84 @@
-# ADR-0013: Reviewer via CLIProxy (Claude como modelo), não `claude -p`
+# ADR-0013: Reviewer via CLIProxy (Claude as a model), not `claude -p`
 
-- **Status:** aceito
-- **Data:** 2026-08-31
-- **Supersede:** ADR-0004 — a decisão de que o `reviewer` roda em `runtime:
-  claude_agent`. O ADR-0004 fica registrado como histórico — a premissa dele ("a
-  assinatura não expõe completions") deixou de valer.
-- **Emenda:** ADR-0010 — a ressalva de que "para julgamento, `claude -p` ganha". O
-  ADR-0010 segue vigente quanto à escolha do CLIProxy.
-- **Nota (2026-10-08):** o invariante cross-family passa a valer também no fallback de modelo:
-  ver [ADR-0030](ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md)
+- **Status:** accepted
+- **Date:** 2026-08-31
+- **Supersede:** ADR-0004 — the decision that the `reviewer` runs in `runtime:
+  claude_agent`. ADR-0004 stays recorded as history — its premise ("the
+  subscription does not expose completions") no longer holds.
+- **Amendment:** ADR-0010 — the caveat that "for judging, `claude -p` wins".
+  ADR-0010 remains current regarding the choice of CLIProxy.
+- **Note (2026-10-08):** the cross-family invariant now also holds in the model fallback:
+  see [ADR-0030](ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md)
   (`avoid_family: implementer`).
 
-## Contexto
+## Context
 
-O ADR-0004 nasceu de um fato que era verdadeiro em ago/2026: a assinatura Claude não
-expunha um endpoint de completion para uso próprio, então Claude só entrava no harness
-como **agente inteiro** via `claude -p`. O `reviewer` foi o único papel que ficou
-nesse runtime.
+ADR-0004 was born from a fact that was true in Aug/2026: the Claude subscription did not
+expose a completion endpoint for our own use, so Claude only entered the harness
+as a **whole agent** via `claude -p`. The `reviewer` was the only role that stayed
+in that runtime.
 
-O CLIProxy (ADR-0010) mudou o fato: `-claude-login` autentica a assinatura e o proxy
-passa a expor `claude-sonnet-5`, `claude-opus-*` etc. como modelos OpenAI-compatible
-em `localhost:8317`. A spike de validação (2026-08-31) confirmou tool calling e
-`usage` bem-formados para os modelos `gpt-*`; os `claude-*` entram pela mesma tradução.
+The CLIProxy (ADR-0010) changed the fact: `-claude-login` authenticates the subscription and the proxy
+now exposes `claude-sonnet-5`, `claude-opus-*` etc. as OpenAI-compatible models
+at `localhost:8317`. The validation spike (2026-08-31) confirmed well-formed tool calling and
+`usage` for the `gpt-*` models; the `claude-*` ones come in through the same translation.
 
-Dois fatos operacionais empurraram a decisão:
+Two operational facts pushed the decision:
 
-1. **O `claude` local (Claude Code) bate limite mensal.** `claude -p` compartilha essa
-   janela. Numa sessão de trabalho real, o reviewer via `claude -p` some junto com o
-   seu Claude Code interativo. O proxy usa a mesma cota de assinatura, mas o harness
-   agora a contabiliza por completion (ADR-0010), o que dá visibilidade — e o teto
-   `max_subscription_calls[claude]` protege sem depender do binário `claude`.
-2. **Um caminho de código só.** Com o reviewer em `runtime: model`, todo papel passa
-   pelo `AgentLoop` + `LLMClient`. `ClaudeAgentRunner`/`ApiClaudeRunner` deixam de ter
-   uso por padrão.
+1. **The local `claude` (Claude Code) hits a monthly limit.** `claude -p` shares that
+   window. In a real work session, the reviewer via `claude -p` disappears along with
+   your interactive Claude Code. The proxy uses the same subscription quota, but the harness
+   now accounts for it per completion (ADR-0010), which gives visibility — and the
+   `max_subscription_calls[claude]` ceiling protects without depending on the `claude` binary.
+2. **A single code path.** With the reviewer on `runtime: model`, every role goes
+   through `AgentLoop` + `LLMClient`. `ClaudeAgentRunner`/`ApiClaudeRunner` are no longer
+   used by default.
 
-## Decisão
+## Decision
 
-`.ai/agents/reviewer.md` passa de `runtime: claude_agent` para `model:
-claude-sonnet-5`, com as **nossas** ferramentas (`read_file`, `grep`, `find_files`,
-`run_command`) no lugar das do Claude Code (`Read`, `Glob`, `Bash(...)`). O
-`run_command` já tem `git diff`/`git log` na allowlist. `eager_skills:
-revisao-dois-eixos` continua — agora opcional (o runtime `model` tem `skill_open`),
-mas mantido porque o reviewer sempre a usa.
+`.ai/agents/reviewer.md` goes from `runtime: claude_agent` to `model:
+claude-sonnet-5`, with **our** tools (`read_file`, `grep`, `find_files`,
+`run_command`) in place of Claude Code's (`Read`, `Glob`, `Bash(...)`).
+`run_command` already has `git diff`/`git log` in the allowlist. `eager_skills:
+revisao-dois-eixos` stays — now optional (the `model` runtime has `skill_open`),
+but kept because the reviewer always uses it.
 
-**Cross-family continua satisfeito:** `main = gpt-5.5` (família OpenAI) + `reviewer =
-claude-sonnet-5` (família Anthropic). O viés de auto-preferência não se aplica.
+**Cross-family remains satisfied:** `main = gpt-5.5` (OpenAI family) + `reviewer =
+claude-sonnet-5` (Anthropic family). The self-preference bias does not apply.
 
-**`ClaudeAgentRunner` e `ApiClaudeRunner` ficam no código** para quem quiser
-`runtime: claude_agent` explicitamente (context management do Claude Code de graça,
-ferramentas maduras). Não são mais o default de nenhum perfil. Se voltarem a ser
-usados, considerar um teto de cota separado e bem menor — cada `claude -p` é uma
-invocação inteira, não uma completion.
+**`ClaudeAgentRunner` and `ApiClaudeRunner` stay in the code** for whoever wants
+`runtime: claude_agent` explicitly (Claude Code's context management for free,
+mature tools). They are no longer the default of any profile. If they are used
+again, consider a separate and much smaller quota ceiling — each `claude -p` is a whole
+invocation, not a completion.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não |
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Manter `reviewer` em `claude -p` (ADR-0004) | ferramentas + compactação do Claude Code de graça | depende do binário `claude` e da janela compartilhada com o Claude Code interativo; segunda superfície de permissão | os dois fatos operacionais acima |
-| Reviewer em modelo `gpt-*` (sem Claude) | zero risco de conta Anthropic | perde o revisor cross-family mais forte; `gpt` revisando `gpt` reintroduz auto-preferência | cross-family é invariante do projeto |
-| Reviewer em `claude-opus-*` via proxy | julgamento mais forte | consome cota de assinatura muito mais rápido | `sonnet-5` é suficiente para revisão; escalar é uma linha de frontmatter |
+| Keep `reviewer` on `claude -p` (ADR-0004) | Claude Code's tools + compaction for free | depends on the `claude` binary and on the window shared with interactive Claude Code; a second permission surface | the two operational facts above |
+| Reviewer on a `gpt-*` model (no Claude) | zero Anthropic account risk | loses the strongest cross-family reviewer; `gpt` reviewing `gpt` reintroduces self-preference | cross-family is a project invariant |
+| Reviewer on `claude-opus-*` via proxy | strongest judgment | consumes subscription quota much faster | `sonnet-5` is enough for review; escalating is one frontmatter line |
 
-## Consequências
+## Consequences
 
-**Fácil:** trocar o modelo do reviewer é uma linha; o caminho de código é o mesmo de
-todos os outros papéis; nada depende do binário `claude` estar instalado ou dentro da
-cota.
+**Easy:** switching the reviewer's model is one line; the code path is the same as
+all the other roles; nothing depends on the `claude` binary being installed or within
+quota.
 
-**Difícil:** o reviewer perde o context management automático do Claude Code — se uma
-revisão de diff gigante estourar contexto, cai na compactação do ADR-0007 como
-qualquer outro loop (aceitável; revisão raramente é longa).
+**Hard:** the reviewer loses Claude Code's automatic context management — if a
+giant diff review blows the context, it falls into ADR-0007's compaction like
+any other loop (acceptable; review is rarely long).
 
-**Risco assumido:** todo o tráfego de modelo agora passa pelo CLIProxy — um projeto
-de terceiros sobre fluxos OAuth não-oficiais. O plano B continua sendo `runtime:
-claude_api` (ANTHROPIC_API_KEY, fatura em dólar) se o OAuth do proxy quebrar.
+**Risk accepted:** all model traffic now goes through the CLIProxy — a third-party
+project over unofficial OAuth flows. Plan B remains `runtime:
+claude_api` (ANTHROPIC_API_KEY, billed in dollars) if the proxy's OAuth breaks.
 
-## Ajuste de calibração incluído nesta mudança
+## Calibration adjustment included in this change
 
-A validação de 2026-08-31 mostrou que `max_subscription_calls = { codex = 3, ... }`
-— herdado da era `claude -p`, onde `3` significava "3 invocações de agente inteiro" —
-faz uma tarefa normal parar na 3ª completion. Corrigido para a escala de
-`max_llm_calls` (proteção-contra-runaway, não teto "mesquinho"): `{ codex = 300,
-claude = 150, gemini = 300 }` no `[budget]`, proporcionalmente maior no
-`[budget_agentic]`. Comentário do `config.toml` reescrito.
+The 2026-08-31 validation showed that `max_subscription_calls = { codex = 3, ... }`
+— inherited from the `claude -p` era, where `3` meant "3 whole-agent invocations" —
+makes a normal task stop at the 3rd completion. Corrected to the scale of
+`max_llm_calls` (runaway protection, not a "stingy" ceiling): `{ codex = 300,
+claude = 150, gemini = 300 }` in `[budget]`, proportionally larger in
+`[budget_agentic]`. The `config.toml` comment was rewritten.

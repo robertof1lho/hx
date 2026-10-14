@@ -1,65 +1,65 @@
-# ADR-0031: Revisão inconclusiva não aprova e turno final sem ferramentas no limite
+# ADR-0031: An inconclusive review does not approve, and a final turn without tools at the limit
 
-- **Status:** aceito
-- **Data:** 2026-10-08
-- **Relacionados:** ADR-0007 (emenda do limite de exploração), SPEC-0013 (Q02, Q03, Q36, Q61)
-- **Emenda:** SPEC-0013 Q02 (o desfecho `completed_unreviewed` deixa de ser produzido)
+- **Status:** accepted
+- **Date:** 2026-10-08
+- **Related:** ADR-0007 (exploration limit amendment), SPEC-0013 (Q02, Q03, Q36, Q61)
+- **Amendment:** SPEC-0013 Q02 (the `completed_unreviewed` outcome is no longer produced)
 
-## Contexto
+## Context
 
-Três defeitos empurravam o revisor (e outros agentes que só leem) para aprovações sem verificação:
+Three defects pushed the reviewer (and other agents that only read) toward approvals without verification:
 
-1. O limite de exploração valia para qualquer agente com uma ferramenta `mutates: true`, e o
-   `run_command` é `mutates` (para permissão). O revisor, o `reader` via `delegate` e o worker
-   `test-runner` recebiam, depois de 8 leituras, "make the edit now with write_file/edit_file" —
-   ferramentas que eles não têm — e, para o revisor, a saída "already satisfied" sem ferramentas
-   puxava para a aprovação. Em 20 leituras o run parava com `exploration_limit`.
-2. A fase REVIEW tratava revisão inconclusiva (limite, orçamento) e revisão sem
-   `APPROVED`/`REJECTED` na 1ª linha como `approved: true`, com desfecho `completed_unreviewed`
-   (SPEC-0013 Q02). O `hx fix-ci`, o relatório do GitHub e o fechamento de memória contavam esse
-   desfecho como entregue.
-3. O prompt do turno final do revisor (Q61) mandava "reprovar só quando o que viu contradiz",
-   o oposto da regra do perfil e da skill de revisão ("sem evidência file:line = não atendido").
+1. The exploration limit applied to any agent with a `mutates: true` tool, and
+   `run_command` is `mutates` (for permission). The reviewer, the `reader` via `delegate` and the
+   `test-runner` worker received, after 8 reads, "make the edit now with write_file/edit_file" —
+   tools they do not have — and, for the reviewer, the "already satisfied" exit without tools
+   pulled toward approval. At 20 reads the run stopped with `exploration_limit`.
+2. The REVIEW phase treated an inconclusive review (limit, budget) and a review without
+   `APPROVED`/`REJECTED` on the 1st line as `approved: true`, with the `completed_unreviewed` outcome
+   (SPEC-0013 Q02). `hx fix-ci`, the GitHub report and memory closing counted that
+   outcome as delivered.
+3. The prompt of the reviewer's final turn (Q61) said to "reject only when what it saw contradicts",
+   the opposite of the rule in the profile and in the review skill ("no file:line evidence = not met").
 
-Além disso, um agente que batia em `max_iterations` devolvia só "iteration limit reached": o pai
-(`delegate`, `spawn_team`, workflows) perdia o que ele já tinha feito.
+Besides that, an agent that hit `max_iterations` returned only "iteration limit reached": the parent
+(`delegate`, `spawn_team`, workflows) lost what it had already done.
 
-## Decisão
+## Decision
 
-1. **O limite de exploração vale só para quem escreve arquivo.** A ferramenta declara
-   `writesFiles: true` (`write_file`, `edit_file`); `mutates` continua com o sentido de permissão
-   e de efeito (Q28, Q03). Em fase confinada (PLAN, `confineWrites`), a ferramenta leva o
-   `writeScope` e o aviso pede "write the plan file (<caminho>)", não "make the edit".
-2. **Revisão sem veredito não é aprovação.** A fase REVIEW liga sempre o turno final de veredito
-   (`finalVerdict`, qualquer que seja o perfil), e ele vale para os dois limites (iterações e
-   exploração). Se mesmo assim não houver veredito válido, `reviewChange` devolve
-   `approved: false` com status `inconclusive` ou `no_verdict`, e o run termina com o desfecho
-   novo **`halted_unreviewed`** (classe `agent`): gates verdes, mudança não revisada, sem CORRECT
-   (não há notas a corrigir), sem fechar a wiki. É retomável: `hx resume` volta ao REVIEW.
-3. **Turno final: sem evidência vista = não atendido.** O critério sem file:line já visto neste
-   run é não atendido, e o veredito é `REJECTED`.
-4. **`final_report: true` no perfil** dá a qualquer agente um último turno sem ferramentas no
-   limite de iterações ou de exploração, pedindo o relatório normal com o inacabado marcado. O
-   resultado continua `ok: false` com o motivo do limite (`max_iterations`/`exploration_limit`):
-   só a saída muda. Perfil com `output_schema` recebe o pedido do JSON do schema dizendo que não
-   terminou; como o resultado é `ok: false`, o `runStructured` nunca o devolve como sucesso.
-   `final_verdict` vence quando os dois estão ligados.
+1. **The exploration limit applies only to those that write files.** The tool declares
+   `writesFiles: true` (`write_file`, `edit_file`); `mutates` keeps the meaning of permission
+   and effect (Q28, Q03). In a confined phase (PLAN, `confineWrites`), the tool carries the
+   `writeScope` and the warning asks to "write the plan file (<caminho>)", not to "make the edit".
+2. **A review without a verdict is not an approval.** The REVIEW phase always turns on the final verdict turn
+   (`finalVerdict`, whatever the profile), and it applies to both limits (iterations and
+   exploration). If there is still no valid verdict, `reviewChange` returns
+   `approved: false` with status `inconclusive` or `no_verdict`, and the run ends with the new
+   outcome **`halted_unreviewed`** (class `agent`): gates green, change not reviewed, no CORRECT
+   (there are no notes to correct), without closing the wiki. It is resumable: `hx resume` goes back to REVIEW.
+3. **Final turn: no evidence seen = not met.** A criterion without a file:line already seen in this
+   run is not met, and the verdict is `REJECTED`.
+4. **`final_report: true` in the profile** gives any agent one last turn without tools at the
+   iteration or exploration limit, asking for the normal report with the unfinished parts marked. The
+   result remains `ok: false` with the limit's reason (`max_iterations`/`exploration_limit`):
+   only the output changes. A profile with `output_schema` gets the request for the schema's JSON saying it did not
+   finish; since the result is `ok: false`, `runStructured` never returns it as a success.
+   `final_verdict` wins when both are turned on.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Manter `completed_unreviewed` e só mudar o sentido para "revisão desligada/pulada" | A revisão desligada já sai `completed` com `review.status = disabled/skipped` (Q02.3); reaproveitar o nome confundiria report.json antigos, em que ele significa "aprovado sem veredito" |
-| Mandar a revisão sem veredito para o CORRECT | Não há notas a corrigir: o implementador receberia um "REJECTED" vazio e o laço gastaria correções à toa |
-| Excluir só o revisor do limite de exploração (por nome) | Deixa de fora o `reader` e o `test-runner`, e cada perfil novo que só lê teria de entrar na lista |
-| Turno final com `ok: true` para `final_report` | O IMPLEMENT e o `runStructured` tratariam um agente que não concluiu como concluído — o sucesso falso que se quer evitar |
+| Keep `completed_unreviewed` and only change its meaning to "review turned off/skipped" | A turned-off review already comes out as `completed` with `review.status = disabled/skipped` (Q02.3); reusing the name would confuse old report.json files, in which it means "approved without a verdict" |
+| Send the review without a verdict to CORRECT | There are no notes to correct: the implementer would receive an empty "REJECTED" and the loop would spend corrections for nothing |
+| Exclude only the reviewer from the exploration limit (by name) | Leaves out the `reader` and the `test-runner`, and every new read-only profile would have to go on the list |
+| Final turn with `ok: true` for `final_report` | IMPLEMENT and `runStructured` would treat an agent that did not finish as finished — the false success we want to avoid |
 
-## Consequências
+## Consequences
 
-- Uma revisão que não decide para o run em vez de entregá-lo: o operador vê `halted_unreviewed`
-  e retoma (`hx resume`) ou revisa à mão. O `hx eval` passa a contar essas tentativas com classe
-  `agent`, não como passe limpo.
-- `completed_unreviewed` segue aceito pelos consumidores (resume, GitHub, memória, TUI) só para
-  report.json antigos.
-- Uma chamada de LLM a mais por agente com a marca que bate no limite.
-- Revisar se aparecerem runs `halted_unreviewed` frequentes: sinal de `max_iterations` curto no
-  revisor ou de diff grande demais para uma revisão só.
+- A review that does not decide stops the run instead of delivering it: the operator sees `halted_unreviewed`
+  and resumes (`hx resume`) or reviews by hand. `hx eval` now counts those attempts with class
+  `agent`, not as a clean pass.
+- `completed_unreviewed` remains accepted by the consumers (resume, GitHub, memory, TUI) only for
+  old report.json files.
+- One more LLM call per agent with the flag that hits the limit.
+- Revisit if frequent `halted_unreviewed` runs show up: a sign of a short `max_iterations` in the
+  reviewer or of a diff too large for a single review.

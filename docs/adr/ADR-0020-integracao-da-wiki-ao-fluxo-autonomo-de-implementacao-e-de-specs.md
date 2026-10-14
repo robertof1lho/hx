@@ -1,81 +1,81 @@
-# ADR-0020: Integração da wiki ao fluxo autônomo de implementação e de specs
+# ADR-0020: Integrating the wiki into the autonomous implementation and spec flow
 
-- **Status:** aceito
-- **Data:** 2026-10-03
-- **Relacionados:** ADR-0002, ADR-0003, ADR-0014, ADR-0017, ADR-0019
+- **Status:** accepted
+- **Date:** 2026-10-03
+- **Related:** ADR-0002, ADR-0003, ADR-0014, ADR-0017, ADR-0019
 
-## Contexto
+## Context
 
-O ADR-0019 criou a wiki (`docs/`, `hx wiki`, lint), mas só como ferramenta: um agente usa
-a wiki se lembrar, e o gate de lint do `config.toml` só pega erros absolutos. Num fluxo 100%
-autônomo isso não basta, por três razões medidas no código:
+ADR-0019 created the wiki (`docs/`, `hx wiki`, lint), but only as a tool: an agent uses
+the wiki if it remembers to, and the lint gate in `config.toml` only catches absolute errors. In a 100%
+autonomous flow that is not enough, for three reasons measured in the code:
 
-1. O contexto de cada run (`contextBlock()`) não sabia que a wiki existe; as instruções de
-   fluxo ficavam no `CLAUDE.md`, que o `hx run` não injeta (só `AGENTS.md` (até 2026-10-06 em .ai/) e `CONTEXT.md`).
-2. Um gate de lint absoluto bloqueia toda run por backlog alheio (hoje 19 avisos antigos) ou
-   deixa passar o que a run piorou (avisos não reprovam).
-3. A página que cita um arquivo que ainda existe, mas cujo comportamento mudou, é invisível
-   para qualquer regra de lint. Só um julgamento a pega.
+1. Each run's context (`contextBlock()`) did not know the wiki exists; the flow
+   instructions lived in `CLAUDE.md`, which `hx run` does not inject (only `AGENTS.md` (until 2026-10-06 in .ai/) and `CONTEXT.md`).
+2. An absolute lint gate blocks every run because of someone else's backlog (today 19 old warnings) or
+   lets through what the run made worse (warnings do not fail).
+3. A page that cites a file that still exists, but whose behavior changed, is invisible
+   to any lint rule. Only judgment catches it.
 
-O orquestrador é determinístico (ADR-0003) e o contexto usa divulgação progressiva
-(ADR-0002, ADR-0017). A integração deve seguir os dois: código decide o que dá para decidir;
-LLM entra onde há julgamento, sem chamada extra no caminho feliz.
+The orchestrator is deterministic (ADR-0003) and the context uses progressive disclosure
+(ADR-0002, ADR-0017). The integration must follow both: code decides what can be decided;
+an LLM comes in where there is judgment, with no extra call on the happy path.
 
-## Decisão
+## Decision
 
-A wiki entra no fluxo em quatro pontos, todos no orquestrador (`src/orchestrator/machine.ts`,
-`src/workflows/`), ativos só quando o projeto tem `docs/index.md`, `[wiki].enabled` (padrão) e
-ops no mesmo sistema de arquivos (`local` ou `jail`):
+The wiki enters the flow at four points, all in the orchestrator (`src/orchestrator/machine.ts`,
+`src/workflows/`), active only when the project has `docs/index.md`, `[wiki].enabled` (default) and
+ops on the same filesystem (`local` or `jail`):
 
-1. **Briefing no contexto** (`src/wiki/briefing.ts`). Catálogo compacto (id, status, título,
-   caminho), propostas em aberto e as regras de uso. As páginas que a tarefa nomeia por ID, ou
-   a spec de `--spec`, entram inteiras, com teto de bytes. Palavras do título que coincidem com a
-   tarefa viram só um caminho sugerido. Nenhum LLM escolhe o que entra.
-2. **Portão de regressão no VALIDATE** (`src/wiki/gate.ts`). O harness regenera `docs/index.md`
-   (derivado, não se cobra do agente), compara o lint com o baseline tirado no início da run e
-   reprova só o que a run introduziu: qualquer erro, mais os avisos `caminho-quebrado`,
-   `ref-corpo`, `supersessao`, `status-desconhecido` e `pagina-longa`. `orfa` e a idade de
-   propostas ficam de fora (punir criar página, ou depender do calendário). Só roda com o código
-   verde; o feedback volta pelo CORRECT que já existe.
-3. **Fechamento de spec** (`hx run --spec SPEC-NNNN`). No `implement`, a spec alvo não pode
-   seguir `proposta` ao fim; o julgamento (`implementada` ou `parcial`) continua do agente, o
-   harness só exige que tenha acontecido e registra no log quando a run conclui.
-4. **Impacto no revisor** (`src/wiki/impact.ts`). Do `git status`, o harness lista as páginas
-   vivas que citam arquivos alterados e não foram editadas, e passa a lista ao revisor que já
-   roda. É assim que a defasagem semântica chega a um julgamento sem custo extra.
+1. **Briefing in the context** (`src/wiki/briefing.ts`). A compact catalog (id, status, title,
+   path), open proposals and the usage rules. The pages the task names by ID, or
+   the `--spec` spec, come in whole, with a byte ceiling. Title words that match the
+   task become only a suggested path. No LLM chooses what comes in.
+2. **Regression gate in VALIDATE** (`src/wiki/gate.ts`). The harness regenerates `docs/index.md`
+   (derived, not demanded from the agent), compares the lint with the baseline taken at the start of the run and
+   fails only what the run introduced: any error, plus the `caminho-quebrado`,
+   `ref-corpo`, `supersessao`, `status-desconhecido` and `pagina-longa` warnings. `orfa` and the age of
+   proposals are left out (punishing creating a page, or depending on the calendar). It only runs with the code
+   green; the feedback comes back through the CORRECT that already exists.
+3. **Spec closing** (`hx run --spec SPEC-NNNN`). In `implement`, the target spec cannot
+   remain `proposta` at the end; the judgment (`implementada` or `parcial`) remains the agent's, the
+   harness only requires that it happened and records it in the log when the run concludes.
+4. **Impact for the reviewer** (`src/wiki/impact.ts`). From `git status`, the harness lists the live
+   pages that cite changed files and were not edited, and passes the list to the reviewer that already
+   runs. That is how semantic staleness reaches a judgment at no extra cost.
 
-Além disso, o workflow **`spec`** (`src/workflows/spec.ts`, `hx run --workflow spec "<pedido>"`)
-desenvolve uma SPEC com o perfil `curator`: DRAFT → VALIDATE → CORRECT ↺ → REVIEW. O VALIDATE é
-código: completude da spec (`src/wiki/spec-check.ts`: seções, critérios com "Como se verifica",
-sem texto de template nem `<marcadores>`), escopo (nada fora de `docs/`) e o mesmo portão de
-regressão. O revisor recebe a orientação de julgar o mérito de uma spec, não de código.
+In addition, the **`spec`** workflow (`src/workflows/spec.ts`, `hx run --workflow spec "<pedido>"`)
+develops a SPEC with the `curator` profile: DRAFT → VALIDATE → CORRECT ↺ → REVIEW. VALIDATE is
+code: spec completeness (`src/wiki/spec-check.ts`: sections, criteria with "Como se verifica",
+no template text nor `<marcadores>`), scope (nothing outside `docs/`) and the same regression
+gate. The reviewer is instructed to judge the merit of a spec, not of code.
 
-Toda edição de `docs/` numa run vira entrada automática no `log.md`. Os artefatos do próprio
-harness (o diretório de runs, `runsDir` da config) são excluídos da análise de escopo e de impacto.
+Every edit to `docs/` in a run becomes an automatic entry in `log.md`. The harness's own
+artifacts (the runs directory, the config's `runsDir`) are excluded from the scope and impact analysis.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Alternativa | Por que não |
+| Alternative | Why not |
 |---|---|
-| Fase DOCS com o curador em toda run | Uma chamada de LLM por run, quase sempre desnecessária. O portão determinístico mais o revisor cobrem o caso comum de graça. |
-| Gate de lint absoluto (só o shell gate) | Bloqueia trabalho por backlog alheio; é o motivo do baseline. O gate do `config.toml` continua, para o `hx check`. |
-| Pré-carregar páginas por similaridade de palavras | Gasta contexto com palpite. Só o ID explícito carrega corpo; o resto é um caminho sugerido. |
-| O orquestrador marcar a spec como `implementada` sozinho | Afirmaria cumprimento de critérios que ele não verificou. Fica com o agente, com revisão. |
-| Hook de fim de tarefa que reescreve páginas com LLM | Automação sem gate humano é o modo de falha mais citado do padrão (ADR-0019). |
-| Pôr as regras de fluxo só no `CLAUDE.md` | O `hx run` não o injeta. O briefing as leva no contexto. |
+| A DOCS phase with the curator in every run | One LLM call per run, almost always unnecessary. The deterministic gate plus the reviewer cover the common case for free. |
+| Absolute lint gate (only the shell gate) | Blocks work because of someone else's backlog; that is the reason for the baseline. The `config.toml` gate remains, for `hx check`. |
+| Preload pages by word similarity | Spends context on a guess. Only an explicit ID loads a body; the rest is a suggested path. |
+| The orchestrator marking the spec as `implementada` on its own | It would claim fulfillment of criteria it did not verify. It stays with the agent, with review. |
+| End-of-task hook that rewrites pages with an LLM | Automation without a human gate is the pattern's most cited failure mode (ADR-0019). |
+| Put the flow rules only in `CLAUDE.md` | `hx run` does not inject it. The briefing carries them in the context. |
 
-## Consequências
+## Consequences
 
-- Caminho feliz sem custo de LLM extra no `implement`: o briefing e o gate são código.
-  O pior caso é um ciclo de correção a mais quando a run deixa a wiki pior.
-- A wiki nunca piora por uma run autônoma sem alguém (gate ou revisor) ver, mas o backlog
-  antigo permanece onde está.
-- Limites conhecidos: o modo `--agentic` recebe o briefing, mas não o portão (não há fase de
-  VALIDATE); backends `ssh` e `container` desligam a wiki (o harness lê `docs/` no próprio
-  disco); o impacto depende de o projeto ser um repositório git; defasagem semântica sem
-  citação de caminho continua só com o humano.
-- Armadilha registrada: o runner de workflows trata `DONE` como sentinela terminal e não
-  executa a fase. Qualquer trabalho de fechamento roda na última fase antes dele.
-- Gatilho para revisar: se o ruído de `caminho-quebrado` em runs legítimas passar de um ciclo
-  de correção por run, afrouxar a regra; se wiki e código divergirem sem o gate pegar, trazer o
-  curador como fase condicional.
+- Happy path with no extra LLM cost in `implement`: the briefing and the gate are code.
+  The worst case is one more correction cycle when the run makes the wiki worse.
+- The wiki never gets worse through an autonomous run without someone (gate or reviewer) seeing it, but the old
+  backlog stays where it is.
+- Known limits: the `--agentic` mode receives the briefing, but not the gate (there is no
+  VALIDATE phase); the `ssh` and `container` backends turn the wiki off (the harness reads `docs/` on its own
+  disk); the impact depends on the project being a git repository; semantic staleness without a
+  path citation remains only with the human.
+- Recorded pitfall: the workflow runner treats `DONE` as a terminal sentinel and does not
+  execute the phase. Any closing work runs in the last phase before it.
+- Trigger to revisit: if the `caminho-quebrado` noise in legitimate runs exceeds one correction
+  cycle per run, loosen the rule; if wiki and code diverge without the gate catching it, bring the
+  curator in as a conditional phase.

@@ -1,26 +1,26 @@
-# ADR-0003: O orquestrador é código determinístico
+# ADR-0003: The orchestrator is deterministic code
 
-- **Status:** aceito
-- **Data:** 2026-08-30
+- **Status:** accepted
+- **Date:** 2026-08-30
 
-## Contexto
-É possível deixar um LLM decidir o próximo passo do workflow ("agente supervisor"). Isso
-custa tokens em cada transição, é não-determinístico, difícil de testar e transforma
-controle de orçamento em sugestão.
+## Context
+It is possible to let an LLM decide the next workflow step (a "supervisor agent"). That
+costs tokens at every transition, is non-deterministic, hard to test, and turns
+budget control into a suggestion.
 
-## Decisão
-A máquina de estados (`IMPLEMENT → VALIDATE → CORRECT ↺ → REVIEW → DONE`) é Python puro.
-Nenhum modelo decide transição, retry, escalonamento ou parada. Modelos são chamados
-**dentro** dos estados.
+## Decision
+The state machine (`IMPLEMENT → VALIDATE → CORRECT ↺ → REVIEW → DONE`) is pure Python.
+No model decides a transition, retry, escalation or stop. Models are called
+**inside** the states.
 
-## Alternativas consideradas
-| Opção | Qualidade | Custo | Latência | Manutenção |
+## Alternatives considered
+| Option | Quality | Cost | Latency | Maintenance |
 |---|---|---|---|---|
-| Supervisor LLM | variável | +1 chamada por transição | pior | difícil de testar |
-| Grafo declarativo (framework) | boa | baixo | boa | dependência + DSL a aprender |
-| Máquina de estados em código | previsível | zero | melhor | **testável offline** |
+| LLM supervisor | variable | +1 call per transition | worse | hard to test |
+| Declarative graph (framework) | good | low | good | dependency + DSL to learn |
+| State machine in code | predictable | zero | best | **testable offline** |
 
-## Consequências
-Fácil: testar o fluxo inteiro com um LLM falso; garantir que o orçamento é obedecido.
-Difícil: fluxos muito dinâmicos exigem editar código — aceito, é o comportamento desejado.
-Reversão: um estado poderia consultar um LLM para roteamento sem alterar o resto.
+## Consequences
+Easy: testing the whole flow with a fake LLM; guaranteeing that the budget is obeyed.
+Hard: very dynamic flows require editing code — accepted, it is the desired behavior.
+Reversal: a state could consult an LLM for routing without changing the rest.

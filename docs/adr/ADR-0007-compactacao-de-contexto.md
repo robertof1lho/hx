@@ -1,104 +1,104 @@
-# ADR-0007: Compactação de contexto
+# ADR-0007: Context compaction
 
-- **Status:** aceito
-- **Data:** 2026-08-31
+- **Status:** accepted
+- **Date:** 2026-08-31
 
-## Contexto
+## Context
 
-Comparando o `hx` com o Pi (pi.dev, Earendil Inc./Mario Zechner) — outro harness de
-filosofia minimalista, com uma tabela de "o que não construímos e por quê" quase
-idêntica à nossa SPEC-0001 §7 — apareceu uma lacuna real: o Pi trata compactação de
-contexto como primitivo de primeira classe ("auto-summarizes older messages when
-approaching the context limit"). O `AgentLoop` do `hx` não tinha nada equivalente —
-uma tarefa longa o suficiente simplesmente quebraria contra o limite de contexto do
-modelo, sem aviso.
+Comparing `hx` with Pi (pi.dev, Earendil Inc./Mario Zechner) — another harness with a
+minimalist philosophy, with a "what we did not build and why" table almost
+identical to our SPEC-0001 §7 — a real gap showed up: Pi treats context
+compaction as a first-class primitive ("auto-summarizes older messages when
+approaching the context limit"). The `hx` `AgentLoop` had nothing equivalent —
+a long enough task would simply break against the model's context limit,
+without warning.
 
-Isso afeta os dois modos igualmente, porque os dois passam pelo mesmo `AgentLoop`
-(ADR-0001): uma sessão longa do modo determinístico com muitos ciclos de correção, ou
-o `manager` do modo agêntico coordenando várias rodadas de `delegate`/`spawn_team`,
-sofrem do mesmo jeito.
+This affects both modes equally, because both go through the same `AgentLoop`
+(ADR-0001): a long session of the deterministic mode with many correction cycles, or
+the agentic mode's `manager` coordinating several rounds of `delegate`/`spawn_team`,
+suffer the same way.
 
-## Decisão
+## Decision
 
-**O gatilho é determinístico; o que fazer com o excesso usa um LLM.** Isso não é
-inconsistência com "máximo de validação determinística" — é a aplicação correta do
-princípio "LLM só quando agrega valor" (SPEC-0001): decidir *quando* compactar é
-comparação de número, mas decidir *o que descartar sem perder informação relevante*
-exige compreensão semântica que só um modelo tem.
+**The trigger is deterministic; what to do with the excess uses an LLM.** This is not
+an inconsistency with "maximum deterministic validation" — it is the correct application of the
+principle "LLM only when it adds value" (SPEC-0001): deciding *when* to compact is
+a number comparison, but deciding *what to discard without losing relevant information*
+requires semantic understanding that only a model has.
 
-**O gatilho reaproveita dado que já vem de graça.** `LLMReply.usage.input_tokens` já
-é o tamanho real da última requisição — não precisamos de nenhuma biblioteca de
-contagem de tokens. Quando esse número ultrapassa `[context].threshold_tokens`,
-compacta antes da próxima chamada.
+**The trigger reuses data that already comes for free.** `LLMReply.usage.input_tokens` already
+is the real size of the last request — we need no token-counting
+library. When that number exceeds `[context].threshold_tokens`, it
+compacts before the next call.
 
-**O corte só acontece em fronteira de turno completo.** Cada turno é uma mensagem do
-assistente (com ou sem `tool_calls`) mais os `tool_result`s dela. Cortar no meio
-separaria um `tool_call` do seu resultado, e a próxima chamada à API rejeitaria a
-requisição. `turn_boundaries()` identifica esses pontos; `compact()` nunca corta fora
-deles. Testado estruturalmente em `test_compaction.py` com um validador que
-percorre a lista de saída e confirma que todo `tool_call` tem seu `tool_result` — não
-só que o teste "parece certo" num caso específico.
+**The cut only happens at a complete-turn boundary.** Each turn is an
+assistant message (with or without `tool_calls`) plus its `tool_result`s. Cutting in the middle
+would separate a `tool_call` from its result, and the next API call would reject the
+request. `turn_boundaries()` identifies those points; `compact()` never cuts outside
+them. Tested structurally in `test_compaction.py` with a validator that
+walks the output list and confirms that every `tool_call` has its `tool_result` — not
+just that the test "looks right" in one specific case.
 
-**Cabeça e cauda são preservadas verbatim.** `messages[0]` (system) e `messages[1]`
-(tarefa original) nunca são tocados. Os últimos `keep_last_turns` turnos (padrão: 6)
-também ficam intactos — é onde normalmente mora o que é mais relevante para o passo
-seguinte. Só o meio vira resumo.
+**Head and tail are preserved verbatim.** `messages[0]` (system) and `messages[1]`
+(original task) are never touched. The last `keep_last_turns` turns (default: 6)
+also stay intact — that is where what is most relevant to the next step usually lives.
+Only the middle becomes a summary.
 
-**A chamada de resumo é contabilizada como qualquer outra.** `spend.add_llm(reply.usage)`
-roda dentro de `compact()` — o custo do resumo aparece no relatório final, não é
-invisível.
+**The summary call is accounted for like any other.** `spend.add_llm(reply.usage)`
+runs inside `compact()` — the cost of the summary shows up in the final report; it is not
+invisible.
 
-## O que isto NÃO é
+## What this is NOT
 
-**Não é uma medida de economia.** `[budget].max_usd`/`max_tokens` continuam
-cumulativos ao longo de toda a execução; compactar reduz o tamanho de uma
-requisição individual, não o gasto total — na verdade adiciona uma chamada extra.
-O objetivo é robustez (não quebrar contra o limite do modelo), não custo.
+**It is not a savings measure.** `[budget].max_usd`/`max_tokens` remain
+cumulative over the whole execution; compacting reduces the size of an
+individual request, not the total spend — in fact it adds an extra call.
+The goal is robustness (not breaking against the model's limit), not cost.
 
-**Não substitui `note_append`.** O scratchpad (`.ai/runs/<id>/NOTES.md`) é a forma
-mais barata de preservar uma decisão: sobrevive à compactação sem gastar tokens de
-resumo, porque vive fora da janela de mensagens desde o início. Compactação é a rede
-de segurança para o que não foi anotado, não um substituto de bom hábito — vale
-reforçar isso nas skills que orientam o `main`/`manager` a anotar decisões.
+**It does not replace `note_append`.** The scratchpad (`.ai/runs/<id>/NOTES.md`) is the
+cheapest way to preserve a decision: it survives compaction without spending summary
+tokens, because it lives outside the message window from the start. Compaction is the safety
+net for what was not noted down, not a substitute for good habit — it is worth
+reinforcing this in the skills that guide `main`/`manager` to note down decisions.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não |
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Truncar as mensagens mais antigas sem resumir | Custo zero, determinístico | Perde informação sem critério — pode descartar uma decisão importante | Viola "não perder trabalho" sem necessidade |
-| Bibilioteca de contagem de tokens (tiktoken etc.) | Contagem exata antes de enviar | Mais uma dependência; `usage.input_tokens` já dá o número real, só um passo depois | Peso sem benefício — SPEC-0001 pede poucas dependências |
-| Compactação por tópico / RAG sobre o histórico | Mais precisa | Complexidade bem maior, exige indexação | Gatilho da §7: só construir quando a compactação simples se mostrar insuficiente |
+| Truncate the oldest messages without summarizing | Zero cost, deterministic | Loses information without criteria — may discard an important decision | Violates "do not lose work" needlessly |
+| Token-counting library (tiktoken etc.) | Exact count before sending | One more dependency; `usage.input_tokens` already gives the real number, just one step later | Weight without benefit — SPEC-0001 asks for few dependencies |
+| Compaction by topic / RAG over the history | More precise | Much greater complexity, requires indexing | §7 trigger: only build when simple compaction proves insufficient |
 
-## Consequências
+## Consequences
 
-**Fácil:** afeta todo o harness de uma vez, porque só existe um `AgentLoop`
-(ADR-0001) — nenhum modo, nenhum perfil, precisou de código especial.
+**Easy:** it affects the whole harness at once, because there is only one `AgentLoop`
+(ADR-0001) — no mode, no profile, needed special code.
 
-**Difícil:** ajustar `threshold_tokens` exige saber a janela real do
-`models.main` configurado — o padrão (200k) é conservador e genérico; DeepSeek V4
-Flash com 1M de contexto, por exemplo, pode compactar cedo demais com o padrão.
-Detectar a janela real por modelo (via LiteLLM) fica como gatilho futuro, não
-implementado agora.
+**Hard:** tuning `threshold_tokens` requires knowing the real window of the configured
+`models.main` — the default (200k) is conservative and generic; DeepSeek V4
+Flash with 1M of context, for example, may compact too early with the default.
+Detecting the real window per model (via LiteLLM) stays as a future trigger, not
+implemented now.
 
-**Risco assumido:** o resumo é gerado por um LLM e pode, em tese, descartar algo
-relevante que não foi capturado pelo prompt de resumo. Mitigação: a skill de TDD e a
-disciplina de `note_append` já orientam o agente a externalizar decisões importantes
-antes que dependam de sobreviver a uma compactação.
+**Risk accepted:** the summary is generated by an LLM and could, in theory, discard something
+relevant that was not captured by the summary prompt. Mitigation: the TDD skill and the
+`note_append` discipline already guide the agent to externalize important decisions
+before they depend on surviving a compaction.
 
-> **Atualização (2026-09-05):** portado para TypeScript na SPEC-0009 (Fase 5 da
-> reescrita TS). `src/kernel/compaction.ts` + wiring no `AgentLoop`. Gatilho,
-> corte em fronteira de turno e contabilização no `Spend` idênticos ao Python.
+> **Update (2026-09-05):** ported to TypeScript in SPEC-0009 (Phase 5 of the
+> TS rewrite). `src/kernel/compaction.ts` + wiring in the `AgentLoop`. Trigger,
+> cut at a turn boundary and accounting in `Spend` identical to Python.
 
-> **Emenda (2026-10-03) — limite de exploração.** Na demo os-study-planner
-> (`hx run --ui`), as salas 02 e 05 fizeram 24–30 chamadas só de leitura e zero
-> escritas, apesar de tarefa com arquivo:linha e perfil mandando parar. Instrução
-> em texto não bastou; o `AgentLoop` passa a impor em código: leitura = ferramenta
-> executada sem `mutates`; escrita = `mutates` (zera a sequência e rearma o aviso);
-> `note_append` é neutro. Após `[context] exploration_nudge_after` (12; 8 desde SPEC-0013 Q57.4) leituras
-> seguidas, injeta UMA mensagem `[exploração] …` e emite `exploration_nudge`; após
-> `exploration_stop_after` (20), encerra com `reason: "exploration_limit"`
-> (ok=false, sem lançar) e emite `exploration_limit`. 0 desliga cada um; registry
-> sem nenhuma ferramenta `mutates` (reviewer, researcher) nunca é afetado. As
-> chaves vivem em `CompactionConfig` porque já chegam ao loop por `cfg.compaction`.
-> No modo determinístico o orchestrator trata o encerramento como qualquer fim
-> não-budget: segue para VALIDATE (portões decidem).
+> **Amendment (2026-10-03) — exploration limit.** In the os-study-planner demo
+> (`hx run --ui`), rooms 02 and 05 made 24–30 read-only calls and zero
+> writes, despite a task with file:line and a profile telling them to stop. A text
+> instruction was not enough; the `AgentLoop` now enforces it in code: read = tool
+> executed without `mutates`; write = `mutates` (resets the streak and re-arms the warning);
+> `note_append` is neutral. After `[context] exploration_nudge_after` (12; 8 since SPEC-0013 Q57.4)
+> consecutive reads, it injects ONE `[exploração] …` message and emits `exploration_nudge`; after
+> `exploration_stop_after` (20), it ends with `reason: "exploration_limit"`
+> (ok=false, without throwing) and emits `exploration_limit`. 0 disables each one; a registry
+> without any `mutates` tool (reviewer, researcher) is never affected. The
+> keys live in `CompactionConfig` because they already reach the loop through `cfg.compaction`.
+> In the deterministic mode the orchestrator treats the ending like any non-budget
+> end: it proceeds to VALIDATE (the gates decide).
