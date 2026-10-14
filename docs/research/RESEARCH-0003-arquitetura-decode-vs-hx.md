@@ -1,254 +1,254 @@
-# RESEARCH-0003 — Arquitetura de referência do curso Decode vs. o `hx` de hoje
+# RESEARCH-0003 — The Decode course's reference architecture vs. today's `hx`
 
-- **Status:** concluída
-- **Data:** 2026-09-02
-- **Pergunta:** o que a arquitetura de referência do curso *Building a Coding Agent From
-  Scratch* (Decoding AI Magazine / Paul Iusztin, lições 1–4) tem que o `hx` não tem, o
-  que disso vale adotar, e o acoplamento atual dos módulos do `hx` bloqueia algum item?
-- **Método:** leitura do código em `harness/` (branch `spec-0003-tui`, 152 funções de
-  teste em `tests/`), dos ADRs 0002/0006/0007/0008/0009/0012, de `SPEC-0001` §2/§7,
-  `SPEC-0003`, [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) e `AGENTS.md` (até 2026-10-06 em .ai/). Os pontos do Decode vêm
-  do resumo fornecido no briefing (não foram reverificados na fonte — ver *Fontes*).
-  Toda afirmação sobre o `hx` cita `arquivo:linha` ou `arquivo::símbolo`.
-
----
-
-## 0. Resposta em cinco linhas
-
-O `hx` já é, estruturalmente, o que o Decode descreve: harness headless no centro,
-interfaces plugadas por fora, tools sem conhecimento da interface, sandbox pela Opção 2.
-As lacunas reais são de **context engineering** (microcompaction, tier 3 de skills,
-memória entre sessões) e de **feedback loop** (LSP/diagnostics). Duas delas custam
-dezenas de linhas e nenhuma dependência; as caras já têm gatilho nomeado no ROADMAP e o
-gatilho **não disparou**. Há também dois defeitos de acoplamento que valem correção por
-serem *bugs*, não estética.
+- **Status:** done
+- **Date:** 2026-09-02
+- **Question:** what does the reference architecture of the course *Building a Coding Agent From
+  Scratch* (Decoding AI Magazine / Paul Iusztin, lessons 1–4) have that `hx` does not, what
+  of it is worth adopting, and does the current coupling of `hx`'s modules block any item?
+- **Method:** reading the code in `harness/` (branch `spec-0003-tui`, 152 test
+  functions in `tests/`), ADRs 0002/0006/0007/0008/0009/0012, `SPEC-0001` §2/§7,
+  `SPEC-0003`, [Gaps and triggers](../concepts/lacunas-e-gatilhos.md) and `AGENTS.md` (until 2026-10-06 in .ai/). The Decode points come
+  from the summary provided in the briefing (they were not re-verified at the source — see *Sources*).
+  Every claim about `hx` cites `arquivo:linha` or `arquivo::símbolo`.
 
 ---
 
-## A. Tabela de paridade
+## 0. The answer in five lines
 
-Legenda: **✔** tem · **◐** parcial · **✘** não tem.
-
-### A.1 — Lição 1: arquitetura geral
-
-| Ponto do Decode | `hx` | Evidência |
-|---|---|---|
-| Harness headless no centro, sem interface própria | ✔ | `cli.py:99` abre a TUI; `cli.py:66-74` roda headless; ambos passam pelo mesmo `Orchestrator` |
-| Interfaces plugam por fora, não invadem o núcleo | ✔ | `tui/app.py:106` importa só `orchestrator.machine`; grep `orchestrator` em `kernel/` e `tools/` → 1 ocorrência, e é comentário (`tools/agentic.py:2`) |
-| LLM Providers | ✔ | `kernel/llm.py` — porta única; multi-provedor pelo CLIProxy (ADR-0010), não por lib |
-| Sandbox | ✔ | `operations/__init__.py:49-62` (Protocol de 6 ops) + `local`/`ssh`/`container`; ADR-0009 |
-| Permissions | ◐ | allowlist por prefixo (`tools/shell.py::_allowed`) + portão de hook (`hooks/registry.py:67`). Sem modos, sem "ask" interativo. `Tool.dangerous` (`tools/__init__.py:16`) é **campo morto**: grep mostra só a definição e `tools/shell.py::make_tools` setando — ninguém lê |
-| Memory | ◐ | um único `AGENTS.md` (até 2026-10-06 em .ai/) (`config.py:47`, injetado em `machine.py:151-153`). Sem descoberta recursiva, sem `MEMORY.md`. `note_append` (`tools/notes.py`) é scratchpad **por run**, morre com ela |
-| Skills | ◐ | tiers 1 e 2 completos (`skills/loader.py:54-58` catálogo, `:64-71` `skill_open`); tier 3 parcial — ver A.4 |
-| LSP Server | ✘ | grep `lsp\|diagnost` em `harness/` → 0 ocorrências |
-| Evals / observabilidade por cima | ◐ | Langfuse como assinante do `EventLog` (ADR-0011); evals inexistentes, e é lacuna de longo prazo declarada (`ROADMAP:27`) |
-| `AgentDeps` (cwd, emit, gate, resolvers) injetado | ◐ | equivalente funcional espalhado: cada `make_tools(...)` recebe o que precisa em `machine.py:115-147`. Não há um objeto único — ver §B.2 |
-
-### A.2 — Lição 2: loop, TUI e filas
-
-| Ponto | `hx` | Evidência |
-|---|---|---|
-| Loop ReAct | ✔ | `kernel/loop.py:63-151` |
-| Boundaries explícitos (`MODEL_REQUEST`, `WOULD_STOP`) | ◐ | os pontos existem (`loop.py:64` topo da iteração; `loop.py:126` "sem tool_calls = terminou") mas não são nomeados nem expostos |
-| Steering (Enter, injetado antes da próxima chamada) | ✔ | `loop.py:86-93` drena a fila antes do `BEFORE_LLM_CALL`; `tui/app.py:57` enfileira |
-| Follow-up (Alt+Enter, só no fim do turno) | ✘ | existe **uma** fila (`session.py:66`); `tui/app.py:57` manda tudo para steering |
-| Abort cooperativo que limpa as duas filas | ◐ | para no próximo boundary (`loop.py:64-68`, `tui/app.py:74-82`), mas **não limpa a fila de steering**: `session.py:71` só faz `cancel.clear()`; o texto enfileirado antes de um Ctrl+C reaparece no `send()` seguinte |
-| Session log JSONL append-only, 1 linha por turno, `--resume` | ◐ | há `events.jsonl` por *run* (`kernel/events.py:23`), mas é trace por *evento*, não por turno, e não contém `messages`. `state.json` é **write-only** (`machine.py:46-49`; grep confirma nenhum leitor). Sem `--resume` em `cli.py` |
-| Sem banco de dados | ✔ | tudo em `.ai/runs/<id>/`; Postgres explicitamente fora de escopo (`SPEC-0001:33`) |
-| Eventos como dataclasses frozen tipadas | ✘ | `EventLog.emit(kind: str, **fields)` (`events.py:27`); consumidores fazem dispatch por string (`tui/render.py::event_to_text`) |
-| Tool descreve, interface decide como desenhar | ✔ | `render.py` é função pura sobre o dict; a tool devolve `str` e nada mais |
-| Sem `max_steps` | ✘ (divergência deliberada) | `profiles.py::AgentProfile.max_iterations` (default 25), consumido em `loop.py:63` |
-
-### A.3 — Lição 3: sandbox
-
-| Ponto | `hx` | Evidência |
-|---|---|---|
-| Opção 2 (só a execução das tools cruza) | ✔ | ADR-0009 cita o mesmo artigo e adota a Opção 2 explicitamente |
-| Interface `CommandExecutor` com implementações | ✔ | `Operations` Protocol (`operations/__init__.py:49-62`); `Sandbox` aceita Path ou Operations (`tools/fs.py:16-23`) |
-| Backends Docker / Modal | ◐ | `container` via `docker exec`; Modal recusado por ser serviço pago (`ROADMAP:36`) |
-| Escada de isolamento (fork → container → gVisor → microVM) | ✔ documentada, ✘ implementada acima de container | ADR-0009 §"O que o backend container NÃO é" |
-| Toda ferramenta cruza o executor | ✘ | **vazamento real**: `tools/agentic.py::commit` chama `subprocess.run(["git", ...])` direto e `validation/gates.py` roda via `run_shell` local (`operations/__init__.py:33`). Com `backend=ssh|container` o agente edita remoto e valida/commita local |
-
-### A.4 — Lição 4: context engineering
-
-| Ponto | `hx` | Evidência |
-|---|---|---|
-| `AGENTS.md` escrito à mão com teto de linhas | ✔ (mais rígido) | .ai/AGENTS.md:3 (hoje `AGENTS.md`) declara teto de ~100 linhas; Decode usa 300/600 |
-| Descoberta recursiva por diretório, root-most primeiro, header de proveniência | ✘ | `config.py:47` é um caminho único; `machine.py:151-153` lê um arquivo |
-| `MEMORY.md` auto-extraído no fim da sessão (1 chamada LLM barata, bullet datado, append-only, cap 200 linhas/25 KB) | ✘ | nada equivalente. Gatilho já nomeado em `SPEC-0001:180` ("mesmo erro corrigido em 3 tarefas diferentes") — **não disparou** |
-| Memory compression (reescrita mesclando notas superadas) | ✘ | depende do item acima existir |
-| Skills tier 1 (catálogo) | ✔ | `skills/loader.py:54-58`; ADR-0002 |
-| Skills tier 2 (`SKILL.md` sob demanda) | ✔ | `skills/loader.py:64-71` |
-| Skills tier 3 (manifesto com **caminhos exatos relativos ao cwd**) | ◐ | `skills/loader.py:68-70` lista os arquivos de apoio **relativos ao diretório da skill**; `read_file` resolve relativo à raiz do projeto (`tools/fs.py:25-33`). O agente recebe `['scripts/x.py']` e precisa adivinhar o prefixo `.ai/skills/<nome>/` |
-| Skills user-invocable-only (fora do catálogo) | ✘ | todas as skills entram no catálogo |
-| LSP tool com 4 ops (definition/references/hover/diagnostics), read-only, auto-permitida | ✘ | gatilho registrado em `ROADMAP:30` — **não disparou** |
-| Diagnostics Enricher passivo após write/edit | ✘ | mas a costura existe: `AFTER_TOOL_CALL` já recebe `tool=` no contexto (`loop.py:180-181`) |
-| `/clear` | ✘ | `tui/app.py` não tem slash commands |
-| Full compaction a 80% com template de 6 partes | ◐ | compactação existe (ADR-0007, `kernel/compaction.py`), gatilho por `input_tokens` (`compaction.py:29-30`), corte em fronteira de turno (`:33-38`), cabeça e cauda preservadas (`:78`, `:85-86`). Falta o **template de 6 partes**: `_SUMMARIZER_SYSTEM` (`:59-68`) pede prosa densa sem estrutura fixa |
-| Summary vira mensagem sintética re-resumível | ✔ (emergente) | `compact()` devolve `[head, summary_msg, *tail]` (`:104`) e a próxima passada trata `messages[2:]` como "meio" (`:79`) — a fusão sai de graça, como no Decode |
-| Microcompaction a 60% **sem LLM** (elide `ToolReturnPart` fora do tail) | ✘ | nada equivalente; `compaction.py` só tem o caminho caro |
+`hx` already is, structurally, what Decode describes: a headless harness at the center,
+interfaces plugged in from outside, tools with no knowledge of the interface, sandbox via Option 2.
+The real gaps are in **context engineering** (microcompaction, skills tier 3,
+memory across sessions) and in the **feedback loop** (LSP/diagnostics). Two of them cost
+tens of lines and no dependency; the expensive ones already have a named trigger in the ROADMAP and the
+trigger **has not fired**. There are also two coupling defects worth fixing because they
+are *bugs*, not aesthetics.
 
 ---
 
-## B. Análise de acoplamento do `hx`
+## A. Parity table
 
-### B.1 — As fronteiras declaradas são respeitadas?
+Legend: **✔** has · **◐** partial · **✘** does not have.
 
-Sim, verificado. .ai/AGENTS.md:20-22 (hoje `AGENTS.md`) declara "`kernel/` não importa de `orchestrator/`;
-`tools/` não importa de `orchestrator/`". Grep por `orchestrator` em `harness/kernel/` e
-`harness/tools/` retorna **uma** ocorrência, um comentário (`tools/agentic.py:2`). A TUI
-respeita a regra do ADR-0012 ("nunca importa de `kernel/`"): `tui/app.py` importa
-`prompt_toolkit`, `rich`, `.render` e `..orchestrator.machine` — nada de `kernel`.
+### A.1 — Lesson 1: overall architecture
 
-`machine.py:115-147` (`_build_registry`) é uma *composition root* clássica: monta
-`Operations` → `Sandbox` → cada família de tools recebendo por parâmetro o que precisa.
-
-### B.2 — `tools/*` conhece a interface?
-
-Não. Nenhum módulo em `tools/` importa `tui/` ou instancia um `EventLog`; quem precisa de
-log recebe por parâmetro (`tools/subagent.py::make_tools(*, llm, log, spend, budget, …)`,
-`tools/agentic.py::make_tools(cfg, log)`). Isso **é** o `AgentDeps` do Decode, com uma
-diferença: em vez de um objeto único, as dependências viajam como parâmetros nomeados de
-cada fábrica. O preço: a assinatura de `subagent.make_tools` tem 9 parâmetros e
-`team.make_tools` 7 — se uma sétima dependência aparecer, agrupar num `AgentDeps` deixa de
-ser cosmético. Hoje ainda não é: **não refatorar**.
-
-### B.3 — O `EventLog` é um bom EventSink?
-
-Está subdimensionado, e por enquanto isso está certo. Dois problemas concretos:
-
-1. **Apresentação dentro do kernel.** `events.py:31-32` faz `print()` do evento. É
-   preocupação de interface no módulo mais interno. Foi contornado por parâmetro
-   (`echo=False` em `machine.py:53`, usado por `tui/app.py:108` e `cli.py:103`), não
-   removido. Transformar o echo num assinante `ConsoleSink` custa ~5 linhas e deixaria o
-   kernel sem I/O de apresentação — mas nenhum problema real decorre disso hoje.
-2. **Dicts soltos com `kind: str`.** Custo real: `tui/render.py` dispara por string e tem
-   um set `_HIDDEN` de nomes; um evento novo com campo renomeado só falha em runtime, e o
-   `LangfuseExporter` lê os mesmos campos por conta própria. Com **dois** consumidores
-   tolerantes a dict, tipar tudo é ganho teórico. O gatilho honesto: quando um terceiro
-   consumidor precisar dos mesmos campos com garantia (persistência de sessão é o
-   candidato natural), aí dataclasses frozen pagam.
-
-Também há uma costura frouxa: `machine.py:276` faz `self.log.subscribers.append(...)`
-mutando uma lista pública em vez de chamar uma API (`EventLog` não tem `subscribe()`).
-
-### B.4 — Onde as costuras estão boas e onde vazam
-
-| Costura | Veredito | Evidência |
+| Decode point | `hx` | Evidence |
 |---|---|---|
-| `LLMClient` | boa | porta única (`kernel/llm.py`), streaming aditivo por keyword (`llm.py:53-55`), custo estimado num só lugar (`:134-142`) |
-| `Operations` | boa no desenho, **vazada no uso** | Protocol mínimo (`operations/__init__.py:49-62`), mas `validation/gates.py` e `tools/agentic.py::commit` não passam por ele — ver A.3 |
-| `HookRegistry` | boa | dois primitivos (`hooks/registry.py:54-77`), o portão bloqueia antes de `tools.call` (`loop.py:164-170`) |
-| `Tool.dangerous` | morta | declarado em `tools/__init__.py:16`, escrito em `shell.py`, lido por ninguém |
-| `AgentSession` | frouxa | `_profile`/`_tools` são preenchidos **depois** do construtor por quem chama (`session.py:68-70`, `machine.py:289`): o objeto existe num estado inválido entre construção e primeiro `send()` |
-| `Channel` | unidirecional por construção | só `put_event`/`put_chunk`/`put_result`/`get`/`drain` (`session.py:23-49`). Não há caminho de volta TUI→tool |
-| `messages` compartilhado por referência | frágil, e o código sabe | `loop.py:97-101` explica que precisa re-apontar `self.messages`; `session.py:88` re-sincroniza depois de cada `run()` |
+| Headless harness at the center, with no interface of its own | ✔ | `cli.py:99` opens the TUI; `cli.py:66-74` runs headless; both go through the same `Orchestrator` |
+| Interfaces plug in from outside, they do not invade the core | ✔ | `tui/app.py:106` imports only `orchestrator.machine`; grep `orchestrator` in `kernel/` and `tools/` → 1 occurrence, and it is a comment (`tools/agentic.py:2`) |
+| LLM Providers | ✔ | `kernel/llm.py` — single port; multi-provider through CLIProxy (ADR-0010), not through a library |
+| Sandbox | ✔ | `operations/__init__.py:49-62` (6-op Protocol) + `local`/`ssh`/`container`; ADR-0009 |
+| Permissions | ◐ | prefix allowlist (`tools/shell.py::_allowed`) + hook gate (`hooks/registry.py:67`). No modes, no interactive "ask". `Tool.dangerous` (`tools/__init__.py:16`) is a **dead field**: grep shows only the definition and `tools/shell.py::make_tools` setting it — nobody reads it |
+| Memory | ◐ | a single `AGENTS.md` (until 2026-10-06 in .ai/) (`config.py:47`, injected in `machine.py:151-153`). No recursive discovery, no `MEMORY.md`. `note_append` (`tools/notes.py`) is a **per-run** scratchpad, it dies with the run |
+| Skills | ◐ | tiers 1 and 2 complete (`skills/loader.py:54-58` catalog, `:64-71` `skill_open`); tier 3 partial — see A.4 |
+| LSP Server | ✘ | grep `lsp\|diagnost` in `harness/` → 0 occurrences |
+| Evals / observability on top | ◐ | Langfuse as an `EventLog` subscriber (ADR-0011); evals do not exist, and it is a declared long-term gap (`ROADMAP:27`) |
+| Injected `AgentDeps` (cwd, emit, gate, resolvers) | ◐ | functional equivalent spread out: each `make_tools(...)` receives what it needs in `machine.py:115-147`. There is no single object — see §B.2 |
 
-### B.5 — Algum acoplamento bloqueia os itens da seção A?
+### A.2 — Lesson 2: loop, TUI and queues
 
-| Item pretendido | Bloqueia? | Por quê |
+| Point | `hx` | Evidence |
 |---|---|---|
-| Microcompaction sem LLM | **não** | `turn_boundaries()` (`compaction.py:33-38`) já dá o ponto de corte e a mensagem de tool é um dict plano (`loop.py:144-145`) — trocar `content` por um placeholder é edição in-place. ~25 linhas + teste estrutural, no mesmo arquivo que já tem o validador de pares tool_call/tool_result |
-| Diagnostics Enricher | **não** | `AFTER_TOOL_CALL` já recebe `tool=` e `agent=` (`loop.py:180-181`) e o filtro pode devolver o resultado transformado (`registry.py:54-59`). Cabe inteiro num arquivo `.ai/hooks/*.py`, **zero linhas de kernel** |
-| LSP tool | não estruturalmente | é dependência/infra nova (processo `ty` + JSON-RPC), não acoplamento. Entra como mais um `Tool` no registry |
-| Tier 3 de skills com caminho resolvido | **não** | `skills/loader.py:68-70` já tem os caminhos; falta reexpressá-los relativos à raiz do projeto |
-| `MEMORY.md` no fim da sessão | quase não | falta um evento "fim de sessão": `AGENT_SETTLED` (`registry.py:26`) dispara por *turno do loop*, não por *fim da conversa*. Um evento novo em `AgentSession` resolve |
-| `--resume` / durabilidade | parcialmente | `RunState.checkpoint` serializa `self.__dict__` (`machine.py:46-49`), que **não** inclui `messages`; e o histórico vive compartilhado entre `AgentLoop` e `AgentSession` (B.4). Exige decidir quem é o dono do histórico |
-| Permissions com "ask" interativo | **sim** | é o único item que exige mudança estrutural: `Channel` é unidirecional (`session.py:23-49`); perguntar ao humano de dentro de uma tool precisa de um canal de volta e de bloqueio na thread worker |
+| ReAct loop | ✔ | `kernel/loop.py:63-151` |
+| Explicit boundaries (`MODEL_REQUEST`, `WOULD_STOP`) | ◐ | the points exist (`loop.py:64` top of the iteration; `loop.py:126` "no tool_calls = finished") but they are neither named nor exposed |
+| Steering (Enter, injected before the next call) | ✔ | `loop.py:86-93` drains the queue before `BEFORE_LLM_CALL`; `tui/app.py:57` enqueues |
+| Follow-up (Alt+Enter, only at the end of the turn) | ✘ | there is **one** queue (`session.py:66`); `tui/app.py:57` sends everything to steering |
+| Cooperative abort that clears both queues | ◐ | stops at the next boundary (`loop.py:64-68`, `tui/app.py:74-82`), but **does not clear the steering queue**: `session.py:71` only does `cancel.clear()`; text enqueued before a Ctrl+C reappears in the following `send()` |
+| Append-only JSONL session log, 1 line per turn, `--resume` | ◐ | there is an `events.jsonl` per *run* (`kernel/events.py:23`), but it is a trace per *event*, not per turn, and it does not contain `messages`. `state.json` is **write-only** (`machine.py:46-49`; grep confirms no reader). No `--resume` in `cli.py` |
+| No database | ✔ | everything in `.ai/runs/<id>/`; Postgres explicitly out of scope (`SPEC-0001:33`) |
+| Events as typed frozen dataclasses | ✘ | `EventLog.emit(kind: str, **fields)` (`events.py:27`); consumers dispatch by string (`tui/render.py::event_to_text`) |
+| The tool describes, the interface decides how to draw | ✔ | `render.py` is a pure function over the dict; the tool returns `str` and nothing else |
+| No `max_steps` | ✘ (deliberate divergence) | `profiles.py::AgentProfile.max_iterations` (default 25), consumed in `loop.py:63` |
 
-### B.6 — Organização de módulos alvo (conservadora)
+### A.3 — Lesson 3: sandbox
 
-A árvore atual (`kernel` / `orchestrator` / `tools` / `operations` / `skills` / `hooks` /
-`tui` / `observability` / `validation`) **já é** o padrão "harness headless + interfaces
-plugáveis". Não recomendo renomear nem mover pacote nenhum. Recomendo três ajustes, em
-ordem de justificativa:
+| Point | `hx` | Evidence |
+|---|---|---|
+| Option 2 (only tool execution crosses over) | ✔ | ADR-0009 cites the same article and adopts Option 2 explicitly |
+| `CommandExecutor` interface with implementations | ✔ | `Operations` Protocol (`operations/__init__.py:49-62`); `Sandbox` accepts a Path or Operations (`tools/fs.py:16-23`) |
+| Docker / Modal backends | ◐ | `container` via `docker exec`; Modal refused for being a paid service (`ROADMAP:36`) |
+| Isolation ladder (fork → container → gVisor → microVM) | ✔ documented, ✘ implemented above container | ADR-0009 §"What the container backend is NOT" |
+| Every tool crosses the executor | ✘ | **real leak**: `tools/agentic.py::commit` calls `subprocess.run(["git", ...])` directly and `validation/gates.py` runs via local `run_shell` (`operations/__init__.py:33`). With `backend=ssh|container` the agent edits remotely and validates/commits locally |
 
-1. **Fechar o vazamento de `Operations`** (correção, não estética): `run_gates` e
-   `tools/agentic.py::commit` devem executar pelo `ops` do sandbox. Hoje
-   `[operations].backend = "ssh"` produz um estado incoerente e silencioso — edita lá,
-   valida aqui. O ADR-0009 já decidiu a arquitetura correta; isto é dívida de execução.
-2. **Consertar ou remover `Tool.dangerous`.** Campo morto num tipo central é uma promessa
-   de comportamento que não existe. Remover custa 2 linhas; mantê-lo exige B.5/permissions.
-3. **Não fazer agora, registrar o gatilho:** `ConsoleSink` no lugar do `echo`,
-   `EventLog.subscribe()`, `AgentDeps` agrupado, eventos tipados. Todos são melhorias
-   reais e nenhuma resolve um problema observado.
+### A.4 — Lesson 4: context engineering
+
+| Point | `hx` | Evidence |
+|---|---|---|
+| Hand-written `AGENTS.md` with a line cap | ✔ (stricter) | .ai/AGENTS.md:3 (today `AGENTS.md`) declares a cap of ~100 lines; Decode uses 300/600 |
+| Recursive discovery by directory, root-most first, provenance header | ✘ | `config.py:47` is a single path; `machine.py:151-153` reads one file |
+| `MEMORY.md` auto-extracted at the end of the session (1 cheap LLM call, dated bullet, append-only, cap 200 lines/25 KB) | ✘ | nothing equivalent. Trigger already named in `SPEC-0001:180` ("same error fixed in 3 different tasks") — **has not fired** |
+| Memory compression (rewrite merging superseded notes) | ✘ | depends on the item above existing |
+| Skills tier 1 (catalog) | ✔ | `skills/loader.py:54-58`; ADR-0002 |
+| Skills tier 2 (`SKILL.md` on demand) | ✔ | `skills/loader.py:64-71` |
+| Skills tier 3 (manifest with **exact paths relative to the cwd**) | ◐ | `skills/loader.py:68-70` lists the supporting files **relative to the skill's directory**; `read_file` resolves relative to the project root (`tools/fs.py:25-33`). The agent receives `['scripts/x.py']` and has to guess the `.ai/skills/<nome>/` prefix |
+| User-invocable-only skills (outside the catalog) | ✘ | every skill goes into the catalog |
+| LSP tool with 4 ops (definition/references/hover/diagnostics), read-only, auto-allowed | ✘ | trigger recorded in `ROADMAP:30` — **has not fired** |
+| Passive Diagnostics Enricher after write/edit | ✘ | but the seam exists: `AFTER_TOOL_CALL` already receives `tool=` in the context (`loop.py:180-181`) |
+| `/clear` | ✘ | `tui/app.py` has no slash commands |
+| Full compaction at 80% with a 6-part template | ◐ | compaction exists (ADR-0007, `kernel/compaction.py`), triggered by `input_tokens` (`compaction.py:29-30`), cut at a turn boundary (`:33-38`), head and tail preserved (`:78`, `:85-86`). What is missing is the **6-part template**: `_SUMMARIZER_SYSTEM` (`:59-68`) asks for dense prose with no fixed structure |
+| The summary becomes a re-summarizable synthetic message | ✔ (emergent) | `compact()` returns `[head, summary_msg, *tail]` (`:104`) and the next pass treats `messages[2:]` as the "middle" (`:79`) — the merge comes for free, as in Decode |
+| Microcompaction at 60% **without an LLM** (elides `ToolReturnPart` outside the tail) | ✘ | nothing equivalent; `compaction.py` only has the expensive path |
 
 ---
 
-## C. Deliberação item a item
+## B. Coupling analysis of `hx`
 
-| # | Item do Decode | Veredito | Justificativa (filosofia + gatilho) |
+### B.1 — Are the declared boundaries respected?
+
+Yes, verified. .ai/AGENTS.md:20-22 (today `AGENTS.md`) declares "`kernel/` does not import from `orchestrator/`;
+`tools/` does not import from `orchestrator/`". Grep for `orchestrator` in `harness/kernel/` and
+`harness/tools/` returns **one** occurrence, a comment (`tools/agentic.py:2`). The TUI
+respects ADR-0012's rule ("never imports from `kernel/`"): `tui/app.py` imports
+`prompt_toolkit`, `rich`, `.render` and `..orchestrator.machine` — nothing from `kernel`.
+
+`machine.py:115-147` (`_build_registry`) is a classic *composition root*: it assembles
+`Operations` → `Sandbox` → each family of tools receiving what it needs by parameter.
+
+### B.2 — Does `tools/*` know about the interface?
+
+No. No module in `tools/` imports `tui/` or instantiates an `EventLog`; whoever needs a
+log receives it by parameter (`tools/subagent.py::make_tools(*, llm, log, spend, budget, …)`,
+`tools/agentic.py::make_tools(cfg, log)`). That **is** Decode's `AgentDeps`, with one
+difference: instead of a single object, the dependencies travel as named parameters of
+each factory. The price: the signature of `subagent.make_tools` has 9 parameters and
+`team.make_tools` 7 — if a seventh dependency shows up, grouping them into an `AgentDeps` stops
+being cosmetic. Today it still is: **do not refactor**.
+
+### B.3 — Is the `EventLog` a good EventSink?
+
+It is undersized, and for now that is right. Two concrete problems:
+
+1. **Presentation inside the kernel.** `events.py:31-32` does a `print()` of the event. That is
+   an interface concern in the innermost module. It was worked around by a parameter
+   (`echo=False` in `machine.py:53`, used by `tui/app.py:108` and `cli.py:103`), not
+   removed. Turning the echo into a `ConsoleSink` subscriber costs ~5 lines and would leave the
+   kernel without presentation I/O — but no real problem follows from it today.
+2. **Loose dicts with `kind: str`.** Real cost: `tui/render.py` dispatches by string and has
+   a `_HIDDEN` set of names; a new event with a renamed field only fails at runtime, and
+   `LangfuseExporter` reads the same fields on its own. With **two** dict-tolerant
+   consumers, typing everything is a theoretical gain. The honest trigger: when a third
+   consumer needs the same fields with a guarantee (session persistence is the
+   natural candidate), then frozen dataclasses pay off.
+
+There is also a loose seam: `machine.py:276` does `self.log.subscribers.append(...)`
+mutating a public list instead of calling an API (`EventLog` has no `subscribe()`).
+
+### B.4 — Where the seams are good and where they leak
+
+| Seam | Verdict | Evidence |
+|---|---|---|
+| `LLMClient` | good | single port (`kernel/llm.py`), additive streaming by keyword (`llm.py:53-55`), cost estimated in one place (`:134-142`) |
+| `Operations` | good in design, **leaky in use** | minimal Protocol (`operations/__init__.py:49-62`), but `validation/gates.py` and `tools/agentic.py::commit` do not go through it — see A.3 |
+| `HookRegistry` | good | two primitives (`hooks/registry.py:54-77`), the gate blocks before `tools.call` (`loop.py:164-170`) |
+| `Tool.dangerous` | dead | declared in `tools/__init__.py:16`, written in `shell.py`, read by nobody |
+| `AgentSession` | loose | `_profile`/`_tools` are filled in **after** the constructor by the caller (`session.py:68-70`, `machine.py:289`): the object exists in an invalid state between construction and the first `send()` |
+| `Channel` | one-directional by construction | only `put_event`/`put_chunk`/`put_result`/`get`/`drain` (`session.py:23-49`). There is no way back TUI→tool |
+| `messages` shared by reference | fragile, and the code knows it | `loop.py:97-101` explains that it needs to re-point `self.messages`; `session.py:88` re-syncs after each `run()` |
+
+### B.5 — Does any coupling block the items in section A?
+
+| Intended item | Blocks? | Why |
+|---|---|---|
+| Microcompaction without an LLM | **no** | `turn_boundaries()` (`compaction.py:33-38`) already gives the cut point and the tool message is a flat dict (`loop.py:144-145`) — swapping `content` for a placeholder is an in-place edit. ~25 lines + a structural test, in the same file that already has the tool_call/tool_result pair validator |
+| Diagnostics Enricher | **no** | `AFTER_TOOL_CALL` already receives `tool=` and `agent=` (`loop.py:180-181`) and the filter can return the transformed result (`registry.py:54-59`). It fits entirely in a `.ai/hooks/*.py` file, **zero kernel lines** |
+| LSP tool | not structurally | it is a new dependency/infra (`ty` process + JSON-RPC), not coupling. It goes in as one more `Tool` in the registry |
+| Skills tier 3 with a resolved path | **no** | `skills/loader.py:68-70` already has the paths; what is missing is re-expressing them relative to the project root |
+| `MEMORY.md` at the end of the session | almost not | an "end of session" event is missing: `AGENT_SETTLED` (`registry.py:26`) fires per *loop turn*, not at the *end of the conversation*. A new event in `AgentSession` solves it |
+| `--resume` / durability | partially | `RunState.checkpoint` serializes `self.__dict__` (`machine.py:46-49`), which does **not** include `messages`; and the history lives shared between `AgentLoop` and `AgentSession` (B.4). It requires deciding who owns the history |
+| Permissions with interactive "ask" | **yes** | it is the only item that requires a structural change: `Channel` is one-directional (`session.py:23-49`); asking the human from inside a tool needs a return channel and blocking on the worker thread |
+
+### B.6 — Target module organization (conservative)
+
+The current tree (`kernel` / `orchestrator` / `tools` / `operations` / `skills` / `hooks` /
+`tui` / `observability` / `validation`) **already is** the "headless harness + pluggable
+interfaces" pattern. I do not recommend renaming or moving any package. I recommend three adjustments, in
+order of justification:
+
+1. **Close the `Operations` leak** (a fix, not aesthetics): `run_gates` and
+   `tools/agentic.py::commit` must execute through the sandbox's `ops`. Today
+   `[operations].backend = "ssh"` produces an incoherent and silent state — it edits there,
+   validates here. ADR-0009 already decided the correct architecture; this is execution debt.
+2. **Fix or remove `Tool.dangerous`.** A dead field in a central type is a promise
+   of behavior that does not exist. Removing it costs 2 lines; keeping it requires B.5/permissions.
+3. **Do not do now, record the trigger:** `ConsoleSink` in place of `echo`,
+   `EventLog.subscribe()`, grouped `AgentDeps`, typed events. All of them are real
+   improvements and none solves an observed problem.
+
+---
+
+## C. Item-by-item deliberation
+
+| # | Decode item | Verdict | Justification (philosophy + trigger) |
 |---|---|---|---|
-| C1 | **Microcompaction a 60%, sem LLM** | **ADOTAR** | É literalmente "máximo de validação determinística, LLM só quando agrega valor": elide saída de tool sem chamar modelo, e nada se perde porque o *input* da tool continua no histórico. Reaproveita `turn_boundaries()`. Custo estimado: ~25 linhas em `compaction.py`, 1 config novo, 2 testes. **Melhor relação valor/custo de toda esta pesquisa.** |
-| C2 | **Template de 6 partes no resumo** | **ADAPTAR** | Editar `_SUMMARIZER_SYSTEM` (`compaction.py:59-68`) para pedir goal / constraints / progress / decisions / next steps / critical context. Custo ~0, e melhora a re-resumibilidade que o `hx` já tem de graça. Fazer junto de C1. |
-| C3 | **Summary sintético re-resumível** | **já tem** | `compaction.py:79,104` — nada a fazer. |
-| C4 | **Tier 3 de skills com caminhos relativos ao cwd** | **ADOTAR** | ~5 linhas em `skills/loader.py:68-70` + 1 teste. Hoje o manifesto existe mas é inutilizável sem o agente adivinhar o prefixo — é um bug de usabilidade do ADR-0002, não uma feature nova. |
-| C5 | **Diagnostics Enricher passivo** | **ADAPTAR** | Adotar a *ideia* sem o LSP: hook `AFTER_TOOL_CALL` em `.ai/hooks/` que, após `write_file`/`edit_file` em `.py`, roda `ruff check --output-format=concise` no arquivo e anexa no máximo N erros; silencioso em arquivo limpo. Zero dependência (ruff já é portão em `config.toml`), zero kernel. Captura a maior parte do "feedback loop mais barato do sistema". |
-| C6 | **LSP tool (4 ops) + servidor `ty`** | **ADIAR — gatilho não disparou** | `ROADMAP:30` já lista "LSP como ferramenta" com o gatilho *"muda a natureza da exploração de código — vale mais peso de pesquisa antes de desenhar"*. Exige processo de fundo, JSON-RPC e dependência nova (proibida sem ADR por .ai/AGENTS.md:13-15 (hoje `AGENTS.md`)). C5 entrega parte do valor por ~1% do custo. |
-| C7 | **`MEMORY.md` auto-extraído** | **ADIAR — gatilho não disparou** | `SPEC-0001:180` define o gatilho ("mesmo erro corrigido em 3 tarefas diferentes"); o `hx` nunca rodou o modo `--agentic` com modelo real (`HANDOFF:141`), então nem há corpus para o gatilho disparar. Registrar que o Decode **já entrega o formato pronto** (bullet datado, append-only, cap 200 linhas/25 KB, 1 chamada barata) para quando disparar — isso é o valor desta pesquisa aqui. |
-| C8 | **Memory compression** | **RECUSAR por ora** | Depende de C7 existir. |
-| C9 | **Descoberta recursiva de `AGENTS.md`** | **RECUSAR por ora** | O `hx` aponta para um repositório com um `AGENTS.md` (até 2026-10-06 em .ai/) de 26 linhas. Descoberta recursiva resolve monorepo com subprojetos de convenções distintas. Gatilho proposto: *quando o `hx` for apontado para um repositório com mais de um subprojeto de convenções diferentes*. |
-| C10 | **Skills user-invocable-only** | **RECUSAR por ora** | O catálogo tem 7 skills ≈ 100 tokens (`.ai/skills/`). Otimização sem problema. |
-| C11 | **`/clear`** | **ADAPTAR** | Barato (resetar `session.messages` + reemitir o system prompt), mas sem C7 o `/clear` do Decode perde metade do sentido (ele existe para *forçar a escrita da memória*). Fazer só quando C7 entrar, ou como conveniência isolada de 10 linhas se a TUI ganhar slash commands por outro motivo. |
-| C12 | **Abort limpa as duas filas** | **ADOTAR (correção)** | `session.py:71` não drena `steering`. É defeito observável: texto enfileirado antes de um Ctrl+C reaparece no próximo `send()`. ~3 linhas + 1 teste. |
-| C13 | **Follow-up (Alt+Enter) e segunda fila** | **RECUSAR por ora** | A fila única cobre o caso comum e ADR-0012 já escolheu "digitar com o worker vivo = steering". Sem uso reportado de "quero que ele veja isso só quando terminar". |
-| C14 | **Boundaries nomeados (`MODEL_REQUEST`/`WOULD_STOP`)** | **RECUSAR** | Os pontos existem (`loop.py:64`, `:126`); nomear é renomeação sem consumidor. |
-| C15 | **Sem `max_steps`** | **RECUSAR (o `hx` está certo)** | O Decode pode dispensar porque não divide cota de assinatura com o Claude Code interativo. `max_iterations` é rede de segurança determinística — mesma família de `Budget`/circuit breaker (ADR-0006, `HANDOFF:177-180`). |
-| C16 | **Eventos como dataclasses frozen** | **ADIAR** | Dois consumidores toleram dict (§B.3). Gatilho: quando um terceiro consumidor exigir os mesmos campos com garantia — persistência de sessão é o candidato. |
-| C17 | **Session log JSONL por turno + `--resume`** | **ADIAR — gatilho não disparou** | `ROADMAP:21` nomeia o gatilho ("quando uma execução longa cair pela primeira vez"). **Ressalva:** a SPEC-0003 muda o custo do gatilho — perder uma sessão interativa por Ctrl+D é muito mais frequente que um crash de execução de horas. Vale vigiar e, se incomodar duas vezes, considerar o gatilho disparado. |
-| C18 | **Sandbox Opção 2 / `CommandExecutor`** | **já tem** | ADR-0009. Mas ver C19. |
-| C19 | **Toda execução cruza o executor** | **ADOTAR (correção)** | `commit` e `run_gates` furam o `Operations` (A.3). Não é adotar algo do Decode — é honrar o próprio ADR-0009. |
-| C20 | **gVisor / microVM** | **ADIAR — gatilho não disparado** | ADR-0009 §"Alternativas": só quando `container` se mostrar insuficiente contra uso adversarial real. Além disso, `ssh`/`container` **nunca foram testados contra infra real** (`HANDOFF:140`) — validar o que existe vem antes de subir na escada. |
-| C21 | **Modal** | **RECUSAR** | `ROADMAP:36` e ADR-0009: serviço pago, fora do escopo "barato, poucas dependências". Continua certo. |
-| C22 | **Permissions allow/ask/deny com modos** | **ADIAR** | `--yolo` + allowlist + portão de hook cobrem o uso individual. O gatilho já está escrito em ADR-0009 §"Quando ligar o quê": *o harness ser usado por alguém que não é o dono do repositório*, ou execução sem supervisão. Requer `Channel` bidirecional (§B.5) — é o item mais caro da lista. Enquanto isso, resolver `Tool.dangerous` (§B.6.2). |
-| C23 | **`AgentDeps` como objeto único** | **RECUSAR** | A composition root já existe (`machine.py:115-147`) e as fronteiras estão limpas (§B.1). Refatorar 152 testes verdes por simetria de assinatura é exatamente o que a filosofia do projeto proíbe. |
-| C24 | **Camada de evals** | **manter em longo prazo** | `ROADMAP:27` já a classifica assim, com razão: exige corpus de tarefas + infra de execução repetida. |
+| C1 | **Microcompaction at 60%, without an LLM** | **ADOPT** | It is literally "maximum deterministic validation, LLM only when it adds value": it elides tool output without calling a model, and nothing is lost because the tool's *input* stays in the history. It reuses `turn_boundaries()`. Estimated cost: ~25 lines in `compaction.py`, 1 new config, 2 tests. **Best value/cost ratio of this whole research.** |
+| C2 | **6-part template in the summary** | **ADAPT** | Edit `_SUMMARIZER_SYSTEM` (`compaction.py:59-68`) to ask for goal / constraints / progress / decisions / next steps / critical context. Cost ~0, and it improves the re-summarizability that `hx` already has for free. Do it together with C1. |
+| C3 | **Re-summarizable synthetic summary** | **already has it** | `compaction.py:79,104` — nothing to do. |
+| C4 | **Skills tier 3 with paths relative to the cwd** | **ADOPT** | ~5 lines in `skills/loader.py:68-70` + 1 test. Today the manifest exists but is unusable without the agent guessing the prefix — it is a usability bug in ADR-0002, not a new feature. |
+| C5 | **Passive Diagnostics Enricher** | **ADAPT** | Adopt the *idea* without LSP: an `AFTER_TOOL_CALL` hook in `.ai/hooks/` that, after `write_file`/`edit_file` on a `.py`, runs `ruff check --output-format=concise` on the file and appends at most N errors; silent on a clean file. Zero dependencies (ruff is already a gate in `config.toml`), zero kernel. It captures most of "the cheapest feedback loop in the system". |
+| C6 | **LSP tool (4 ops) + `ty` server** | **DEFER — trigger has not fired** | `ROADMAP:30` already lists "LSP as a tool" with the trigger *"changes the nature of code exploration — worth more research weight before designing"*. It requires a background process, JSON-RPC and a new dependency (forbidden without an ADR by .ai/AGENTS.md:13-15 (today `AGENTS.md`)). C5 delivers part of the value for ~1% of the cost. |
+| C7 | **Auto-extracted `MEMORY.md`** | **DEFER — trigger has not fired** | `SPEC-0001:180` defines the trigger ("same error fixed in 3 different tasks"); `hx` has never run `--agentic` mode with a real model (`HANDOFF:141`), so there is not even a corpus for the trigger to fire. Record that Decode **already delivers the ready-made format** (dated bullet, append-only, cap 200 lines/25 KB, 1 cheap call) for when it fires — that is the value of this research here. |
+| C8 | **Memory compression** | **REFUSE for now** | Depends on C7 existing. |
+| C9 | **Recursive discovery of `AGENTS.md`** | **REFUSE for now** | `hx` points at a repository with one 26-line `AGENTS.md` (until 2026-10-06 in .ai/). Recursive discovery solves a monorepo with subprojects that have distinct conventions. Proposed trigger: *when `hx` is pointed at a repository with more than one subproject with different conventions*. |
+| C10 | **User-invocable-only skills** | **REFUSE for now** | The catalog has 7 skills ≈ 100 tokens (`.ai/skills/`). An optimization without a problem. |
+| C11 | **`/clear`** | **ADAPT** | Cheap (reset `session.messages` + re-emit the system prompt), but without C7 Decode's `/clear` loses half its meaning (it exists to *force writing the memory*). Do it only when C7 goes in, or as an isolated 10-line convenience if the TUI gains slash commands for another reason. |
+| C12 | **Abort clears both queues** | **ADOPT (fix)** | `session.py:71` does not drain `steering`. It is an observable defect: text enqueued before a Ctrl+C reappears in the next `send()`. ~3 lines + 1 test. |
+| C13 | **Follow-up (Alt+Enter) and a second queue** | **REFUSE for now** | The single queue covers the common case and ADR-0012 already chose "typing with the worker alive = steering". No reported use of "I want it to see this only when it finishes". |
+| C14 | **Named boundaries (`MODEL_REQUEST`/`WOULD_STOP`)** | **REFUSE** | The points exist (`loop.py:64`, `:126`); naming them is a rename with no consumer. |
+| C15 | **No `max_steps`** | **REFUSE (`hx` is right)** | Decode can do without it because it does not share a subscription quota with interactive Claude Code. `max_iterations` is a deterministic safety net — same family as `Budget`/circuit breaker (ADR-0006, `HANDOFF:177-180`). |
+| C16 | **Events as frozen dataclasses** | **DEFER** | Two consumers tolerate dicts (§B.3). Trigger: when a third consumer requires the same fields with a guarantee — session persistence is the candidate. |
+| C17 | **Per-turn JSONL session log + `--resume`** | **DEFER — trigger has not fired** | `ROADMAP:21` names the trigger ("when a long execution crashes for the first time"). **Caveat:** SPEC-0003 changes the cost of the trigger — losing an interactive session through Ctrl+D is much more frequent than an hours-long execution crashing. Worth watching and, if it bothers twice, considering the trigger fired. |
+| C18 | **Sandbox Option 2 / `CommandExecutor`** | **already has it** | ADR-0009. But see C19. |
+| C19 | **Every execution crosses the executor** | **ADOPT (fix)** | `commit` and `run_gates` bypass `Operations` (A.3). It is not adopting something from Decode — it is honoring ADR-0009 itself. |
+| C20 | **gVisor / microVM** | **DEFER — trigger has not fired** | ADR-0009 §"Alternatives": only when `container` proves insufficient against real adversarial use. Besides, `ssh`/`container` **were never tested against real infra** (`HANDOFF:140`) — validating what exists comes before climbing the ladder. |
+| C21 | **Modal** | **REFUSE** | `ROADMAP:36` and ADR-0009: a paid service, outside the "cheap, few dependencies" scope. Still right. |
+| C22 | **allow/ask/deny permissions with modes** | **DEFER** | `--yolo` + allowlist + hook gate cover individual use. The trigger is already written in ADR-0009 §"When to turn on what": *the harness being used by someone who is not the repository's owner*, or unsupervised execution. Requires a bidirectional `Channel` (§B.5) — it is the most expensive item on the list. Meanwhile, resolve `Tool.dangerous` (§B.6.2). |
+| C23 | **`AgentDeps` as a single object** | **REFUSE** | The composition root already exists (`machine.py:115-147`) and the boundaries are clean (§B.1). Refactoring 152 green tests for the sake of signature symmetry is exactly what the project's philosophy forbids. |
+| C24 | **Evals layer** | **keep as long term** | `ROADMAP:27` already classifies it that way, rightly: it requires a corpus of tasks + infra for repeated execution. |
 
-**Barato e de alto valor agora:** C1, C2, C4, C5, C12, C19 — juntos, nenhuma dependência
-nova, nenhuma mudança de forma das mensagens, nenhuma mudança na `Operations`/`Tool`/API
-de hooks. **Exige infra/dependência nova:** C6 (`ty` + JSON-RPC), C20 (gVisor/microVM),
-C21 (Modal, recusado). **Deliberadamente rejeitado e continua certo:** C15 (`max_steps` —
-ADR-0006/Budget), C21 (Modal — ADR-0009), C23 (refatoração de DI — SPEC-0001 §2),
-compactação por RAG (ADR-0007 §Alternativas), asyncio (ADR-0012).
+**Cheap and high value now:** C1, C2, C4, C5, C12, C19 — together, no new
+dependency, no change to the shape of the messages, no change to the `Operations`/`Tool`/hooks
+API. **Requires new infra/dependency:** C6 (`ty` + JSON-RPC), C20 (gVisor/microVM),
+C21 (Modal, refused). **Deliberately rejected and still right:** C15 (`max_steps` —
+ADR-0006/Budget), C21 (Modal — ADR-0009), C23 (DI refactoring — SPEC-0001 §2),
+RAG-based compaction (ADR-0007 §Alternatives), asyncio (ADR-0012).
 
 ---
 
-## D. Fila de specs proposta
+## D. Proposed spec queue
 
-Uma spec nova, um lote de correções sem spec, e o resto da fila do `HANDOFF:143-152`
-deslocado em um. Renumerar specs ainda não escritas custa zero.
+One new spec, a batch of fixes without a spec, and the rest of the `HANDOFF:143-152` queue
+shifted by one. Renumbering specs not yet written costs nothing.
 
-| Ordem | Spec | Escopo em uma frase | Depende de | Gatilho que a justifica |
+| Order | Spec | Scope in one sentence | Depends on | Trigger that justifies it |
 |---|---|---|---|---|
-| **1** | **SPEC-0004 — Higiene de contexto e feedback barato** (nova) | Microcompaction sem LLM (C1), template de 6 partes no resumo (C2), manifesto de skills com caminho resolvido (C4) e hook de diagnóstico via `ruff` após write/edit (C5) | — | ADR-0007 já aceitou o gatilho de compactação; a TUI da SPEC-0003 cria sessões longas que multiplicam saída de tool no histórico, que é exatamente o que a microcompaction elide |
-| **2** | *(sem spec — lote de correção)* | Abort limpa a fila de steering (C12); `commit`/`run_gates` pelo `Operations` (C19); `Tool.dangerous` removido ou honrado (§B.6.2) | — | São defeitos contra ADRs já aceitos (0009, 0012), não features. Podem ir junto da 0004 se o controller preferir um só ciclo |
-| 3 | SPEC-0005 — Config cascade global→projeto + MCP (era 0004) | Cascata de config e servidores MCP | — | `SPEC-0001:185`; o `HANDOFF:150` declara o gatilho do MCP disparado — **não verifiquei** essa afirmação no repositório |
-| 4 | SPEC-0006 — Plugins (era 0005) | Bundle de skills+agents+hooks+mcp | 0005 | — |
-| 5 | SPEC-0007 — Memória de longo prazo (era 0006) | `<projeto>/.ai/memory/`, `MEMORY.md` no formato do Decode (C7/C8/C11) | 0005 | `SPEC-0001:180` "mesmo erro 3×" — **não disparou** |
-| — | LSP (C6) | Tool `lsp` + servidor `ty` | 0004 (o enricher barato vem antes) | `ROADMAP:30` — **não disparou** |
-| — | Retomada/`--resume` (C17) | `state.json` legível + histórico serializado | decidir dono de `messages` (§B.4) | `ROADMAP:21` — **não disparou**, mas vigiar (C17) |
-| — | Permissions ask (C22) | Modos + `Channel` bidirecional | 0004 | ADR-0009 "usado por não-dono do repo" — **não disparou** |
+| **1** | **SPEC-0004 — Context hygiene and cheap feedback** (new) | Microcompaction without an LLM (C1), 6-part template in the summary (C2), skills manifest with a resolved path (C4) and a diagnostics hook via `ruff` after write/edit (C5) | — | ADR-0007 already accepted the compaction trigger; SPEC-0003's TUI creates long sessions that multiply tool output in the history, which is exactly what microcompaction elides |
+| **2** | *(no spec — batch of fixes)* | Abort clears the steering queue (C12); `commit`/`run_gates` through `Operations` (C19); `Tool.dangerous` removed or honored (§B.6.2) | — | They are defects against already accepted ADRs (0009, 0012), not features. They can go together with 0004 if the controller prefers a single cycle |
+| 3 | SPEC-0005 — Global→project config cascade + MCP (was 0004) | Config cascade and MCP servers | — | `SPEC-0001:185`; `HANDOFF:150` declares the MCP trigger fired — **I did not verify** that claim in the repository |
+| 4 | SPEC-0006 — Plugins (was 0005) | Bundle of skills+agents+hooks+mcp | 0005 | — |
+| 5 | SPEC-0007 — Long-term memory (was 0006) | `<projeto>/.ai/memory/`, `MEMORY.md` in Decode's format (C7/C8/C11) | 0005 | `SPEC-0001:180` "same error 3×" — **has not fired** |
+| — | LSP (C6) | `lsp` tool + `ty` server | 0004 (the cheap enricher comes first) | `ROADMAP:30` — **has not fired** |
+| — | Resume/`--resume` (C17) | Readable `state.json` + serialized history | decide the owner of `messages` (§B.4) | `ROADMAP:21` — **has not fired**, but watch it (C17) |
+| — | Permissions ask (C22) | Modes + bidirectional `Channel` | 0004 | ADR-0009 "used by a non-owner of the repo" — **has not fired** |
 
-**A primeira é a SPEC-0004.** Três motivos: (i) é a única cujo gatilho já disparou de
-fato — a compactação foi aceita no ADR-0007 e a TUI acabou de aumentar o volume de
-histórico por sessão; (ii) é inteiramente contida em `kernel/compaction.py`,
-`skills/loader.py` e um arquivo em `.ai/hooks/`, sem tocar `Operations`, `Tool` ou a API
-de hooks, então não conflita com nada da fila; (iii) é a spec mais barata da lista e a
-única que melhora *todas* as execuções de uma vez, porque existe um único `AgentLoop`
+**The first one is SPEC-0004.** Three reasons: (i) it is the only one whose trigger has actually
+fired — compaction was accepted in ADR-0007 and the TUI has just increased the volume of
+history per session; (ii) it is entirely contained in `kernel/compaction.py`,
+`skills/loader.py` and one file in `.ai/hooks/`, without touching `Operations`, `Tool` or the hooks
+API, so it does not conflict with anything in the queue; (iii) it is the cheapest spec on the list and the
+only one that improves *every* execution at once, because there is a single `AgentLoop`
 (ADR-0001).
 
 ---
 
-## Fontes
+## Sources
 
-- Código e docs do próprio repositório, branch `spec-0003-tui` (todas as citações
-  `arquivo:linha` acima foram lidas nesta sessão).
-- Curso *Building a Coding Agent From Scratch*, lições 1–4 (Decoding AI Magazine, Paul
-  Iusztin) — **conteúdo recebido por resumo no briefing desta pesquisa, não relido na
-  fonte**. Repositório de referência citado:
+- The repository's own code and docs, branch `spec-0003-tui` (all the `arquivo:linha`
+  citations above were read in this session).
+- Course *Building a Coding Agent From Scratch*, lessons 1–4 (Decoding AI Magazine, Paul
+  Iusztin) — **content received as a summary in this research's briefing, not reread at the
+  source**. Reference repository cited:
   `https://github.com/decodingai-magazine/building-a-coding-agent-from-scratch-course`
-  (não acessado). Onde a paridade depende de um detalhe fino do Decode (ex.: o
-  comportamento exato do abort sobre as duas filas), a comparação vale como *inferência a
-  partir do resumo*, não como fato verificado.
-- ADR-0009 já cita a lição 3 do mesmo curso; [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md) já cita as
-  lições 4/5, 6, 7 e 8 — esta pesquisa não abre uma fonte nova, aprofunda uma já aceita.
+  (not accessed). Where parity depends on a fine detail of Decode (e.g. the
+  exact behavior of the abort over the two queues), the comparison holds as an *inference
+  from the summary*, not as a verified fact.
+- ADR-0009 already cites lesson 3 of the same course; [Gaps and triggers](../concepts/lacunas-e-gatilhos.md) already cites
+  lessons 4/5, 6, 7 and 8 — this research does not open a new source, it deepens one already accepted.

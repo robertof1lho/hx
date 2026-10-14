@@ -1,199 +1,199 @@
 ---
-title: Estado atual do hx
+title: Current state of hx
 type: concept
-status: vigente
+status: current
 updated: 2026-10-13
 confidence: high
-summary: O que o hx faz hoje (main @ 88ef982, release v0.2.0 e as pendências de 2026-10-12), cada capacidade com o item da SPEC-0013, o ADR, o arquivo ou o teste que a sustenta.
+summary: What hx does today (main @ 88ef982, release v0.2.0 and the open items of 2026-10-12), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it.
 sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
 ---
 
-# Estado atual do hx
+# Current state of hx
 
-Base: `main` @ `88ef982`, conferido em 2026-10-12: a release `v0.2.0` (`07e4c2c`) mais o merge das
-pendências daquele dia. O que vinha antes (`bb65272`, Q60; `093019a`, Q61/Q62) segue valendo. Cada bullet cita o item
-da SPEC-0013 e onde se confere. O que muda depois disto entra aqui, não num arquivo à
-parte; a cronologia fica em [História do hx](historia-do-hx.md).
+Base: `main` @ `88ef982`, checked on 2026-10-12: the `v0.2.0` release (`07e4c2c`) plus the merge of
+that day's open items. What came before (`bb65272`, Q60; `093019a`, Q61/Q62) still holds. Each bullet cites the
+SPEC-0013 item and where to check it. What changes after this goes here, not in a separate
+file; the chronology is in [History of hx](historia-do-hx.md).
 
-Para conferir por conta própria: `bun run check` (testes, `tsc`, biome, `wiki lint`) e
-`bun --env-file=.env run src/cli.ts doctor` (fiação, backend/ai-jail, workers, skills,
-ai-memory, ping no CLIProxy). O número de testes não é registrado aqui de propósito:
-envelhece a cada merge.
+To check for yourself: `bun run check` (tests, `tsc`, biome, `wiki lint`) and
+`bun --env-file=.env run src/cli.ts doctor` (wiring, backend/ai-jail, workers, skills,
+ai-memory, ping to CLIProxy). The number of tests is deliberately not recorded here:
+it goes stale with every merge.
 
-## Sandbox, rede e tempo
+## Sandbox, network and time
 
-- **`jail` é o backend padrão, com falha fechada** (Q31, adendo ao ADR-0009). Sem
-  `[operations].backend` vale `jail` (`src/config/index.ts`); sem `ai-jail` (PATH ou `$HX_HOME/bin`) o hx recusa
-  montar as operações. `local` é opt-out explícito e o report avisa `unsandboxed_run`. O
-  `.hx/config.toml` deste repositório declara `local` (testes com rede nos portões).
-- **Rede é permissão do perfil** (Q50). Todo comando no jail roda com `--no-network`
-  (loopback continua; `src/operations/jail.ts`). Internet só como ferramenta
-  (`web_fetch`/`web_search`, `src/tools/web.ts`) para perfil com `network: open` — hoje só
-  `.ai/agents/researcher.md`. Cada acesso vira `web_access` no `events.jsonl`.
-- **3 h de parede, 1 h ociosa** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
-  3600` (padrão em `src/config/index.ts`); uma hora sem evento para em `halted_idle`, retomável
-  com `hx resume`. Filho de `delegate`/`spawn_team` herda o teto do pai (A38).
-- **Recursos da máquina** (Q48): teto de memória/CPU e um run pesado por vez, com trava
-  por `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
-- **Git em worktree dentro do jail:** o `.git` comum é montado por entrada, escrita só em
-  `objects/`, `refs/heads/`, `logs/` e no gitdir do worktree (`src/operations/jail.ts`).
+- **`jail` is the default backend, failing closed** (Q31, addendum to ADR-0009). Without
+  `[operations].backend`, `jail` applies (`src/config/index.ts`); without `ai-jail` (PATH or `$HX_HOME/bin`) hx refuses
+  to set up the operations. `local` is an explicit opt-out and the report warns `unsandboxed_run`. This
+  repository's `.hx/config.toml` declares `local` (tests with network in the gates).
+- **Network is a profile permission** (Q50). Every command in the jail runs with `--no-network`
+  (loopback stays; `src/operations/jail.ts`). Internet only as a tool
+  (`web_fetch`/`web_search`, `src/tools/web.ts`) for a profile with `network: open` — today only
+  `.ai/agents/researcher.md`. Each access becomes `web_access` in `events.jsonl`.
+- **3 h wall clock, 1 h idle** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
+  3600` (default in `src/config/index.ts`); an hour without an event stops in `halted_idle`, resumable
+  with `hx resume`. A child of `delegate`/`spawn_team` inherits the parent's cap (A38).
+- **Machine resources** (Q48): memory/CPU cap and one heavy run at a time, with a lock
+  via `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
+- **Git in a worktree inside the jail:** the common `.git` is mounted entry by entry, with writes only to
+  `objects/`, `refs/heads/`, `logs/` and the worktree's gitdir (`src/operations/jail.ts`).
 
-## Permissão e modo agêntico
+## Permission and agentic mode
 
-- **Modo `auto`** (Q55, ADR-0024): `[permissions] mode = "strict"` (padrão) ou `"auto"`
-  (`--permission-mode auto`). No auto a barreira é o jail mais um piso que ninguém
-  autoriza; o destrutivo roda só para perfil com `authority: true` (o `manager`) ou com
-  `authorize` dele. Auditoria por `hx authorizations --json` (`src/permissions/auto.ts`).
-  O shell não contorna caminho protegido: sem autoridade, a mudança é desfeita e volta BLOCKED (`src/permissions/shell-guard.ts`, local/jail; ADR-0024, emenda 2026-10-13).
-- **Modo agêntico honesto** (Q52): gerente e filhos usam `[budget_agentic]`; o `commit`
-  passa a identidade git resolvida no host (projeto → `[git]` → `hx <hx@localhost>`,
-  `src/tools/agentic.ts`); commit ou delegação falhos viram `halted_commit_failed` /
+- **`auto` mode** (Q55, ADR-0024): `[permissions] mode = "strict"` (default) or `"auto"`
+  (`--permission-mode auto`). In auto the barrier is the jail plus a floor that nobody
+  authorizes; destructive actions run only for a profile with `authority: true` (the `manager`) or with
+  its `authorize`. Audit via `hx authorizations --json` (`src/permissions/auto.ts`).
+  The shell does not get around a protected path: without authority, the change is undone and comes back BLOCKED (`src/permissions/shell-guard.ts`, local/jail; ADR-0024, amendment 2026-10-13).
+- **Honest agentic mode** (Q52): manager and children use `[budget_agentic]`; `commit`
+  passes the git identity resolved on the host (project → `[git]` → `hx <hx@localhost>`,
+  `src/tools/agentic.ts`); a failed commit or delegation becomes `halted_commit_failed` /
   `halted_delegation_failed` (`src/orchestrator/agentic-outcome.ts`).
-- **Juízes ligados no agêntico** (ADR-0034): antes de `completed`, o orquestrador roda o
-  `completion-judge` no workspace final (tarefa original, `Base:`, diff e checagem de
-  adulteração em código, sem relato de agente); `INCOMPLETE` volta ao gerente uma vez
-  (`[agentic] completion_followups`), e o que não termina `COMPLETE` vira `halted_incomplete`.
-  Veredito negativo de juiz delegado também impede `completed`. `spawn_team` com `select: "best"`
-  aplica só o vencedor consistente do `selection-judge` nas duas ordens. O `commit` devolve o sha.
-- **ADR do curador** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): o worker do `spec` entrega o ADR no relatório; o harness grava no número reservado, como `proposta`.
-- **Filtro de comandos fiel ao bash** (Q53): barras invertidas tratadas como no bash.
-- **Lições do observatório** (Q57): IMPLEMENT que bate o limite depois de escrever roda os
-  portões (`implement_limit_salvaged`); `exploration_nudge_after` caiu de 12 para 8
-  (`.hx/config.toml`). O corte por exploração já disparou em runs reais (L13, Q62).
+- **Judges turned on in agentic mode** (ADR-0034): before `completed`, the orchestrator runs
+  `completion-judge` on the final workspace (original task, `Base:`, diff and a tampering
+  check in code, with no agent account); `INCOMPLETE` goes back to the manager once
+  (`[agentic] completion_followups`), and whatever does not end `COMPLETE` becomes `halted_incomplete`.
+  A negative verdict from a delegated judge also prevents `completed`. `spawn_team` with `select: "best"`
+  applies only the winner that `selection-judge` picks consistently in both orders. `commit` returns the sha.
+- **The curator's ADR** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): the `spec` worker delivers the ADR in its report; the harness writes it at the reserved number, as `proposta`.
+- **Command filter faithful to bash** (Q53): backslashes handled as in bash.
+- **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
+  gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
+  (`.hx/config.toml`). The exploration cutoff has already fired in real runs (L13, Q62).
 
-## Modelos e proxy
+## Models and proxy
 
-- Tudo pelo **CLIProxyAPI** local (`127.0.0.1:8317/v1`, ADR-0010). **Main padrão
-  `claude-sonnet-5-5`** desde 2026-10-08 (a cota Codex do `gpt-5.5` esgotou); `manager`/`planner`
-  em `claude-opus-5-5`; reviewer, juízes e oráculo em `gpt-5.6-terra` (ADR-0013/ADR-0030);
-  `reader`/`researcher` em `gpt-oss-120b-medium`. Cadeias padrão: nota de 2026-10-08 no ADR-0030.
-- **Fallback** em `[fallback_models]`, sem ciclo; `model_fallback` marca cada troca (Q54). O
-  `hx doctor` sonda cada modelo (`ok`, `sem cota até <data>`, `não servido`, `erro`) e diz a
-  reserva usada; `--no-probe` pula, `--verbose`/`--json` dão a forma técnica das falhas.
-- **Modelo fora da cadeia até a cota voltar** (`model_not_found`, Q54; 429 de cota, Q60): reset lido do 429
-  (CLIProxy, Codex `resets_in_seconds`/`resets_at`, Gemini `Resets in`; `src/kernel/cooldown.ts`), até 6 h
-  por processo, 15 min sem reset legível; o 429 comum segue sem memória (`test/kernel/llm-cooldown.test.ts`).
-- **Esforço por modelo** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
-  `[model_effort]` (glob → `reasoning_effort`, sem `temperature`); o `llm_call` grava `effort` e `finishReason`,
-  e `llm_start` sai antes de cada chamada do laço (`src/kernel/loop.ts`).
-- **`[quota]` padrão** (`DEFAULT_QUOTA`, `src/config/index.ts`): sem a seção, `gpt-*`→codex, `claude-*`→claude,
-  `gemini-*`→gemini e o `llm_call` grava `provider`; o `hx init` a escreve; os tetos de assinatura seguem desligados.
-- **Correção que não progride para**: sem `models.strong` diferente, `halted_max_corrections` + `escalation_skipped`;
-  CORRECT barrado por BLOCKED sem mudar o diff, ou repetindo-o, para em `halted_needs_authority` (ADR-0024, emenda 2026-10-13).
-- **Revisão por critério** ([ADR-0043](../adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md)): ledger `criteria` com evidência, re-revisão por delta, rodadas enquanto o conjunto que falha encolhe (`halted_no_progress`, teto `max_review_rounds` 8) e painel com `gemini-3-flash` quando o revisor degrada.
-- **`stream_options` recusado** (Q58): repete sem streaming e lembra; se falhar, cai no
-  fallback (`llm_stream_disabled`).
-- **Langfuse desligado** desde 2026-10-05 (`[observability] enabled = false`, `298243c`):
-  o trace fica no `events.jsonl`, lido pelo observatório.
-- **Payloads gravados por padrão** desde 2026-10-06 (decisão do operador, emenda a Q09 da
-  SPEC-0013): todo run, headless inclusive, grava no `events.jsonl` o que foi ao modelo e o que
-  voltou, já pela redação central (`src/kernel/redact.ts`); `[observability] log_payloads = false`
-  ou `HX_LOG_PAYLOADS=0` desligam.
-- **Registro central de runs** em `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
-  o observatório acha runs de projetos fora da sua configuração; o `report.json` agêntico guarda a
-  `finalMessage` do manager, que o `hx_report` devolve. ADR-0039: `observatorio/` no repo, `hx observatorio`, `hx pause|continue|runs rm` (run destacado ou `hx run`: congelado por scope/SIGSTOP; run em processo hospedeiro, como os `hx__<workflow>` do MCP e a sessão interativa: pausa cooperativa no laço do agente, `pausing` até o `run_pause_ack`, e `rm --force`/`hx_interrupt` por `interrupt.json`, sem sinal no hospedeiro). [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` ligam cada run à sessão do Claude Code (`ccSession` no MCP; sessões e Gastos no observatório).
+- Everything through the local **CLIProxyAPI** (`127.0.0.1:8317/v1`, ADR-0010). **Default main
+  `claude-sonnet-5-5`** since 2026-10-08 (the Codex quota for `gpt-5.5` ran out); `manager`/`planner`
+  on `claude-opus-5-5`; reviewer, judges and oracle on `gpt-5.6-terra` (ADR-0013/ADR-0030);
+  `reader`/`researcher` on `gpt-oss-120b-medium`. Default chains: note of 2026-10-08 in ADR-0030.
+- **Fallback** in `[fallback_models]`, without cycles; `model_fallback` marks each switch (Q54).
+  `hx doctor` probes each model (`ok`, `sem cota até <data>`, `não servido`, `erro`) and states the
+  fallback used; `--no-probe` skips it, `--verbose`/`--json` give the technical form of the failures.
+- **Model out of the chain until its quota returns** (`model_not_found`, Q54; quota 429, Q60): reset read from the 429
+  (CLIProxy, Codex `resets_in_seconds`/`resets_at`, Gemini `Resets in`; `src/kernel/cooldown.ts`), up to 6 h
+  per process, 15 min with no readable reset; the ordinary 429 still has no memory (`test/kernel/llm-cooldown.test.ts`).
+- **Effort per model** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
+  `[model_effort]` (glob → `reasoning_effort`, without `temperature`); `llm_call` records `effort` and `finishReason`,
+  and `llm_start` is emitted before each call in the loop (`src/kernel/loop.ts`).
+- **Default `[quota]`** (`DEFAULT_QUOTA`, `src/config/index.ts`): without the section, `gpt-*`→codex, `claude-*`→claude,
+  `gemini-*`→gemini and `llm_call` records `provider`; `hx init` writes it; the subscription caps remain off.
+- **A correction that does not progress stops**: without a different `models.strong`, `halted_max_corrections` + `escalation_skipped`;
+  a CORRECT blocked by BLOCKED without changing the diff, or repeating it, stops in `halted_needs_authority` (ADR-0024, amendment 2026-10-13).
+- **Per-criterion review** ([ADR-0043](../adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md)): `criteria` ledger with evidence, re-review by delta, rounds while the failing set shrinks (`halted_no_progress`, cap `max_review_rounds` 8) and a panel with `gemini-3-flash` when the reviewer degrades.
+- **`stream_options` refused** (Q58): retries without streaming and remembers; if that fails, it falls to
+  the fallback (`llm_stream_disabled`).
+- **Langfuse turned off** since 2026-10-05 (`[observability] enabled = false`, `298243c`):
+  the trace stays in `events.jsonl`, read by the observatório.
+- **Payloads recorded by default** since 2026-10-06 (operator's decision, amendment to Q09 of
+  SPEC-0013): every run, headless included, records in `events.jsonl` what went to the model and what
+  came back, already through the central redaction (`src/kernel/redact.ts`); `[observability] log_payloads = false`
+  or `HX_LOG_PAYLOADS=0` turn it off.
+- **Central run registry** in `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
+  the observatório finds runs from projects outside its configuration; the agentic `report.json` keeps the
+  manager's `finalMessage`, which `hx_report` returns. ADR-0039: `observatorio/` in the repo, `hx observatorio`, `hx pause|continue|runs rm` (detached run or `hx run`: frozen by scope/SIGSTOP; a run in a host process, like MCP's `hx__<workflow>` and the interactive session: cooperative pause in the agent's loop, `pausing` until `run_pause_ack`, and `rm --force`/`hx_interrupt` via `interrupt.json`, with no signal to the host). [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` link each run to the Claude Code session (`ccSession` in MCP; sessions and Gastos in the observatório).
 
-- **Observatório**: o que mudou em 2026-10-12 (payload pendente, LLM em voo, alertas, custo por fase,
-  cache da API) está em [Estado atual do observatório e da medição](estado-atual-do-observatorio-e-da-medicao.md).
+- **Observatório**: what changed on 2026-10-12 (pending payload, LLM in flight, alerts, cost per phase,
+  API cache) is in [Current state of the observatório and of measurement](estado-atual-do-observatorio-e-da-medicao.md).
 
-## MCP, workers, wiki e memória
+## MCP, workers, wiki and memory
 
-- **MCP como plano de controle assíncrono** (Q56, ADR-0025): `hx mcp` roda fora do jail;
-  `hx_start` lança o run destacado e devolve o id, mais `hx_status`, `hx_wait` (≤ 300 s),
-  `hx_report`, `hx_runs`, `hx_interrupt` (`src/mcp/control-tools.ts`); pid e log em
-  `.ai/runs/<id>/process.{json,log}`. Registro pelo `.mcp.json` do repositório. Validado
-  ponta a ponta com o `hx run` real em 2026-10-05: `hx_start` em ~100 ms e chave inválida
-  terminando em `halted_llm_error` em segundos (Q56.8).
-- **Workers** (ADR-0016, SPEC-0011): rodam fora do `--lockdown` do ai-jail, com
-  endurecimento explícito; leitura no processo do hx sob `src/workers/scoped-fs.ts`,
-  escrita executada no jail só nos `write_paths`; jail indisponível falha antes do modelo
+- **MCP as an asynchronous control plane** (Q56, ADR-0025): `hx mcp` runs outside the jail;
+  `hx_start` launches the detached run and returns the id, plus `hx_status`, `hx_wait` (≤ 300 s),
+  `hx_report`, `hx_runs`, `hx_interrupt` (`src/mcp/control-tools.ts`); pid and log in
+  `.ai/runs/<id>/process.{json,log}`. Registered through the repository's `.mcp.json`. Validated
+  end to end with the real `hx run` on 2026-10-05: `hx_start` in ~100 ms and an invalid key
+  ending in `halted_llm_error` within seconds (Q56.8).
+- **Workers** (ADR-0016, SPEC-0011): run outside ai-jail's `--lockdown`, with
+  explicit hardening; reads in the hx process under `src/workers/scoped-fs.ts`,
+  writes executed in the jail only in `write_paths`; an unavailable jail fails before the model
   (`WorkerSetupError`, A18).
-- **Curador da wiki como worker** (Q44): DRAFT e CORRECT do workflow `spec` rodam no
-  worker `wiki-curator` (`.hx/workers.toml`), que só escreve em `docs/**`.
-- **Navegação via LSP** (SPEC-0017, ADR-0029): ferramentas nativas só leitura `lsp_definition`,
-  `lsp_references`, `lsp_hover`, `lsp_diagnostics`, com cliente LSP próprio (`src/lsp/client.ts`)
-  e servidor declarado em `[[lsp.servers]]` (opt-in; o hx não instala language server).
-  Os perfis padrão listam `lsp_*` (`reader`/`reviewer`/`planner`, juízes e passes de revisão: leitura; `main`/`implementer`/`simplifier`: também diagnósticos; SPEC-0017 §9; lista em `test/lsp/profiles.test.ts`) e as perdem caladas sem `[[lsp.servers]]`; o `hx init` escreve o exemplo comentado por pilha.
-- **ai-memory** (Q43, ADR-0021/0022): cliente MCP em `{url}/mcp`, porta 49374
-  (`src/config/index.ts`); o fim da run fecha a memória sem apagar histórico (Q49). Uma
-  exportação vira fonte bruta com `hx wiki ingest <arquivo> --from-ai-memory` (Q46), que o
-  curador destila à mão.
+- **Wiki curator as a worker** (Q44): the `spec` workflow's DRAFT and CORRECT run in the
+  `wiki-curator` worker (`.hx/workers.toml`), which only writes to `docs/**`.
+- **Navigation via LSP** (SPEC-0017, ADR-0029): native read-only tools `lsp_definition`,
+  `lsp_references`, `lsp_hover`, `lsp_diagnostics`, with an in-house LSP client (`src/lsp/client.ts`)
+  and a server declared in `[[lsp.servers]]` (opt-in; hx does not install a language server).
+  The default profiles list `lsp_*` (`reader`/`reviewer`/`planner`, judges and review passes: reading; `main`/`implementer`/`simplifier`: diagnostics too; SPEC-0017 §9; list in `test/lsp/profiles.test.ts`) and lose them silently without `[[lsp.servers]]`; `hx init` writes the commented example per stack.
+- **ai-memory** (Q43, ADR-0021/0022): MCP client at `{url}/mcp`, port 49374
+  (`src/config/index.ts`); the end of the run closes memory without deleting history (Q49). An
+  export becomes a raw source with `hx wiki ingest <arquivo> --from-ai-memory` (Q46), which the
+  curator distills by hand.
 
-## Perfis, skills e projeto novo (ADR-0026)
+## Profiles, skills and new project (ADR-0026)
 
-- **Equipe padrão sempre presente:** `manager` (orquestrador), `main`, `implementer`, `reader`,
-  `researcher`, `reviewer` (também o tester), `planner` e `curator`, mais as skills de `.ai/skills/`
-  (`implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki`, as `hx-*` e as demais), em
-  todo projeto, sem `hx init` e com `.hx/lib` antigo (`src/config/builtin-floor.ts`; testes PP.5–PP.7).
-- **Perfis de 2026-10-08** (pesquisa em `pesquisas/agentes/`, um `JULGAMENTO.md` por papel):
-  os oito acima reescritos, mais três juízes (`completion-judge`, `selection-judge`,
-  `proposal-arbiter`) e cinco papéis opcionais (`security-reviewer`, `oracle`, `test-engineer`,
-  `simplifier`, `silent-failure-hunter`), todos em `.ai/agents/`. Juízes e papéis opcionais
-  devolvem JSON validado por `output_schema` com `summary_pt`; os que julgam rodam em
-  `gpt-5.6-terra`, outra família que a implementação (ADR-0013). Fora o `completion-judge` e o
-  `selection-judge` no agêntico (ADR-0034) e dos passos opcionais do `implement` (ADR-0032), nenhum é chamado automaticamente: o `manager` e o
-  `main` os alcançam por `delegate`/`spawn_team`, que listam
-  todo perfil carregado (menos `main`). Como o piso embutido é o diretório `.ai/agents` inteiro
-  (ADR-0026), os opcionais também chegam a todo projeto. Guardas em
-  `test/subagents/perfis-repo.test.ts` (carregam, lint limpo, ferramentas e skills existem).
-- **Contrato do `implementer`:** relatório em inglês; a 1ª linha é `DONE`,
-  `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` ou `BLOCKED`, e cada critério fica `done`,
-  `already met` ou `pending`. O `manager` lê o token (o `ok` do filho reflete só o loop) e
-  traduz os estados para **feito/já cumpria/pendente** no relatório final. O `manager` julga
-  sempre antes do `commit` (juiz de conclusão quando listado, senão `reviewer`) e corrige no
-  máximo duas vezes por critério; a skill `orquestracao-de-time` segue a mesma regra.
-- **Skills que os perfis novos exigem:** `revisao-dois-eixos` (o `reviewer` delega o
-  procedimento a ela) e `pesquisa-com-evidencias` com `delegating.md` (passo de verificação,
-  regra de parada, tags) adotadas da versão consolidada; o worker `wiki-curator` recebe
-  `wiki`, `adr` e `modelo-de-dominio` (`.hx/workers.toml`, vanilla `curator`, `hx init`), sem
-  o que a eager `modelo-de-dominio` do `curator` caía calada no worker
+- **Default team always present:** `manager` (orchestrator), `main`, `implementer`, `reader`,
+  `researcher`, `reviewer` (also the tester), `planner` and `curator`, plus the skills from `.ai/skills/`
+  (`implementacao`, `planejamento`, `conflitos-de-merge`, `tdd`, `wiki`, the `hx-*` ones and the rest), in
+  every project, without `hx init` and with an old `.hx/lib` (`src/config/builtin-floor.ts`; tests PP.5–PP.7).
+- **Profiles of 2026-10-08** (research in `pesquisas/agentes/`, one `JULGAMENTO.md` per role):
+  the eight above rewritten, plus three judges (`completion-judge`, `selection-judge`,
+  `proposal-arbiter`) and five optional roles (`security-reviewer`, `oracle`, `test-engineer`,
+  `simplifier`, `silent-failure-hunter`), all in `.ai/agents/`. Judges and optional roles
+  return JSON validated by `output_schema` with `summary_pt`; the ones that judge run on
+  `gpt-5.6-terra`, a different family from the implementation (ADR-0013). Apart from `completion-judge` and
+  `selection-judge` in agentic mode (ADR-0034) and the optional `implement` steps (ADR-0032), none is called automatically: the `manager` and
+  `main` reach them through `delegate`/`spawn_team`, which list
+  every loaded profile (except `main`). Since the embedded floor is the whole `.ai/agents` directory
+  (ADR-0026), the optional ones also reach every project. Guards in
+  `test/subagents/perfis-repo.test.ts` (they load, lint is clean, tools and skills exist).
+- **The `implementer` contract:** report in English; the 1st line is `DONE`,
+  `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED`, and each criterion is `done`,
+  `already met` or `pending`. The `manager` reads the token (the child's `ok` only reflects the loop) and
+  translates the states into **feito/já cumpria/pendente** in the final report. The `manager` always judges
+  before `commit` (completion judge when listed, otherwise `reviewer`) and corrects at
+  most twice per criterion; the `orquestracao-de-time` skill follows the same rule.
+- **Skills the new profiles require:** `revisao-dois-eixos` (the `reviewer` delegates the
+  procedure to it) and `pesquisa-com-evidencias` with `delegating.md` (verification step,
+  stopping rule, tags) adopted from the consolidated version; the `wiki-curator` worker receives
+  `wiki`, `adr` and `modelo-de-dominio` (`.hx/workers.toml`, vanilla `curator`, `hx init`), without
+  which the `curator`'s eager `modelo-de-dominio` was silently dropped in the worker
   (`test/workers/wiki-curator.test.ts`, R4).
-- **Kit de skills de 2026-10-08** (pesquisa em `pesquisas/skills/`, `KIT.md` e um
-  `JULGAMENTO.md` por skill): 24 skills em `.ai/skills/`. Desenvolvimento: `implementacao`,
-  `tdd` (texto medido mantido; a consolidada espera eval k=3), `diagnostico-de-bugs`,
-  `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos` e as novas
-  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`. Planejamento e conhecimento:
+- **Skill kit of 2026-10-08** (research in `pesquisas/skills/`, `KIT.md` and one
+  `JULGAMENTO.md` per skill): 24 skills in `.ai/skills/`. Development: `implementacao`,
+  `tdd` (measured text kept; the consolidated one waits for a k=3 eval), `diagnostico-de-bugs`,
+  `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos` and the new
+  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`. Planning and knowledge:
   `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
-  `wiki`, `adr`. Operador (`audience: operator`, fora do catálogo do run): `hx-orientation`
-  (porta de entrada; substituiu a skill `hx`), `hx-choosing-flows`, `hx-writing-prompts`,
+  `wiki`, `adr`. Operator (`audience: operator`, outside the run's catalog): `hx-orientation`
+  (entry point; replaced the `hx` skill), `hx-choosing-flows`, `hx-writing-prompts`,
   `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
   `hx-configuring-projects`, `hx-measuring-changes`.
-- **Como a skill chega ao agente** (ADR-0033): eager (`eager_skills`), nomeada na tarefa
-  (o CORRECT nomeia `diagnostico-de-bugs` na 2ª falha do mesmo portão; o `hx fix-ci` nomeia
-  `ci-vermelho`) ou, com menos garantia, no corpo do perfil e no catálogo. O
-  `<available_skills>` é por perfil: `skills:` no frontmatter (hoje `planner`, `researcher`,
-  `curator`), sem as de operador por padrão, e nenhum para perfil sem `skill_open`.
-- **`run_inspect`** (perfil `manager`) e **`hx_inspect`** (MCP): trace do run por agente, filho,
-  falha e custo, sem prompt nem saída do modelo (`src/observability/run-inspect.ts`).
-- **`hx init`** monta o padrão de repositório (`AGENTS.md` é a fonte única; o `CLAUDE.md` o importa) e copia
-  perfis e skills para `.ai/` com hashes; `hx upgrade` só atualiza os intocados (ADR-0036). Preset Bun: portão `bun run lint` só com `scripts.lint` (ADR-0038).
-- **Endpoint de fora** (0.4.0, 2026-10-13): `hx init`/`hx setup --llm-url --llm-key-env --model --judge-model` gravam `[llm]`, `[models]` (`panel_reviewer = []`) e `[models.profiles]` de todo perfil com `model:` (juízes → `--judge-model`);
-  `hx setup` guia no terminal (`/models`, chave no `.env`); `--sandbox` baixa o ai-jail validado para `$HX_HOME/bin` (SHA-256 conferido).
-  O doctor reprova juiz sem modelo que a guarda aceite (ADR-0030); mensagens do endpoint são neutras; `hx help`.
-- **Fase PLAN opt-in** (Q36): `hx run --plan` roda o perfil `planner` antes do IMPLEMENT, com
-  escrita confinada a `.ai/runs/<id>/plan.md`; o plano chega ao implementador em `<plan>`.
-- **Passos opcionais do `implement`** (ADR-0032), desligados por padrão em `[workflow]`:
-  `oracle` no CORRECT de número N (conselho no handoff; `blocker` alto → `halted_advisor_blocker`),
-  fase REPRODUCE (`test-engineer` confinado a `test_paths`; o orquestrador exige falha antes,
-  e os testes viram portões congelados), fase SIMPLIFY (vermelho restaura o snapshot) e passes
-  `security`/`silent-failure` escolhidos por regra do diff, com veredito em código
+- **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task
+  (CORRECT names `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci` names
+  `ci-vermelho`) or, with less guarantee, in the profile body and in the catalog.
+  `<available_skills>` is per profile: `skills:` in the frontmatter (today `planner`, `researcher`,
+  `curator`), without the operator ones by default, and none for a profile without `skill_open`.
+- **`run_inspect`** (`manager` profile) and **`hx_inspect`** (MCP): the run's trace by agent, child,
+  failure and cost, without the prompt or the model's output (`src/observability/run-inspect.ts`).
+- **`hx init`** sets up the repository pattern (`AGENTS.md` is the single source; `CLAUDE.md` imports it) and copies
+  profiles and skills into `.ai/` with hashes; `hx upgrade` only updates the untouched ones (ADR-0036). Bun preset: `bun run lint` gate only with `scripts.lint` (ADR-0038).
+- **External endpoint** (0.4.0, 2026-10-13): `hx init`/`hx setup --llm-url --llm-key-env --model --judge-model` write `[llm]`, `[models]` (`panel_reviewer = []`) and `[models.profiles]` for every profile with `model:` (judges → `--judge-model`);
+  `hx setup` guides in the terminal (`/models`, key in `.env`); `--sandbox` downloads the validated ai-jail to `$HX_HOME/bin` (SHA-256 checked).
+  The doctor fails a judge without a model the guard accepts (ADR-0030); the endpoint messages are neutral; `hx help`.
+- **Opt-in PLAN phase** (Q36): `hx run --plan` runs the `planner` profile before IMPLEMENT, with
+  writes confined to `.ai/runs/<id>/plan.md`; the plan reaches the implementer in `<plan>`.
+- **Optional `implement` steps** (ADR-0032), off by default in `[workflow]`:
+  `oracle` on CORRECT number N (advice in the handoff; high `blocker` → `halted_advisor_blocker`),
+  REPRODUCE phase (`test-engineer` confined to `test_paths`; the orchestrator requires a failure first,
+  and the tests become frozen gates), SIMPLIFY phase (red restores the snapshot) and
+  `security`/`silent-failure` passes chosen by a rule on the diff, with the verdict in code
   (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
-- **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
-  `<wiki_preload>` → design → `<task>`. Para Claude, `cache_control` no fim do `<run_context>`
-  (Q41.3, `src/kernel/prompt-cache.ts`; `cacheHitRate` k=3 de 66,98% para 88,32%) e, no endpoint
-  padrão, o sistema na 1ª mensagem de usuário (`[llm].system_in_first_message`, 0.4.1).
-- **Lint de skills e perfis** no `hx wiki lint` (RESEARCH-0004): `name`, `description` com
-  "Use when", corpo < 500 linhas, referências a um nível, sumário acima de 100 linhas; e os
-  links `// decisão: ADR-NNNN` no código conferidos contra as ADRs. Índice com uma linha por página (`src/wiki/index-gen.ts`).
+- **Context from stable to volatile** (Q41): instructions → skills → `<run_context>` → `<wiki>` →
+  `<wiki_preload>` → design → `<task>`. For Claude, `cache_control` at the end of `<run_context>`
+  (Q41.3, `src/kernel/prompt-cache.ts`; `cacheHitRate` k=3 from 66.98% to 88.32%) and, on the default
+  endpoint, the system in the 1st user message (`[llm].system_in_first_message`, 0.4.1).
+- **Lint of skills and profiles** in `hx wiki lint` (RESEARCH-0004): `name`, `description` with
+  "Use when", body < 500 lines, references one level deep, table of contents above 100 lines; and the
+  `// decisão: ADR-NNNN` links in the code checked against the ADRs. Index with one line per page (`src/wiki/index-gen.ts`).
 
-## Medição
+## Measurement
 
-Suítes de eval, baselines, evals por skill e pendências medidas: [Estado atual do observatório e da medição](estado-atual-do-observatorio-e-da-medicao.md).
+Eval suites, baselines, per-skill evals and measured open items: [Current state of the observatório and of measurement](estado-atual-do-observatorio-e-da-medicao.md).
 
-## Distribuição
+## Distribution
 
-- **`v0.2.0`** (2026-10-12) no repo privado e no espelho `hx-releases` (ADR-0018), montada à mão com o Actions
-  bloqueado por cobrança: npm em `0.1.0` e e2e ssh/Windows sem CI até rodar de novo o *Release* da tag
-  ([Publicar uma release estável](publicar-uma-release-estavel.md)).
-- **`~/.local/bin/hx-exe`**: `bun run install:local` (e o hook `post-merge` no `main`) recompila e troca de
-  forma atômica ([Instalar o hx local depois do merge](instalar-o-hx-local-depois-do-merge.md)).
+- **`v0.2.0`** (2026-10-12) in the private repo and in the `hx-releases` mirror (ADR-0018), assembled by hand with Actions
+  blocked by billing: npm at `0.1.0` and ssh/Windows e2e without CI until the tag's *Release* runs again
+  ([Publishing a stable release](publicar-uma-release-estavel.md)).
+- **`~/.local/bin/hx-exe`**: `bun run install:local` (and the `post-merge` hook on `main`) recompiles and swaps it
+  atomically ([Installing the local hx after a merge](instalar-o-hx-local-depois-do-merge.md)).
