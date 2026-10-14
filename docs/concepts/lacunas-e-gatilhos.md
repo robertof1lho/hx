@@ -2,7 +2,7 @@
 title: Gaps and triggers
 type: concept
 status: current
-updated: 2026-10-06
+updated: 2026-10-14
 confidence: medium
 summary: hx architecture gaps that have already closed, the ones still open with the trigger that reopens them, and the phases (6 to 9) that closed each one; the old gaps ROADMAP.
 sources: docs/adr/ADR-0007-compactacao-de-contexto.md, docs/adr/ADR-0008-hooks-interceptivos.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0011-observabilidade-via-langfuse.md, docs/adr/ADR-0012-modo-interativo-tui.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/spec/SPEC-0010-pilha-cc-hx-observabilidade.md, docs/spec/SPEC-0011-workers-declarativos-e-delegacao-segura.md, docs/spec/SPEC-0012-contrato-de-design-web.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/research/RESEARCH-0003-arquitetura-decode-vs-hx.md
@@ -47,6 +47,7 @@ No short-term gap is open. The long-term ones require a real change of scope:
 | **Session replay for evaluation** | Decode lesson 8 | Durable execution already exists; what is missing is an evaluation case that `hx eval` does not cover |
 | **LSP as a read-only tool** (`hover`, definition, references, symbols) | Decode lessons 4/5 | G2 in the [Work queue](fila-de-trabalho.md). Requires a JSON-RPC/stdio client, a process by `argv`, per-project opt-in and the sandbox preserved; the first delivery excludes rename, code actions and `workspace/executeCommand` |
 | **Isolation stronger than a container** (gVisor/microVM) in the `operations` backend | ADR-0009, "Run Coding Agents Safely" | `container` proving insufficient against real adversarial use |
+| **Merge conflicts resolved by an agent** during automatic integration | ADR-0044 | Today a conflict aborts the merge and reports `integration_conflict`. Revisit when `integration_conflict` shows up in more than one run in ten integrations, or the owner resolves the same kind of conflict by hand twice |
 
 ## Phases that closed gaps
 

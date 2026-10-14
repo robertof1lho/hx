@@ -19,7 +19,7 @@ export const USAGE_LINES: ReadonlyArray<readonly [command: string, usage: string
   ["doctor", "hx doctor [--json] [--verbose] [--no-probe|--offline]"],
   [
     "run",
-    'hx run "<tarefa>" [--plan] [--ui] [--spec SPEC-NNNN] [--workflow <nome>] [--agentic] [--no-review] [--budget-usd N] [--image <arquivo>] [--permission-mode strict|auto] [--yolo --unsafe-yolo] [--issue <n>] [--pr [--close]]',
+    'hx run "<tarefa>" [--plan] [--ui] [--spec SPEC-NNNN] [--workflow <nome>] [--agentic] [--no-review] [--budget-usd N] [--image <arquivo>] [--permission-mode strict|auto] [--yolo --unsafe-yolo] [--issue <n>] [--pr [--close]] [--integrate]',
   ],
   ["run", "hx run --revert <runId> [--to <n>] [--dry-run]"],
   ["resume", "hx resume <runId> [--force]"],
@@ -28,6 +28,7 @@ export const USAGE_LINES: ReadonlyArray<readonly [command: string, usage: string
   ["continue", "hx continue <runId>"],
   ["runs", "hx runs rm <runId> [--force]"],
   ["projects", "hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>"],
+  ["worktrees", "hx worktrees clean [--dry-run]"],
   ["check", "hx check"],
   [
     "review",
