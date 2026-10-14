@@ -158,6 +158,9 @@ func (m model) painelSize() (w, h int) {
 	if h <= 0 {
 		h = 40
 	}
+	if m.apiNotice != "" && m.painelScreen() {
+		h-- // a linha do aviso no topo (View)
+	}
 	return w, h
 }
 

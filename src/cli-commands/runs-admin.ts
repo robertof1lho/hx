@@ -7,6 +7,7 @@
 // só o argv, a pasta do run (`--root` ou o registro central) e o código de saída.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { type BuildId, buildString, checkoutBuild } from "../../observatorio/src/build-id.ts";
 import type { Config as ObservatorioConfig } from "../../observatorio/src/config.ts";
 import { globalConfigDir } from "../config/index.ts";
 import { forgetProject, showProject } from "../observability/project-admin.ts";
@@ -20,6 +21,7 @@ import {
   pauseRun,
   renameRun,
 } from "../observability/run-admin.ts";
+import { getBuildInfo } from "../version.ts";
 
 export interface RunsAdminIo {
   out: (line: string) => void;
@@ -112,30 +114,6 @@ export async function projectsAdminCommand(
   return report(r, io);
 }
 
-/** `port` do observatorio.toml (padrão 4317). */
-export function observatorioPort(dir: string): number {
-  try {
-    const m = /^\s*port\s*=\s*(\d+)/m.exec(readFileSync(join(dir, "observatorio.toml"), "utf8"));
-    return m?.[1] ? Number(m[1]) : 4317;
-  } catch {
-    return 4317;
-  }
-}
-
-async function tcpPortBusy(port: number): Promise<boolean> {
-  try {
-    const socket = await Bun.connect({
-      hostname: "127.0.0.1",
-      port,
-      socket: { data() {}, error() {} },
-    });
-    socket.end();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Pasta do observatório no checkout do hx (`<raiz>/observatorio`), ou `null` no binário compilado. */
 export function observatorioDir(hxRoot: string): string | null {
   const dir = join(hxRoot, "observatorio");
@@ -210,8 +188,8 @@ export async function observatorioCommand(
     bun?: string;
     spawn?: Spawn;
     io?: RunsAdminIo;
-    /** A porta da API já tem alguém escutando (injetável nos testes). */
-    portBusy?: (port: number) => Promise<boolean>;
+    /** Build deste hx (`HX_OBSERVATORIO_BUILD` da TUI); padrão: BUILD_INFO no binário, package.json+commit no checkout. */
+    build?: BuildId;
     home?: string;
     exe?: string;
     embedded?: () => Promise<EmbeddedTui | null>;
@@ -221,14 +199,13 @@ export async function observatorioCommand(
   const spawn = deps.spawn ?? realSpawn;
   const dir = observatorioDir(resolve(hxRoot));
   if (dir) {
-    // `bun run tui` recompila a TUI (go build incremental) a cada abertura; a API, não: se já há uma
-    // na porta (de outro checkout ou de uma versão anterior), a TUI usa aquela.
-    const port = observatorioPort(dir);
-    if (await (deps.portBusy ?? tcpPortBusy)(port))
-      io.err(
-        `hx observatorio: a porta ${port} já está em uso; a TUI vai usar a API que responde nela (pode ser de outro checkout). Para subir a deste repositório: fuser -k ${port}/tcp`,
-      );
-    return spawn([deps.bun ?? process.execPath, "run", "tui"], dir);
+    // `bun run tui` recompila a TUI (go build incremental) a cada abertura. A API do checkout
+    // (`bun src/server.ts`) se identifica pela versão do package.json mais o commit; uma API de
+    // outro build que ficou na porta é trocada pela TUI (observatorio/tui/stale.go).
+    const build = buildString(deps.build ?? checkoutBuild(resolve(hxRoot)));
+    return spawn([deps.bun ?? process.execPath, "run", "tui"], dir, {
+      HX_OBSERVATORIO_BUILD: build,
+    });
   }
   const tui = await (deps.embedded ?? embeddedTui)();
   if (!tui) {
@@ -237,7 +214,12 @@ export async function observatorioCommand(
   }
   const home = deps.home ?? globalConfigDir();
   const path = await materializeTui(home, tui);
-  return spawn([path], process.cwd(), { HX_OBSERVATORIO_EXE: deps.exe ?? process.execPath });
+  // A TUI compara este build com o da API que achar na porta e troca uma API de outro build (um
+  // `hx observatorio serve` antigo, de antes de reinstalar o hx-exe).
+  return spawn([path], process.cwd(), {
+    HX_OBSERVATORIO_EXE: deps.exe ?? process.execPath,
+    HX_OBSERVATORIO_BUILD: buildString(deps.build ?? getBuildInfo()),
+  });
 }
 
 /**
@@ -252,7 +234,8 @@ export async function observatorioServe(
     exe?: string;
     env?: Record<string, string | undefined>;
     io?: RunsAdminIo;
-    start?: (config: ObservatorioConfig) => { port: number | undefined };
+    build?: BuildId;
+    start?: (config: ObservatorioConfig, deps: { build: BuildId }) => { port: number | undefined };
     wait?: () => Promise<void>;
   } = {},
 ): Promise<number> {
@@ -264,7 +247,10 @@ export async function observatorioServe(
   const config = loadConfig(path);
   for (const w of config.warnings ?? []) io.err(`aviso: ${w}`);
   const start = deps.start ?? (await import("../../observatorio/src/server.ts")).startServer;
-  const server = start(config);
+  // `/api/version` responde com o build deste binário: a TUI compara com o dela (ADR-0041).
+  const server = start(config, {
+    build: deps.build ?? { version: getBuildInfo().version, commit: getBuildInfo().commit },
+  });
   io.out(`observatório em http://localhost:${server.port}`);
   await (deps.wait ?? (() => new Promise<void>(() => {})))();
   return 0;

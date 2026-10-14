@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
-    "tui": "bun run tui:build && ./tui/observatorio-tui",
+    "tui": "bun run tui:build && HX_OBSERVATORIO_BUILD=\"${HX_OBSERVATORIO_BUILD:-$(bun src/build-id.ts)}\" ./tui/observatorio-tui",
     "typecheck": "tsc --noEmit",
     "check": "bun test && tsc --noEmit && bun run tui:vet && bun run tui:test",
     "tui:build": "scripts/go.sh build -o observatorio-tui .",

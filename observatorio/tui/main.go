@@ -25,11 +25,13 @@ func main() {
 		repoRoot = repoRootFromTuiDir(filepath.Dir(exe))
 	}
 
-	stop, apiErr := EnsureAPI(client, serverLauncher(os.Getenv), repoRoot, *spawn, spawnWait)
+	guard := newStaleGuard(*apiURL, os.Getenv)
+	stop, notice, apiErr := EnsureAPI(client, serverLauncher(os.Getenv), repoRoot, *spawn, spawnWait, guard)
 	defer stop()
 
 	m := newPainelModel(client, time.Now)
 	m.apiErr = apiErr
+	m.apiNotice = notice
 
 	// Mouse: o botão "Gerar resumo" da tela de gastos. Só cliques e arrasto (cell motion), não o
 	// movimento livre; nas outras telas os eventos de mouse são ignorados.

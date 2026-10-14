@@ -85,6 +85,9 @@ type model struct {
 	hidden *hiddenState
 
 	apiErr error // erro inicial de conexão com a API (critério 6)
+	// apiNotice: aviso de uma linha no topo das telas do painel (porta da API ocupada por algo que
+	// a TUI não pôde trocar; stale.go). Vazio = nada.
+	apiNotice string
 
 	// --- tela de detalhe do run (F3d-2/F3d-2b) ------------------------------------------
 	screen            screenTarget
