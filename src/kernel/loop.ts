@@ -137,6 +137,20 @@ export interface AgentLike {
   unavailable?(model: string): boolean;
 }
 
+/**
+ * Skills eager que de fato entraram no prompt de sistema: os blocos `<skill name="X">` que
+ * `withEagerSkills` (orquestrador e workers) acrescenta. Vão no `agent_start` para o observatório
+ * contar carga eager separada de `skill_open`; uma eager ausente do catálogo não vira bloco.
+ */
+export function eagerSkillsIn(systemPrompt: string): string[] {
+  const out: string[] = [];
+  for (const m of systemPrompt.matchAll(/^<skill name="([^"\n]+)">$/gm)) {
+    const name = m[1];
+    if (name !== undefined && !out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
 function trim(value: unknown, limit = 300): string {
   const s = typeof value === "string" ? value : JSON.stringify(value);
   return s.length <= limit ? s : `${s.slice(0, limit)}…`;
@@ -357,11 +371,13 @@ export class AgentLoop {
     if (requireCompletion && !tools.get(COMPLETE_TASK)) schemas.push(COMPLETE_TASK_SCHEMA);
     const model = profile.model || this.llm.defaultModel || null; // `or` do Python: '' → default
     const warned = new Set<string>();
+    const eager = eagerSkillsIn(profile.systemPrompt);
     this.log.emit("agent_start", {
       agent: profile.name,
       depth: this.depth,
       model,
       tools: tools.names(),
+      ...(eager.length ? { eagerSkills: eager } : {}),
     });
 
     for (let i = 1; i <= profile.maxIterations; i++) {

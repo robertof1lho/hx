@@ -356,10 +356,10 @@ func (m model) renderGastos() string {
 		footer = " Esc volta ─ j/k ↵ abre ─ ←/→ período ─ q sai"
 	case m.rel.agregados:
 		lines = m.agregadosLines(w)
-		footer = " Esc volta ─ r atualiza ─ t relatório ─ a alertas ─ q sai"
+		footer = " Esc volta ─ j/k PgUp/PgDn rola ─ r atualiza ─ t relatório ─ a alertas ─ q sai"
 	default:
 		lines, _ = m.gastosLayout()
-		footer = " Esc volta ─ ←/→ período ─ b referência do delta ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ t 7 dias ─ q sai"
+		footer = " Esc volta ─ ←/→ período ─ b referência do delta ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ t últimos 10 dias ─ q sai"
 	}
 	if m.rel.nota != "" {
 		footer = " " + m.rel.nota
@@ -380,7 +380,8 @@ func (m model) renderGastos() string {
 	return m.centered(lines)
 }
 
-// agregadosLines: a tela de 7 dias de antes (`t`), com os dados de /api/aggregates.
+// agregadosLines: a tela dos últimos 10 dias (`t`), com os dados de /api/aggregates, a partir da
+// linha `gastos.scroll` (j/k), com o teto que ainda enche a tela.
 func (m model) agregadosLines(w int) []string {
 	switch {
 	case m.gastos.err != nil && !m.gastos.loaded:
@@ -392,5 +393,7 @@ func (m model) agregadosLines(w int) []string {
 	for _, b := range m.gastosBoxes(w) {
 		lines = append(lines, b...)
 	}
-	return lines
+	_, h := m.painelSize()
+	top := min(m.gastos.scroll, max(len(lines)-(h-1), 0))
+	return lines[top:]
 }

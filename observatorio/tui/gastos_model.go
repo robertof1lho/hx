@@ -1,6 +1,6 @@
 // Estado, mensagens, teclas e mouse da tela "Gastos" (`g` no painel; ADR-0040 do hx): relatório
 // por período (←/→), resumo do LLM (`r` ou clique no botão; `R` força), mais caros (j/k, Enter
-// abre o run), histórico dos resumos (`h`) e os agregados de 7 dias de antes (`t`). O desenho
+// abre o run), histórico dos resumos (`h`) e os agregados dos últimos 10 dias (`t`). O desenho
 // está em gastos_view.go.
 package main
 
@@ -58,7 +58,7 @@ type relState struct {
 	gerando bool
 
 	topIdx int
-	// agregados: `t` mostra os agregados de 7 dias (por papel, desfechos, erros).
+	// agregados: `t` mostra os agregados dos últimos 10 dias (ferramentas, skills, erros, …).
 	agregados bool
 
 	// histórico (`h`): lista, seleção e o resumo aberto com Enter.
@@ -318,12 +318,25 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 	case "right":
 		return m.mudaPeriodo(1)
 	case "up", "k":
-		if r.rep != nil {
+		if r.agregados {
+			m.gastos.scroll = max(m.gastos.scroll-1, 0)
+		} else if r.rep != nil {
 			r.topIdx = clampIdx(r.topIdx-1, len(r.rep.MaisCaros))
 		}
 	case "down", "j":
-		if r.rep != nil {
+		if r.agregados {
+			// o teto é aplicado no desenho (agregadosLines), que sabe a altura
+			m.gastos.scroll++
+		} else if r.rep != nil {
 			r.topIdx = clampIdx(r.topIdx+1, len(r.rep.MaisCaros))
+		}
+	case "pgup":
+		if r.agregados {
+			m.gastos.scroll = max(m.gastos.scroll-10, 0)
+		}
+	case "pgdown", " ":
+		if r.agregados {
+			m.gastos.scroll += 10
 		}
 	case "enter":
 		return m.abrirRunCaro()
@@ -332,6 +345,7 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 		return m, fetchResumosCmd(m.client, r.periodo())
 	case "t":
 		r.agregados = !r.agregados
+		m.gastos.scroll = 0
 		if r.agregados {
 			return m, fetchAggregatesCmd(m.client)
 		}

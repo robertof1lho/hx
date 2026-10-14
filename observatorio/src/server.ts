@@ -27,7 +27,9 @@ import type { FetchFn } from "./proxy/mgmt.ts";
 import { createVmHub } from "./vms/hub.ts";
 import type { SshRunner } from "./vms/types.ts";
 
-const DEFAULT_DIAS = 7;
+// Janela padrão de /api/aggregates: era 7; alinhada aos 10 dias das métricas de ferramentas,
+// skills, erros, revisão, custo, bloqueios e portões (uma janela só para a tela inteira).
+const DEFAULT_DIAS = 10;
 /** Cabeçalho exigido nas rotas de ação (POST/DELETE); ver `handle`. */
 export const ACTION_HEADER = "x-observatorio-acao";
 const RUN_ID_RE = /^[A-Za-z0-9._-]+$/;

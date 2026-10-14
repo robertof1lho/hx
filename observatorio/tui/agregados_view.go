@@ -120,7 +120,8 @@ func (m model) gastosBoxes(w int) [][]string {
 	if len(a.PorDia) == 0 {
 		body = append(body, dimS("sem dados no período"))
 	}
-	boxes = append(boxes, m.agregadosBox(fmt.Sprintf("gastos — %d dias", gastosDias), formatUSD(total), body, w))
+	boxes = append(boxes, m.agregadosBox(fmt.Sprintf("gastos — últimos %d dias", gastosDias), formatUSD(total), body, w))
+	boxes = append(boxes, m.metricasBoxes(w)...)
 
 	// por modelo
 	fixed := []int{8, 9, 8, 6, 8, 9}
