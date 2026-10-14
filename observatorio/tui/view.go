@@ -26,6 +26,23 @@ var (
 )
 
 func (m model) View() string {
+	if m.apiNotice != "" && m.painelScreen() {
+		w, _ := m.painelSize()
+		return m.centered([]string{colorS(colWarn, truncate("⚠ "+m.apiNotice, w))}) + "\n" + m.view()
+	}
+	return m.view()
+}
+
+// painelScreen: as telas desenhadas na altura de painelSize (que desconta a linha do apiNotice).
+func (m model) painelScreen() bool {
+	switch m.screen {
+	case screenPainel, screenEvals, screenGastos, screenAlertas, screenCC:
+		return true
+	}
+	return false
+}
+
+func (m model) view() string {
 	if m.screen == screenPainel && m.apiErr == nil {
 		return m.renderPainel()
 	}

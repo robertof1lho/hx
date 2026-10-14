@@ -75,31 +75,38 @@ func repoRootFromTuiDir(tuiDir string) string {
 	return filepath.Dir(tuiDir)
 }
 
-// EnsureAPI garante que a API responde: se já responde, não faz nada; se `spawn` está
-// ligado, sobe o servidor com `launcher` e espera até `wait` (ou até responder, checando
-// a cada 100ms); se `spawn` está desligado e a API não responde, devolve erro com a
-// mensagem do item 6 (o comando para subir o servidor).
-func EnsureAPI(client *Client, launcher ProcessLauncher, repoRoot string, spawn bool, wait time.Duration) (stop func(), err error) {
+// EnsureAPI garante que a API responde: se já responde, reusa (salvo uma API de outro build, que
+// `guard` troca; ver stale.go); se `spawn` está ligado, sobe o servidor com `launcher` e espera até
+// `wait` (ou até responder, checando a cada 100ms); se `spawn` está desligado e a API não responde,
+// devolve erro com a mensagem do item 6 (o comando para subir o servidor). `notice` é um aviso de
+// uma linha para a TUI (porta ocupada por algo que não se pôde trocar).
+func EnsureAPI(client *Client, launcher ProcessLauncher, repoRoot string, spawn bool, wait time.Duration, guard *StaleGuard) (stop func(), notice string, err error) {
 	noop := func() {}
 	if client.Up() {
-		return noop, nil
-	}
-	if !spawn {
-		return noop, errAPIOff
+		if !spawn || guard == nil {
+			return noop, "", nil
+		}
+		replaced, notice := guard.check(client)
+		if !replaced {
+			return noop, notice, nil
+		}
+		// A API antiga saiu: segue para subir a deste build, que esta TUI encerra ao sair.
+	} else if !spawn {
+		return noop, "", errAPIOff
 	}
 	handle, startErr := launcher.Start(repoRoot)
 	if startErr != nil {
-		return noop, startErr
+		return noop, "", startErr
 	}
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		if client.Up() {
-			return func() { launcher.Stop(handle) }, nil
+			return func() { launcher.Stop(handle) }, "", nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	// Não respondeu a tempo: ainda devolve `stop` para encerrar o processo que subimos.
-	return func() { launcher.Stop(handle) }, errAPITimeout
+	return func() { launcher.Stop(handle) }, "", errAPITimeout
 }
 
 type apiError string
