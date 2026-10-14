@@ -69,8 +69,7 @@ function criteriaRows(body: string): string[] | undefined {
  */
 export function issueTask(issue: Issue): string {
   const body = issue.body.trim();
-  const clipped =
-    body.length > MAX_BODY ? `${body.slice(0, MAX_BODY)}\n[... truncated by hx ...]` : body;
+  const clipped = body.length > MAX_BODY ? `${body.slice(0, MAX_BODY)}\n[... truncated ...]` : body;
   const rows = criteriaRows(body) ?? [
     `| C1 | The behavior requested in GitHub issue #${issue.number} works as described there | a test that fails before the change and passes after it |`,
     "| C2 | Existing behavior keeps working | validation gates green |",

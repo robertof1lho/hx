@@ -103,7 +103,7 @@ function pollCi(opts: FixCiOptions): (branch: string, sha: string) => Promise<Ci
 /** Tarefa TAREFA da correção, inteira em inglês, cabeçalhos incluídos (.ai/PROMPTING.md). */
 export function ciTask(branch: string, failed: GhRun, log: string): string {
   const text = log.trim();
-  const tail = text.length > MAX_LOG ? `[... truncated by hx ...]\n${text.slice(-MAX_LOG)}` : text;
+  const tail = text.length > MAX_LOG ? `[... truncated ...]\n${text.slice(-MAX_LOG)}` : text;
   return [
     "## Goal",
     `Make the failing CI run ${failed.databaseId}${failed.workflowName ? ` (${failed.workflowName})` : ""} on branch \`${branch}\` pass.`,

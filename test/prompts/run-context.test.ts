@@ -59,16 +59,14 @@ test("run_context: campos do contrato, portões e allowlist literais, sem portã
   expect(text.endsWith("\n</run_context>")).toBe(true);
   expect(text).toContain("workflow: implement");
   expect(text).toContain("phase: IMPLEMENT — implement the change that <task> asks for");
-  expect(text).toContain(
-    "after_this_phase: the orchestrator runs every gate in <validation_gates>",
-  );
+  expect(text).toContain("after_this_phase: every gate in <validation_gates> runs");
   expect(text).toContain("independent reviewer");
   expect(text).toContain("role: main — ");
   expect(text).toContain("<validation_gates>\n- check: bun run check\n</validation_gates>");
   expect(text).not.toContain("- off: false");
   expect(text).toContain("- bun test\n- git status");
   expect(text).toContain(
-    "<budget>iterations: 40 for this agent; LLM calls: no limit; wall clock: 600 s for the run; idle: 120 s without any run activity stops the run; cost: USD 2.00.",
+    "<budget>iterations: 40 for this agent; LLM calls: no limit; wall clock: 600 s for the whole task; idle: 120 s without any activity stops the task; cost: USD 2.00.",
   );
   expect(text).not.toContain("<handoff>");
 });

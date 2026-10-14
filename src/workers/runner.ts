@@ -208,7 +208,7 @@ function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: 
   return {
     name: "request_orchestrator",
     description:
-      "Send a typed request to the orchestrator when your own tools and scope cannot do it. " +
+      "Send a typed request for something your own tools and scope cannot do. " +
       "`context.read_file` returns the file content (truncated) if it is within your effective " +
       "capability; capability requests (`capability.path`, `capability.command`, " +
       "`capability.network`) are recorded and denied in this run, since widening scope needs a " +
@@ -277,7 +277,7 @@ function responseTool(workerId: string, profile: string, sandbox: Sandbox, log: 
         response = {
           status: "denied",
           reason:
-            "widening capability needs the orchestrator to restart this worker with a larger grant; finish with what you have and report what is missing",
+            "widening capability needs this worker to be restarted with a larger grant; finish with what you have and report what is missing",
         };
       }
       // O conteúdo fornecido nunca vai para o evento — só o status.

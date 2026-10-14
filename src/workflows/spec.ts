@@ -111,7 +111,7 @@ function adrStep(mode: CuratorMode): string[] {
     ];
   }
   return [
-    `4. A decision that is expensive to reverse becomes ADR-${mode.adrNumber} (number reserved; one ADR per run). docs/adr/ is protected, so do not write it: put the full ADR text in your final message under \`ADR proposta\`, as one fenced markdown block starting with \`# ADR-${mode.adrNumber}: <title>\` and filled from this skeleton, with Status \`proposta\`. The harness writes it to docs/adr/ when you finish, so the SPEC cites ADR-${mode.adrNumber}. Done when the decision is in that block and the SPEC cites it, or there is no such decision.`,
+    `4. A decision that is expensive to reverse becomes ADR-${mode.adrNumber} (number reserved; one ADR per task). docs/adr/ is protected, so do not write it: put the full ADR text in your final message under \`ADR proposta\`, as one fenced markdown block starting with \`# ADR-${mode.adrNumber}: <title>\` and filled from this skeleton, with Status \`proposta\`. The harness writes it to docs/adr/ when you finish, so the SPEC cites ADR-${mode.adrNumber}. Done when the decision is in that block and the SPEC cites it, or there is no such decision.`,
     "```markdown",
     mode.adrSkeleton.trimEnd(),
     "```",
@@ -129,7 +129,7 @@ function draftInstruction(
   const limits =
     mode.kind === "agent"
       ? "5. Keep the status `proposta` and write only under docs/; code stays untouched. Done when `git status` shows changes only under docs/."
-      : "5. Keep the status `proposta`. You can write only under docs/ and you have no `hx` CLI: the harness regenerates docs/index.md and docs/log.md and runs the wiki lint, so leave those files alone. Add raw sources with `wiki_ingest`, not write_file. Done when your changes are only the SPEC (and any ADR) files.";
+      : "5. Keep the status `proposta`. You can write only under docs/ and you have no wiki CLI: docs/index.md and docs/log.md are regenerated and the wiki lint runs after you, so leave those files alone. Add raw sources with `wiki_ingest`, not write_file. Done when your changes are only the SPEC (and any ADR) files.";
   return [
     taskBlock(request),
     "",
@@ -202,7 +202,7 @@ function adrGate(ctx: Ctx): GateResult[] {
       name: "adr-proposta",
       passed: false,
       exitCode: 1,
-      output: `The harness did not write your proposed ADR: ${reason}. Existing ADRs are immutable; drop the citation from the SPEC or propose the ADR again at the reserved number.`,
+      output: `Your proposed ADR was not written: ${reason}. Existing ADRs are immutable; drop the citation from the SPEC or propose the ADR again at the reserved number.`,
       skipped: false,
     },
   ];
@@ -309,7 +309,7 @@ export const specWorkflow: Workflow = {
         const target = ctx.state.data.specTarget as string | undefined;
         const adr = ctx.state.data.adrReserved as string | undefined;
         const adrNote = adr
-          ? `; to change ADR-${adr}, put its full new text under \`ADR proposta\` again, since only the harness writes docs/adr/`
+          ? `; to change ADR-${adr}, put its full new text under \`ADR proposta\` again, since docs/adr/ is written only from that section`
           : "";
         const instruction = correctionInstruction(
           task(ctx),

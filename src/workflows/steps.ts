@@ -221,7 +221,7 @@ export function reproduceInstruction(original: string, testPaths: string[]): str
     "3. Run each test's command and confirm it fails on the assertion, not on an import or syntax error. Done when every test in your report has its observed result.",
     "4. Finish with complete_task: summary = only the JSON object your output_schema asks for, with mode `reproduce`.",
     "",
-    "The orchestrator re-runs each `command` itself: a test whose command does not exit non-zero now is dropped. Later, those commands become extra gates and your test files must stay byte-identical, so the implementing agent cannot pass by editing them.",
+    "Each `command` is re-run after you finish: a test whose command does not exit non-zero now is dropped. Later, those commands become extra gates and your test files must stay byte-identical, so the implementing agent cannot pass by editing them.",
   ].join("\n");
 }
 
@@ -306,7 +306,7 @@ export function reproBlock(ctx: Pick<Ctx, "state">): string | undefined {
   if (!repro?.tests.length) return undefined;
   const lines = repro.tests.map((t) => `- ${t.name} (${t.file}): \`${t.command}\``);
   return [
-    "The REPRODUCE phase of this run wrote tests that fail now and must pass when <task> is done. Make them pass by changing the code under test. These files are frozen: the orchestrator fails the validation (and restores them) if any byte of them changes.",
+    "The REPRODUCE phase of this task wrote tests that fail now and must pass when <task> is done. Make them pass by changing the code under test. These files are frozen: the validation fails (and they are restored) if any byte of them changes.",
     `Frozen files: ${Object.keys(repro.files).join(", ")}`,
     "Extra gates (run after the project gates):",
     ...lines,
@@ -346,7 +346,7 @@ async function reproGates(
       passed: false,
       exitCode: 1,
       skipped: false,
-      output: `The tests written in the REPRODUCE phase were edited: ${edited.join(", ")}. They are frozen; the orchestrator restored them byte for byte. Make them pass by changing the code under test, never the tests.`,
+      output: `The tests written in the REPRODUCE phase were edited: ${edited.join(", ")}. They are frozen and were restored byte for byte. Make them pass by changing the code under test, never the tests.`,
     });
   }
   // Como nos portões do projeto, para no primeiro vermelho: com um portão já falho, não roda.
@@ -385,7 +385,7 @@ export function simplifyInstruction(original: string, files: string[]): string {
     "3. Run the checks you can. Done when each command you ran is in `checks`.",
     "4. Finish with complete_task: summary = only the JSON object your output_schema asks for. An empty `changes` is a valid result.",
     "",
-    "After you finish, the orchestrator re-runs every gate; if any fails, it restores all these files to their state before this phase and the review sees the unsimplified change.",
+    "After you finish, every gate runs again; if any fails, all these files are restored to their state before this phase and the review sees the unsimplified change.",
   ].join("\n");
 }
 
@@ -547,7 +547,7 @@ export function passInstruction(pass: ReviewPass, original: string, diff: string
     "",
     diff || "(the diff is empty or unavailable: inspect the repository with git status/git diff)",
     "",
-    "Finish with complete_task: summary = only the JSON object your output_schema asks for. The orchestrator computes the verdict from the findings: BLOCK with a critical or high finding sends the change back for correction.",
+    "Finish with complete_task: summary = only the JSON object your output_schema asks for. The verdict is computed from the findings: BLOCK with a critical or high finding sends the change back for correction.",
   ].join("\n");
 }
 

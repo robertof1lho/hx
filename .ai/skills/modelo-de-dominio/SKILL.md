@@ -30,7 +30,7 @@ go to specs and ADRs. Every artifact below is created on demand, never empty.
 - **Code disagrees** with the stated rule: quote file:line and say which one wins.
 
 With an operator present, ask one question at a time with your recommended answer, unless the
-code settles it. In an autonomous run, take the reading the code supports and record it as an
+code settles it. When nobody can answer, take the reading the code supports and record it as an
 assumption in the report. A concept nobody can define yet stays unnamed: an open question.
 
 **Done when:** every listed term has one settled meaning or is an open question in the report.

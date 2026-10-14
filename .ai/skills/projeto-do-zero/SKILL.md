@@ -37,8 +37,8 @@ runs: the first writes questions, the CLI collects answers, the second writes th
 4. **AGENTS.md.** Replace every TODO: what the project is, the check command, the planned
    top-level directories, the conventions of the chosen stack. *Done when* no TODO line is left.
 5. **Gates.** The commands that define done for the stack (tests first, then types and lint),
-   each runnable without a network or a service. The harness runs them after the scaffold exists
-   and configures those that run. *Done when* each gate is one command.
+   each runnable without a network or a service. They are run after the scaffold exists, and those
+   that run are configured as gates. *Done when* each gate is one command.
 6. **Scaffold task** in the `docs/templates/TAREFA.md` shape, in English: the minimal skeleton
    (manifest, one module, one passing test, the gate commands working), nothing from the
    features yet. Criteria: each gate command exits 0, the test file exists and passes. *Done

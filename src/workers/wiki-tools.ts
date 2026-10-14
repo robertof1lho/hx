@@ -29,7 +29,7 @@ export function wikiIngestTool(
   return {
     name: "wiki_ingest",
     description:
-      "Ingest a project text file as an immutable raw source at docs/raw/<name>.md, recording its origin and sha256 (same as `hx wiki ingest`). The source must be in your read_paths and docs/raw/ in your write_paths; regular text files up to 512 KiB only. Nothing is downloaded: `url` is only the origin label.",
+      "Ingest a project text file as an immutable raw source at docs/raw/<name>.md, recording its origin and sha256. The source must be in your read_paths and docs/raw/ in your write_paths; regular text files up to 512 KiB only. Nothing is downloaded: `url` is only the origin label.",
     parameters: {
       type: "object",
       properties: {

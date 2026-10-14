@@ -139,11 +139,11 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
   const lines = [
     "<wiki>",
     "The project's knowledge base lives in docs/ (schema: docs/WIKI.md); its pages are written in",
-    "Brazilian Portuguese. The harness checks the wiki in the `wiki-regressao` gate: a cited path that",
+    "Brazilian Portuguese. The `wiki-regressao` gate checks the wiki: a cited path that",
     "does not exist, a broken link or a target SPEC still 'proposta' fails validation.",
     '- Search the catalog before creating a page. New pages: `hx wiki new <adr|spec|research|concept> "<title>"`.',
     "- Changed code that a page cites? Update that page. Leave docs/index.md, docs/log.md and docs/raw/",
-    "  alone (the harness regenerates the index and log).",
+    "  alone (the index and log are regenerated for you).",
     "- Supersede, do not delete: `- **Supersede:** ID` in the new page and `substituído por ID` in the old one.",
   ];
   if (open.length > 0) lines.push(`Open proposals: ${open.map((d) => d.id).join(", ")}`);

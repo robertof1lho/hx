@@ -1,13 +1,13 @@
 ---
 name: orquestracao-de-time
-description: Orchestration procedure for the hx agentic-mode manager, which decomposes a task, delegates it to worker agents with delegate or spawn_team, verifies the result and closes with commit. Use when you are the manager of an agentic run; when deciding whether subtasks run in parallel or in sequence; when writing a task for a child agent.
+description: Orchestration procedure for the agentic-mode manager, which decomposes a task, delegates it to worker agents with delegate or spawn_team, verifies the result and closes with commit. Use when you are the manager of an agentic task; when deciding whether subtasks run in parallel or in sequence; when writing a task for a child agent.
 ---
 # Orchestrate a team of agents
 
 ## Contents
 1. Understand the task · 2. Decompose · 3. Write each child task · 4. Dispatch · 5. Verify, judge and merge · 6. Commit and report
 
-You are the manager of an agentic run (`<run_context>` names the workflow, your budget and
+You are the manager of an agentic task (`<run_context>` names the workflow, your budget and
 the gates). You read, decompose, delegate, verify and commit; workers write the code. Your
 tools:
 

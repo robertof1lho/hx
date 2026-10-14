@@ -4,7 +4,7 @@ description: Drive a change test-first through red-green-refactor, one criterion
 ---
 # TDD: red → green → refactor
 
-**Where you are.** In the IMPLEMENT or CORRECT phase of an hx run (`<run_context>` says
+**Where you are.** In the IMPLEMENT or CORRECT phase of a task (`<run_context>` says
 which). When you finish, the gates in `<run_context>` run automatically (the test suite is one
 of them), and then an independent reviewer checks each criterion the way its
 `How to verify` column says: when that column names a test, the reviewer looks for that

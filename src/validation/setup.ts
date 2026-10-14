@@ -63,7 +63,7 @@ function failure(
     exitCode: r.timedOut ? -1 : r.exitCode,
     cmd,
     skipped: false,
-    output: `Dependency setup failed: '${cmd}' ${what}. The harness installs the dependencies itself, with network, before the gates; agents have no network and cannot install anything. Fix ${files} so that this command succeeds (a dependency name or version that does not exist is the usual cause); the harness runs it again as soon as a manifest changes.\n\n${condenseOutput(`${r.stdout}${r.stderr}`)}`,
+    output: `Dependency setup failed: '${cmd}' ${what}. Dependencies are installed automatically, with network, before the gates; agents have no network and cannot install anything. Fix ${files} so that this command succeeds (a dependency name or version that does not exist is the usual cause); it runs again as soon as a manifest changes.\n\n${condenseOutput(`${r.stdout}${r.stderr}`)}`,
   };
 }
 
@@ -189,7 +189,7 @@ export function describeSetupEvent(kind: string, f: Record<string, unknown>): st
 /** Nota para o resultado de um `run_command` quando o harness acabou de rodar o setup. */
 export function setupNote(o: SetupOutcome, setup: SetupConfig | undefined): string | undefined {
   if (o.status === "done")
-    return `NOTE: the harness just installed the dependencies (${setup?.commands.join(" && ")}) before this command; it reruns them whenever a manifest changes.`;
+    return `NOTE: the dependencies were just installed (${setup?.commands.join(" && ")}) before this command; they are installed again whenever a manifest changes.`;
   if (o.status === "failed")
     return `NOTE: dependency setup failed, so this command may miss packages.\n${o.result.output}`;
   return undefined;
