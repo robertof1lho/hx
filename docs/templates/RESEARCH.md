@@ -1,15 +1,15 @@
 # RESEARCH-{{NUMBER}}: {{TITLE}}
 
-- **Status:** rascunho
-- **Data:** {{DATE}}
-- **Pergunta:** uma frase que a pesquisa responde.
-- **Método:** como foi investigado (fontes consultadas, experimento, limites).
+- **Status:** draft
+- **Date:** {{DATE}}
+- **Question:** one sentence the research answers.
+- **Method:** how it was investigated (sources consulted, experiment, limits).
 
-## Achados
-Cada afirmação com fonte. Fato separado de inferência.
+## Findings
+Each claim with its source. Fact kept apart from inference.
 
-## Conclusão
-A resposta à pergunta e quanta confiança ela merece.
+## Conclusion
+The answer to the question and how much confidence it deserves.
 
-## Fontes
-Links ou caminhos em `docs/raw/`.
+## Sources
+Links or paths in `docs/raw/`.

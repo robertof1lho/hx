@@ -1,6 +1,6 @@
 ---
 name: planejamento
-description: Planning before the first edit - settle every decision the implementer cannot make alone and write it as a PLAN-phase plan, a spec's §Plano or TAREFA tasks. Use when a request is underspecified or has several plausible implementations; when an agreed direction must become a plan, a §Plano or tasks for workers.
+description: Planning before the first edit - settle every decision the implementer cannot make alone and write it as a PLAN-phase plan, a spec's §Plan or TAREFA tasks. Use when a request is underspecified or has several plausible implementations; when an agreed direction must become a plan, a §Plan or tasks for workers.
 ---
 # Planning: decide once, so the implementer does not have to
 
@@ -14,7 +14,7 @@ code written in the wrong place. Scale the plan to the change: a one-file fix is
 |---|---|
 | `planner`, PLAN phase | the plan file the instruction names, in the format it gives |
 | `manager` or `main`, before delegating | one task per slice, in `docs/templates/TAREFA.md` shape |
-| writing a spec (`spec` workflow, `wiki` skill) | its `## 6. Plano` table, only when the work splits into tasks |
+| writing a spec (`spec` workflow, `wiki` skill) | its `## 6. Plan` table, only when the work splits into tasks |
 
 **Tools.** `read_file`, `grep`, `find_files` and the `<wiki>` catalog for facts; when your profile
 has them, `delegate` to `researcher` (outside knowledge) or `reader` (cheap listings) with one
@@ -44,9 +44,9 @@ when new behaviour has no obvious home.
    ordered scope > security > user-visible behaviour > technical). Plan up to an irreversible
    step and stop there; past any other open question, continue on the recommendation.
    *Done when:* every decision has a reason and every open question names a recommended option.
-4. **Write the criteria.** One row per observable behaviour: `| # | Criterion | How to verify |` in
-   a task, `| # | Critério | Como se verifica |` in a spec (pt-BR; event rows may use EARS,
-   `QUANDO <gatilho>, O SISTEMA DEVE <resposta>`). Inherit the spec's IDs. At least one row checks
+4. **Write the criteria.** One row per observable behaviour: `| # | Criterion | How to verify |`
+   in a task and in a spec (event rows may use EARS,
+   `WHEN <trigger>, THE SYSTEM SHALL <response>`). Inherit the spec's IDs. At least one row checks
    the new behaviour with a concrete input and expected output, not only "the suite passes"; the
    failure inputs the goal implies (empty, missing, conflicting) get rows when they are likely.
    *Done when:* every verification cell names a test, a command with expected output or a
@@ -62,24 +62,24 @@ when new behaviour has no obvious home.
    *Done when:* every criterion is in a slice, parallel slices change disjoint files, and each
    slice names what it depends on.
 6. **Write the output** for where you are (table above).
-   - **§Plano**: skip it for a single slice. Otherwise one row per slice:
+   - **§Plan**: skip it for a single slice. Otherwise one row per slice:
 
      ```markdown
-     | T# | Critérios | Altere | Depende |
+     | T# | Criteria | Change | Depends |
      |---|---|---|---|
      | T1 | F1, F2 | `src/billing/invoice.ts`, `test/billing/invoice.test.ts` | — |
      | T2 | F3 | `src/billing/invoice.ts` | T1 |
      ```
 
-     A task's wave is one more than the highest wave in its `Depende`; one wave runs in parallel.
+     A task's wave is one more than the highest wave in its `Depends`; one wave runs in parallel.
      `hx wiki lint` (`dominio-coerente`) fails a criterion with no task, a file in two tasks of
      one wave, and an unknown or circular dependency.
    - **TAREFA task**: `Goal`, `Context` (paths and known deviations with `file:line`, pointed to,
      not copied), `Scope` (`Change:` / `Read:` / `Keep:`), `Criteria`, `Done when`, `Report`. A
-     §Plano row becomes one task: its `Critérios` rows are copied under the English header and its
-     `Altere` files become `Change:`, unchanged. A task closing a spec adds the `W1` criterion and
+     §Plan row becomes one task: its `Criteria` rows are copied under the same header and its
+     `Change` files become `Change:`, unchanged. A task closing a spec adds the `W1` criterion and
      runs with `--spec SPEC-NNNN`.
-   *Done when:* a worker could start from each task alone, and a §Plano gets no
+   *Done when:* a worker could start from each task alone, and a §Plan gets no
    `dominio-coerente` error from `hx wiki lint`.
 7. **Review against the goal.** Re-read the plan as its implementer: every criterion covered;
    every step decides something and states how it is verified; names and signatures match across
@@ -89,5 +89,5 @@ when new behaviour has no obvious home.
 
 ## Output
 
-Plan and tasks in English (an agent reads them); spec pages in pt-BR. Report to the operator in
+Plan, tasks and spec pages in English. Report to the operator in
 pt-BR: goal, decisions with reasons, slices in order, open questions (or `Nenhuma.`).

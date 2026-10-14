@@ -1,6 +1,6 @@
 ---
 name: modelo-de-dominio
-description: Domain-model procedure for the glossary (.ai/CONTEXT.md), the bounded-context map and a spec's §Domínio and §Modelo. Use when a task or spec uses a domain term the glossary lacks or defines differently; when you are about to name a concept in code; when a change renames, splits or merges a term; when a spec needs §Domínio or §Modelo; when one word means two things in two places.
+description: Domain-model procedure for the glossary (.ai/CONTEXT.md), the bounded-context map and a spec's §Domain and §Model. Use when a task or spec uses a domain term the glossary lacks or defines differently; when you are about to name a concept in code; when a change renames, splits or merges a term; when a spec needs §Domain or §Model; when one word means two things in two places.
 ---
 # Domain model
 
@@ -10,9 +10,9 @@ go to specs and ADRs. Every artifact below is created on demand, never empty.
 | Artifact | Where | Exists when |
 |---|---|---|
 | Glossary | `.ai/CONTEXT.md`, injected as `<project_context>` | the first project term is recorded |
-| Context map | `docs/domain/mapa-de-contextos.md` (pt-BR wiki page) | two or more contexts |
+| Context map | `docs/domain/mapa-de-contextos.md` (English wiki page) | two or more contexts |
 | Context glossary | `## <Context>` sections in `.ai/CONTEXT.md`, or `.ai/contexts/<ctx>.md` | two or more contexts |
-| Spec domain | `## Domínio` (required), `## Modelo` (optional) in `docs/spec/SPEC-NNNN-*.md` | the spec is written |
+| Spec domain | `## Domain` (required), `## Model` (optional) in `docs/spec/SPEC-NNNN-*.md` | the spec is written |
 
 ## 1. Look up before you name
 1. Read `<project_context>` (absent is normal); when the map exists, read it and its `.ai/contexts/*.md`.
@@ -36,7 +36,7 @@ assumption in the report. A concept nobody can define yet stays unnamed: an open
 **Done when:** every listed term has one settled meaning or is an open question in the report.
 
 ## 3. Place the work in a bounded context
-One context is the default: no map, a flat glossary, `- **Contexto:** —` in specs. A second
+One context is the default: no map, a flat glossary, `- **Context:** —` in specs. A second
 context exists when one word needs two definitions (the strongest signal), or a part has its own
 model, lifecycle or owner. Only then create the map with both contexts and regroup the glossary
 under `## <Context>` (format and patterns: `skill_open("modelo-de-dominio", file="context-map.md")`).
@@ -58,7 +58,7 @@ The independent profile (`.ai/agents/reviewer.md`) that judges a diff against th
 ```
 - One English sentence of what it **is**, worded to survive a rewrite of the implementation;
   one code pointer; `Not:` the neighbour it gets confused with; `Avoid:` rejected synonyms. A
-  Portuguese code term heads with both names, so a spec's `Termos` resolves by either word.
+  Portuguese code term heads with both names, so a spec's `Terms` resolves by either word.
 - Several contexts: `### <Term>` under `## <Context>`; a term shared unchanged goes under
   `## Shared kernel`. A section past ~40 lines moves to `.ai/contexts/<ctx>.md` with a one-line
   pointer left behind, because only `.ai/CONTEXT.md` is injected.
@@ -70,23 +70,23 @@ The independent profile (`.ai/agents/reviewer.md`) that judges a diff against th
 
 **Done when:** each term has one entry with a live code pointer; no word is a heading and an `Avoid:`.
 
-## 5. Fill a spec's §Domínio
-`- **Contexto:**` the step-3 context or `—`; `- **Termos:**` glossary headings, comma-separated.
+## 5. Fill a spec's §Domain
+`- **Context:**` the step-3 context or `—`; `- **Terms:**` glossary headings, comma-separated.
 When the flow has more than one actor or step, add a numbered domain story in those terms only
-(actor, verb, object): `1. O cliente solicita o estorno de uma fatura paga.`
+(actor, verb, object): `1. The customer requests a refund of a paid invoice.`
 
 **Done when:** the context is in the map (or `—`; otherwise a lint error), every term resolves
-to a heading or a proposed entry in your report (otherwise a lint warning), and it is pt-BR.
+to a heading or a proposed entry in your report (otherwise a lint warning), and it is English.
 
-## 6. Fill a spec's §Modelo (only when the spec creates or changes a business rule)
-One `### Agregado <Nome>` table per aggregate, columns `| Invariante | Comando | Evento | Estados |`.
+## 6. Fill a spec's §Model (only when the spec creates or changes a business rule)
+One `### Aggregate <Name>` table per aggregate, columns `| Invariant | Command | Event | States |`.
 1. Invariants first: rules true after every command, each citing its criterion ID, as in
-   `O total nunca fica negativo (F1) | Emitir fatura | FaturaEmitida | rascunho → emitida`.
+   `The total is never negative (F1) | Issue invoice | InvoiceIssued | draft → issued`.
 2. Bound the aggregate by what one invariant needs consistent at once: small, other aggregates
    referenced by ID, one changed per transaction, the rest reached through events.
-3. Commands are imperative; events are past-tense, one fact each (`FaturaEmitida`, not
-   `FaturaAlterada`); states are the transitions commands cause.
-4. A rule spanning two aggregates is a wrong boundary or an event policy; say which in §Decisões.
+3. Commands are imperative; events are past-tense, one fact each (`InvoiceIssued`, not
+   `InvoiceChanged`); states are the transitions commands cause.
+4. A rule spanning two aggregates is a wrong boundary or an event policy; say which in §Decisions.
 
 **Done when:** every invariant cites an existing criterion ID, every command maps to an event or
 state change, and `hx wiki lint` reports no `dominio-coerente` error for the spec.

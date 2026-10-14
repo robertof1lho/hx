@@ -10,10 +10,11 @@ injected blocks, the compaction summary request). Read it before writing or edit
 - **Model-facing text is fully English, headings included.** Every word the model reads (an
   instruction, a task, a section heading, a table header, a tool result) is English. No
   Portuguese heading survives in a prompt, a profile, a skill or a task.
-- **Human-facing text is Brazilian Portuguese.** The agent's final report, review notes shown
-  to the operator, and wiki pages under `docs/` (ADR-0019) are written in pt-BR, including a
-  spec's criteria table (`| # | Critério | Como se verifica |`). Code, identifiers and code
-  comments follow the surrounding code. Each profile states this once, in its output section.
+- **Human-facing text is Brazilian Portuguese.** The agent's final report and review notes shown
+  to the operator are written in pt-BR. Code, identifiers and code comments follow the
+  surrounding code. Each profile states this once, in its output section.
+- **Wiki pages under `docs/` (ADR-0019) are English**, including a spec's criteria table
+  (`| # | Criterion | How to verify |`). Older pages may still be in pt-BR; hx reads both.
 - **Agent-to-agent text is English.** What one agent writes for another (a `delegate` or
   `spawn_team` task, a researcher's or reader's answer to its parent) is model-facing: English,
   in the same task shape below.

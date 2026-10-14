@@ -143,8 +143,8 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(first).toContain("<wiki>"); // o briefing da wiki chega ao worker
     // a CLI `hx` não existe no jail: o harness reserva o número e entrega o esqueleto
     expect(first).toContain("docs/spec/SPEC-0002-");
-    expect(first).toContain("## 2. Domínio"); // SPEC-0016 D1: o esqueleto vem do template
-    expect(first).toContain("## 5. Critérios de aceite");
+    expect(first).toContain("## 2. Domain"); // SPEC-0016 D1: o esqueleto vem do template
+    expect(first).toContain("## 5. Acceptance criteria");
     expect(first).not.toContain("hx wiki new spec");
     const state = JSON.parse(readFileSync(join(o.runDir, "state.json"), "utf8")) as {
       workers: Record<string, { name: string; status: string }>;
@@ -176,7 +176,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
       "wiki-curator",
     ]);
     const correction = fake.of("fake/coder").find((t) => t.includes("is incomplete")) ?? "";
-    expect(correction).toContain("sem 'Como se verifica'");
+    expect(correction).toContain("sem 'How to verify'");
   });
 
   test("Q44.1 escrita do curador fora de docs/ é negada na origem, não só reprovada no portão", async () => {
@@ -261,7 +261,7 @@ describe("workflow spec com o curador como worker (Q44)", () => {
     expect(first).toContain("ADR-0002"); // número reservado
     expect(first).toContain("ADR proposta");
     const adr = readFileSync(join(fx.root, ADR_PATH), "utf-8");
-    expect(adr).toContain("- **Status:** proposta");
+    expect(adr).toContain("- **Status:** proposed");
     expect(adr).not.toContain("aceito");
     expect(events(o, "adr_proposta")).toEqual([
       expect.objectContaining({ outcome: "written", path: ADR_PATH }),

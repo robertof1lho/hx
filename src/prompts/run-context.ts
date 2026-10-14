@@ -261,7 +261,7 @@ export function configGates(gates: readonly GateSpec[]): RunGate[] {
 export const WIKI_GATE: RunGate = {
   name: "wiki-regressao",
   builtin:
-    "runs after the gates above pass; fails when wiki lint finds errors that did not exist at the start of the task, or when the target SPEC is still `proposta`",
+    "runs after the gates above pass; fails when wiki lint finds errors that did not exist at the start of the task, or when the target SPEC is still `proposed`",
 };
 
 /** Portões que o workflow `spec` roda no lugar dos do config.toml. */

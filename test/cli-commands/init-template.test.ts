@@ -55,6 +55,42 @@ test("T1: o template cria instruções, glossário, wiki com entrada e modelo de
   expect(lintWiki({ root })).toEqual([]);
 });
 
+test("T1b: a wiki que o `hx init` grava está em inglês", () => {
+  const root = dir();
+  scaffoldProject(root, { name: "loja", now: new Date("2026-10-14T12:00:00Z") });
+  const read = (rel: string): string => readFileSync(join(root, rel), "utf8");
+  const entry = read("docs/concepts/visao-geral-e-por-onde-comecar.md");
+  expect(entry).toContain("title: Overview and where to start");
+  expect(entry).toContain("status: draft");
+  expect(entry).toContain("## Where each truth lives");
+  expect(entry).toContain("## Contradictions");
+  expect(read("docs/WIKI.md")).toStartWith("# WIKI — the project's knowledge schema");
+  expect(read("docs/index.md")).toStartWith("# Wiki index");
+  expect(read("docs/index.md")).toContain("| Page | Summary | Status |");
+  expect(read("docs/log.md")).toStartWith("# Wiki log");
+  expect(read("docs/templates/ADR.md")).toContain("- **Status:** proposed\n- **Date:** {{DATE}}");
+  expect(read("docs/templates/SPEC.md")).toContain("| # | Criterion | How to verify |");
+  expect(read("docs/templates/RESEARCH.md")).toContain("## Findings");
+  expect(read("docs/templates/CONCEPT.md")).toContain("## Contradictions");
+  expect(read("docs/templates/TAREFA.md")).toStartWith("# Implementation task template");
+  expect(read("AGENTS.md")).toContain("`superseded by ID` on the old one");
+  for (const rel of [
+    "docs/concepts/visao-geral-e-por-onde-comecar.md",
+    "docs/WIKI.md",
+    "docs/index.md",
+    "docs/log.md",
+    "docs/templates/ADR.md",
+    "docs/templates/SPEC.md",
+    "docs/templates/RESEARCH.md",
+    "docs/templates/CONCEPT.md",
+    "docs/templates/TAREFA.md",
+  ]) {
+    expect(read(rel)).not.toMatch(
+      /Critério|Como se verifica|Contradições|Decisão|Fora de escopo|\*\*Data:\*\*|proposta|rascunho/,
+    );
+  }
+});
+
 test("T2: nada que o projeto já tem é sobrescrito", () => {
   const root = dir();
   writeFileSync(join(root, "AGENTS.md"), "meu agents");

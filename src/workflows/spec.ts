@@ -111,7 +111,7 @@ function adrStep(mode: CuratorMode): string[] {
     ];
   }
   return [
-    `4. A decision that is expensive to reverse becomes ADR-${mode.adrNumber} (number reserved; one ADR per task). docs/adr/ is protected, so do not write it: put the full ADR text in your final message under \`ADR proposta\`, as one fenced markdown block starting with \`# ADR-${mode.adrNumber}: <title>\` and filled from this skeleton, with Status \`proposta\`. The harness writes it to docs/adr/ when you finish, so the SPEC cites ADR-${mode.adrNumber}. Done when the decision is in that block and the SPEC cites it, or there is no such decision.`,
+    `4. A decision that is expensive to reverse becomes ADR-${mode.adrNumber} (number reserved; one ADR per task). docs/adr/ is protected, so do not write it: put the full ADR text in your final message under \`ADR proposta\`, as one fenced markdown block starting with \`# ADR-${mode.adrNumber}: <title>\` and filled from this skeleton, with Status \`proposed\`. The harness writes it to docs/adr/ when you finish, so the SPEC cites ADR-${mode.adrNumber}. Done when the decision is in that block and the SPEC cites it, or there is no such decision.`,
     "```markdown",
     mode.adrSkeleton.trimEnd(),
     "```",
@@ -128,15 +128,15 @@ function draftInstruction(
     : "Write one new SPEC for the request in <task>.";
   const limits =
     mode.kind === "agent"
-      ? "5. Keep the status `proposta` and write only under docs/; code stays untouched. Done when `git status` shows changes only under docs/."
-      : "5. Keep the status `proposta`. You can write only under docs/ and you have no wiki CLI: docs/index.md and docs/log.md are regenerated and the wiki lint runs after you, so leave those files alone. Add raw sources with `wiki_ingest`, not write_file. Done when your changes are only the SPEC (and any ADR) files.";
+      ? "5. Keep the status `proposed` and write only under docs/; code stays untouched. Done when `git status` shows changes only under docs/."
+      : "5. Keep the status `proposed`. You can write only under docs/ and you have no wiki CLI: docs/index.md and docs/log.md are regenerated and the wiki lint runs after you, so leave those files alone. Add raw sources with `wiki_ingest`, not write_file. Done when your changes are only the SPEC (and any ADR) files.";
   return [
     taskBlock(request),
     "",
     `${goal} Follow the \`wiki\` skill (SPEC flow); open it with skill_open if it is not already in your context.`,
     "1. Investigate the code with the read tools and collect evidence (file:line) for the Problem section. Done when each claim in the Problem has a file:line.",
     ...creationStep(existing, mode),
-    "3. Fill EVERY section: Problem, Domain (bounded context and glossary terms; follow the `modelo-de-dominio` skill in your context), Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Critério | Como se verifica |`, each criterion verifiable), Out of scope and Risks. Done when no template text is left and every criterion has a `Como se verifica` cell.",
+    "3. Fill EVERY section: Problem, Domain (bounded context and glossary terms; follow the `modelo-de-dominio` skill in your context), Decisions (IDs D1…, each with its why), Acceptance criteria (table `| # | Criterion | How to verify |`, each criterion verifiable), Out of scope and Risks, in English. Done when no template text is left and every criterion has a `How to verify` cell.",
     ...adrStep(mode),
     limits,
   ].join("\n");
@@ -233,7 +233,7 @@ export function scopeGate(start: string[] | null, now: string[] | null): GateRes
 }
 
 const REVIEW_GUIDE = (id: string): string =>
-  `This change is a SPEC (${id}), not code. Judge it on four questions: is the problem real and backed by file:line evidence? Does each decision state its why? Is each criterion verifiable through its 'Como se verifica' cell? Is what stays out of scope stated? REJECT naming the section that fails a question, or APPROVE.`;
+  `This change is a SPEC (${id}), not code. Judge it on four questions: is the problem real and backed by file:line evidence? Does each decision state its why? Is each criterion verifiable through its 'How to verify' cell? Is what stays out of scope stated? REJECT naming the section that fails a question, or APPROVE.`;
 
 export const specWorkflow: Workflow = {
   name: "spec",

@@ -6,7 +6,7 @@ import { type AiMemoryIngestOptions, AiMemoryUsageError, ingestAiMemory } from "
 import { loadDocs } from "./docs.ts";
 import { checkFeature, writeFeature } from "./feature.ts";
 import { INDEX_PATH, renderIndex } from "./index-gen.ts";
-import { type Finding, lintWiki } from "./lint.ts";
+import { type Finding, OPEN_STATUS, lintWiki } from "./lint.ts";
 import { LOG_OPS, appendLog, readLogTail } from "./log.ts";
 import { createDoc, ingestRaw, initWiki, isNewKind } from "./scaffold.ts";
 
@@ -51,9 +51,7 @@ function orient(root: string, now: Date): string[] {
   const docs = loadDocs(root);
   const kinds = new Map<string, number>();
   for (const d of docs) kinds.set(d.kind, (kinds.get(d.kind) ?? 0) + 1);
-  const open = docs.filter(
-    (d) => (d.statusKey === "proposta" || d.statusKey === "rascunho") && d.kind !== "raw",
-  );
+  const open = docs.filter((d) => OPEN_STATUS.has(d.statusKey ?? "") && d.kind !== "raw");
   const { errors, warnings } = countBy(lintWiki({ root, now }));
   const lines = [
     `wiki (docs/): ${docs.length} páginas — ${[...kinds].map(([k, n]) => `${n} ${k}`).join(" · ") || "vazia"}`,
