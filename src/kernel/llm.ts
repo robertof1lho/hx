@@ -87,7 +87,7 @@ export interface LLMReply {
   requestedModel?: string;
   /** Do envio da 1ª tentativa ao fim da resposta (corpo do streaming incluso), em ms. */
   durationMs?: number;
-  /** ADR-0030: juiz servido pela família do implementador (`family_guard = "prefer"`). */
+  /** ADR-0030: juiz servido pela família do implementador (`family_guard` `prefer` ou `model`). */
   familyDegraded?: boolean;
   /** `finish_reason` do provedor (`stop`, `length`, `tool_calls`…); null se ausente (Q17).
    * Opcional para não quebrar fakes; o LLMClient sempre preenche. */
@@ -162,7 +162,8 @@ export interface LLMClientOpts {
   modelFamilies?: Record<string, string>;
   /**
    * ADR-0030 (emenda 2026-10-09): `strict` (padrão do cliente) falha fechado sem outra família;
-   * `prefer` (padrão da config) degrada para a família do implementador, com outro modelo.
+   * `prefer` (padrão da config) degrada para a família do implementador, com outro modelo;
+   * `model` (emenda 2026-10-14) segue a cadeia e recusa só os modelos do implementador.
    */
   familyGuard?: FamilyGuardMode;
 }
@@ -367,7 +368,9 @@ export class LLMClient {
    * de família conhecida e diferente da do implementador — o pedido inclusive. Cada modelo
    * recusado sai em `model_family_blocked`. Sem alternativa permitida: `strict` falha fechado;
    * `prefer` tenta, por último, os recusados por mesma família que não serviram o implementador
-   * (na ordem da cadeia), com `model_family_degraded`.
+   * (na ordem da cadeia), com `model_family_degraded`. `model` (emenda 2026-10-14): a cadeia na
+   * ordem, recusados só os modelos do implementador (e família desconhecida); o que responder da
+   * família do implementador sai em `model_family_degraded` (`reason: "family_guard_model"`).
    */
   async complete(
     messages: Message[],
@@ -386,13 +389,14 @@ export class LLMClient {
     /** `prefer`: recusados por mesma família, candidatos à degradação (ordem da cadeia). */
     const deferred: string[] = [];
     const prefer = guarded && this.familyGuard === "prefer";
+    const modelMode = guarded && this.familyGuard === "model";
     let degraded = false;
     /** Primeiro candidato não tentado e permitido pela guarda; os recusados ficam marcados. */
     const pick = (candidates: readonly string[]): string | undefined => {
       for (const c of candidates) {
         if (attempted.has(c)) continue;
         if (guarded) {
-          const v = this.#family.verdict(c, this.defaultModel);
+          const v = this.#family.verdict(c, this.defaultModel, modelMode ? "model" : "strict");
           if (!v.allowed) {
             attempted.add(c);
             blocked.push(c);
@@ -474,6 +478,21 @@ export class LLMClient {
       }
       try {
         const reply = await this.#callModel(messages, tools, m, onChunk, trace, signal);
+        // `model`: juiz servido pela família do implementador — marcado só quando de fato
+        // respondeu (um 429 dele, seguido de reserva de outra família, não marca o run).
+        const sameFamily =
+          modelMode && this.#family.verdict(m, this.defaultModel, "model").sameFamily === true;
+        if (sameFamily) {
+          this.onEvent?.("model_family_degraded", {
+            agent,
+            requested,
+            model: m,
+            family: this.#family.family(m),
+            implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
+            reason: "family_guard_model",
+            unusable: [...tried].filter((x) => x !== m),
+          });
+        }
         this.#family.recordServed(agent, reply.model ?? m);
         return {
           ...reply,
@@ -481,7 +500,7 @@ export class LLMClient {
           effort: effortFor(m, this.modelEffort),
           requestedModel: requested,
           durationMs: Math.round(performance.now() - started),
-          ...(degraded ? { familyDegraded: true } : {}),
+          ...(degraded || sameFamily ? { familyDegraded: true } : {}),
         };
       } catch (e) {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
@@ -578,8 +597,12 @@ export class LLMClient {
     });
     const fams = implementer.map((f) => f ?? "desconhecida").join(", ");
     const tail = cause ? `; último erro: ${cause.message}` : "";
+    const fora =
+      this.familyGuard === "model"
+        ? `fora dos modelos do implementador (${[...this.#family.implementerModels(this.defaultModel)].join(", ")}; famílias ${fams})`
+        : `fora da família do implementador (${fams})`;
     return new LLMError(
-      `BLOCKED: agente '${agent}' (avoid_family: implementer, family_guard ${this.familyGuard}) sem modelo permitido fora da família do implementador (${fams}); pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
+      `BLOCKED: agente '${agent}' (avoid_family: implementer, family_guard ${this.familyGuard}) sem modelo permitido ${fora}; pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
       cause?.status ?? null,
       false,
     );

@@ -2,7 +2,8 @@
 // Claude e toda cadeia padrão tem reserva — a cota Codex esgotada (2026-10-08) não derruba o
 // projeto. ADR-0013/ADR-0030: a cadeia dos juízes tenta toda a outra família antes da do
 // implementador (que só vale com `family_guard = "prefer"`, nunca o próprio main), e a do `main`
-// fica numa família só (a família que serviu o `main` também bloqueia os juízes).
+// fica numa família só (a família que serviu o `main` também bloqueia os juízes). O repo do hx
+// escolheu `family_guard = "model"` (emenda 2026-10-14): o teste C2 do repo fixa essa escolha.
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,8 +14,10 @@ import {
   DEFAULT_FALLBACK_MODELS,
   loadConfig,
   modelsWithoutFallback,
+  remapProfileModels,
 } from "../../src/config/index.ts";
 import { fallbackOrder } from "../../src/kernel/fallback.ts";
+import { LLMClient } from "../../src/kernel/llm.ts";
 import { familyOf } from "../../src/kernel/model-family.ts";
 import { DEFAULT_MAIN_MODEL } from "../../src/kernel/models.ts";
 import { loadProfiles } from "../../src/subagents/profiles.ts";
@@ -125,15 +128,99 @@ test("C2: perfis juízes do piso (avoid_family) tentam toda a outra família ant
   }
 });
 
-test("C2: o .hx/config.toml do repo do hx segue as mesmas regras", () => {
-  const raw = Bun.TOML.parse(readFileSync(join(REPO, ".hx", "config.toml"), "utf8")) as {
-    models: Record<string, string>;
-    fallback_models: Record<string, string[]>;
-  };
-  const chains = { ...DEFAULT_FALLBACK_MODELS, ...raw.fallback_models };
-  const main = raw.models.main ?? DEFAULT_MAIN_MODEL;
-  expect(familias(main, chains).size).toBe(1);
-  expect(juizOk(JUIZ, main, chains)).toBe(true);
-  // os evals do hx não misturam famílias: a reserva da família do main fica recusada aqui
-  expect(raw.models.family_guard).toBe("strict");
+// ADR-0030, emenda 2026-10-14 (decisão do dono): só a assinatura Claude em uso. Neste repo todo
+// agente tem um Claude como primeira escolha e a OpenAI só como reserva; `family_guard = "model"`
+// deixa o juiz no Claude, nunca no modelo do implementador. Os perfis de .ai/agents/ (padrão do
+// produto) não mudam: o remapeamento é do `.hx/config.toml`.
+test("C2: o .hx/config.toml do repo do hx — juízes Claude-primeiro, nunca o main, OpenAI só no fim", async () => {
+  const prev = process.env.HX_HOME;
+  process.env.HX_HOME = mkdtempSync(join(tmpdir(), "hx-home-c2-"));
+  try {
+    const cfg = await loadConfig(REPO);
+    expect(cfg.familyGuard).toBe("model");
+    const main = cfg.models.main ?? DEFAULT_MAIN_MODEL;
+    expect(main).toBe("claude-sonnet-5-5");
+    const perfis = remapProfileModels(loadProfiles(join(REPO, ".ai", "agents")), cfg.modelProfiles);
+    const juizes = Object.values(perfis).filter((p) => p.avoidFamily === "implementer");
+    expect(juizes.map((p) => p.name).sort()).toEqual([
+      "completion-judge",
+      "oracle",
+      "proposal-arbiter",
+      "reviewer",
+      "security-reviewer",
+      "selection-judge",
+      "silent-failure-hunter",
+    ]);
+    const claudePrimeiro = (order: readonly string[]) => {
+      const lastClaude = order.findLastIndex((m) => familyOf(m) === "anthropic");
+      const firstOther = order.findIndex((m) => familyOf(m) !== "anthropic");
+      return firstOther === -1 || firstOther > lastClaude;
+    };
+    for (const p of juizes) {
+      expect(p.model, p.name).toBe("claude-opus-5-5");
+      // a ordem do LLMClient no modo `model`: a cadeia, sem os modelos do implementador
+      const order = fallbackOrder(p.model ?? "", cfg.fallbackModels).filter((m) => m !== main);
+      expect(order[0], p.name).toBe("claude-opus-5-5");
+      expect(claudePrimeiro(order), p.name).toBe(true);
+      expect(
+        order.some((m) => familyOf(m) === "openai"),
+        p.name,
+      ).toBe(true);
+      expect(
+        order.every((m) => familyOf(m) !== null),
+        p.name,
+      ).toBe(true);
+    }
+    expect(perfis.reader?.model).toBe("claude-haiku-4-5-20251001");
+    expect(perfis.researcher?.model).toBe("claude-haiku-4-5-20251001");
+    expect(perfis.manager?.model).toBe("claude-opus-5-5");
+    expect(perfis.planner?.model).toBe("claude-opus-5-5");
+    // main, juízes e leitura: escada Claude primeiro, OpenAI só depois
+    for (const m of [main, "claude-opus-5-5", "claude-haiku-4-5-20251001"]) {
+      const order = fallbackOrder(m, cfg.fallbackModels);
+      expect(claudePrimeiro(order), m).toBe(true);
+      expect(
+        order.some((x) => familyOf(x) === "openai"),
+        m,
+      ).toBe(true);
+    }
+    // o LLMClient real com o config do repo: juiz no Opus 5.5; sem Claude, cai na OpenAI
+    const plano = (down: (m: string) => boolean) => {
+      const seen: string[] = [];
+      const c = new LLMClient({
+        defaultModel: main,
+        fallbackModels: cfg.fallbackModels,
+        familyGuard: cfg.familyGuard,
+        avoidFamilyAgents: juizes.map((p) => p.name),
+        transport: async (_u, init) => {
+          const { model } = JSON.parse(String(init?.body)) as { model: string };
+          seen.push(model);
+          return down(model)
+            ? new Response("cooldown", { status: 429 })
+            : Response.json({ choices: [{ message: { content: "ok" } }] });
+        },
+      });
+      return { c, seen };
+    };
+    const trace = { runId: "r", agent: "reviewer", iteration: 1 };
+    const msgs = [{ role: "user", content: "oi" }];
+    const ok = plano(() => false);
+    const r = await ok.c.complete(msgs, null, "claude-opus-5-5", null, trace);
+    expect(r.model).toBe("claude-opus-5-5");
+    expect(r.familyDegraded).toBe(true);
+    const semClaude = plano((m) => m.startsWith("claude-"));
+    const r2 = await semClaude.c.complete(msgs, null, "claude-opus-5-5", null, trace);
+    expect(r2.model).toBe("gpt-5.6-terra");
+    expect(semClaude.seen).toEqual([
+      "claude-opus-5-5",
+      "claude-opus-5",
+      "claude-haiku-4-5-20251001",
+      "gpt-5.6-terra",
+    ]);
+    expect(semClaude.seen).not.toContain(main);
+  } finally {
+    // biome-ignore lint/performance/noDelete: preciso remover a env var, não vazá-la como "undefined"
+    if (prev === undefined) delete process.env.HX_HOME;
+    else process.env.HX_HOME = prev;
+  }
 });

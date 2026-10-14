@@ -175,8 +175,9 @@ export interface BlockedJudge {
  * ADR-0030: os juízes que um run não consegue servir — nenhum candidato da cadeia passa pela
  * guarda de família contra o `main`. Mesma regra do LLMClient no início do run: permitido é o de
  * família conhecida e diferente da do `main`; com `prefer`, também um da família do `main` que não
- * é o próprio `main` (julgamento degradado). Família do `main` desconhecida bloqueia todos
- * (`implementer_family_unknown`). Perfil sem modelo próprio usa o `main` (sempre bloqueado).
+ * é o próprio `main` (julgamento degradado); com `model`, qualquer família conhecida menos o
+ * próprio `main`. Família do `main` desconhecida bloqueia todos (`implementer_family_unknown`).
+ * Perfil sem modelo próprio usa o `main` (sempre bloqueado).
  */
 export function blockedJudges(input: {
   profiles: Readonly<Record<string, ChainProfile>>;
@@ -195,8 +196,12 @@ export function blockedJudges(input: {
     const models = fallbackOrder(model, input.fallbackModels);
     let reason: BlockedJudge["reason"] | undefined;
     const allowed = models.some((m) => {
-      const v = guard.verdict(m, input.mainModel);
+      const v = guard.verdict(m, input.mainModel, input.familyGuard);
       if (v.allowed) return true;
+      if (v.reason === "implementer_model") {
+        reason ??= "same_model";
+        return false;
+      }
       const degradable = input.familyGuard === "prefer" && v.reason === "same_family";
       if (degradable && m !== input.mainModel) return true;
       reason ??= degradable ? "same_model" : (v.reason ?? "same_family");

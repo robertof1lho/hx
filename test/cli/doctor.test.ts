@@ -390,6 +390,29 @@ test("Q3: strict com juiz da mesma família → falha; prefer aceita (degradado)
   expect(off.code).toBe(0);
 }, 30_000);
 
+// ADR-0030, emenda 2026-10-14: `family_guard = "model"` aceita juiz da família do main, nunca o
+// próprio main; a linha `juízes:` diz o modo em pt-BR.
+test("Q3: model aceita juiz da mesma família; o próprio main continua bloqueado", async () => {
+  const cfgModel = (judge?: string) => {
+    const d = projetoJuiz({ main: "gpt-4.1", ...(judge ? { judge } : {}) });
+    writeFileSync(
+      join(d, "config.toml"),
+      `[models]\nmain = "gpt-4.1"\nfamily_guard = "model"\n[operations]\nbackend = "local"\n[llm]\nbase_url = "${OUTRO_URL}"\n${GATES}`,
+    );
+    return d;
+  };
+  const ok = await doctor(cfgModel("gpt-4.1-mini"), {}, false, ["--no-probe"]);
+  expect(ok.falhas).toEqual([]);
+  expect(ok.stdout).toMatch(
+    /juízes: {4}seguem a cadeia de modelos na ordem .*family_guard = "model"/,
+  );
+  const mesmo = await doctor(cfgModel(), {}, false, ["--no-probe"]);
+  expect(mesmo.code).toBe(1);
+  expect(mesmo.falhas[0]).toContain(
+    'com family_guard = "model" o juiz precisa de um modelo de família conhecida diferente de gpt-4.1 (main)',
+  );
+}, 30_000);
+
 test("Q7: o doctor acha o ai-jail instalado em $HX_HOME/bin pelo hx setup --sandbox, sem PATH", async () => {
   const { installAiJail } = await import("../../src/cli-commands/sandbox-install.ts");
   const { fakeFetch, fixture } = await import("../cli-commands/fake-ai-jail.ts");

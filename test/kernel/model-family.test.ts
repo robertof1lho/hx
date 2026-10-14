@@ -377,3 +377,112 @@ test("Orchestrator: juiz degradado (prefer) vira aviso do run", async () => {
     server.stop(true);
   }
 });
+
+// ADR-0030, emenda 2026-10-14: `family_guard = "model"` — o juiz segue a cadeia na ordem (Claude
+// primeiro, se a cadeia diz) e só os modelos do implementador ficam fora; juiz da família do
+// implementador sai marcado em `model_family_degraded` (sem independência de família).
+const CLAUDE_FIRST = {
+  "claude-opus-5-5": [
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-4-5-20251001",
+    "gpt-5.6-terra",
+  ],
+};
+
+test("F1: model — o juiz usa o primeiro da cadeia (Claude) e fica marcado sem independência", async () => {
+  const { c, seen, events } = client({}, CLAUDE_FIRST, { familyGuard: "model" });
+  const r = await c.complete(msgs, null, "claude-opus-5-5", null, trace("reviewer"));
+  expect(seen).toEqual(["claude-opus-5-5"]);
+  expect(r.model).toBe("claude-opus-5-5");
+  expect(r.familyDegraded).toBe(true);
+  expect(events.find(([t]) => t === "model_family_degraded")?.[1]).toMatchObject({
+    agent: "reviewer",
+    model: "claude-opus-5-5",
+    family: "anthropic",
+    reason: "family_guard_model",
+  });
+  expect(events.some(([t]) => t === "model_family_blocked")).toBe(false);
+});
+
+test("F1: model — o modelo do main é pulado na ordem da cadeia; a OpenAI só depois da escada", async () => {
+  const { c, seen, events } = client(
+    { "claude-opus-5-5": 429, "claude-opus-5": 429, "claude-haiku-4-5-20251001": 429 },
+    CLAUDE_FIRST,
+    { familyGuard: "model" },
+  );
+  const r = await c.complete(msgs, null, "claude-opus-5-5", null, trace("reviewer"));
+  expect(seen).toEqual([
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-haiku-4-5-20251001",
+    "gpt-5.6-terra",
+  ]);
+  expect(r.model).toBe("gpt-5.6-terra");
+  // de outra família: julgamento independente, nada marcado (os 429 Claude não marcam)
+  expect(r.familyDegraded).toBeUndefined();
+  expect(events.some(([t]) => t === "model_family_degraded")).toBe(false);
+  expect(events.find(([t]) => t === "model_family_blocked")?.[1]).toMatchObject({
+    model: "claude-sonnet-5-5",
+    reason: "implementer_model",
+  });
+});
+
+test("F1: model — o modelo que de fato serviu o main também fica fora do juiz", async () => {
+  const { c, seen } = client(
+    { "claude-sonnet-5-5": 429 },
+    { "claude-sonnet-5-5": ["claude-opus-5-5"], ...CLAUDE_FIRST },
+    { familyGuard: "model" },
+  );
+  const main = await c.complete(msgs, null, null, null, trace("main"));
+  expect(main.model).toBe("claude-opus-5-5");
+  const r = await c.complete(msgs, null, "claude-opus-5-5", null, trace("reviewer"));
+  expect(r.model).toBe("claude-opus-5");
+  expect(seen).toEqual(["claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5"]);
+});
+
+test("F1: model — só o próprio main na cadeia: falha fechado; família desconhecida segue recusada", async () => {
+  const so = client({}, { "claude-sonnet-5-5": [] }, { familyGuard: "model" });
+  const err = await so.c
+    .complete(msgs, null, "claude-sonnet-5-5", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect((err as LLMError).message).toContain("BLOCKED");
+  expect((err as LLMError).message).toContain("modelos do implementador");
+  expect(so.seen).toEqual([]);
+  const estranho = client({}, { "modelo-estranho": ["claude-opus-5"] }, { familyGuard: "model" });
+  const r = await estranho.c.complete(msgs, null, "modelo-estranho", null, trace("reviewer"));
+  expect(r.model).toBe("claude-opus-5");
+  expect(estranho.seen).toEqual(["claude-opus-5"]);
+});
+
+test("F2: prefer e strict seguem reordenando/recusando a mesma cadeia Claude-primeiro", async () => {
+  const prefer = client({}, CLAUDE_FIRST, { familyGuard: "prefer" });
+  const rp = await prefer.c.complete(msgs, null, "claude-opus-5-5", null, trace("reviewer"));
+  expect(rp.model).toBe("gpt-5.6-terra");
+  expect(prefer.seen).toEqual(["gpt-5.6-terra"]);
+  const strict = client({ "gpt-5.6-terra": 429 }, CLAUDE_FIRST, { familyGuard: "strict" });
+  const err = await strict.c
+    .complete(msgs, null, "claude-opus-5-5", null, trace("reviewer"))
+    .catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect(strict.seen).toEqual(["gpt-5.6-terra"]);
+});
+
+test("F1: model — agente sem guarda (leitura) não é marcado", async () => {
+  const { c, events } = client({}, CLAUDE_FIRST, { familyGuard: "model" });
+  const r = await c.complete(msgs, null, "claude-opus-5-5", null, trace("reader"));
+  expect(r.familyDegraded).toBeUndefined();
+  expect(events.some(([t]) => t === "model_family_degraded")).toBe(false);
+});
+
+test("config: family_guard aceita model e recusa valor inválido", async () => {
+  const ok = mkdtempSync(join(tmpdir(), "hx-family-model-"));
+  writeFileSync(join(ok, "config.toml"), '[models]\nmain = "claude-x"\nfamily_guard = "model"\n');
+  const cfg = await loadConfig(ok);
+  expect(cfg.familyGuard).toBe("model");
+  expect((new Orchestrator(cfg, { echo: false }).llm as LLMClient).familyGuard).toBe("model");
+  const bad = mkdtempSync(join(tmpdir(), "hx-family-bad-"));
+  writeFileSync(join(bad, "config.toml"), '[models]\nmain = "claude-x"\nfamily_guard = "loose"\n');
+  await expect(loadConfig(bad)).rejects.toThrow('esperado "strict", "prefer" ou "model"');
+});

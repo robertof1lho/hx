@@ -129,7 +129,8 @@ export function completionVerdict(runDir: string): string | undefined {
  * vermelho e pelo menos um portão configurado, revisão ligada e APROVADA (workflow: o revisor;
  * `--agentic`: o juiz de conclusão disse COMPLETE). Inconclusiva, sem veredito, pulada ou
  * desligada não aprova (ADR-0031); juiz da família do implementador sem painel também não
- * (ADR-0030/ADR-0043). Devolve o motivo da recusa, ou undefined.
+ * (ADR-0030/ADR-0043) — seja degradado pelo `prefer`, seja escolhido pelo `family_guard =
+ * "model"` (emenda 2026-10-14). Devolve o motivo da recusa, ou undefined.
  */
 export function integrationRefusal(
   report: IntegrationReport,

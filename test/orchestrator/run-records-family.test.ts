@@ -47,6 +47,21 @@ test("C3: model_family_degraded vira aviso legível e familyDegraded no report d
   expect(report.familyDegraded).toHaveLength(1);
 });
 
+test("F1: family_guard = model — o aviso diz o modo, não a outra família esgotada", () => {
+  const { r, warnings } = records();
+  r.noteFamilyDegraded({
+    agent: "reviewer",
+    requested: "claude-opus-5-5",
+    model: "claude-opus-5-5",
+    family: "anthropic",
+    reason: "family_guard_model",
+  });
+  expect(warnings).toEqual([
+    'julgamento sem independência de família: reviewer julgou com claude-opus-5-5 (family_guard = "model")',
+  ]);
+  expect(r.familyDegraded[0]?.reason).toBe("family_guard_model");
+});
+
 test("C3: sem degradação, o report não ganha o campo", () => {
   const { r } = records();
   const summary = r.finishAgentic("completed", 1);
