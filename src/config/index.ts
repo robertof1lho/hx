@@ -289,6 +289,11 @@ export interface Config {
   setup?: SetupConfig;
   /** ADR-0044: `[integrate]` — integração determinística do run aprovado (desligada por padrão). */
   integrate: IntegrateConfig;
+  /**
+   * `[naming] model` — título do run por um modelo (uma chamada curta, sem ferramentas, em
+   * paralelo à 1ª fase). Ausente (padrão) = nome determinístico derivado da tarefa, sem custo.
+   */
+  naming: { model?: string };
 }
 
 interface RawConfig {
@@ -371,6 +376,7 @@ interface RawConfig {
   agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
+  naming?: { model?: unknown };
   context?: {
     enabled?: boolean;
     threshold_tokens?: number;
@@ -595,5 +601,9 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
     setup: setupFromToml(raw.setup),
     integrate: integrateFromToml(raw.integrate),
+    naming:
+      typeof raw.naming?.model === "string" && raw.naming.model.trim()
+        ? { model: raw.naming.model.trim() }
+        : {},
   };
 }

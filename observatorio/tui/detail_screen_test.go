@@ -124,7 +124,7 @@ func TestDetailEnterOpensAndEscReturnsWithSameSelection(t *testing.T) {
 	r, _ := m.currentRun()
 	view := m.View()
 
-	if !strings.Contains(view, "observatório › observatorio › "+r.Task[:10]) {
+	if !strings.Contains(view, "observatório › observatorio › "+runName(r)[:10]) {
 		t.Fatalf("trilha do cabeçalho ausente:\n%s", view)
 	}
 	header := viewLines(view)[0]

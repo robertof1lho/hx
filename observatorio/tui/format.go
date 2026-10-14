@@ -205,3 +205,14 @@ func lastEvents(timeline []TimelineEvent, n int) []TimelineEvent {
 
 // lipglossWidth: largura visível (sem códigos ANSI), usada em testes de layout.
 func lipglossWidth(s string) int { return lipgloss.Width(s) }
+
+// runName: rótulo principal de um run — o nome curto que o hx grava (ou o derivado da tarefa,
+// para run antigo); com API antiga, sem nome, a tarefa. O prefixo "Tarefa " das tarefas no formato
+// TAREFA.md não informa nada numa lista.
+func runName(r RunSummary) string {
+	name := r.Name
+	if strings.TrimSpace(name) == "" {
+		name = r.Task
+	}
+	return strings.TrimPrefix(name, "Tarefa ")
+}

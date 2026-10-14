@@ -238,12 +238,39 @@ test("Q56.5: hx_runs acha os runs do projeto e dos worktrees dele, mais novo pri
 
   const lista = ctl.runs({ project_dir: dir });
   expect(lista.map((r) => r.runId)).toEqual([b.runId, a.runId]);
-  expect(lista[0]).toMatchObject({ worktree: basename(wt), branch: "feat/x", task: "no worktree" });
-  expect(lista[1]).toMatchObject({ worktree: basename(dir), task: "no principal" });
+  // Sem `run_named` (o run falso não grava): o nome derivado da tarefa (N3).
+  expect(lista[0]).toMatchObject({
+    worktree: basename(wt),
+    branch: "feat/x",
+    name: "no worktree",
+    task: "no worktree",
+  });
+  expect(lista[1]).toMatchObject({ worktree: basename(dir), name: "no principal" });
   expect(ctl.runs({ project_dir: dir, include_worktrees: false }).map((r) => r.runId)).toEqual([
     a.runId,
   ]);
 }, 15_000);
+
+test("N3: hx_status e hx_runs trazem o nome do último run_named", () => {
+  const dir = projeto();
+  const id = "20261014T131652-88b498";
+  const runDir = join(dir, ".ai", "runs", id);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(
+    join(runDir, "events.jsonl"),
+    [
+      { ts: 1, seq: 1, kind: "run_start", task: "Implement the task in .ai/tasks/t73-x.md" },
+      { ts: 2, seq: 2, kind: "run_named", name: "t73 x", source: "task-file" },
+      { ts: 3, seq: 3, kind: "run_named", name: "Testes visuais", source: "llm" },
+      { ts: 4, seq: 4, kind: "run_end", outcome: "completed" },
+    ]
+      .map((e) => JSON.stringify(e))
+      .join("\n"),
+  );
+  const ctl = control();
+  expect(ctl.status({ run_id: id, project_dir: dir }).name).toBe("Testes visuais");
+  expect(ctl.runs({ project_dir: dir })[0]).toMatchObject({ runId: id, name: "Testes visuais" });
+});
 
 // SPEC-0014 P3 / ADR-0027: hx_start relança o próprio binário; o `.ts` só entra do fonte.
 const spec: LaunchSpec = {

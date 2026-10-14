@@ -175,7 +175,12 @@ type Project struct {
 // RunSummary é um item de `GET /api/projects/:name/runs` (e o campo `summary` de
 // `GET /api/projects/:name/runs/:runId`).
 type RunSummary struct {
-	RunID         string   `json:"runId"`
+	RunID string `json:"runId"`
+	// Name: nome curto do run (o gravado pelo hx, ou derivado da tarefa em run antigo); vazio em
+	// API antiga — runName cai na tarefa.
+	Name          string   `json:"name"`
+	NameSource    string   `json:"nameSource"`
+	NameDerived   bool     `json:"nameDerived"`
 	Task          string   `json:"task"`
 	Outcome       string   `json:"outcome"`
 	Phases        []string `json:"phases"`

@@ -27,6 +27,9 @@ import type { RunRecords } from "./run-records.ts";
 
 export interface RunSummary {
   runId: string;
+  /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
+  name?: string;
+  nameSource?: string;
   outcome: string;
   phase: string;
   correctionLoops: number;
@@ -99,6 +102,9 @@ export interface DesignRun {
 
 export interface AgenticSummary {
   runId: string;
+  /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
+  name?: string;
+  nameSource?: string;
   outcome: string;
   managerIterations: number;
   spend: Record<string, unknown>;
