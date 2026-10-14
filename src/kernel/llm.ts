@@ -6,7 +6,7 @@ import { DEFAULT_LLM_BASE_URL, endpointName } from "./endpoint.ts";
 import { nextFallback } from "./fallback.ts";
 import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
 import { DEFAULT_MAIN_MODEL, type ModelPrice, costFor, priceFor } from "./models.ts";
-import { wireMessages } from "./prompt-cache.ts";
+import { type SystemPlacement, systemInlineFor, wireMessages } from "./prompt-cache.ts";
 import { providerFor } from "./quota.ts";
 import { TapeMismatch, type Transport, transportFromEnv } from "./tape.ts";
 export { providerFor };
@@ -133,6 +133,8 @@ export interface LLMClientOpts {
   authHeader?: string;
   /** SPEC-0014 G5: cabeçalhos fixos enviados em toda chamada (`[llm].extra_headers`). */
   extraHeaders?: Record<string, string>;
+  /** `[llm].system_in_first_message`: sistema dentro da 1ª mensagem de usuário (Claude). */
+  systemInFirstMessage?: SystemPlacement;
   defaultModel?: string;
   /** Sobrescreve o catálogo datado de `models.ts` por modelo. */
   prices?: Record<string, ModelPrice>;
@@ -303,6 +305,8 @@ export class LLMClient {
   readonly apiKey: string;
   readonly authHeader: string;
   readonly extraHeaders: Readonly<Record<string, string>>;
+  /** Sistema dentro da 1ª mensagem de usuário nos pedidos a Claude (`systemInlineFor`). */
+  readonly inlineSystem: boolean;
   readonly defaultModel: string;
   readonly prices: Record<string, ModelPrice>;
   readonly quotaMap: Record<string, string>;
@@ -333,6 +337,7 @@ export class LLMClient {
     this.apiKey = opts.apiKey ?? "";
     this.authHeader = opts.authHeader ?? "bearer";
     this.extraHeaders = opts.extraHeaders ?? {};
+    this.inlineSystem = systemInlineFor(opts.systemInFirstMessage ?? "auto", this.baseUrl);
     this.defaultModel = opts.defaultModel ?? DEFAULT_MAIN_MODEL;
     this.prices = opts.prices ?? {};
     this.quotaMap = opts.quotaMap ?? {};
@@ -597,7 +602,7 @@ export class LLMClient {
     // Q41.3: breakpoint de cache por modelo tentado — o fallback para um não-Claude sai sem ele.
     const body: Record<string, unknown> = {
       model: m,
-      messages: wireMessages(messages, m),
+      messages: wireMessages(messages, m, this.inlineSystem),
     };
     // ADR-0042: com esforço, sem `temperature` — raciocínio estendido recusa temperature ≠ 1.
     const effort = effortFor(m, this.modelEffort);

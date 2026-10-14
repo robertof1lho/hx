@@ -11,6 +11,7 @@ import type { CompactionConfig } from "../kernel/compaction.ts";
 import { DEFAULT_LLM_BASE_URL } from "../kernel/endpoint.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
 import type { FamilyGuardMode } from "../kernel/model-family.ts";
+import type { SystemPlacement } from "../kernel/prompt-cache.ts";
 import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
@@ -33,6 +34,7 @@ import {
   parseOnEdit,
   parsePermissionMode,
   setupFromToml,
+  systemPlacement,
   workflowStepsFromToml,
 } from "./sections.ts";
 import { mergeRaw, readToml, stringMap } from "./toml.ts";
@@ -148,6 +150,8 @@ export interface Config {
     extraHeaders: Record<string, string>;
     /** SPEC-0015 I1: teto por imagem anexada (`--image`); padrão 5 MB. */
     maxImageBytes: number;
+    /** Sistema dentro da 1ª mensagem de usuário nos pedidos a Claude; `"auto"` = endpoint local padrão. */
+    systemInFirstMessage: SystemPlacement;
   };
   prices: Record<string, { input: number; output: number }>;
   quota: Record<string, string>;
@@ -303,6 +307,7 @@ interface RawConfig {
     auth_header?: unknown;
     extra_headers?: unknown;
     max_image_bytes?: number;
+    system_in_first_message?: unknown;
   };
   prices?: Record<string, { input: number; output: number }>;
   quota?: Record<string, string>;
@@ -491,6 +496,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       authHeader: authHeaderName(raw.llm?.auth_header),
       extraHeaders: stringMap(raw.llm?.extra_headers, "[llm].extra_headers"),
       maxImageBytes: raw.llm?.max_image_bytes ?? DEFAULT_MAX_IMAGE_BYTES,
+      systemInFirstMessage: systemPlacement(raw.llm?.system_in_first_message),
     },
     prices: raw.prices ?? {},
     quota: raw.quota ?? { ...DEFAULT_QUOTA },
