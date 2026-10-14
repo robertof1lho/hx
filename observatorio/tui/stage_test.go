@@ -85,6 +85,8 @@ func TestRunListShowsStageOnlyForLiveRuns(t *testing.T) {
 		r := c.Summary
 		r.RunID = fmt.Sprintf("20261014T0000%02d-abc123", i)
 		r.Task = fmt.Sprintf("tarefa-%02d", i)
+		// A lista mostra o nome do run (a tarefa só quando não há nome): o nome identifica a linha.
+		r.Name = r.Task
 		runs = append(runs, r)
 	}
 	m := listWithRuns(t, 160, runs)
