@@ -110,11 +110,14 @@ test("C3: toda cadeia padrão passa pela Anthropic e termina no Haiku", () => {
     expect(order.filter((x) => familyOf(x) === "anthropic").length, m).toBeGreaterThanOrEqual(2);
     expect(order.at(-1), m).toBe("claude-haiku-4-5-20251001");
   }
-  // orquestração (Opus) desce para o Sonnet 5.5 e o Haiku; o main sobe para o Opus. O Sonnet 5
-  // saiu de todas as cadeias (decisão do dono, 2026-10-13): o Sonnet da escada é o 5.5.
+  // orquestração (Opus) desce para o Sonnet 5.5 e o Haiku; o main sobe para o Opus. Decisão do dono
+  // (2026-10-14): onde o Sonnet 5.5 aparece, o Sonnet 5 vem logo depois — na cadeia do próprio
+  // Sonnet 5.5, é a primeira reserva.
   expect(fallbackOrder("claude-opus-5-5", DEFAULT_FALLBACK_MODELS)).toContain("claude-sonnet-5-5");
-  for (const m of Object.keys(DEFAULT_FALLBACK_MODELS)) {
-    expect(fallbackOrder(m, DEFAULT_FALLBACK_MODELS), m).not.toContain("claude-sonnet-5");
+  expect(DEFAULT_FALLBACK_MODELS["claude-sonnet-5-5"]?.[0]).toBe("claude-sonnet-5");
+  for (const [m, alts] of Object.entries(DEFAULT_FALLBACK_MODELS)) {
+    const i = alts.indexOf("claude-sonnet-5-5");
+    if (i >= 0) expect(alts[i + 1], m).toBe("claude-sonnet-5");
   }
   expect(fallbackOrder(DEFAULT_MAIN_MODEL, DEFAULT_FALLBACK_MODELS)).toContain("claude-opus-5-5");
 });
@@ -211,9 +214,11 @@ test("C2: o .hx/config.toml do repo do hx — juízes Claude-primeiro, nunca o m
     const semClaude = plano((m) => m.startsWith("claude-"));
     const r2 = await semClaude.c.complete(msgs, null, "claude-opus-5-5", null, trace);
     expect(r2.model).toBe("gpt-5.6-terra");
+    // o Sonnet 5.5 é o main (pulado); o Sonnet 5, que vem logo depois dele na cadeia, não é
     expect(semClaude.seen).toEqual([
       "claude-opus-5-5",
       "claude-opus-5",
+      "claude-sonnet-5",
       "claude-haiku-4-5-20251001",
       "gpt-5.6-terra",
     ]);

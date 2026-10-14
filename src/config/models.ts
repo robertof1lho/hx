@@ -50,8 +50,18 @@ export function modelLists(raw: unknown): Record<string, string[]> {
  * único e desligaria o painel Claude + Gemini (ADR-0043).
  */
 export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
-  "claude-sonnet-5-5": ["claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"],
-  "claude-opus-5-5": ["claude-opus-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"],
+  "claude-sonnet-5-5": [
+    "claude-sonnet-5",
+    "claude-opus-5-5",
+    "claude-opus-5",
+    "claude-haiku-4-5-20251001",
+  ],
+  "claude-opus-5-5": [
+    "claude-opus-5",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001",
+  ],
   "gpt-5.6-terra": [
     "gemini-3.1-pro-low",
     "gemini-pro-agent",
@@ -59,7 +69,12 @@ export const DEFAULT_FALLBACK_MODELS: Readonly<Record<string, string[]>> = {
     "claude-opus-5",
     "claude-haiku-4-5-20251001",
   ],
-  "gpt-oss-120b-medium": ["gemini-3-flash", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"],
+  "gpt-oss-120b-medium": [
+    "gemini-3-flash",
+    "claude-sonnet-5-5",
+    "claude-sonnet-5",
+    "claude-haiku-4-5-20251001",
+  ],
 };
 
 export function withDefaultChains(own: Record<string, string[]>): Record<string, string[]> {
