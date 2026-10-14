@@ -5,13 +5,16 @@ import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { systemPlacement } from "../../src/config/sections.ts";
 import { Spend } from "../../src/kernel/budget.ts";
 import { DEFAULT_COMPACTION, compact, microcompact } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMClient, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import {
   acceptsCacheControl,
+  inlineSystem,
   stablePrefixEnd,
+  systemInlineFor,
   withCacheBreakpoint,
 } from "../../src/kernel/prompt-cache.ts";
 import type { Transport } from "../../src/kernel/tape.ts";
@@ -66,7 +69,11 @@ function capture(status: (model: string) => number = () => 200) {
 test("Q41.3 Claude: 1ª mensagem vira [estável com cache_control, resto], texto concatenado idêntico", async () => {
   const text = firstUser("- página A");
   const cap = capture();
-  const c = new LLMClient({ transport: cap.transport, defaultModel: "claude-sonnet-5-5" });
+  const c = new LLMClient({
+    transport: cap.transport,
+    defaultModel: "claude-sonnet-5-5",
+    systemInFirstMessage: false,
+  });
   await c.complete(messagesWith(text));
   const sent = cap.bodies[0]?.messages[1]?.content as {
     type: string;
@@ -195,4 +202,96 @@ test("Q41.3 × Q42: depois de compactar, o pedido ainda leva o breakpoint na mes
   const before = withCacheBreakpoint(msgs)[1];
   const after = withCacheBreakpoint(micro)[1];
   expect(after).toEqual(before);
+});
+
+// Sonda de 2026-10-13: no endpoint local padrão, o `system` realocado pelo proxy mudava de
+// posição entre a 1ª e a 2ª chamada e a 2ª lia 0% do cache. Com o sistema dentro da 1ª
+// mensagem de usuário, o formato é o mesmo em toda chamada.
+type Part = { type: string; text: string; cache_control?: unknown };
+
+test("sistema na 1ª mensagem: no endpoint padrão, Claude recebe [sistema, estável com cache, resto]", async () => {
+  const text = firstUser("- página A");
+  const cap = capture();
+  const c = new LLMClient({ transport: cap.transport, defaultModel: "claude-sonnet-5-5" });
+  await c.complete(messagesWith(text));
+  const sent = cap.bodies[0]?.messages ?? [];
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.role).toBe("user");
+  const parts = sent[0]?.content as Part[];
+  expect(parts).toHaveLength(3);
+  expect(parts[0]).toEqual({ type: "text", text: "sistema\n\n" });
+  expect(parts[1]?.cache_control).toEqual({ type: "ephemeral" });
+  expect(parts[1]?.text.endsWith("</run_context>")).toBe(true);
+  expect(parts[2]?.cache_control).toBeUndefined();
+  expect(parts.map((p) => p.text).join("")).toBe(`sistema\n\n${text}`);
+});
+
+test("sistema na 1ª mensagem: a 1ª mensagem do fio é idêntica entre a 1ª e a 2ª chamada", async () => {
+  const cap = capture();
+  const c = new LLMClient({ transport: cap.transport, defaultModel: "claude-sonnet-5-5" });
+  const msgs = messagesWith(firstUser("- A"));
+  await c.complete(msgs);
+  await c.complete([
+    ...msgs,
+    { role: "assistant", content: "vou ler" },
+    { role: "user", content: "conteúdo do arquivo" },
+  ]);
+  expect(JSON.stringify(cap.bodies[1]?.messages[0])).toBe(
+    JSON.stringify(cap.bodies[0]?.messages[0]),
+  );
+  expect(cap.bodies[1]?.messages).toHaveLength(3);
+});
+
+test("sistema na 1ª mensagem: outro endpoint em auto mantém o system; true força; não-Claude nunca muda", async () => {
+  const msgs = messagesWith(firstUser("- A"));
+  const other = capture();
+  await new LLMClient({
+    transport: other.transport,
+    baseUrl: "https://api.exemplo.com/v1",
+    defaultModel: "claude-sonnet-5-5",
+  }).complete(msgs);
+  expect(other.bodies[0]?.messages[0]).toEqual({ role: "system", content: "sistema" });
+
+  const forced = capture();
+  await new LLMClient({
+    transport: forced.transport,
+    baseUrl: "https://api.exemplo.com/v1",
+    defaultModel: "claude-sonnet-5-5",
+    systemInFirstMessage: true,
+  }).complete(msgs);
+  expect(forced.bodies[0]?.messages[0]?.role).toBe("user");
+
+  const gpt = capture();
+  await new LLMClient({
+    transport: gpt.transport,
+    defaultModel: "gpt-5.5",
+    temperature: 0,
+  }).complete(msgs);
+  expect(gpt.raw[0]).toBe(JSON.stringify({ model: "gpt-5.5", messages: msgs, temperature: 0 }));
+});
+
+test("inlineSystem: sem system inicial, ou sem usuário logo depois, devolve a mesma lista", () => {
+  const onlyUser: Message[] = [{ role: "user", content: "oi" }];
+  expect(inlineSystem(onlyUser)).toBe(onlyUser);
+  const noUser: Message[] = [
+    { role: "system", content: "s" },
+    { role: "assistant", content: "a" },
+  ];
+  expect(inlineSystem(noUser)).toBe(noUser);
+  const msgs = messagesWith("pedido");
+  const copy = JSON.stringify(msgs);
+  inlineSystem(msgs);
+  expect(JSON.stringify(msgs)).toBe(copy);
+});
+
+test("systemInlineFor e [llm].system_in_first_message", () => {
+  expect(systemInlineFor("auto", "http://127.0.0.1:8317/v1")).toBe(true);
+  expect(systemInlineFor("auto", "http://localhost:8317/v1")).toBe(true);
+  expect(systemInlineFor("auto", "https://api.exemplo.com/v1")).toBe(false);
+  expect(systemInlineFor(false, "http://127.0.0.1:8317/v1")).toBe(false);
+  expect(systemPlacement(undefined)).toBe("auto");
+  expect(systemPlacement("auto")).toBe("auto");
+  expect(systemPlacement(true)).toBe(true);
+  expect(systemPlacement(false)).toBe(false);
+  expect(() => systemPlacement("sim")).toThrow("system_in_first_message");
 });

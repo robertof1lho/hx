@@ -179,9 +179,9 @@ envelhece a cada merge.
   `security`/`silent-failure` escolhidos por regra do diff, com veredito em código
   (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
 - **Contexto do estável ao volátil** (Q41): instruções → skills → `<run_context>` → `<wiki>` →
-  `<wiki_preload>` → design → `<task>`; mudar a wiki não invalida o prefixo em cache. Para
-  modelos Claude, o `LLMClient` põe `cache_control` no fim do `<run_context>` (antes do
-  `<handoff>`) (Q41.3, `src/kernel/prompt-cache.ts`): `cacheHitRate` k=3 de 66,98% para 88,32%.
+  `<wiki_preload>` → design → `<task>`. Para Claude, `cache_control` no fim do `<run_context>`
+  (Q41.3, `src/kernel/prompt-cache.ts`; `cacheHitRate` k=3 de 66,98% para 88,32%) e, no endpoint
+  padrão, o sistema na 1ª mensagem de usuário (`[llm].system_in_first_message`, 0.4.1).
 - **Lint de skills e perfis** no `hx wiki lint` (RESEARCH-0004): `name`, `description` com
   "Use when", corpo < 500 linhas, referências a um nível, sumário acima de 100 linhas; e os
   links `// decisão: ADR-NNNN` no código conferidos contra as ADRs. Índice com uma linha por página (`src/wiki/index-gen.ts`).

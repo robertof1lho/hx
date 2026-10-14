@@ -9,6 +9,7 @@ import {
 import { type Budget, defaultBudget } from "../kernel/budget.ts";
 import { type CompactionConfig, DEFAULT_COMPACTION } from "../kernel/compaction.ts";
 import { REASONING_EFFORTS } from "../kernel/llm.ts";
+import type { SystemPlacement } from "../kernel/prompt-cache.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import { PERMISSION_MODES, type PermissionMode } from "../permissions/mode.ts";
@@ -254,6 +255,18 @@ export function authHeaderName(raw: unknown): string {
     );
   }
   return raw.toLowerCase();
+}
+
+/**
+ * `[llm].system_in_first_message`: `"auto"` (padrão: só no endpoint local padrão), `true` ou
+ * `false`. Outro valor falha ao carregar.
+ */
+export function systemPlacement(raw: unknown): SystemPlacement {
+  if (raw === undefined || raw === "auto") return "auto";
+  if (typeof raw === "boolean") return raw;
+  throw new Error(
+    `[llm].system_in_first_message ${JSON.stringify(raw)}: esperado "auto", true ou false`,
+  );
 }
 
 /**

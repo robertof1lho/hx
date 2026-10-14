@@ -327,6 +327,7 @@ export class Orchestrator {
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
       authHeader: cfg.llm.authHeader,
       extraHeaders: cfg.llm.extraHeaders,
+      systemInFirstMessage: cfg.llm.systemInFirstMessage,
       defaultModel: selection?.model ?? cfg.models.main ?? DEFAULT_MAIN_MODEL,
       fallbackModels: cfg.fallbackModels,
       prices: cfg.prices,

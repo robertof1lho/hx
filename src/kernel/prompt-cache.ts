@@ -7,6 +7,7 @@
 // A transformação vale só no fio: as mensagens internas (compactação, payload dos eventos,
 // contagem de tokens) continuam com a string original. Concatenar as partes devolve o texto
 // byte a byte, e modelos que não são Claude recebem o pedido de antes, sem mudança.
+import { isDefaultProxy } from "./endpoint.ts";
 import type { ContentPart, Message, MessageContent } from "./llm.ts";
 
 /** Marcas do `<run_context>` (`src/prompts/run-context.ts` monta o bloco com elas). */
@@ -57,14 +58,60 @@ function splitText(text: string): ContentPart[] | null {
   ];
 }
 
+/** Parte a 1ª parte de texto que tem fronteira estável (com o sistema embutido, não é a 1ª). */
 function splitContent(content: MessageContent): MessageContent | null {
   if (typeof content === "string") return splitText(content);
   if (!Array.isArray(content)) return null;
-  const i = content.findIndex((p) => p.type === "text");
-  const part = content[i];
-  if (!part || part.type !== "text") return null;
-  const split = splitText(part.text);
-  return split ? [...content.slice(0, i), ...split, ...content.slice(i + 1)] : null;
+  for (let i = 0; i < content.length; i++) {
+    const part = content[i];
+    if (!part || part.type !== "text") continue;
+    const split = splitText(part.text);
+    if (split) return [...content.slice(0, i), ...split, ...content.slice(i + 1)];
+  }
+  return null;
+}
+
+/** `[llm].system_in_first_message`: `"auto"` (só no endpoint local padrão), `true` ou `false`. */
+export type SystemPlacement = "auto" | boolean;
+
+/**
+ * Sonda de 2026-10-13: o proxy local tira o `system` do pedido e o reinsere depois da 1ª
+ * mensagem de usuário, numa posição que depende de haver mensagens depois dela. A 1ª chamada
+ * de cada sessão sai com um formato e a 2ª com outro, e a 2ª lia 0% do cache da 1ª (no
+ * finance-plan, 25% na 2ª chamada contra 85%+ da 3ª em diante). Com o texto de sistema já
+ * dentro da 1ª mensagem de usuário, o formato fica igual em toda chamada e a 2ª lê 88%.
+ */
+export function systemInlineFor(placement: SystemPlacement, baseUrl: string): boolean {
+  return placement === "auto" ? isDefaultProxy(baseUrl) : placement;
+}
+
+/**
+ * Leva as mensagens `system` do começo para a frente da 1ª mensagem de usuário, como partes de
+ * texto (separadas por `\n\n`). Sem `system` inicial ou sem mensagem de usuário, devolve a mesma
+ * lista; nunca muta a entrada.
+ */
+export function inlineSystem(messages: Message[]): Message[] {
+  let n = 0;
+  while (messages[n]?.role === "system") n++;
+  const user = messages[n];
+  if (n === 0 || !user || user.role !== "user") return messages;
+  const system: ContentPart[] = [];
+  for (const m of messages.slice(0, n)) {
+    if (typeof m.content === "string") system.push({ type: "text", text: m.content });
+    else if (Array.isArray(m.content)) system.push(...m.content);
+  }
+  const userParts: ContentPart[] =
+    typeof user.content === "string"
+      ? [{ type: "text", text: user.content }]
+      : Array.isArray(user.content)
+        ? user.content
+        : [];
+  const parts = [...system, ...userParts].map((p, i, all) =>
+    p.type === "text" && i < system.length && i < all.length - 1
+      ? { ...p, text: `${p.text}\n\n` }
+      : p,
+  );
+  return [{ ...user, content: parts }, ...messages.slice(n + 1)];
 }
 
 /**
@@ -82,7 +129,11 @@ export function withCacheBreakpoint(messages: Message[]): Message[] {
   return out;
 }
 
-/** O que vai no corpo do pedido para `model`: com breakpoint só se o modelo aceita. */
-export function wireMessages(messages: Message[], model: string): Message[] {
-  return acceptsCacheControl(model) ? withCacheBreakpoint(messages) : messages;
+/**
+ * O que vai no corpo do pedido para `model`: com breakpoint só se o modelo aceita; com o sistema
+ * dentro da 1ª mensagem de usuário só para Claude e só quando `inline` (ver `systemInlineFor`).
+ */
+export function wireMessages(messages: Message[], model: string, inline = false): Message[] {
+  if (!acceptsCacheControl(model)) return messages;
+  return withCacheBreakpoint(inline ? inlineSystem(messages) : messages);
 }
