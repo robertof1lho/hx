@@ -1,96 +1,94 @@
-# SPEC-0007 — Reescrita em TypeScript, Fase 3: hooks, operations remotas e modo agêntico
+# SPEC-0007 — TypeScript rewrite, Phase 3: hooks, remote operations and agentic mode
 
-- **Status:** implementada
-- **Data:** 2026-09-03
-- **Depende de:** SPEC-0005 (Fase 1, `main` `de8984f`), SPEC-0006 (Fase 2, `main` `384d290`), ADR-0015 (charter).
-- **Porta:** ADR-0004 (`claude -p` como agente), ADR-0006 (modo agêntico), ADR-0008 (hooks interceptivos), ADR-0009 (abstração de operações). É a Fase 3 inteira do charter, num só corte.
+- **Status:** implemented
+- **Date:** 2026-09-03
+- **Depends on:** SPEC-0005 (Phase 1, `main` `de8984f`), SPEC-0006 (Phase 2, `main` `384d290`), ADR-0015 (charter).
+- **Ports:** ADR-0004 (`claude -p` as an agent), ADR-0006 (agentic mode), ADR-0008 (interceptive hooks), ADR-0009 (operations abstraction). It is the charter's entire Phase 3, in a single cut.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-A Fase 1 cortou de propósito três subsistemas que a SPEC-0001 previa e que o
-`reference/` Python implementa. A Fase 3 os traz para o TS:
+Phase 1 cut on purpose three subsystems that SPEC-0001 foresaw and that the Python
+`reference/` implements. Phase 3 brings them to TS:
 
-1. **Operations remotas** (ADR-0009) — `Sandbox` já aceita um `Operations` (Fase 1);
-   falta o `SSHOperations`, o `ContainerOperations` e a `factory` que lê
-   `[operations].backend`. `fs`/`search`/`shell` passam a rodar contra um host
-   remoto ou um container sem que nenhuma ferramenta saiba disso.
-2. **Hooks interceptivos** (ADR-0008) — `hooks/{registry,loader}.ts` e a re-inserção
-   das chamadas que a Fase 1 removeu do `loop.ts` (`runFilter(BEFORE_LLM_CALL)`,
-   `runFilter(AFTER_LLM_REPLY)`, `runFilter(AFTER_TOOL_CALL)`, o portão
-   `checkToolCall` antes de cada ferramenta, `notify(AGENT_DONE/AGENT_SETTLED)`).
-   Hooks são **código** descoberto em `.ai/hooks/*.ts` — raio de explosão maior que
-   skills/agentes (markdown inerte); `[hooks].enabled = false` desliga o
-   carregamento inteiro.
-3. **Modo agêntico** (ADR-0006 + ADR-0004) — `kernel/runners.ts`
+1. **Remote operations** (ADR-0009) — `Sandbox` already accepts an `Operations` (Phase 1);
+   what is missing is `SSHOperations`, `ContainerOperations` and the `factory` that reads
+   `[operations].backend`. `fs`/`search`/`shell` start running against a remote host or a
+   container without any tool knowing it.
+2. **Interceptive hooks** (ADR-0008) — `hooks/{registry,loader}.ts` and the re-insertion
+   of the calls Phase 1 removed from `loop.ts` (`runFilter(BEFORE_LLM_CALL)`,
+   `runFilter(AFTER_LLM_REPLY)`, `runFilter(AFTER_TOOL_CALL)`, the `checkToolCall` gate
+   before each tool, `notify(AGENT_DONE/AGENT_SETTLED)`). Hooks are **code** discovered in
+   `.ai/hooks/*.ts` — a larger blast radius than skills/agents (inert markdown);
+   `[hooks].enabled = false` switches off the whole loading.
+3. **Agentic mode** (ADR-0006 + ADR-0004) — `kernel/runners.ts`
    (`ClaudeAgentRunner` via `claude -p`, `ApiClaudeRunner`), `tools/agentic.ts`
-   (`run_validation`, `commit` — a **única** garantia que continua em código no modo
-   agent-as-orchestrator), `tools/team.ts` (`spawn_team`, map-reduce concorrente),
-   `Orchestrator.runAgentic()` e o dispatch de `runnerFor` por `profile.runtime`.
+   (`run_validation`, `commit` — the **only** guarantee that stays in code in the
+   agent-as-orchestrator mode), `tools/team.ts` (`spawn_team`, concurrent map-reduce),
+   `Orchestrator.runAgentic()` and the `runnerFor` dispatch by `profile.runtime`.
    `hx run --agentic`.
 
-**Fora de escopo (Fases posteriores):** `orchestrator/session.ts` (`AgentSession` —
-infra da TUI, Fase 4); `kernel/compaction.ts` (Fase 5); a TUI Ink (Fase 4).
+**Out of scope (later Phases):** `orchestrator/session.ts` (`AgentSession` — TUI
+infrastructure, Phase 4); `kernel/compaction.ts` (Phase 5); the Ink TUI (Phase 4).
 
-### O que carrega da Fase 1/2 (não muda de contrato)
+### What carries over from Phase 1/2 (contract does not change)
 
-`AgentLoop.run`, `Orchestrator.run` (máquina determinística), `LLMClient`,
-`ToolRegistry`, `EventLog`, `Budget`/`Spend` (só ganham campos aditivos), `Sandbox`
-(já parametrizado por `Operations` desde a Fase 1 — a Fase 3 só passa um backend
-diferente). Nenhuma asserção de teste das Fases 1/2 muda.
+`AgentLoop.run`, `Orchestrator.run` (deterministic machine), `LLMClient`,
+`ToolRegistry`, `EventLog`, `Budget`/`Spend` (they only gain additive fields), `Sandbox`
+(already parameterized by `Operations` since Phase 1 — Phase 3 only passes a different
+backend). No test assertion of Phases 1/2 changes.
 
-### O que muda
+### What changes
 
-| Módulo | Mudança |
+| Module | Change |
 |---|---|
-| `src/operations/ssh.ts` | **novo** — `SSHOperations` via `Bun.spawnSync(["ssh", ...])` (sync) + `Bun.spawn` para `run()` |
-| `src/operations/container.ts` | **novo** — `ContainerOperations` via `docker exec` |
-| `src/operations/factory.ts` | **novo** — `OperationsConfig` + `buildOperations(projectRoot, cfg)` |
-| `src/hooks/registry.ts` | **novo** — `HookRegistry`, `ToolCallDecision`, constantes de evento |
-| `src/hooks/loader.ts` | **novo** — `loadHooks(dir, cfg, enabled): Promise<HookRegistry>` via `import()` de `.ai/hooks/*.ts` |
-| `src/kernel/runners.ts` | **novo** — `Runner` (interface), `ClaudeAgentRunner`, `ApiClaudeRunner` |
-| `src/tools/agentic.ts` | **novo** — `agenticTools(cfg, log): Tool[]` → `run_validation`, `commit` |
-| `src/tools/team.ts` | **novo** — `teamTools(deps): Tool[]` → `spawn_team` (`Promise.all`) |
-| `src/kernel/budget.ts` | `Spend` ganha `usdEquivalent: number` e `subscriptionFor(p): number` (aditivo) |
-| `src/kernel/loop.ts` | `AgentLoop` ganha `hooks?: HookRegistry` no `opts`; re-insere as 5 chamadas de hook que a Fase 1 removeu |
-| `src/orchestrator/machine.ts` | carrega hooks; `Sandbox` vem de `buildOperations`; `runnerFor` despacha por `runtime` e aceita `budget?` override; `rebuildRegistry` inclui `agenticTools`+`teamTools`; novo `runAgentic(task)` |
-| `src/config/index.ts` | seções `[operations]`, `[hooks]`, `[budget_agentic]` no `RawConfig`/`Config`; `hooksDir` |
-| `src/cli.ts` | flag `--agentic` no `run` |
+| `src/operations/ssh.ts` | **new** — `SSHOperations` via `Bun.spawnSync(["ssh", ...])` (sync) + `Bun.spawn` for `run()` |
+| `src/operations/container.ts` | **new** — `ContainerOperations` via `docker exec` |
+| `src/operations/factory.ts` | **new** — `OperationsConfig` + `buildOperations(projectRoot, cfg)` |
+| `src/hooks/registry.ts` | **new** — `HookRegistry`, `ToolCallDecision`, event constants |
+| `src/hooks/loader.ts` | **new** — `loadHooks(dir, cfg, enabled): Promise<HookRegistry>` via `import()` of `.ai/hooks/*.ts` |
+| `src/kernel/runners.ts` | **new** — `Runner` (interface), `ClaudeAgentRunner`, `ApiClaudeRunner` |
+| `src/tools/agentic.ts` | **new** — `agenticTools(cfg, log): Tool[]` → `run_validation`, `commit` |
+| `src/tools/team.ts` | **new** — `teamTools(deps): Tool[]` → `spawn_team` (`Promise.all`) |
+| `src/kernel/budget.ts` | `Spend` gains `usdEquivalent: number` and `subscriptionFor(p): number` (additive) |
+| `src/kernel/loop.ts` | `AgentLoop` gains `hooks?: HookRegistry` in `opts`; re-inserts the 5 hook calls Phase 1 removed |
+| `src/orchestrator/machine.ts` | loads hooks; `Sandbox` comes from `buildOperations`; `runnerFor` dispatches by `runtime` and accepts a `budget?` override; `rebuildRegistry` includes `agenticTools`+`teamTools`; new `runAgentic(task)` |
+| `src/config/index.ts` | sections `[operations]`, `[hooks]`, `[budget_agentic]` in `RawConfig`/`Config`; `hooksDir` |
+| `src/cli.ts` | `--agentic` flag on `run` |
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| C1 | `Sandbox` roda contra um `Operations` arbitrário sem mudança | teste injeta um `FakeOperations` e `fsTools`/`searchTools` funcionam idênticos |
-| C2 | `buildOperations` monta o backend por `[operations].backend` | `test/operations/factory.test.ts`: `"local"` → `LocalOperations`; `"ssh"`/`"container"` → a classe certa |
-| C3 | `factory` recusa config incompleta com erro claro | `backend="ssh"` sem `ssh_host` → `throw` com a mensagem exata; idem `root`, `container_name` |
-| C4 | `SSHOperations`/`ContainerOperations` montam os comandos certos | teste com um `ssh`/`docker` falso no PATH (script que ecoa argv) — `run()` vira `ssh <host> "cd <root> && <cmd>"`; `writeText` usa heredoc por stdin |
-| C5 | Hooks carregam de `.ai/hooks/*.ts`; `_`-prefixados ignorados; `enabled=false` não carrega nada | `test/hooks/loader.test.ts` com um dir temporário |
-| C6 | `runFilter` encadeia; hook que devolve `undefined` não muta | `test/hooks/registry.test.ts` |
-| C7 | Portão `checkToolCall`: `allow:false` bloqueia (ferramenta NUNCA executa), motivo vira o resultado; `arguments` não-nulo substitui | `test/hooks/registry.test.ts` + `test/kernel/loop.test.ts` (loop com um gate que nega) |
-| C8 | `loop.ts` com `HookRegistry` vazio = comportamento das Fases 1/2 | os testes de `loop.test.ts`/`e2e-fake-llm.test.ts` existentes passam sem mudança de asserção |
-| C9 | `profile.runtime="claude_agent"` → `ClaudeAgentRunner`; `claude` ausente do PATH → `AgentResult{ok:false, reason:"claude_cli_missing"}`, sem throw | `test/kernel/runners.test.ts` com `binary` inexistente |
-| C10 | `ClaudeAgentRunner` conta cota de assinatura e respeita o teto | teste: `capFor(budget,"claude")` atingido → `reason:"subscription_quota_exceeded"`, `claude` nem é chamado |
-| C11 | `commit` roda os portões antes; vermelho → RECUSA e devolve feedback; verde → `git add -A && git commit` | `test/tools/agentic.test.ts` em repo git temporário |
-| C12 | `spawn_team` roda as tarefas concorrentes e junta os relatórios; teto de profundidade | `test/tools/team.test.ts` com `FakeLLM` e 2 perfis; `Promise.all`, não sequencial |
-| C13 | `Orchestrator.runAgentic(task)` roda o perfil `manager` com `[budget_agentic]` como rede de segurança, um loop só, escreve `report.json` | `test/orchestrator/agentic.test.ts` com `FakeLLM` |
-| C14 | `hx run "<task>" --agentic` → `runAgentic`, sai 0 se `outcome:"completed"` | `test/cli.test.ts` |
-| T1 | Zero dependência de runtime | `package.json` `dependencies` ausente; `ssh`/`docker`/`claude`/`git` são binários externos via `Bun.spawn`, não pacotes |
-| T2 | `strict`, sem `any` implícito | `tsc --noEmit` limpo; `biome check` limpo |
-| T3 | Paridade com o Python nos casos portados | cada módulo/teste carrega `// paridade:` |
+| C1 | `Sandbox` runs against an arbitrary `Operations` without change | a test injects a `FakeOperations` and `fsTools`/`searchTools` work identically |
+| C2 | `buildOperations` assembles the backend from `[operations].backend` | `test/operations/factory.test.ts`: `"local"` → `LocalOperations`; `"ssh"`/`"container"` → the right class |
+| C3 | `factory` refuses an incomplete config with a clear error | `backend="ssh"` without `ssh_host` → `throw` with the exact message; same for `root`, `container_name` |
+| C4 | `SSHOperations`/`ContainerOperations` build the right commands | test with a fake `ssh`/`docker` on the PATH (a script that echoes argv) — `run()` becomes `ssh <host> "cd <root> && <cmd>"`; `writeText` uses a heredoc via stdin |
+| C5 | Hooks load from `.ai/hooks/*.ts`; `_`-prefixed ones ignored; `enabled=false` loads nothing | `test/hooks/loader.test.ts` with a temporary dir |
+| C6 | `runFilter` chains; a hook that returns `undefined` does not mutate | `test/hooks/registry.test.ts` |
+| C7 | `checkToolCall` gate: `allow:false` blocks (the tool NEVER runs), the reason becomes the result; non-null `arguments` replaces | `test/hooks/registry.test.ts` + `test/kernel/loop.test.ts` (loop with a gate that denies) |
+| C8 | `loop.ts` with an empty `HookRegistry` = the behavior of Phases 1/2 | the existing `loop.test.ts`/`e2e-fake-llm.test.ts` tests pass without assertion changes |
+| C9 | `profile.runtime="claude_agent"` → `ClaudeAgentRunner`; `claude` absent from the PATH → `AgentResult{ok:false, reason:"claude_cli_missing"}`, no throw | `test/kernel/runners.test.ts` with a nonexistent `binary` |
+| C10 | `ClaudeAgentRunner` counts subscription quota and respects the ceiling | test: `capFor(budget,"claude")` reached → `reason:"subscription_quota_exceeded"`, `claude` is not even called |
+| C11 | `commit` runs the gates first; red → REFUSES and returns feedback; green → `git add -A && git commit` | `test/tools/agentic.test.ts` in a temporary git repo |
+| C12 | `spawn_team` runs the tasks concurrently and joins the reports; depth ceiling | `test/tools/team.test.ts` with `FakeLLM` and 2 profiles; `Promise.all`, not sequential |
+| C13 | `Orchestrator.runAgentic(task)` runs the `manager` profile with `[budget_agentic]` as a safety net, a single loop, writes `report.json` | `test/orchestrator/agentic.test.ts` with `FakeLLM` |
+| C14 | `hx run "<task>" --agentic` → `runAgentic`, exits 0 if `outcome:"completed"` | `test/cli.test.ts` |
+| T1 | Zero runtime dependencies | `package.json` `dependencies` absent; `ssh`/`docker`/`claude`/`git` are external binaries via `Bun.spawn`, not packages |
+| T2 | `strict`, no implicit `any` | `tsc --noEmit` clean; `biome check` clean |
+| T3 | Parity with the Python in the ported cases | each module/test carries `// paridade:` |
 
 ---
 
-## 2. Contratos dos módulos da Fase 3
+## 2. Contracts of the Phase 3 modules
 
 ### `src/operations/ssh.ts`, `src/operations/container.ts`
 
-Ambos implementam a interface `Operations` da Fase 1
-(`src/operations/local.ts`) — `root`, `readText`, `writeText`, `exists`, `isDir`,
-`listEntries`, `run`. Métodos síncronos usam `Bun.spawnSync`; `run()` é `async` via
-`Bun.spawn` (paridade com o Python: lá também só `run()` cruza como comando único
-enquanto os outros bloqueiam).
+Both implement the Phase 1 `Operations` interface (`src/operations/local.ts`) — `root`,
+`readText`, `writeText`, `exists`, `isDir`, `listEntries`, `run`. Synchronous methods use
+`Bun.spawnSync`; `run()` is `async` via `Bun.spawn` (parity with the Python: there too
+only `run()` crosses as a single command while the others block).
 
 ```ts
 // paridade: reference/harness/operations/ssh.py
@@ -105,12 +103,12 @@ export class SSHOperations implements Operations {
 }
 ```
 
-`ContainerOperations` é idêntico trocando `["ssh", ...sshOpts, host, remoteCmd]`
-por `["docker", "exec", ...(inputText ? ["-i"] : []), container, "sh", "-c", remoteCmd]`
-e as mensagens de erro `via ssh` → `no container` / `docker não encontrado`.
+`ContainerOperations` is identical, swapping `["ssh", ...sshOpts, host, remoteCmd]`
+for `["docker", "exec", ...(inputText ? ["-i"] : []), container, "sh", "-c", remoteCmd]`
+and the error messages `via ssh` → `no container` / `docker não encontrado`.
 
-`q(s)` = quoting shell POSIX de aspas simples (reaproveitar o `shQuote` de
-`src/tools/search.ts` — extrair para um utilzinho compartilhado se ficar mais limpo).
+`q(s)` = POSIX shell single-quote quoting (reuse the `shQuote` from `src/tools/search.ts` —
+extract it into a small shared util if that turns out cleaner).
 
 ### `src/operations/factory.ts`
 
@@ -160,9 +158,9 @@ export class HookRegistry {
 }
 ```
 
-`runFilter`/`notify`/`checkToolCall` **não lançam** por conta própria; se um hook
-lançar, o erro sobe (é código do usuário — igual ao Python, que não engole). O
-`EventLog` já isola *seus* assinantes; hooks são outra coisa.
+`runFilter`/`notify`/`checkToolCall` **do not throw** on their own; if a hook throws, the
+error propagates (it is the user's code — same as the Python, which does not swallow it).
+The `EventLog` already isolates *its* subscribers; hooks are something else.
 
 ### `src/hooks/loader.ts`
 
@@ -175,8 +173,8 @@ export async function loadHooks(dir: string, cfg: Config, enabled = true): Promi
 //   if (typeof mod.register === "function") mod.register(registry, cfg);
 ```
 
-Um hook TS é um `.ts` exportando `export function register(hooks: HookRegistry, cfg: Config): void`.
-(Divergência necessária do Python `.py` — `.ai/hooks/` passa a conter `.ts`.)
+A TS hook is a `.ts` exporting `export function register(hooks: HookRegistry, cfg: Config): void`.
+(A necessary divergence from the Python `.py` — `.ai/hooks/` now contains `.ts`.)
 
 ### `src/kernel/runners.ts`
 
@@ -209,10 +207,10 @@ export class ApiClaudeRunner implements Runner {
 }
 ```
 
-`Spend` (aditivo em `src/kernel/budget.ts`):
-- `usdEquivalent = 0` — acumulador separado de `usd`; `toJSON()` inclui.
+`Spend` (additive in `src/kernel/budget.ts`):
+- `usdEquivalent = 0` — an accumulator separate from `usd`; `toJSON()` includes it.
 - `subscriptionFor(provider: string): number` → `this.subscriptionCalls[provider] ?? 0`.
-- `bumpSubscription(provider, amount = 1)` já existe — aceitar `amount` negativo (o `ApiClaudeRunner` faz `-1`).
+- `bumpSubscription(provider, amount = 1)` already exists — accept a negative `amount` (`ApiClaudeRunner` does `-1`).
 
 ### `src/tools/agentic.ts`
 
@@ -250,18 +248,18 @@ export function teamTools(deps: TeamDeps): Tool[]; // [spawn_team]
 //   retorno: junta `## <agent> <✓|✗>\ntarefa: <task[:150]>\n<output>` com "\n\n"
 ```
 
-### `src/orchestrator/machine.ts` (aditivo)
+### `src/orchestrator/machine.ts` (additive)
 
-- Construtor: `this.hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled)` — **async**, então move para `Orchestrator.create` (que já é async desde a Fase 2). O construtor síncrono recebe `hooks?: HookRegistry` no `opts` (default `new HookRegistry()` vazio — os testes que usam o construtor direto seguem sem hooks).
-- `rebuildRegistry()`: `const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations); const sandbox = new Sandbox(ops);` (era `new Sandbox(this.cfg.projectRoot)`). Adiciona `agenticTools(this.cfg, this.log)` e `teamTools({...})` ao registry (least privilege: só entram num perfil se ele listar em `tools`).
+- Constructor: `this.hooks = await loadHooks(cfg.hooksDir, cfg, cfg.hooksEnabled)` — **async**, so it moves to `Orchestrator.create` (which is already async since Phase 2). The synchronous constructor receives `hooks?: HookRegistry` in `opts` (default an empty `new HookRegistry()` — the tests that use the constructor directly carry on without hooks).
+- `rebuildRegistry()`: `const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations); const sandbox = new Sandbox(ops);` (it was `new Sandbox(this.cfg.projectRoot)`). Adds `agenticTools(this.cfg, this.log)` and `teamTools({...})` to the registry (least privilege: they only enter a profile if it lists them in `tools`).
 - `runnerFor(profile, depth = 0, opts: { fraction?: number; budget?: Budget } = {})`:
   - `budget = opts.budget ?? (opts.fraction === undefined ? this.budget : childBudget(this.budget, opts.fraction))`
   - `profile.runtime === "claude_agent"` → `new ClaudeAgentRunner(this.log, this.spend, budget, { cwd: this.cfg.projectRoot })`
   - `profile.runtime === "claude_api"` → `new ApiClaudeRunner(...)`
-  - senão → `new AgentLoop(this.llm, this.log, this.spend, budget, { depth, hooks: this.hooks })`
-  - **compat:** os call-sites da Fase 1 que passam `runnerFor(p, depth, frac)` posicional mudam para `runnerFor(p, depth, { fraction: frac })`. `subagent.ts`/`team.ts` recebem o factory já adaptado.
-- `run()` (máquina determinística) passa `hooks: this.hooks` ao `AgentLoop` que cria (via `runnerFor`).
-- `runAgentic(task): Promise<AgenticSummary>` — porta `machine.py::run_agentic`. Tipo próprio, **não** o `RunSummary` da máquina determinística:
+  - otherwise → `new AgentLoop(this.llm, this.log, this.spend, budget, { depth, hooks: this.hooks })`
+  - **compat:** the Phase 1 call sites that pass `runnerFor(p, depth, frac)` positionally change to `runnerFor(p, depth, { fraction: frac })`. `subagent.ts`/`team.ts` receive the already adapted factory.
+- `run()` (deterministic machine) passes `hooks: this.hooks` to the `AgentLoop` it creates (via `runnerFor`).
+- `runAgentic(task): Promise<AgenticSummary>` — ports `machine.py::run_agentic`. Its own type, **not** the deterministic machine's `RunSummary`:
   ```ts
   export interface AgenticSummary {
     runId: string;
@@ -271,22 +269,22 @@ export function teamTools(deps: TeamDeps): Tool[]; // [spawn_team]
     runDir: string;
   }
   ```
-  `manager = withEagerSkills(profiles.manager)` (ausente → `throw new Error("perfil 'manager' não encontrado em <agentsDir>/manager.md")`); `runner = runnerFor(manager, 0, { budget: cfg.budgetAgentic })`; `tools = manager.tools.length ? registry.subset(manager.tools) : registry`; emite `agentic_run_start` `{ runId, task, safetyNet: {...cfg.budgetAgentic} }`; `result = await runner.run(manager, tools, task, { extraContext: contextBlock() })`; escreve `report.json` com o `AgenticSummary`; emite `agentic_run_end` `{ ...summary }`.
+  `manager = withEagerSkills(profiles.manager)` (absent → `throw new Error("perfil 'manager' não encontrado em <agentsDir>/manager.md")`); `runner = runnerFor(manager, 0, { budget: cfg.budgetAgentic })`; `tools = manager.tools.length ? registry.subset(manager.tools) : registry`; emits `agentic_run_start` `{ runId, task, safetyNet: {...cfg.budgetAgentic} }`; `result = await runner.run(manager, tools, task, { extraContext: contextBlock() })`; writes `report.json` with the `AgenticSummary`; emits `agentic_run_end` `{ ...summary }`.
 
-### `src/kernel/loop.ts` (re-inserção dos hooks — paridade com `loop.py`)
+### `src/kernel/loop.ts` (re-insertion of the hooks — parity with `loop.py`)
 
-`AgentLoop` ganha `hooks: HookRegistry` (via `opts.hooks ?? new HookRegistry()`).
-Dentro de `run()`:
-- antes de `this.llm.complete(...)`: `messages = this.hooks.runFilter(BEFORE_LLM_CALL, messages, { agent: profile.name, depth: this.depth }); this.messages = messages;`
-- depois de `complete`: `rep = this.hooks.runFilter(AFTER_LLM_REPLY, rep, { agent: profile.name, depth: this.depth });`
-- por tool call, antes de `tools.call`: se `this.hooks.hasGates()`, faz `JSON.parse` dos args (falha → deixa `tools.call` reportar), chama `this.hooks.checkToolCall(name, parsedArgs, { agent: profile.name, depth: this.depth })`; `!decision.allow` → emite `tool_call_blocked`, o resultado da ferramenta vira `` `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}` `` (ferramenta NÃO executa); senão usa `decision.arguments ?? parsedArgs`.
-- depois de `tools.call`: `result = this.hooks.runFilter(AFTER_TOOL_CALL, result, { agent: profile.name, tool: call.name });`
-- ao terminar (sem tool calls): `this.hooks.notify(AGENT_DONE, res, { agent: profile.name }); this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });` antes do `return`. Idem nos returns de budget/max_iterations (só `AGENT_SETTLED`).
+`AgentLoop` gains `hooks: HookRegistry` (via `opts.hooks ?? new HookRegistry()`).
+Inside `run()`:
+- before `this.llm.complete(...)`: `messages = this.hooks.runFilter(BEFORE_LLM_CALL, messages, { agent: profile.name, depth: this.depth }); this.messages = messages;`
+- after `complete`: `rep = this.hooks.runFilter(AFTER_LLM_REPLY, rep, { agent: profile.name, depth: this.depth });`
+- per tool call, before `tools.call`: if `this.hooks.hasGates()`, does `JSON.parse` of the args (failure → lets `tools.call` report it), calls `this.hooks.checkToolCall(name, parsedArgs, { agent: profile.name, depth: this.depth })`; `!decision.allow` → emits `tool_call_blocked`, the tool result becomes `` `BLOQUEADO por hook: ${decision.reason || "sem motivo informado"}` `` (the tool does NOT run); otherwise uses `decision.arguments ?? parsedArgs`.
+- after `tools.call`: `result = this.hooks.runFilter(AFTER_TOOL_CALL, result, { agent: profile.name, tool: call.name });`
+- when finishing (no tool calls): `this.hooks.notify(AGENT_DONE, res, { agent: profile.name }); this.hooks.notify(AGENT_SETTLED, res, { agent: profile.name });` before the `return`. Likewise on the budget/max_iterations returns (only `AGENT_SETTLED`).
 
-Com `HookRegistry` vazio, todo `runFilter` devolve o payload intacto, `hasGates()` é
-`false`, `notify` é no-op → **C8**.
+With an empty `HookRegistry`, every `runFilter` returns the payload intact, `hasGates()` is
+`false`, `notify` is a no-op → **C8**.
 
-### `src/config/index.ts` (aditivo)
+### `src/config/index.ts` (additive)
 
 ```ts
 export interface Config {
@@ -298,75 +296,73 @@ export interface Config {
 }
 ```
 
-`DEFAULT_BUDGET_AGENTIC` (paridade `config.py:24-28`): `maxUsd 5.0, maxTokens 2_000_000,
+`DEFAULT_BUDGET_AGENTIC` (parity `config.py:24-28`): `maxUsd 5.0, maxTokens 2_000_000,
 maxLlmCalls 150, maxWallSeconds 3600, maxToolCalls 400, maxSubagentDepth 3,
-maxSubscriptionCalls 20`. `budgetFromToml` ganha um 2º arg opcional `defaults`
-(merge sob os `DEFAULTS` antes dos overrides do toml) para o `[budget_agentic]`.
-`[operations]` e `[hooks]` no `RawConfig` são snake_case (`ssh_host`, `ssh_opts`,
-`container_name`); mapear.
+maxSubscriptionCalls 20`. `budgetFromToml` gains an optional 2nd arg `defaults`
+(merged under the `DEFAULTS` before the toml overrides) for `[budget_agentic]`.
+`[operations]` and `[hooks]` in `RawConfig` are snake_case (`ssh_host`, `ssh_opts`,
+`container_name`); map them.
 
-### `src/cli.ts` (aditivo)
+### `src/cli.ts` (additive)
 
-`run` reconhece `--agentic` (flag booleana): `if (rest.includes("--agentic"))` →
-`await orch.runAgentic(task)` no lugar de `orch.run(task)`. `--agentic` entra em
-`VALUE_FLAGS`? Não — é booleana, `positional()` já a pula.
+`run` recognizes `--agentic` (boolean flag): `if (rest.includes("--agentic"))` →
+`await orch.runAgentic(task)` in place of `orch.run(task)`. Does `--agentic` go into
+`VALUE_FLAGS`? No — it is boolean, `positional()` already skips it.
 
 ---
 
-## 3. Testes
+## 3. Tests
 
-| Arquivo | Porta | Cobre |
+| File | Ports | Covers |
 |---|---|---|
-| `test/operations/factory.test.ts` | `test_operations.py` | C2, C3 (backend dispatch + erros de config) |
-| `test/operations/ssh.test.ts` | `test_operations.py` | C4 — `ssh`/`docker` falso no PATH (script que grava argv num arquivo); comandos e heredoc |
-| `test/hooks/registry.test.ts` | `test_hooks.py` | C6, C7 (encadeamento de filtros, portão nega/modifica) |
-| `test/hooks/loader.test.ts` | `test_hooks.py` | C5 (descoberta `.ai/hooks/*.ts`, `_`-prefix, `enabled=false`) |
-| `test/kernel/loop.test.ts` (adição) | `test_hooks.py` | C7 no loop (gate que nega → ferramenta não executa), C8 (registry vazio = Fases 1/2) |
-| `test/kernel/runners.test.ts` | `test_runners.py` | C9, C10 (`claude` ausente, cota estourada, parse do JSON) — com `binary` apontando p/ um script falso |
-| `test/kernel/budget.test.ts` (adição) | `test_budget.py` | `usdEquivalent`, `subscriptionFor`, `bumpSubscription(-1)` |
-| `test/tools/agentic.test.ts` | `test_agentic_tools.py` | C11 — repo git temporário, portão que passa/falha |
-| `test/tools/team.test.ts` | `test_spawn_team.py` | C12 — `Promise.all`, 2 perfis `FakeLLM`, teto de profundidade |
-| `test/orchestrator/agentic.test.ts` | `test_run_agentic.py` | C13 — `runAgentic` com `FakeLLM`, `report.json` |
-| `test/cli.test.ts` (adição) | `test_cli_surface.py` | C14 — `hx run "..." --agentic` |
-| `test/orchestrator/e2e-fake-llm.test.ts` (adição) | — | C1/C8 regressão: `Orchestrator.create` com hooks vazios + operations local roda igual |
+| `test/operations/factory.test.ts` | `test_operations.py` | C2, C3 (backend dispatch + config errors) |
+| `test/operations/ssh.test.ts` | `test_operations.py` | C4 — fake `ssh`/`docker` on the PATH (a script that writes argv to a file); commands and heredoc |
+| `test/hooks/registry.test.ts` | `test_hooks.py` | C6, C7 (filter chaining, gate denies/modifies) |
+| `test/hooks/loader.test.ts` | `test_hooks.py` | C5 (discovery of `.ai/hooks/*.ts`, `_`-prefix, `enabled=false`) |
+| `test/kernel/loop.test.ts` (addition) | `test_hooks.py` | C7 in the loop (a gate that denies → the tool does not run), C8 (empty registry = Phases 1/2) |
+| `test/kernel/runners.test.ts` | `test_runners.py` | C9, C10 (`claude` absent, quota exceeded, JSON parse) — with `binary` pointing to a fake script |
+| `test/kernel/budget.test.ts` (addition) | `test_budget.py` | `usdEquivalent`, `subscriptionFor`, `bumpSubscription(-1)` |
+| `test/tools/agentic.test.ts` | `test_agentic_tools.py` | C11 — temporary git repo, gate that passes/fails |
+| `test/tools/team.test.ts` | `test_spawn_team.py` | C12 — `Promise.all`, 2 `FakeLLM` profiles, depth ceiling |
+| `test/orchestrator/agentic.test.ts` | `test_run_agentic.py` | C13 — `runAgentic` with `FakeLLM`, `report.json` |
+| `test/cli.test.ts` (addition) | `test_cli_surface.py` | C14 — `hx run "..." --agentic` |
+| `test/orchestrator/e2e-fake-llm.test.ts` (addition) | — | C1/C8 regression: `Orchestrator.create` with empty hooks + local operations runs the same |
 
-`bun run check` verde no fim. Nenhum teste das Fases 1/2 muda de asserção.
-
----
-
-## 4. Riscos conhecidos
-
-1. **`Bun.spawnSync` para SSH/container** — o Python bloqueia em `subprocess.run`; o
-   TS mantém a interface `Operations` síncrona (exceto `run()`) usando `spawnSync`.
-   Se algum backend futuro exigir I/O assíncrono nos getters, a interface inteira
-   vira `Promise` e `fs.ts`/`search.ts` mudam junto — fora de escopo aqui.
-2. **Hooks como `.ts`** — o Python carrega `.ai/hooks/*.py` com `importlib`; o TS
-   carrega `.ai/hooks/*.ts` com `import()`. Divergência de extensão registrada no
-   contrato. Um hook TS roda com o privilégio do processo Bun — o mesmo raio de
-   explosão do Python; `[hooks].enabled=false` é a mitigação e continua sendo o
-   padrão seguro para repositório não confiável.
-3. **`claude -p` no ambiente** — `ClaudeAgentRunner` depende do binário `claude` e de
-   um login de assinatura válido. Os testes usam um script falso; a validação real
-   (um `hx run` com um perfil `runtime:"claude_agent"`) é manual, pós-merge.
-4. **`spawn_team` concorrente** — `Promise.all` sobre `child.run()` dá concorrência
-   real porque cada `run()` await-a `fetch`. Não há `ThreadPoolExecutor` nem limite
-   de 8 workers explícito (o event loop serializa CPU); se um teste precisar de
-   ordem determinística nos relatórios, ordenar por `agent` antes de juntar.
-5. **`runnerFor` mudou de assinatura** (`fraction` posicional → `opts.fraction`).
-   Todos os call-sites internos (`run`, `review`, `subagent.ts`, `team.ts`) mudam
-   juntos no mesmo commit para não quebrar a Fase 1/2. Coberto por C8 + os e2e
-   existentes.
+`bun run check` green at the end. No test of Phases 1/2 changes an assertion.
 
 ---
 
-## 5. Primeiro passo (não é implementação — é a fiação)
+## 4. Known risks
+
+1. **`Bun.spawnSync` for SSH/container** — the Python blocks in `subprocess.run`; the TS
+   keeps the `Operations` interface synchronous (except `run()`) using `spawnSync`. If some
+   future backend requires asynchronous I/O in the getters, the whole interface becomes a
+   `Promise` and `fs.ts`/`search.ts` change along with it — out of scope here.
+2. **Hooks as `.ts`** — the Python loads `.ai/hooks/*.py` with `importlib`; the TS loads
+   `.ai/hooks/*.ts` with `import()`. The extension divergence is recorded in the contract.
+   A TS hook runs with the privilege of the Bun process — the same blast radius as the
+   Python; `[hooks].enabled=false` is the mitigation and remains the safe default for an
+   untrusted repository.
+3. **`claude -p` in the environment** — `ClaudeAgentRunner` depends on the `claude` binary
+   and a valid subscription login. The tests use a fake script; the real validation (an
+   `hx run` with a `runtime:"claude_agent"` profile) is manual, post-merge.
+4. **Concurrent `spawn_team`** — `Promise.all` over `child.run()` gives real concurrency
+   because each `run()` awaits a `fetch`. There is no `ThreadPoolExecutor` nor an explicit
+   limit of 8 workers (the event loop serializes CPU); if a test needs a deterministic order
+   in the reports, sort by `agent` before joining.
+5. **`runnerFor` changed signature** (positional `fraction` → `opts.fraction`). All
+   internal call sites (`run`, `review`, `subagent.ts`, `team.ts`) change together in the
+   same commit so as not to break Phase 1/2. Covered by C8 + the existing e2e tests.
+
+---
+
+## 5. First step (not implementation — it is the wiring)
 
 ```bash
 git switch -c ts-fase-3
 ```
 
-O `.ai/hooks/` provavelmente não existe ainda — os testes de `loadHooks` criam
-dirs temporários; nenhum hook real é adicionado nesta fase. `manager.md` já existe
-em `.ai/agents/`.
+`.ai/hooks/` probably does not exist yet — the `loadHooks` tests create temporary dirs;
+no real hook is added in this phase. `manager.md` already exists in `.ai/agents/`.
 
-Depois: `writing-plans` a partir desta spec.
+Then: `writing-plans` from this spec.

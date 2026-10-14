@@ -1,82 +1,81 @@
-# SPEC-0008 — Reescrita em TypeScript, Fase 4: TUI interativa (React Ink)
+# SPEC-0008 — TypeScript rewrite, Phase 4: interactive TUI (React Ink)
 
-- **Status:** implementada (branch ts-fase-4)
-- **Data:** 2026-09-03
-- **Depende de:** SPEC-0005 (Fase 1), SPEC-0006 (Fase 2), SPEC-0007 (Fase 3, `main` `059f683`), ADR-0015 (charter).
-- **Porta:** SPEC-0003 (modo interativo TUI). Substitui `prompt_toolkit`+`rich` por **React Ink**.
+- **Status:** implemented (branch ts-fase-4)
+- **Date:** 2026-09-03
+- **Depends on:** SPEC-0005 (Phase 1), SPEC-0006 (Phase 2), SPEC-0007 (Phase 3, `main` `059f683`), ADR-0015 (charter).
+- **Ports:** SPEC-0003 (interactive TUI mode). Replaces `prompt_toolkit`+`rich` with **React Ink**.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-Dar ao `hx` a experiência do Claude Code: uma sessão viva no terminal — prompt sempre
-disponível, prosa e tool calls aparecendo ao vivo, `Ctrl+C` interrompe o agente sem
-matar a sessão, digitar com o agente rodando enfileira *steering*. Porta a SPEC-0003
-inteira; a única troca estrutural é a camada de apresentação:
+Give `hx` the Claude Code experience: a live session in the terminal — prompt always
+available, prose and tool calls appearing live, `Ctrl+C` interrupts the agent without
+killing the session, typing while the agent runs queues *steering*. Ports the whole of
+SPEC-0003; the only structural swap is the presentation layer:
 `prompt_toolkit`+`rich` → **`ink`+`react`**.
 
-### O que carrega das Fases 1–3 (não muda de contrato)
+### What carries over from Phases 1–3 (contract does not change)
 
-`LLMClient.complete(messages, tools, model, onChunk)` — o streaming SSE **já existe**
-desde a Fase 1 (parser completo, `tool_calls` fragmentados, fallback de `usage`
-estimado). `AgentLoop.run`, `Orchestrator.run`/`runAgentic`, `runGates`, `HookRegistry`,
-`Budget`/`Spend` — intocados no contrato. Nenhuma asserção de teste das Fases 1–3 muda.
+`LLMClient.complete(messages, tools, model, onChunk)` — SSE streaming **already exists**
+since Phase 1 (complete parser, fragmented `tool_calls`, estimated `usage` fallback).
+`AgentLoop.run`, `Orchestrator.run`/`runAgentic`, `runGates`, `HookRegistry`,
+`Budget`/`Spend` — untouched in their contract. No test assertion of Phases 1–3 changes.
 
-### A inversão da D1 da SPEC-0003
+### The inversion of SPEC-0003's D1
 
-A SPEC-0003 escolheu **threads, não asyncio** (D1), para não reescrever o núcleo. No
-TS/Bun a base **já é async** (ADR-0015): `AgentSession.send()` é `async` e roda
-concorrente com o render do Ink pelo próprio event loop — sem thread worker, sem
-`_lock`, sem `ThreadPoolExecutor`. É um dos ganhos que o ADR-0015 previu. O `Channel`
-continua existindo (testabilidade), mas é um pub/sub simples, não uma fila
-thread-safe.
+SPEC-0003 chose **threads, not asyncio** (D1), so as not to rewrite the core. In TS/Bun
+the base **is already async** (ADR-0015): `AgentSession.send()` is `async` and runs
+concurrently with Ink's rendering through the event loop itself — no worker thread, no
+`_lock`, no `ThreadPoolExecutor`. It is one of the gains ADR-0015 foresaw. The `Channel`
+still exists (testability), but it is a simple pub/sub, not a thread-safe queue.
 
-### O que muda
+### What changes
 
-| Módulo | Mudança |
+| Module | Change |
 |---|---|
-| `src/kernel/loop.ts` | `AgentLoop` `opts` ganha `cancel?`, `onChunk?`, `steering?`; campo `mutated`. `run()`: checa `cancel` no topo da iteração → `interrupted`; drena `steering` na fronteira; repassa `onChunk` ao `complete`; emite `usage_estimated` quando o stream não trouxe `usage`. **Com os 3 ausentes = byte-identical à Fase 3.** |
-| `src/orchestrator/session.ts` | **novo** — `AgentSession`, `Channel`, `SendResult`, `Cancel`, `Steering` |
-| `src/orchestrator/machine.ts` | `Orchestrator.openSession(): { session: AgentSession; channel: Channel }` — reusa `runnerFor`/`withEagerSkills`/`registry`/`hooks`. `run()`/`runAgentic()` intocados |
-| `src/tui/render.ts` | **novo** — `eventToLine(rec): RenderLine \| null`, `resultSummary(res): string` — puros, testáveis sem terminal |
-| `src/tui/app.tsx` | **novo** — o app Ink: scrollback (`<Static>`), região de stream + spinner, linha de input via `useInput`, keybindings, histórico `~/.hx/history`. Exporta `runTui(cfg, seed?): Promise<number>` |
-| `index.ts` da TUI | **não criado** — o `cli.ts` importa `src/tui/app.tsx` direto |
-| `src/cli.ts` | `hx` sem subcomando (e sem `--headless`) → `runTui`; `hx "texto"` → `runTui` com seed; `--headless "x"` = `hx run "x"`; `run`/`check`/`doctor` intocados. `runTui` faz `await import("./tui/app.tsx")` — se `react`/`ink` faltarem, imprime `bun add react ink` e sai 1 |
+| `src/kernel/loop.ts` | `AgentLoop` `opts` gains `cancel?`, `onChunk?`, `steering?`; `mutated` field. `run()`: checks `cancel` at the top of the iteration → `interrupted`; drains `steering` at the boundary; passes `onChunk` on to `complete`; emits `usage_estimated` when the stream did not bring `usage`. **With all 3 absent = byte-identical to Phase 3.** |
+| `src/orchestrator/session.ts` | **new** — `AgentSession`, `Channel`, `SendResult`, `Cancel`, `Steering` |
+| `src/orchestrator/machine.ts` | `Orchestrator.openSession(): { session: AgentSession; channel: Channel }` — reuses `runnerFor`/`withEagerSkills`/`registry`/`hooks`. `run()`/`runAgentic()` untouched |
+| `src/tui/render.ts` | **new** — `eventToLine(rec): RenderLine \| null`, `resultSummary(res): string` — pure, testable without a terminal |
+| `src/tui/app.tsx` | **new** — the Ink app: scrollback (`<Static>`), stream region + spinner, input line via `useInput`, keybindings, history `~/.hx/history`. Exports `runTui(cfg, seed?): Promise<number>` |
+| the TUI's `index.ts` | **not created** — `cli.ts` imports `src/tui/app.tsx` directly |
+| `src/cli.ts` | `hx` with no subcommand (and no `--headless`) → `runTui`; `hx "texto"` → `runTui` with seed; `--headless "x"` = `hx run "x"`; `run`/`check`/`doctor` untouched. `runTui` does `await import("./tui/app.tsx")` — if `react`/`ink` are missing, it prints `bun add react ink` and exits 1 |
 | `tsconfig.json` | `"jsx": "react-jsx"`, `"jsxImportSource": "react"` |
-| `package.json` | `react` + `ink` em **`optionalDependencies`**; `@types/react` + `ink-testing-library` em `devDependencies`. `dependencies` continua ausente |
-| `docs/adr/ADR-0012-modo-interativo-tui.md` | status → "portado para TS na SPEC-0008" |
+| `package.json` | `react` + `ink` in **`optionalDependencies`**; `@types/react` + `ink-testing-library` in `devDependencies`. `dependencies` stays absent |
+| `docs/adr/ADR-0012-modo-interativo-tui.md` | status → "ported to TS in SPEC-0008" |
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| D1 | `hx` sem subcomando abre a TUI; `hx run "x"` / `hx --headless "x"` rodam o caminho headless | `test/cli.test.ts` |
-| D2 | `AgentSession.send()` mantém `messages` entre chamadas | `test/orchestrator/session.test.ts`: 2º `send` vê o histórico do 1º |
-| D3 | `cancel` disparado após uma tool call → próxima iteração retorna `interrupted`, a tool NÃO re-executa, `messages` intacta | `test/orchestrator/session.test.ts` + `test/kernel/loop.test.ts` |
-| D4 | Steering enfileirado no meio do loop → turno `[steering] <texto>` de usuário na fronteira + evento `steering_injected` | `test/orchestrator/session.test.ts` + `test/kernel/loop.test.ts` |
-| D5 | Após settle, se `loop.mutated` → gates rodam; falha re-executa o loop até `maxCorrectionLoops`; esgotou → `halted_max_corrections` | `test/orchestrator/session.test.ts` com `FakeLLM` + gate falso |
-| D6 | `LLMClient` com `onChunk` streama deltas e devolve o mesmo `LLMReply` (regressão da Fase 1) | `test/kernel/llm.test.ts` (já existe) |
-| D7 | Stream sem `usage` → tokens estimados, evento `usage_estimated`, execução não quebra | `test/kernel/loop.test.ts`: `onChunk` + reply com `raw.usageEstimated` → emite `usage_estimated` |
-| D8 | `render.ts` mapeia cada tipo de evento para uma `RenderLine` (ou `null` para os ocultos) | `test/tui/render.test.ts` |
-| D9 | O app Ink roda sem TTY nos testes (`ink-testing-library`) | `test/tui/control-center.test.tsx` (era `app.test.tsx`) |
-| D10 | O núcleo não importa `react`/`ink` fora de `src/tui/`; `runTui` degrada com mensagem clara se faltarem | `git grep -l 'from "react"\|from "ink"' src/` → só `src/tui/`; teste do caminho de degradação de `runTui` |
-| D11 | Headless não regride — todos os ~130 testes das Fases 1–3 passam sem edição de asserção | `bun run check` |
-| T1 | Zero dependência de runtime no núcleo | `package.json` `dependencies` ausente; `react`/`ink` só em `optionalDependencies` |
-| T2 | `strict`, sem `any` implícito, `.tsx` tipa | `tsc --noEmit` limpo com `jsx: react-jsx` + `@types/react` |
-| T3 | Paridade com o Python nos casos portados | `// paridade:` em cada módulo/teste |
+| D1 | `hx` with no subcommand opens the TUI; `hx run "x"` / `hx --headless "x"` run the headless path | `test/cli.test.ts` |
+| D2 | `AgentSession.send()` keeps `messages` between calls | `test/orchestrator/session.test.ts`: the 2nd `send` sees the history of the 1st |
+| D3 | `cancel` fired after a tool call → the next iteration returns `interrupted`, the tool does NOT re-run, `messages` intact | `test/orchestrator/session.test.ts` + `test/kernel/loop.test.ts` |
+| D4 | Steering queued in the middle of the loop → a `[steering] <texto>` user turn at the boundary + `steering_injected` event | `test/orchestrator/session.test.ts` + `test/kernel/loop.test.ts` |
+| D5 | After settle, if `loop.mutated` → gates run; a failure re-runs the loop up to `maxCorrectionLoops`; exhausted → `halted_max_corrections` | `test/orchestrator/session.test.ts` with `FakeLLM` + fake gate |
+| D6 | `LLMClient` with `onChunk` streams deltas and returns the same `LLMReply` (Phase 1 regression) | `test/kernel/llm.test.ts` (already exists) |
+| D7 | Stream with no `usage` → estimated tokens, `usage_estimated` event, run does not break | `test/kernel/loop.test.ts`: `onChunk` + reply with `raw.usageEstimated` → emits `usage_estimated` |
+| D8 | `render.ts` maps each event type to a `RenderLine` (or `null` for the hidden ones) | `test/tui/render.test.ts` |
+| D9 | The Ink app runs without a TTY in the tests (`ink-testing-library`) | `test/tui/control-center.test.tsx` (was `app.test.tsx`) |
+| D10 | The core does not import `react`/`ink` outside `src/tui/`; `runTui` degrades with a clear message if they are missing | `git grep -l 'from "react"\|from "ink"' src/` → only `src/tui/`; test of `runTui`'s degradation path |
+| D11 | Headless does not regress — all ~130 tests of Phases 1–3 pass without assertion edits | `bun run check` |
+| T1 | Zero runtime dependencies in the core | `package.json` `dependencies` absent; `react`/`ink` only in `optionalDependencies` |
+| T2 | `strict`, no implicit `any`, `.tsx` type-checks | `tsc --noEmit` clean with `jsx: react-jsx` + `@types/react` |
+| T3 | Parity with the Python in the ported cases | `// paridade:` in each module/test |
 
-### Fora de escopo (proposital, como na SPEC-0003)
+### Out of scope (on purpose, as in SPEC-0003)
 
-- Layout full-screen / mouse / painéis. A TUI é **scrollback**, como o Claude Code.
-- Retomada de sessão após crash (`state.json` continua write-only).
-- Falar direto com `researcher`/`reviewer` — você fala com o `manager`, assiste o resto.
-- Microcompactação de contexto (ADR-0007) — Fase 5. A sessão viva acumula `messages`
-  sem teto nesta fase; risco #4.
-- Consertar os `test.skipIf(win32)` de shell POSIX.
+- Full-screen layout / mouse / panels. The TUI is **scrollback**, like Claude Code.
+- Session resumption after a crash (`state.json` remains write-only).
+- Talking directly to `researcher`/`reviewer` — you talk to the `manager`, and watch the rest.
+- Context microcompaction (ADR-0007) — Phase 5. The live session accumulates `messages`
+  with no ceiling in this phase; risk #4.
+- Fixing the POSIX shell `test.skipIf(win32)`.
 
 ---
 
-## 2. Contratos novos
+## 2. New contracts
 
 ### `src/orchestrator/session.ts`
 
@@ -116,10 +115,10 @@ export class Channel {
 }
 ```
 
-**`Channel`** guarda um buffer E notifica assinantes: `put*` faz `buffer.push(item)` e
-chama cada assinante com o item. `drain()` devolve o buffer e o zera. Sem
-thread-safety (event loop único). Um assinante que lança é isolado com `try/catch`
-(mesma disciplina do `EventLog`).
+**`Channel`** keeps a buffer AND notifies subscribers: `put*` does `buffer.push(item)` and
+calls each subscriber with the item. `drain()` returns the buffer and zeroes it. No
+thread-safety (single event loop). A subscriber that throws is isolated with `try/catch`
+(same discipline as the `EventLog`).
 
 ```ts
 export interface AgentSessionDeps {
@@ -149,25 +148,25 @@ export class AgentSession {
 }
 ```
 
-**`send(text)`** — porta `session.py::send` linha a linha:
+**`send(text)`** — ports `session.py::send` line by line:
 1. `this.cancel.reset()`.
-2. Se `messages` vazio e `systemPrompt` → `messages.push({ role: "system", content: systemPrompt })`.
+2. If `messages` is empty and `systemPrompt` → `messages.push({ role: "system", content: systemPrompt })`.
 3. `firstUser = (!hadUserTurn && context) ? \`${context}\n\n${text}\` : text`; `messages.push({ role: "user", content: firstUser })`; `hadUserTurn = true`.
 4. `corrections = 0`, `gateSummary: string | null = null`.
 5. Loop:
    - `loop = deps.loopFactory(this.cancel, (t) => this.channel.putChunk(t), this.steering)`
    - `res = await loop.run(profile, tools, "", { continueFrom: this.messages })`
-   - `this.messages = loop.messages` (o loop trabalha sobre a MESMA lista; ressincroniza a referência — a Fase 1 já faz `this.messages = messages` no `AgentLoop`)
+   - `this.messages = loop.messages` (the loop works over the SAME list; resynchronizes the reference — Phase 1 already does `this.messages = messages` in `AgentLoop`)
    - `res.reason === "interrupted"` → `emit(SendResult("interrupted", gateSummary, ""))`
    - `res.reason === "budget_exceeded"` → `emit(SendResult("halted_budget", gateSummary, ""))`
    - `!loop.mutated` → `emit(SendResult("settled", gateSummary, res.output))`
    - `report = await runGates(deps.gates, deps.projectRoot)`; `gateSummary = report.summary()`
    - `report.passed` → `emit(SendResult("settled", gateSummary, res.output))`
    - `corrections >= maxCorrections` → `emit(SendResult("halted_max_corrections", gateSummary, ""))`
-   - `corrections += 1`; `this.messages.push({ role: "user", content: \`[validação falhou]\n${report.feedback()}\` })`; volta ao topo do loop.
+   - `corrections += 1`; `this.messages.push({ role: "user", content: \`[validação falhou]\n${report.feedback()}\` })`; back to the top of the loop.
    - `emit(r)` = `this.channel.putResult(r); return r;`
 
-### `src/orchestrator/machine.ts` (aditivo)
+### `src/orchestrator/machine.ts` (additive)
 
 ```ts
 openSession(): { session: AgentSession; channel: Channel } {
@@ -190,15 +189,15 @@ openSession(): { session: AgentSession; channel: Channel } {
 }
 ```
 
-### `src/kernel/loop.ts` (aditivo — porta `loop.py`)
+### `src/kernel/loop.ts` (additive — ports `loop.py`)
 
-`AgentLoop` constructor `opts` ganha `cancel?: Cancel`, `onChunk?: (t: string) => void`,
-`steering?: Steering`. Campos `readonly cancel?`, `readonly onChunk?`, `readonly steering?`,
+The `AgentLoop` constructor `opts` gains `cancel?: Cancel`, `onChunk?: (t: string) => void`,
+`steering?: Steering`. Fields `readonly cancel?`, `readonly onChunk?`, `readonly steering?`,
 `mutated = false`.
 
-Em `run()`:
-- No início: `this.mutated = false`.
-- Dentro do `for`, **imediatamente após** `this.spend.check(this.budget)` (e antes do
+In `run()`:
+- At the start: `this.mutated = false`.
+- Inside the `for`, **right after** `this.spend.check(this.budget)` (and before
   `runFilter(BEFORE_LLM_CALL)`):
   ```ts
   if (this.cancel?.aborted) {
@@ -213,20 +212,20 @@ Em `run()`:
     this.log.emit("steering_injected", { agent: profile.name, text: s.slice(0, 200) });
   }
   ```
-- Na chamada ao LLM: `this.llm.complete(messages, schemas, profile.model || null, this.onChunk ?? null)`.
-- Após `AFTER_LLM_REPLY`: se o reply veio de stream sem `usage`
+- In the LLM call: `this.llm.complete(messages, schemas, profile.model || null, this.onChunk ?? null)`.
+- After `AFTER_LLM_REPLY`: if the reply came from a stream with no `usage`
   (`rep.raw && typeof rep.raw === "object" && (rep.raw as { usageEstimated?: boolean }).usageEstimated`),
-  emitir `this.log.emit("usage_estimated", { agent: profile.name, outTokens: rep.usage.outputTokens })`.
-- Na seção de tool calls, **após** `tools.call` retornar (no ramo que executou de fato,
-  não no bloqueado): `if (tools.get(call.name)?.mutates) this.mutated = true;`.
+  emit `this.log.emit("usage_estimated", { agent: profile.name, outTokens: rep.usage.outputTokens })`.
+- In the tool calls section, **after** `tools.call` returns (in the branch that actually
+  ran, not the blocked one): `if (tools.get(call.name)?.mutates) this.mutated = true;`.
 
-**Byte-identical à Fase 3 quando `cancel`/`onChunk`/`steering` ausentes:**
+**Byte-identical to Phase 3 when `cancel`/`onChunk`/`steering` are absent:**
 `this.cancel?.aborted` → `undefined` (falsy); `this.steering?.drain() ?? []` → `[]`;
-`this.onChunk ?? null` → `null` (idêntico ao 4º arg atual); `usage_estimated` só dispara
-no caminho de streaming (que hoje nenhum teste headless exercita); `mutated` é um campo
-que ninguém lê fora do `AgentSession`. Os ~130 testes das Fases 1–3 passam sem mudança.
+`this.onChunk ?? null` → `null` (identical to the current 4th arg); `usage_estimated` only
+fires on the streaming path (which no headless test exercises today); `mutated` is a field
+nobody reads outside `AgentSession`. The ~130 tests of Phases 1–3 pass without change.
 
-### `src/tui/render.ts` (novo — porta `render.py`)
+### `src/tui/render.ts` (new — ports `render.py`)
 
 ```ts
 // paridade: reference/harness/tui/render.py
@@ -241,9 +240,9 @@ export function resultSummary(res: SendResult): string;
 ```
 
 `eventToLine` — `HIDDEN = {run_start, run_end, session_open, agent_done, agent_settled,
-agentic_run_start, agentic_run_end, context_compacted}` → `null`. Depois, por `kind`
-(portar o `if/elif` do Python; markup `[dim]`/`[cyan]`/etc vira campos da `RenderLine`):
-`tool_call` → `{ text: \`● ${tool}  ${short(args)}\`, dim: true }`; `agent_start` com
+agentic_run_start, agentic_run_end, context_compacted}` → `null`. Then, by `kind`
+(port the Python's `if/elif`; the `[dim]`/`[cyan]`/etc markup becomes `RenderLine` fields):
+`tool_call` → `{ text: \`● ${tool}  ${short(args)}\`, dim: true }`; `agent_start` with
 `depth > 0` → `{ text: \`↳ ${agent}\`, color: "cyan" }` (depth 0 → `null`); `llm_call` →
 `{ text: \`· ${agent} · iteração ${iteration} (${model})\`, dim: true }`;
 `steering_injected` → `{ text: \`→ [steering] ${short(text)}\`, color: "magenta" }`;
@@ -251,78 +250,79 @@ agentic_run_start, agentic_run_end, context_compacted}` → `null`. Depois, por 
 `budget_warning` → `{ text: \`⚠ ${limit} — $${usd} estimado, ${tokens} tokens\`, color: "yellow" }`;
 `budget_stop`/`review_inconclusive` → `{ text: \`${kind}: ${short(limit ?? reason)}\`, color: "yellow" }`;
 `review`/`review_sem_veredito` → `{ text: \`revisor: ${approved ? "APROVADO" : "REPROVADO"}\`, bold: true }`;
-`interrupted` → `{ text: "⏸ interrompido", color: "yellow" }`; senão →
+`interrupted` → `{ text: "⏸ interrompido", color: "yellow" }`; otherwise →
 `{ text: String(kind), dim: true }`. `short(v, n=80)`.
 `resultSummary(res)` → `res.gateSummary ? \`${res.outcome}  ·  gates: ${res.gateSummary}\` : res.outcome`.
 
-### `src/tui/app.tsx` (novo)
+### `src/tui/app.tsx` (new)
 
 `export async function runTui(cfg: Config, seed?: string): Promise<number>`:
-- `const orch = await Orchestrator.create(cfg, { echo: false })` (não `new` — precisa de hooks/observability).
+- `const orch = await Orchestrator.create(cfg, { echo: false })` (not `new` — it needs hooks/observability).
 - `const { session, channel } = orch.openSession()`.
-- `render(<App session={session} channel={channel} seed={seed} />)` (de `ink`), `await waitUntilExit()`, retorna 0.
+- `render(<App session={session} channel={channel} seed={seed} />)` (from `ink`), `await waitUntilExit()`, returns 0.
 
-`<App>` (função React, `ink` hooks):
-- Estado: `lines: RenderLine[]` (scrollback), `streaming: string` (chunk atual), `busy: boolean`, `input: string`, `queued: string[]`, `history: string[]`, `histIdx`.
-- `useEffect` no mount: `channel.subscribe(item => { ... })` — `event` → `eventToLine(rec)` não-null → `setLines(l => [...l, line])`; `chunk` → `setStreaming(s => s + item.text)`; `send_result` → flush `streaming` para `lines`, `setLines(l => [...l, { text: resultSummary(res), bold: true }])`, `setBusy(false)`, e se `queued` não vazio dispara o próximo. `seed` → `submit(seed)` uma vez.
+`<App>` (React function, `ink` hooks):
+- State: `lines: RenderLine[]` (scrollback), `streaming: string` (current chunk), `busy: boolean`, `input: string`, `queued: string[]`, `history: string[]`, `histIdx`.
+- `useEffect` on mount: `channel.subscribe(item => { ... })` — `event` → non-null `eventToLine(rec)` → `setLines(l => [...l, line])`; `chunk` → `setStreaming(s => s + item.text)`; `send_result` → flush `streaming` into `lines`, `setLines(l => [...l, { text: resultSummary(res), bold: true }])`, `setBusy(false)`, and if `queued` is not empty fires the next one. `seed` → `submit(seed)` once.
 - `useInput((ch, key) => { ... })`:
-  - `key.return` (Enter): `input.trim()` → se `busy` → `session.steering.push(text)` + `setQueued(q => [...q, text])` + linha `⏳ na fila: <text>`; senão → `submit(text)`. `setInput("")`.
-  - `key.ctrl && ch === "c"`: `if (!busy || (now - lastCtrlC) < 1000) exit()` senão `session.cancel.abort()`, `lastCtrlC = now`, linha `⏸ interrompendo… (Ctrl+C de novo para sair)`.
-  - `key.ctrl && ch === "d"` com `input === ""`: `exit()`.
+  - `key.return` (Enter): `input.trim()` → if `busy` → `session.steering.push(text)` + `setQueued(q => [...q, text])` + line `⏳ na fila: <text>`; otherwise → `submit(text)`. `setInput("")`.
+  - `key.ctrl && ch === "c"`: `if (!busy || (now - lastCtrlC) < 1000) exit()` otherwise `session.cancel.abort()`, `lastCtrlC = now`, line `⏸ interrompendo… (Ctrl+C de novo para sair)`.
+  - `key.ctrl && ch === "d"` with `input === ""`: `exit()`.
   - `key.ctrl && ch === "l"`: `setLines([]); setStreaming("")`.
-  - `key.upArrow`/`key.downArrow`: navega `history` (arquivo `~/.hx/history`, carregado no mount, `appendFileSync` no submit).
-  - `key.backspace`/`key.delete`: `setInput(s => s.slice(0, -1))`; senão printável → `setInput(s => s + ch)`.
-- `submit(text)`: `setBusy(true)`, `appendFileSync(historyFile, text + "\n")`, `void session.send(text)` (não await — o `subscribe` trata o resultado).
-- Render: `<Static items={lines}>{line => <Text key color dimColor={line.dim} bold={line.bold}>{line.text}</Text>}</Static>` + (se `streaming`) `<Text>{streaming}</Text>` + (se `busy`) `<Text dimColor>⠋ …</Text>` (spinner DIY, 1 frame ou um `useEffect` de intervalo) + `<Box><Text>hx› </Text><Text>{input}</Text></Box>`.
+  - `key.upArrow`/`key.downArrow`: navigates `history` (file `~/.hx/history`, loaded on mount, `appendFileSync` on submit).
+  - `key.backspace`/`key.delete`: `setInput(s => s.slice(0, -1))`; otherwise printable → `setInput(s => s + ch)`.
+- `submit(text)`: `setBusy(true)`, `appendFileSync(historyFile, text + "\n")`, `void session.send(text)` (no await — `subscribe` handles the result).
+- Render: `<Static items={lines}>{line => <Text key color dimColor={line.dim} bold={line.bold}>{line.text}</Text>}</Static>` + (if `streaming`) `<Text>{streaming}</Text>` + (if `busy`) `<Text dimColor>⠋ …</Text>` (DIY spinner, 1 frame or an interval `useEffect`) + `<Box><Text>hx› </Text><Text>{input}</Text></Box>`.
 
-### `src/cli.ts` (aditivo)
+### `src/cli.ts` (additive)
 
-- Novo: `if (!cmd || (cmd !== "run" && cmd !== "check" && cmd !== "doctor" && !cmd.startsWith("--")))` → é o modo TUI. `seed = cmd` (se `cmd` e não flag) senão `undefined`. `process.exit(await runTui(cfg, seed))`.
-- `--headless` no lugar de/junto com `run`: `if (cmd === "run" || rest.includes("--headless") || cmd === "--headless")` → caminho headless (o `--headless` pega a tarefa de `flag("--headless")` ou do positional).
-- `runTui` (em `cli.ts` OU importado): `try { const mod = await import("./tui/app.tsx"); return await mod.runTui(cfg, seed); } catch (e) { if (e instanceof Error && /Cannot find (module|package)|ERR_MODULE_NOT_FOUND|resolve/i.test(String(e))) { console.error("hx interativo precisa de react + ink — rode: bun add react ink"); return 1; } throw e; }`.
+- New: `if (!cmd || (cmd !== "run" && cmd !== "check" && cmd !== "doctor" && !cmd.startsWith("--")))` → it is TUI mode. `seed = cmd` (if `cmd` and not a flag) otherwise `undefined`. `process.exit(await runTui(cfg, seed))`.
+- `--headless` in place of/together with `run`: `if (cmd === "run" || rest.includes("--headless") || cmd === "--headless")` → headless path (`--headless` takes the task from `flag("--headless")` or from the positional).
+- `runTui` (in `cli.ts` OR imported): `try { const mod = await import("./tui/app.tsx"); return await mod.runTui(cfg, seed); } catch (e) { if (e instanceof Error && /Cannot find (module|package)|ERR_MODULE_NOT_FOUND|resolve/i.test(String(e))) { console.error("hx interativo precisa de react + ink — rode: bun add react ink"); return 1; } throw e; }`.
 
 ---
 
-## 3. Testes
+## 3. Tests
 
-| Arquivo | Porta | Cobre |
+| File | Ports | Covers |
 |---|---|---|
-| `test/orchestrator/session.test.ts` | `test_session.py` | D2 (`messages` persistem), D3 (`cancel` após tool call → `interrupted` sem re-run), D4 (`steering.push` → `[steering]` em `messages`), D5 (gate falso → re-roda, esgota em `maxCorrections`); `Channel` put/subscribe/drain + tipos |
-| `test/kernel/loop.test.ts` (adição) | `test_loop_steering.py` | `cancel.abort()` antes da iteração → `interrupted`, `messages` intacta; `steering` com 1 item → `[steering]` message + evento `steering_injected`; `onChunk` repassado; `raw.usageEstimated` → evento `usage_estimated`; `mutated` vira `true` só com tool `mutates` |
-| `test/tui/render.test.ts` | `test_render.py` | D8 — cada `kind` → `RenderLine` esperada; ocultos → `null`; `resultSummary` |
-| `app.test.tsx` (hoje `test/tui/control-center.test.tsx`) | `test_tui_app.py` | D9 — `ink-testing-library` `render()` + `stdin.write()`: digitar + Enter → `session.send` chamado; Ctrl+C → `cancel.abort()`; digitar com `busy` → `steering.push`; `lastFrame()` contém as linhas |
-| `test/cli.test.ts` (adição) | `test_cli_surface.py` | D1 (`hx` sem subcmd → runTui; `hx run "x"` / `--headless` → headless), D10 (runTui degrada: `import` falhando → mensagem + exit 1 — mockar via um `runTui` que recebe o importador) |
+| `test/orchestrator/session.test.ts` | `test_session.py` | D2 (`messages` persist), D3 (`cancel` after a tool call → `interrupted` with no re-run), D4 (`steering.push` → `[steering]` in `messages`), D5 (fake gate → re-runs, runs out at `maxCorrections`); `Channel` put/subscribe/drain + types |
+| `test/kernel/loop.test.ts` (addition) | `test_loop_steering.py` | `cancel.abort()` before the iteration → `interrupted`, `messages` intact; `steering` with 1 item → `[steering]` message + `steering_injected` event; `onChunk` passed on; `raw.usageEstimated` → `usage_estimated` event; `mutated` becomes `true` only with a `mutates` tool |
+| `test/tui/render.test.ts` | `test_render.py` | D8 — each `kind` → expected `RenderLine`; hidden ones → `null`; `resultSummary` |
+| `app.test.tsx` (today `test/tui/control-center.test.tsx`) | `test_tui_app.py` | D9 — `ink-testing-library` `render()` + `stdin.write()`: typing + Enter → `session.send` called; Ctrl+C → `cancel.abort()`; typing while `busy` → `steering.push`; `lastFrame()` contains the lines |
+| `test/cli.test.ts` (addition) | `test_cli_surface.py` | D1 (`hx` with no subcmd → runTui; `hx run "x"` / `--headless` → headless), D10 (runTui degrades: failing `import` → message + exit 1 — mock via a `runTui` that receives the importer) |
 
-`bun run check` verde no fim. Nenhum teste das Fases 1–3 muda de asserção (D11).
-
----
-
-## 4. Riscos conhecidos
-
-1. **`tsc` precisa de `react`/`ink` instalados** para tipar `.tsx`. Mitigação:
-   `react`+`ink` em `optionalDependencies` **e instalados no repo** (`bun add`) — o
-   marcador "optional" documenta "só a TUI usa" e permite `bun install --omit=optional`
-   num deploy headless; `tsc`/`biome`/`bun test` locais funcionam porque estão em
-   `node_modules`. O `hx` entry ainda faz `await import` e degrada — protege o deploy
-   `--omit=optional`. Diferente do `langfuse` da Fase 2 (que não foi instalado, porque
-   lá o `import(spec)` indireto driblava o `tsc`; JSX não permite isso).
-2. **`Ink` + Bun**: `ink` roda sob Bun (React reconciler + `yoga-layout`). Se algum
-   componente quebrar sob Bun, cair para um render mais simples (sem `<Static>`,
-   re-render do array inteiro) — a spec não depende de `<Static>` para correção, só
-   para performance de scrollback longo.
-3. **`Ctrl+C` durante um subprocess de tool** (`bun test` num `run_command`) não mata o
-   subprocess — `cancel` só age na fronteira de iteração; o subprocess termina e então
-   o loop para. Documentado, igual à SPEC-0003.
-4. **`AgentSession` viva acumula `messages` sem teto** — a microcompactação (ADR-0007)
-   é a Fase 5; até lá, sessões muito longas crescem o contexto. Igual à SPEC-0003
-   (que também deixou para a compactação já existente lá).
-5. **`useInput` não cobre `Alt+Enter` (nova linha)** de forma portável em todos os
-   terminais sob Bun. Mitigação: aceitar input de uma linha nesta fase; multi-linha é
-   polish pós-merge se incomodar.
+`bun run check` green at the end. No test of Phases 1–3 changes an assertion (D11).
 
 ---
 
-## 5. Primeiro passo (fiação de dependência)
+## 4. Known risks
+
+1. **`tsc` needs `react`/`ink` installed** to type-check `.tsx`. Mitigation:
+   `react`+`ink` in `optionalDependencies` **and installed in the repo** (`bun add`) — the
+   "optional" marker documents "only the TUI uses them" and allows
+   `bun install --omit=optional` in a headless deploy; local `tsc`/`biome`/`bun test` work
+   because they are in `node_modules`. The `hx` entry still does `await import` and
+   degrades — this protects the `--omit=optional` deploy. Unlike Phase 2's `langfuse`
+   (which was not installed, because there the indirect `import(spec)` dodged `tsc`; JSX
+   does not allow that).
+2. **`Ink` + Bun**: `ink` runs under Bun (React reconciler + `yoga-layout`). If some
+   component breaks under Bun, fall back to a simpler render (no `<Static>`, re-rendering
+   the whole array) — the spec does not depend on `<Static>` for correctness, only for the
+   performance of long scrollback.
+3. **`Ctrl+C` during a tool's subprocess** (`bun test` in a `run_command`) does not kill
+   the subprocess — `cancel` only acts at the iteration boundary; the subprocess finishes
+   and then the loop stops. Documented, same as SPEC-0003.
+4. **A live `AgentSession` accumulates `messages` with no ceiling** — microcompaction
+   (ADR-0007) is Phase 5; until then, very long sessions grow the context. Same as SPEC-0003
+   (which also left it to the compaction that already existed there).
+5. **`useInput` does not cover `Alt+Enter` (new line)** portably in every terminal under
+   Bun. Mitigation: accept single-line input in this phase; multi-line is post-merge
+   polish if it gets annoying.
+
+---
+
+## 5. First step (dependency wiring)
 
 ```bash
 git switch -c ts-fase-4
@@ -330,7 +330,7 @@ bun add --optional react ink
 bun add -d @types/react ink-testing-library
 ```
 
-`tsconfig.json`: `"jsx": "react-jsx"`, `"jsxImportSource": "react"`, garantir que
-`src/**/*.tsx` e `test/**/*.tsx` entram no `include`.
+`tsconfig.json`: `"jsx": "react-jsx"`, `"jsxImportSource": "react"`, make sure
+`src/**/*.tsx` and `test/**/*.tsx` are in the `include`.
 
-Depois: `writing-plans` a partir desta spec.
+Then: `writing-plans` from this spec.

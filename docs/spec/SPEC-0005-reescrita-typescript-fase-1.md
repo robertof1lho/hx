@@ -1,93 +1,93 @@
-# SPEC-0005 — Reescrita em TypeScript, Fase 1: núcleo e orquestrador determinístico
+# SPEC-0005 — TypeScript rewrite, Phase 1: core and deterministic orchestrator
 
-- **Status:** implementada
-- **Data:** 2026-09-02
-- **Escopo:** reimplementar em TypeScript (runtime Bun) a fatia da SPEC-0001 — um
-  `AgentLoop`, orçamento, `LLMClient`, `EventLog`, ferramentas, portões e a máquina de
-  estados determinística — passando pelos mesmos critérios de aceitação (A1–A9). É a
-  primeira de cinco fases; as outras portam SPEC-0002/0003/0004 e os ADRs 0006/0008/0009.
-- **Decisão precedente:** brainstorm de 2026-09-02. Corte limpo: o Python é congelado
-  como referência de leitura, não roda em paralelo.
+- **Status:** implemented
+- **Date:** 2026-09-02
+- **Scope:** reimplement in TypeScript (Bun runtime) the slice of SPEC-0001 — an
+  `AgentLoop`, budget, `LLMClient`, `EventLog`, tools, gates and the deterministic state
+  machine — passing the same acceptance criteria (A1–A9). It is the first of five phases;
+  the others port SPEC-0002/0003/0004 and ADRs 0006/0008/0009.
+- **Prior decision:** brainstorm of 2026-09-02. Clean cut: the Python is frozen as a
+  reading reference, it does not run in parallel.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-O `hx` provou seu valor no *design*, não na linguagem: 13 ADRs de decisões
-assentadas, 4 specs, 151 testes. A aposta desta reescrita é de ecossistema — TS/Node é
-onde vivem Claude Code, Codex CLI, o SDK da Anthropic, o Ink. A Fase 1 reconstrói o
-núcleo mantendo cada ADR como especificação executável.
+`hx` proved its value in its *design*, not in its language: 13 ADRs of settled decisions,
+4 specs, 151 tests. The bet of this rewrite is about the ecosystem — TS/Node is where
+Claude Code, Codex CLI, Anthropic's SDK and Ink live. Phase 1 rebuilds the core keeping
+each ADR as an executable specification.
 
-### O que carrega (o ativo real)
+### What carries over (the real asset)
 
-Os ADRs 0001–0011 e 0013 são **arquiteturais** e transitam sem mudança de intenção:
-um loop só, orquestrador determinístico, skills com divulgação progressiva, `Operations`
-plugável, CLIProxy como fonte de modelo, compactação, dois orçamentos. Os critérios de
-aceitação das SPEC-0001..0004 viram os alvos de teste do TS.
+ADRs 0001–0011 and 0013 are **architectural** and carry over with no change of intent:
+a single loop, deterministic orchestrator, skills with progressive disclosure, pluggable
+`Operations`, CLIProxy as the model source, compaction, two budgets. The acceptance
+criteria of SPEC-0001..0004 become the TS test targets.
 
-### O que muda
+### What changes
 
 | Python | TypeScript (Bun) |
 |---|---|
-| `urllib.request` | `fetch` (nativo) |
-| `tomllib` | `import cfg from "./config.toml"` (Bun nativo) |
+| `urllib.request` | `fetch` (native) |
+| `tomllib` | `import cfg from "./config.toml"` (Bun native) |
 | `subprocess` | `Bun.spawn` |
 | `threading` + `ThreadPoolExecutor` | `async`/`await` + `Promise.all` |
-| `pytest` | `bun test` (nativo) |
-| `ruff` | `biome` (lint + format, binário único) |
+| `pytest` | `bun test` (native) |
+| `ruff` | `biome` (lint + format, single binary) |
 | `mypy` | `tsc --noEmit` |
-| "núcleo só stdlib" | **núcleo com ZERO dependência de runtime** (Bun cobre toml/fetch/spawn/test) |
+| "stdlib-only core" | **core with ZERO runtime dependencies** (Bun covers toml/fetch/spawn/test) |
 
-### O ADR que morre
+### The ADR that dies
 
-**ADR-0012 (threads vs asyncio) → status `substituído por SPEC-0005`.** Ele escolheu
-threads *só* para evitar reescrever `AgentLoop`/`LLMClient`/`compaction` em async. No
-Bun, async é o modelo — `spawn_team`, streaming e a TUI concorrente usam `Promise.all` e
-`AsyncIterable`, sem a distinção. A decisão de fundo (não bloquear a thread principal
-enquanto o worker roda) continua; o mecanismo fica trivial.
+**ADR-0012 (threads vs asyncio) → status `substituído por SPEC-0005`.** It chose threads
+*only* to avoid rewriting `AgentLoop`/`LLMClient`/`compaction` in async. In Bun, async is
+the model — `spawn_team`, streaming and the concurrent TUI use `Promise.all` and
+`AsyncIterable`, without the distinction. The underlying decision (do not block the main
+thread while the worker runs) remains; the mechanism becomes trivial.
 
-### Critérios de aceitação (verificáveis)
+### Acceptance criteria (verifiable)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| A1 | Uma tarefa roda de ponta a ponta | `hx run "..."` devolve `outcome: "completed"` |
-| A2 | O fluxo é determinístico | `orchestrator/machine.ts` não chama `LLMClient` para transicionar de estado |
-| A3 | Validação determinística antes de qualquer revisor LLM | ordem dos estados; `test/orchestrator/e2e-fake-llm.test.ts` |
-| A4 | O orçamento corta a execução | `test/kernel/budget.test.ts`: estoura `maxUsd` → `outcome: "halted_budget"`, `llmCalls <= 5` |
-| A5 | Sub-agente com contexto isolado e ferramentas reduzidas | `ToolRegistry.subset()` + `Budget.child()` |
-| A6 | Skills não custam tokens até abertas | `test/skills/loader.test.ts`: catálogo expõe só `name`+`description` |
-| A7 | Revisor de família diferente do coder | `e2e-fake-llm.test.ts` checa `modelsUsed` |
-| A8 | Núcleo testável sem rede e sem chave | `bun test` passa offline |
-| A9 | O harness se valida | `bun run check` (= `bun test` + `tsc --noEmit` + `biome check`) verde no próprio repo |
-| T1 | Zero dependência de runtime na Fase 1 | `package.json` `dependencies` vazio; só `devDependencies` (`typescript`, `@biomejs/biome`) |
-| T2 | `strict: true` no `tsconfig` e sem `any` implícito | `tsc --noEmit` limpo com `strict` |
-| T3 | Paridade de comportamento com o Python nos casos portados | cada teste TS referencia o teste Python equivalente em `reference/tests/` |
+| A1 | A task runs end to end | `hx run "..."` returns `outcome: "completed"` |
+| A2 | The flow is deterministic | `orchestrator/machine.ts` does not call `LLMClient` to transition state |
+| A3 | Deterministic validation before any LLM reviewer | order of the states; `test/orchestrator/e2e-fake-llm.test.ts` |
+| A4 | The budget cuts the run | `test/kernel/budget.test.ts`: exceeds `maxUsd` → `outcome: "halted_budget"`, `llmCalls <= 5` |
+| A5 | Sub-agent with isolated context and reduced tools | `ToolRegistry.subset()` + `Budget.child()` |
+| A6 | Skills cost no tokens until opened | `test/skills/loader.test.ts`: the catalog exposes only `name`+`description` |
+| A7 | Reviewer from a different family than the coder | `e2e-fake-llm.test.ts` checks `modelsUsed` |
+| A8 | Core testable without network and without a key | `bun test` passes offline |
+| A9 | The harness validates itself | `bun run check` (= `bun test` + `tsc --noEmit` + `biome check`) green on its own repo |
+| T1 | Zero runtime dependencies in Phase 1 | `package.json` `dependencies` empty; only `devDependencies` (`typescript`, `@biomejs/biome`) |
+| T2 | `strict: true` in `tsconfig` and no implicit `any` | `tsc --noEmit` clean with `strict` |
+| T3 | Behavior parity with the Python in the ported cases | each TS test references the equivalent Python test in `reference/tests/` |
 
-### Fora de escopo nesta fase
+### Out of scope in this phase
 
-CLIProxy avançado (preços/cota per-provider, avisos suaves — Fase 2), observabilidade
-Langfuse (Fase 2), modo agêntico + `spawn_team` + hooks + `Operations` SSH/container
-(Fase 3), TUI Ink (Fase 4), microcompactação + higiene de contexto (Fase 5). O
-`LLMClient` da Fase 1 já fala com o CLIProxy e já faz streaming SSE (é grátis com
-`fetch`), mas sem a contabilidade de cota — isso é Fase 2.
+Advanced CLIProxy (per-provider prices/quota, soft warnings — Phase 2), Langfuse
+observability (Phase 2), agentic mode + `spawn_team` + hooks + SSH/container `Operations`
+(Phase 3), Ink TUI (Phase 4), microcompaction + context hygiene (Phase 5). The Phase 1
+`LLMClient` already talks to CLIProxy and already does SSE streaming (it comes for free
+with `fetch`), but without quota accounting — that is Phase 2.
 
 ---
 
-## 2. Charter da migração (atravessa as 5 fases)
+## 2. Migration charter (spans the 5 phases)
 
-**Runtime:** Bun (TS + test runner + bundler + `Bun.spawn` + `fetch` + import de `.toml`,
-tudo nativo). Node como alvo de compatibilidade não é objetivo — o harness roda sob Bun.
+**Runtime:** Bun (TS + test runner + bundler + `Bun.spawn` + `fetch` + `.toml` import, all
+native). Node as a compatibility target is not a goal — the harness runs under Bun.
 
-**Layout:** pacote único. Um `package.json`, tudo em `src/`. Vira monorepo só quando
-existir um segundo consumidor real (frontend web publicado, biblioteca) — hoje há uma
-CLI e uma TUI que compartilham o núcleo no mesmo processo.
+**Layout:** a single package. One `package.json`, everything in `src/`. It becomes a
+monorepo only when there is a real second consumer (a published web frontend, a library)
+— today there is a CLI and a TUI that share the core in the same process.
 
-**O Python:** `git tag v0-python` no estado atual (recuperável para sempre), depois
-`git mv harness/ reference/harness/` e `git mv tests/ reference/tests/`. Um commit. O TS
-começa limpo em `src/`. `reference/` é apagado quando o TS passa em A1–A9 de todas as
-cinco fases. `pyproject.toml` vira `reference/pyproject.toml`.
+**The Python:** `git tag v0-python` on the current state (recoverable forever), then
+`git mv harness/ reference/harness/` and `git mv tests/ reference/tests/`. One commit. The
+TS starts clean in `src/`. `reference/` is deleted when the TS passes A1–A9 of all five
+phases. `pyproject.toml` becomes `reference/pyproject.toml`.
 
-**Módulos (espelham o Python 1:1 — os ADRs mapeiam direto):**
+**Modules (mirror the Python 1:1 — the ADRs map directly):**
 
 ```
 src/
@@ -117,25 +117,25 @@ test/                espelha src/; FakeLLM; alvo A1-A9 + T1-T3
 reference/            harness/ + tests/ Python, read-only
 ```
 
-**Fila de fases** (cada uma: spec + plano + implementação):
+**Phase queue** (each one: spec + plan + implementation):
 
-| Fase | Porta | Alvo |
+| Phase | Ports | Target |
 |---|---|---|
-| **1 (esta)** | SPEC-0001 | A1–A9 |
-| 2 | SPEC-0002 + ADR-0011 | B1–B12 (preços/cota per-provider, avisos, Langfuse) |
-| 3 | ADR-0006/0008/0009 | modo agêntico, `spawn_team`, hooks, `Operations` |
-| 4 | SPEC-0003 + ADR-0012 | C1–C12 (TUI Ink, `AgentSession`, `Channel`, steering) |
-| 5 | SPEC-0004 | D1–D12 (microcompactação, resumo 6 seções, manifesto de skill, hook de diagnóstico) |
+| **1 (this one)** | SPEC-0001 | A1–A9 |
+| 2 | SPEC-0002 + ADR-0011 | B1–B12 (per-provider prices/quota, warnings, Langfuse) |
+| 3 | ADR-0006/0008/0009 | agentic mode, `spawn_team`, hooks, `Operations` |
+| 4 | SPEC-0003 + ADR-0012 | C1–C12 (Ink TUI, `AgentSession`, `Channel`, steering) |
+| 5 | SPEC-0004 | D1–D12 (microcompaction, 6-section summary, skill manifest, diagnostics hook) |
 
-**ADR-0015** (novo, escrito nesta fase): registra a migração — o corte limpo, o Bun, a
-morte do ADR-0012, `reference/` + tag, e a regra de que cada fase só encerra quando os
-critérios da spec-origem passam em TS.
+**ADR-0015** (new, written in this phase): records the migration — the clean cut, Bun, the
+death of ADR-0012, `reference/` + tag, and the rule that each phase only closes when the
+criteria of the source spec pass in TS.
 
 ---
 
-## 3. Contratos dos módulos da Fase 1
+## 3. Contracts of the Phase 1 modules
 
-Assinaturas TS equivalentes ao Python. `readonly` onde o Python usa `@dataclass(frozen=True)`.
+TS signatures equivalent to the Python. `readonly` where the Python uses `@dataclass(frozen=True)`.
 
 ### `kernel/llm.ts`
 
@@ -177,11 +177,11 @@ export class LLMClient {
 }
 ```
 
-`fetch` com `AbortSignal.timeout(this.timeout)`. `onChunk` presente → `stream: true` +
-`stream_options: { include_usage: true }`, lê o `ReadableStream` do corpo, faz o parse
-SSE (`data: {json}\n\n`, termina em `data: [DONE]`), acumula `content` e monta
-`toolCalls` fragmentados por índice. `costUsd` de `prices[model]` (default 0). HTTP != 2xx
-ou falha de rede → `throw new LLMError(...)`.
+`fetch` with `AbortSignal.timeout(this.timeout)`. `onChunk` present → `stream: true` +
+`stream_options: { include_usage: true }`, reads the body's `ReadableStream`, parses SSE
+(`data: {json}\n\n`, ends with `data: [DONE]`), accumulates `content` and assembles
+fragmented `toolCalls` by index. `costUsd` from `prices[model]` (default 0). HTTP != 2xx
+or network failure → `throw new LLMError(...)`.
 
 ### `kernel/budget.ts`
 
@@ -217,9 +217,9 @@ export class Spend {
 }
 ```
 
-Sem `_lock` — Bun é single-thread; `spawn_team` (Fase 3) usa `Promise.all` e cada child
-tem seu próprio `Spend` agregado no fim. A concorrência do Python (que exigia lock)
-desaparece.
+No `_lock` — Bun is single-threaded; `spawn_team` (Phase 3) uses `Promise.all` and each
+child has its own `Spend` aggregated at the end. The Python's concurrency (which required a
+lock) disappears.
 
 ### `kernel/events.ts`
 
@@ -234,9 +234,9 @@ export class EventLog {
 }
 ```
 
-`emit` escreve uma linha JSON em `events.jsonl` (`Bun.write` com append via
-`FileSink`), inclui `ts` e `runId` em todo registro (a lição do fix da SPEC-0003), e
-chama cada subscriber. Exceção de subscriber → linha em `stderr`, nunca propaga.
+`emit` writes a JSON line to `events.jsonl` (`Bun.write` with append via `FileSink`),
+includes `ts` and `runId` in every record (the lesson from the SPEC-0003 fix), and calls
+each subscriber. A subscriber's exception → a line in `stderr`, never propagates.
 
 ### `kernel/loop.ts`
 
@@ -260,11 +260,11 @@ export class AgentLoop {
 }
 ```
 
-`continueFrom` explícito desde já (o Critical da SPEC-0003 nasce resolvido). Loop: para
-cada iteração até `profile.maxIterations` — `spend.check(budget)`; `llm.complete(...)`;
-`spend.addLlm`; se sem `toolCalls` → devolve; senão executa cada tool via
-`tools.call(...)`, anexa `role: "tool"`, segue. Erro de ferramenta é string de retorno,
-nunca exceção que derruba o loop.
+`continueFrom` explicit from the start (the Critical of SPEC-0003 is born resolved). Loop:
+for each iteration up to `profile.maxIterations` — `spend.check(budget)`;
+`llm.complete(...)`; `spend.addLlm`; if no `toolCalls` → return; otherwise run each tool via
+`tools.call(...)`, append `role: "tool"`, carry on. A tool error is a return string, never
+an exception that brings down the loop.
 
 ### `tools/registry.ts`
 
@@ -288,8 +288,8 @@ export class ToolRegistry {
 }
 ```
 
-`call` faz `JSON.parse` de string, valida contra o schema (mínimo: chaves obrigatórias
-presentes), executa, captura qualquer throw e devolve `"ERRO ...: <msg>"`.
+`call` does `JSON.parse` of a string, validates against the schema (minimum: required keys
+present), runs, catches any throw and returns `"ERRO ...: <msg>"`.
 
 ### `config.ts`
 
@@ -312,59 +312,60 @@ export function loadConfig(root?: string): Config;   // import de <root>/config.
 
 ### `validation/gates.ts`, `orchestrator/machine.ts`, `skills/loader.ts`, `subagents/profiles.ts`
 
-Portes diretos. `runGates(gates, cwd, opts?)` roda cada `cmd` via `Bun.spawn(["bash",
-"-c", cmd])` (o `run_shell` POSIX do ADR-0009 adendo — Git Bash no Windows), para no
-primeiro que falha. `Orchestrator.run(task)` implementa `IMPLEMENT → VALIDATE →
-CORRECT_CHECK → CORRECT ↺ → REVIEW → DONE`, nenhum LLM decide transição (A2).
-`loadSkills` lê `*/SKILL.md`, frontmatter mínimo `key: value` sem lib de YAML.
-`loadProfiles` lê `.ai/agents/*.md` idem.
+Direct ports. `runGates(gates, cwd, opts?)` runs each `cmd` via `Bun.spawn(["bash",
+"-c", cmd])` (the POSIX `run_shell` of the ADR-0009 addendum — Git Bash on Windows), and
+stops at the first one that fails. `Orchestrator.run(task)` implements `IMPLEMENT → VALIDATE →
+CORRECT_CHECK → CORRECT ↺ → REVIEW → DONE`, no LLM decides a transition (A2).
+`loadSkills` reads `*/SKILL.md`, minimal `key: value` frontmatter with no YAML lib.
+`loadProfiles` reads `.ai/agents/*.md` likewise.
 
 ### `cli.ts`
 
 `hx run "<task>" [--root .] [--budget-usd N] [--no-review]` · `hx check` · `hx doctor`.
-Sem `--headless`/`--agentic`/TUI nesta fase (Fase 3/4). `doctor` imprime a fiação e faz
-um `fetch` em `{baseUrl}/models` com `Authorization` (a lição do fix do `hx doctor`).
+No `--headless`/`--agentic`/TUI in this phase (Phase 3/4). `doctor` prints the wiring and
+does a `fetch` on `{baseUrl}/models` with `Authorization` (the lesson from the `hx doctor`
+fix).
 
 ---
 
-## 4. Testes
+## 4. Tests
 
-`bun test`, offline. `FakeLLM` implementa a mesma interface de `LLMClient` (um
-`complete()` que devolve respostas roteirizadas e registra `modelsUsed`) — é o que fez
-os 151 testes Python rodarem sem rede.
+`bun test`, offline. `FakeLLM` implements the same interface as `LLMClient` (a
+`complete()` that returns scripted responses and records `modelsUsed`) — it is what made
+the 151 Python tests run without network.
 
-| Arquivo | Cobre |
+| File | Covers |
 |---|---|
-| `test/kernel/llm.test.ts` | servidor HTTP falso (`Bun.serve` em porta efêmera): `toolCalls` bem-formado, `usage`, streaming SSE, fallback de `usage` estimado, `LLMError` em 5xx |
-| `test/kernel/budget.test.ts` | circuit breaker por usd/tokens/calls; `childBudget` fatia; cota per-provider (A4, A5) |
-| `test/kernel/events.test.ts` | `runId` em todo registro; subscriber recebe; exceção de subscriber vai a stderr |
-| `test/kernel/loop.test.ts` | loop com `FakeLLM`: encerra sem tool call; erro de tool vira texto; `continueFrom` |
-| `test/tools/*.test.ts` | sandbox contém caminho; allowlist bloqueia; grep/findFiles |
-| `test/skills/loader.test.ts` | catálogo só nome+descrição (A6); `skillOpen` carrega o corpo |
-| `test/validation/gates.test.ts` | para no primeiro que falha; portão desabilitado = skip |
-| `test/orchestrator/e2e-fake-llm.test.ts` | ciclo completo IMPLEMENT→VALIDATE(falha)→CORRECT→REVIEW→DONE; `outcome: "completed"`; revisor cross-family (A1, A3, A7); orçamento estoura e para (A4) |
+| `test/kernel/llm.test.ts` | fake HTTP server (`Bun.serve` on an ephemeral port): well-formed `toolCalls`, `usage`, SSE streaming, estimated `usage` fallback, `LLMError` on 5xx |
+| `test/kernel/budget.test.ts` | circuit breaker by usd/tokens/calls; `childBudget` slices; per-provider quota (A4, A5) |
+| `test/kernel/events.test.ts` | `runId` in every record; subscriber receives; a subscriber's exception goes to stderr |
+| `test/kernel/loop.test.ts` | loop with `FakeLLM`: ends with no tool call; a tool error becomes text; `continueFrom` |
+| `test/tools/*.test.ts` | sandbox contains the path; allowlist blocks; grep/findFiles |
+| `test/skills/loader.test.ts` | catalog only name+description (A6); `skillOpen` loads the body |
+| `test/validation/gates.test.ts` | stops at the first one that fails; disabled gate = skip |
+| `test/orchestrator/e2e-fake-llm.test.ts` | full cycle IMPLEMENT→VALIDATE(fails)→CORRECT→REVIEW→DONE; `outcome: "completed"`; cross-family reviewer (A1, A3, A7); budget exceeded and stops (A4) |
 
-Cada teste TS abre com um comentário `// paridade: reference/tests/<arquivo>.py::<nome>`
-apontando o equivalente Python (T3).
+Each TS test opens with a comment `// paridade: reference/tests/<arquivo>.py::<nome>`
+pointing at the Python equivalent (T3).
 
 ---
 
-## 5. Riscos conhecidos
+## 5. Known risks
 
-| Risco | Mitigação nesta fase | Mitigação futura |
+| Risk | Mitigation in this phase | Future mitigation |
 |---|---|---|
-| Port silencioso muda comportamento | T3: todo teste referencia o Python equivalente; `e2e-fake-llm` replica o roteiro do `test_ciclo_completo` Python | rodar as duas suítes lado a lado num CI durante a migração |
-| Bun muda `.toml` import / API instável | `config.ts` isola o import num único ponto; se quebrar, um parser TOML mínimo (~40 linhas) para o subconjunto que o `config.toml` usa | pin da versão do Bun em `.bun-version` |
-| "Zero dependência" não sobrevive à Fase 4 | Fase 1–3 ficam zero-dep de runtime; `ink`+`react` entram só na Fase 4, documentado no charter | — |
-| `Bun.spawn(["bash", ...])` no Windows depende do Git Bash | mesma premissa do ADR-0009 adendo, já aceita; `runGates` cai no shell do sistema se `bash` ausente | — |
-| Reescrita sem harness rodável por semanas | o corte foi decisão explícita; `reference/` + tag `v0-python` garantem rollback total; cada fase entrega critérios verificáveis, não um big-bang | — |
-| Perda das 13 ADRs de contexto na cabeça de quem implementar | ADR-0015 lista quais ADRs cada fase consome; os planos de cada fase carregam o ADR relevante | — |
+| A silent port changes behavior | T3: every test references the Python equivalent; `e2e-fake-llm` replicates the script of the Python `test_ciclo_completo` | run both suites side by side in a CI during the migration |
+| Bun changes the `.toml` import / unstable API | `config.ts` isolates the import in a single point; if it breaks, a minimal TOML parser (~40 lines) for the subset `config.toml` uses | pin the Bun version in `.bun-version` |
+| "Zero dependencies" does not survive Phase 4 | Phases 1–3 stay zero-dep at runtime; `ink`+`react` come in only in Phase 4, documented in the charter | — |
+| `Bun.spawn(["bash", ...])` on Windows depends on Git Bash | same premise as the ADR-0009 addendum, already accepted; `runGates` falls back to the system shell if `bash` is absent | — |
+| Rewrite with no runnable harness for weeks | the cut was an explicit decision; `reference/` + tag `v0-python` guarantee full rollback; each phase delivers verifiable criteria, not a big-bang | — |
+| Losing the context of the 13 ADRs in the head of whoever implements | ADR-0015 lists which ADRs each phase consumes; each phase's plans carry the relevant ADR | — |
 
 ---
 
-## 6. Primeiro passo (não é implementação — é o corte)
+## 6. First step (not implementation — it is the cut)
 
-Um commit, antes de qualquer código TS:
+One commit, before any TS code:
 
 ```
 git tag v0-python
@@ -374,9 +375,9 @@ git mv pyproject.toml reference/pyproject.toml
 # .superpowers/, docs/, .ai/, config.toml, README.md ficam na raiz
 ```
 
-`config.toml` **fica na raiz** — vira o alvo do `import` do Bun. `.ai/` (agentes,
-skills, hooks) **fica na raiz** — é dado, não código, e as duas implementações leem o
-mesmo formato.
+`config.toml` **stays at the root** — it becomes the target of Bun's `import`. `.ai/`
+(agents, skills, hooks) **stays at the root** — it is data, not code, and both
+implementations read the same format.
 
-Depois: `bun init`, `tsconfig.json` com `strict`, `biome.json`, `package.json` com
+Then: `bun init`, `tsconfig.json` with `strict`, `biome.json`, `package.json` with
 `scripts.check = "bun test && tsc --noEmit && biome check"`.
