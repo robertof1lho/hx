@@ -149,6 +149,9 @@ keep_last_turns      = 6
 # escrita (reviewer/researcher) não é afetado. 0 desliga cada limite.
 # exploration_nudge_after = 8   # Q57.4: era 12
 # exploration_stop_after  = 20
+# Entrega do aviso: "tool_result" (padrão) = uma linha no fim do resultado da leitura que
+# cruza o limiar; "user_message" = mensagem user separada após o turno (comportamento anterior).
+# exploration_nudge = "tool_result"
 
 # Hooks interceptivos (ADR-0008). Módulos .ts em .ai/hooks/*.ts. Executam com
 # privilégio total do processo — só ligue para repositórios em que você confia.

@@ -64,7 +64,16 @@ export interface CompactionConfig {
   // mesmo caminho (`cfg.compaction`). 0 desliga cada limite.
   explorationNudgeAfter: number;
   explorationStopAfter: number;
+  // Como o aviso chega ao modelo: `tool_result` = uma linha no fim do resultado da leitura que
+  // cruza o limiar (sem turno extra); `user_message` = mensagem `user` separada após o turno.
+  explorationNudge: ExplorationNudgeMode;
 }
+
+export type ExplorationNudgeMode = "tool_result" | "user_message";
+export const EXPLORATION_NUDGE_MODES: readonly ExplorationNudgeMode[] = [
+  "tool_result",
+  "user_message",
+];
 
 export const DEFAULT_COMPACTION: CompactionConfig = {
   enabled: true,
@@ -75,6 +84,7 @@ export const DEFAULT_COMPACTION: CompactionConfig = {
   microPlaceholder: "[output elided by microcompaction; rerun the tool if you need it]",
   explorationNudgeAfter: 8, // Q57.4 (A64): era 12; o aviso chegava tarde demais para mudar o rumo
   explorationStopAfter: 20,
+  explorationNudge: "tool_result",
 };
 
 // Estrutural de propósito: o `AgentLoop.llm` (tipado AgentLike) satisfaz isto sem

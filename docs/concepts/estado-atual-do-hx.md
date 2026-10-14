@@ -59,7 +59,7 @@ it goes stale with every merge.
 - **Command filter faithful to bash** (Q53): backslashes handled as in bash.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
-  (`.hx/config.toml`). The exploration cutoff has already fired in real runs (L13, Q62).
+  (`.hx/config.toml`); the cutoff has fired in real runs (L13, Q62). The nudge now ends the result of the read that crosses the threshold (`[context] exploration_nudge = "tool_result"`, default; `"user_message"` is the old separate turn); `report.json` `exploration` holds nudges, limit and reads after the first nudge, to compare modes.
 
 ## Models and proxy
 

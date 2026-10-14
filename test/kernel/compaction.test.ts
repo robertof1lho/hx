@@ -30,6 +30,7 @@ const cfg = (o: Partial<CompactionConfig> = {}): CompactionConfig => ({
   microPlaceholder: DEFAULT_COMPACTION.microPlaceholder,
   explorationNudgeAfter: 0,
   explorationStopAfter: 0,
+  explorationNudge: "tool_result",
   ...o,
 });
 

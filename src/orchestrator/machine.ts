@@ -298,6 +298,7 @@ export class Orchestrator {
       this.webAccess,
       this.resources,
     );
+    this.records.explorationMode = cfg.compaction.explorationNudge;
     this.hooks = opts.hooks ?? new HookRegistry();
     this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
     if (this.permissionMode === "auto") {

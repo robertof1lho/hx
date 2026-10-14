@@ -373,6 +373,7 @@ interface RawConfig {
     summarizer_model?: string;
     exploration_nudge_after?: number;
     exploration_stop_after?: number;
+    exploration_nudge?: string;
   };
 }
 
