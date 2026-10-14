@@ -1,76 +1,76 @@
-# SPEC-0011 — Fase 7: workers declarativos e delegação segura
+# SPEC-0011 — Phase 7: declarative workers and safe delegation
 
-- **Status:** implementada (2026-10-01) — critérios F28–F37 cobertos em `test/workers/acceptance.test.ts` e testes vizinhos
-- **Data:** 2026-09-12
-- **Depende de:** SPEC-0010 Fases 6a–6d; ADR-0007, ADR-0009, ADR-0011, ADR-0016
-- **Implementação prevista:** TypeScript estrito, zero dependência de runtime no núcleo
+- **Status:** implemented (2026-10-01) — criteria F28–F37 covered in `test/workers/acceptance.test.ts` and neighboring tests
+- **Date:** 2026-09-12
+- **Depends on:** SPEC-0010 Phases 6a–6d; ADR-0007, ADR-0009, ADR-0011, ADR-0016
+- **Planned implementation:** strict TypeScript, zero runtime dependencies in the core
 
-## 1. Problema
+## 1. Problem
 
-O Orchestrator já cria agentes por perfil, mas perfil, capacidade do processo e política
-do projeto não são o mesmo contrato. Um prompt pedindo para um worker “só ler” não
-o impede de receber ferramentas de escrita; uma tarefa “implemente X” não declara
-quais diretórios, comandos ou conexões são necessários. Para delegar via `hx mcp`
-sob `ai-jail`, o `hx` precisa calcular e aplicar capacidades mínimas antes de iniciar
-um worker.
+The Orchestrator already creates agents by profile, but profile, process capability and project
+policy are not the same contract. A prompt asking a worker to "only read" does not
+prevent it from receiving write tools; a task "implement X" does not declare
+which directories, commands or connections are needed. To delegate via `hx mcp`
+under `ai-jail`, `hx` needs to compute and apply minimal capabilities before starting
+a worker.
 
-O projeto também precisa enxergar e editar a política sem duplicar os perfis mantidos
-pelo produto.
+The project also needs to see and edit the policy without duplicating the profiles maintained
+by the product.
 
-## 2. Objetivo e não objetivos
+## 2. Goal and non-goals
 
-### Objetivo
+### Goal
 
-Entregar workers com perfis vanilla, restrições declaradas por projeto e grants
-efêmeros por tarefa. O Orchestrator media pedidos de contexto/capacidade e cada ação
-relevante aparece no `EventLog` do run.
+Deliver workers with vanilla profiles, per-project declared restrictions and ephemeral
+per-task grants. The Orchestrator mediates context/capability requests and every relevant
+action appears in the run's `EventLog`.
 
-### Não objetivos
+### Non-goals
 
-- Não criar um novo runtime de modelo, protocolo MCP ou scheduler distribuído.
-- Não permitir que um worker eleve as próprias capacidades.
-- Não implementar replay após crash, retomada, árvore navegável de sessões ou fila
-durável de mensagens.
-- Não implementar streaming bidirecional de `claude -p`, Control Center ou leitura do
-Langfuse. Esses itens exigem uma fonte consultável de sessões e são uma fase posterior.
-- Não expor internet aberta, credenciais ou `$HOME` real por default.
+- Do not create a new model runtime, MCP protocol or distributed scheduler.
+- Do not allow a worker to elevate its own capabilities.
+- Do not implement replay after a crash, resumption, a navigable session tree or a durable
+message queue.
+- Do not implement bidirectional streaming of `claude -p`, Control Center or reading from
+Langfuse. These items require a queryable source of sessions and are a later phase.
+- Do not expose the open internet, credentials or the real `$HOME` by default.
 
-## 3. Linguagem ubíqua
+## 3. Ubiquitous language
 
-| Termo | Significado |
+| Term | Meaning |
 |---|---|
-| **Perfil vanilla** | Perfil distribuído com o `hx`; define o teto imutável de capacidade de um papel. |
-| **Política do projeto** | Configuração `.hx/workers.toml` (ou, em projetos anteriores, o `workers.toml` em `.ai/`) que habilita perfil e somente o restringe. |
-| **Grant** | Escopo efêmero fornecido pelo Orchestrator ao criar uma instância de worker; somente restringe ou especializa campos declarados delegáveis. |
-| **Capacidade efetiva** | Interseção de vanilla, projeto e grant. É a única entrada para tools, ambiente e sandbox. |
-| **Worker** | Instância de agente de uma tarefa, identificada por `workerId`, com uma capacidade efetiva e orçamento próprio. |
-| **Pedido** | Mensagem tipada worker → Orchestrator pedindo contexto ou capacidade adicional; não altera privilégio sozinha. |
-| **Resposta** | Mensagem Orchestrator → worker com conteúdo limitado, negação ou referência a outro worker. |
+| **Vanilla profile** | Profile shipped with `hx`; defines the immutable capability ceiling of a role. |
+| **Project policy** | Configuration `.hx/workers.toml` (or, in older projects, the `workers.toml` in `.ai/`) that enables a profile and only restricts it. |
+| **Grant** | Ephemeral scope provided by the Orchestrator when creating a worker instance; it only restricts or specializes fields declared delegable. |
+| **Effective capability** | Intersection of vanilla, project and grant. It is the only input for tools, environment and sandbox. |
+| **Worker** | Agent instance for one task, identified by `workerId`, with an effective capability and its own budget. |
+| **Request** | Typed worker → Orchestrator message asking for additional context or capability; it does not change privilege on its own. |
+| **Response** | Orchestrator → worker message with bounded content, a denial or a reference to another worker. |
 
-## 4. Configuração
+## 4. Configuration
 
-### 4.1 Perfis vanilla
+### 4.1 Vanilla profiles
 
-O `hx` fornece uma coleção versionada de perfis, inicialmente:
+`hx` provides a versioned collection of profiles, initially:
 
-| Perfil | Finalidade | Escrita default |
+| Profile | Purpose | Default write |
 |---|---|---|
-| `reader` | leitura/localização de contexto | nenhuma |
-| `researcher` | investigação e síntese | nenhuma |
-| `code-writer` | implementação delimitada | paths concedidos |
-| `test-runner` | testes e diagnóstico | `.ai/runs/**` somente |
-| `reviewer` | revisão independente | nenhuma |
+| `reader` | reading/locating context | none |
+| `researcher` | investigation and synthesis | none |
+| `code-writer` | bounded implementation | granted paths |
+| `test-runner` | tests and diagnosis | `.ai/runs/**` only |
+| `reviewer` | independent review | none |
 
-Cada perfil contém metadados de agente atuais (modelo, prompt, runtime, ferramentas e
-skills) e uma declaração de teto de capacidade. Nenhum projeto pode redefinir o teto
-nem introduzir um perfil com o mesmo nome. Versões novas do `hx` podem adicionar
-perfis; remover ou ampliar permissões de um perfil existente requer compatibilidade
-explícita e ADR.
+Each profile contains the current agent metadata (model, prompt, runtime, tools and
+skills) and a declaration of the capability ceiling. No project can redefine the ceiling
+or introduce a profile with the same name. New versions of `hx` may add
+profiles; removing or widening the permissions of an existing profile requires explicit
+compatibility and an ADR.
 
-### 4.2 Política do projeto
+### 4.2 Project policy
 
-`.hx/workers.toml` é a fonte auditável de permissões locais. Ausente, nenhum worker
-declarativo pode ser criado. Uma configuração inicial é:
+`.hx/workers.toml` is the auditable source of local permissions. When absent, no declarative
+worker can be created. An initial configuration is:
 
 ```toml
 [workers.code-writer]
@@ -94,19 +94,19 @@ network = ["loopback:8317"]
 max_iterations = 10
 ```
 
-Campos iniciais: `base`, `enabled`, `read_paths`, `write_paths`, `allow_commands`,
-`skills`, `network`, `mounts`, `env_allowlist`, `max_iterations` e `budget`.
+Initial fields: `base`, `enabled`, `read_paths`, `write_paths`, `allow_commands`,
+`skills`, `network`, `mounts`, `env_allowlist`, `max_iterations` and `budget`.
 
-A validação falha no startup quando há perfil desconhecido, duplicidade, path absoluto,
-path que escapa do root, capacidade não presente no vanilla, comando fora do teto,
-skill fora do teto, ou valor de orçamento/iteração que amplia o teto vanilla.
+Validation fails at startup when there is an unknown profile, a duplicate, an absolute path,
+a path that escapes the root, a capability not present in the vanilla, a command outside the ceiling,
+a skill outside the ceiling, or a budget/iteration value that widens the vanilla ceiling.
 
-Segredos não entram neste arquivo. `env_allowlist` referencia somente nomes de variáveis
-disponibilizadas pelo processo pai; valores não são logados nem serializados.
+Secrets do not go in this file. `env_allowlist` references only names of variables
+made available by the parent process; values are neither logged nor serialized.
 
-### 4.3 Grants efêmeros
+### 4.3 Ephemeral grants
 
-O Orchestrator chama conceitualmente:
+The Orchestrator conceptually calls:
 
 ```ts
 ctx.worker("code-writer", {
@@ -119,37 +119,37 @@ ctx.worker("code-writer", {
 });
 ```
 
-O grant tem validade até o worker terminar e não é salvo como política. Paths são
-subconjuntos da política do projeto; tools, rede, mounts, environment, skills,
-iterações e budget nunca podem excedê-la. Campos delegáveis são definidos pelo perfil
-vanilla. O erro de uma interseção vazia é determinístico e impede o spawn antes de
-chamar um modelo.
+The grant is valid until the worker finishes and is not saved as policy. Paths are
+subsets of the project policy; tools, network, mounts, environment, skills,
+iterations and budget can never exceed it. Delegable fields are defined by the vanilla
+profile. The error for an empty intersection is deterministic and prevents the spawn before
+calling a model.
 
-## 5. Resolução e aplicação de capacidades
+## 5. Capability resolution and application
 
-Para cada dimensão, a capacidade efetiva é `vanilla ∩ projeto ∩ grant`:
+For each dimension, the effective capability is `vanilla ∩ projeto ∩ grant`:
 
-- listas de paths, comandos, tools, skills, rede, mounts e variáveis: interseção;
-- limites numéricos de orçamento e iteração: mínimo positivo; `0` preserva a semântica
-  atual de teto desligado somente se todos os níveis permitirem `0`;
-- `enabled`: todos os níveis precisam permitir;
-- ausência de grant em um campo significa “não restringir além da política”; nunca
-  significa permissão implícita.
+- lists of paths, commands, tools, skills, network, mounts and variables: intersection;
+- numeric budget and iteration limits: positive minimum; `0` keeps the current
+  semantics of a disabled ceiling only if all levels allow `0`;
+- `enabled`: all levels must allow it;
+- absence of a grant on a field means "do not restrict beyond the policy"; it never
+  means implicit permission.
 
-A execução usa a capacidade efetiva para construir `ToolRegistry`, allowlist de
-comandos e configuração do `ai-jail`. O root do projeto é gravável somente para os
-paths de escrita efetivos; demais paths são read-only ou invisíveis. A rede começa
-negada; `loopback:8317` é uma exceção explícita para CLIProxy. `$HOME` é privado.
-`~/.claude` só pode ser mount read-only quando o perfil vanilla permite
-`runtime = "claude_agent"` e a política do projeto o declara.
+Execution uses the effective capability to build the `ToolRegistry`, the command
+allowlist and the `ai-jail` configuration. The project root is writable only for the
+effective write paths; other paths are read-only or invisible. The network starts
+denied; `loopback:8317` is an explicit exception for CLIProxy. `$HOME` is private.
+`~/.claude` can only be a read-only mount when the vanilla profile allows
+`runtime = "claude_agent"` and the project policy declares it.
 
-`hx doctor` reporta perfis habilitados e capacidades efetivas máximas, sem imprimir
-valores de ambiente ou caminhos de mounts externos sensíveis.
+`hx doctor` reports enabled profiles and maximum effective capabilities, without printing
+environment values or sensitive external mount paths.
 
-## 6. Mediação worker ↔ Orchestrator
+## 6. Worker ↔ Orchestrator mediation
 
-Workers não recebem acesso ao estado global nem uma ferramenta genérica para ampliar
-sandbox. A tool interna `request_orchestrator` aceita somente mensagens tipadas:
+Workers receive neither access to global state nor a generic tool to widen the
+sandbox. The internal tool `request_orchestrator` accepts only typed messages:
 
 ```ts
 type WorkerRequest =
@@ -166,88 +166,88 @@ type OrchestratorResponse =
   | { status: "delegated"; workerId: string };
 ```
 
-O Orchestrator resolve pedidos contra a política. Para leitura autorizável, ele prefere
-retornar conteúdo limitado em vez de expandir o sandbox do worker. Um grant adicional
-só pode reduzir o conjunto já permitido e exige reiniciar o worker em um novo sandbox;
-processos vivos não recebem mount/rede novo. Escrita fora do grant original, rede
-fora do loopback, mounts externos e variáveis de ambiente sensíveis retornam `denied`
-na primeira entrega; uma futura política de aprovação humana poderá tratar esses casos.
+The Orchestrator resolves requests against the policy. For an authorizable read, it prefers
+to return bounded content instead of expanding the worker's sandbox. An additional grant
+can only reduce the already-allowed set and requires restarting the worker in a new sandbox;
+live processes do not receive a new mount/network. Writes outside the original grant, network
+outside loopback, external mounts and sensitive environment variables return `denied`
+in the first delivery; a future human-approval policy may handle these cases.
 
-Há no máximo uma solicitação pendente por worker. Pedido inválido, repetido ou fora do
-schema não chega ao Orchestrator como texto livre e conta para o limite de tools do
-worker.
+There is at most one pending request per worker. An invalid, repeated or off-schema request
+does not reach the Orchestrator as free text and counts toward the worker's tool
+limit.
 
-## 7. Observabilidade de execução
+## 7. Execution observability
 
-A Fase 7 **inclui observabilidade append-only por run**, porque é necessária para
-auditar delegação, erros, retries e decisões de capacidade. Ela reutiliza o `EventLog`
-e `.ai/runs/<runId>/events.jsonl`; não cria banco, fila ou dashboard.
+Phase 7 **includes append-only observability per run**, because it is needed to
+audit delegation, errors, retries and capability decisions. It reuses the `EventLog`
+and `.ai/runs/<runId>/events.jsonl`; it does not create a database, queue or dashboard.
 
-Todo evento novo tem `runId`, `ts`, `workerId` quando aplicável, `profile`, `phase` e
-um `sequence` monotônico por run. Campos de conteúdo são truncados e nunca incluem
-valores de `env`, credenciais, conteúdo de mounts externos ou argumentos/resultados de
-tools fora da política de privacidade da SPEC-0010.
+Every new event has `runId`, `ts`, `workerId` when applicable, `profile`, `phase` and
+a monotonic `sequence` per run. Content fields are truncated and never include
+`env` values, credentials, content of external mounts or tool arguments/results
+outside the privacy policy of SPEC-0010.
 
-| Evento | Campos mínimos | Quando |
+| Event | Minimum fields | When |
 |---|---|---|
-| `worker_spawned` | `workerId`, `profile`, `capabilitySummary`, `grantSummary` | interseção válida e antes de iniciar |
-| `worker_started` | `workerId`, `runtime`, `attempt` | processo/loop iniciado |
-| `worker_iteration` | `workerId`, `iteration`, `usage` | fim de cada turno do agente |
-| `worker_message_requested` | `workerId`, `requestKind`, `target`, `reason` truncada | worker envia pedido tipado |
-| `orchestrator_message_responded` | `workerId`, `status`, `responseKind`, `reason` truncada | Orchestrator responde |
-| `worker_retry_scheduled` | `workerId`, `attempt`, `cause`, `delayMs` | retry classificado e autorizado |
-| `worker_failed` | `workerId`, `cause`, `attempt`, `retryable` | erro terminal ou antes de retry |
-| `worker_completed` | `workerId`, `outcome`, `spend`, `iterations` | worker termina |
-| `worker_capability_denied` | `workerId`, `requestKind`, `policyReason` | política nega pedido |
+| `worker_spawned` | `workerId`, `profile`, `capabilitySummary`, `grantSummary` | valid intersection and before starting |
+| `worker_started` | `workerId`, `runtime`, `attempt` | process/loop started |
+| `worker_iteration` | `workerId`, `iteration`, `usage` | end of each agent turn |
+| `worker_message_requested` | `workerId`, `requestKind`, `target`, truncated `reason` | worker sends a typed request |
+| `orchestrator_message_responded` | `workerId`, `status`, `responseKind`, truncated `reason` | Orchestrator responds |
+| `worker_retry_scheduled` | `workerId`, `attempt`, `cause`, `delayMs` | retry classified and authorized |
+| `worker_failed` | `workerId`, `cause`, `attempt`, `retryable` | terminal error or before a retry |
+| `worker_completed` | `workerId`, `outcome`, `spend`, `iterations` | worker finishes |
+| `worker_capability_denied` | `workerId`, `requestKind`, `policyReason` | policy denies a request |
 
-Retries são somente do Orchestrator, com política determinística por perfil: máximo de
-tentativas, causas retryable (`timeout`, erro transitório do modelo ou I/O permitido)
-e backoff limitado. Falha de política, budget, schema, tool negada ou teste que falha
-não recebe retry automático. O `state.json` do workflow passa a registrar workers
-ativos/terminados, tentativas e IDs de mensagem, mas segue sem retomada após crash.
+Retries belong only to the Orchestrator, with a deterministic per-profile policy: maximum
+attempts, retryable causes (`timeout`, transient model error or allowed I/O)
+and bounded backoff. A policy, budget, schema, denied-tool or failing-test failure
+does not get an automatic retry. The workflow's `state.json` starts recording active/finished
+workers, attempts and message IDs, but still has no resumption after a crash.
 
-O `report.json` ganha um resumo de workers: perfil, grant resumido, estado final,
-tentativas, gasto e referência aos eventos. Exportadores existentes recebem os eventos
-como assinantes; `MemoryExporter` conserva a sua allowlist conservadora e não exporta
-conteúdo de mensagens por default.
+`report.json` gains a summary of workers: profile, summarized grant, final state,
+attempts, spend and a reference to the events. Existing exporters receive the events
+as subscribers; `MemoryExporter` keeps its conservative allowlist and does not export
+message content by default.
 
-## 8. Fatiamento de implementação
+## 8. Implementation slicing
 
-| Incremento | Entrega | Critério de saída |
+| Increment | Delivery | Exit criterion |
 |---|---|---|
-| **7a — Modelo e config** | `WorkerProfile`, parser/validador de `.hx/workers.toml`, perfis vanilla e `hx doctor` | config inválida falha antes de iniciar worker; projeto só restringe vanilla |
-| **7b — Grants e sandbox** | resolução por interseção, tool registry efetivo, `ai-jail` por worker | worker não lê/escreve/executa/conecta fora do escopo efetivo |
-| **7c — Mediação e eventos** | `request_orchestrator`, estado, retries e eventos estruturados | pedidos/respostas/erros/retries aparecem em `events.jsonl` e `report.json` sem segredo |
-| **7d — MCP operacional** | `.mcp.json` de exemplo usando `ai-jail -- hx mcp`; teto de sessão MCP seguro | delegação Claude Code → hx não executa sem sandbox e respeita os três tetos de sessão |
+| **7a — Model and config** | `WorkerProfile`, parser/validator for `.hx/workers.toml`, vanilla profiles and `hx doctor` | invalid config fails before starting a worker; project only restricts vanilla |
+| **7b — Grants and sandbox** | resolution by intersection, effective tool registry, `ai-jail` per worker | worker does not read/write/execute/connect outside the effective scope |
+| **7c — Mediation and events** | `request_orchestrator`, state, retries and structured events | requests/responses/errors/retries appear in `events.jsonl` and `report.json` without secrets |
+| **7d — Operational MCP** | example `.mcp.json` using `ai-jail -- hx mcp`; safe MCP session ceiling | Claude Code → hx delegation does not run without a sandbox and respects the three session ceilings |
 
-## 9. Critérios de aceite
+## 9. Acceptance criteria
 
-| ID | Critério | Como se verifica |
+| ID | Criterion | How to verify |
 |---|---|---|
-| F28 | Perfil vanilla define ferramentas, skills, sandbox, orçamento e campos delegáveis; o projeto não pode ampliá-lo. | `test/workers/acceptance.test.ts`: "F28: perfil vanilla declara teto…", "F28: projeto não amplia o orçamento…", "F28: grant só especializa campos delegáveis…" |
-| F29 | `.hx/workers.toml` é validado no startup e erros de política impedem spawn. | `acceptance.test.ts`: "F29: política inválida impede o spawn…", "F29: Orchestrator valida .ai/workers.toml no startup do run" |
-| F30 | Capacidade efetiva é interseção de vanilla/projeto/grant; interseção vazia falha deterministicamente. | `test/workers/capabilities.test.ts`: "restringe política com grant", "rejeita grant que amplia", "falha com interseção vazia de ferramentas" |
-| F31 | Cada worker roda em sandbox derivado da capacidade efetiva; paths, rede e ambiente não autorizados são inacessíveis. | `acceptance.test.ts`: os 7 testes "F31: …" (jail derivado da capacidade, env filtrado, paths, rede, falha fechada, `claude_agent`); `test/operations/jail.test.ts` |
-| F32 | O worker não possui ferramenta para elevar privilégios; pedidos ao Orchestrator são tipados e validados. | `acceptance.test.ts`: "F32: pedido fora do schema é negado e não há ferramenta de elevação" |
-| F33 | Contexto adicional retorna conteúdo limitado quando possível; ampliação de sandbox requer novo worker e política permissiva. | `acceptance.test.ts`: "F33: contexto adicional volta truncado e ampliação exige novo worker" |
-| F34 | Spawn, turnos, mensagens, negações, falhas, retries e conclusão emitem eventos estruturados por worker. | `acceptance.test.ts`: "F34: cada turno do worker emite worker_iteration com uso", "F34/F36: erro transitório gera retry único…" |
-| F35 | Eventos, `state.json` e `report.json` não serializam segredos, valores de ambiente ou I/O sensível. | `acceptance.test.ts`: "F35: eventos do worker não serializam valores de ambiente nem I/O longo"; `test/orchestrator/worker-state.test.ts`: "C4: …(F35)" |
-| F36 | Retry só ocorre para causas explicitamente retryable e respeita teto por perfil/orçamento. | `acceptance.test.ts`: "F36: erro não retryable não recebe retry", "F36: max_retries = 0 …", "F34/F36: …" |
-| F37 | **substituído por SPEC-0013 Q56 (A57, ADR-0025):** o servidor roda fora do jail e cada run aplica o próprio. Texto original: Exemplo MCP inicia `hx mcp` dentro de `ai-jail`; `doctor` explica mounts/loopback ausentes. | `test/cli.test.ts`: "exemplo MCP encapsula hx mcp em ai-jail", "hx doctor imprime a fiação…" (linhas sandbox/mounts/network) |
+| F28 | The vanilla profile defines tools, skills, sandbox, budget and delegable fields; the project cannot widen it. | `test/workers/acceptance.test.ts`: "F28: perfil vanilla declara teto…", "F28: projeto não amplia o orçamento…", "F28: grant só especializa campos delegáveis…" |
+| F29 | `.hx/workers.toml` is validated at startup and policy errors prevent the spawn. | `acceptance.test.ts`: "F29: política inválida impede o spawn…", "F29: Orchestrator valida .ai/workers.toml no startup do run" |
+| F30 | The effective capability is the intersection of vanilla/project/grant; an empty intersection fails deterministically. | `test/workers/capabilities.test.ts`: "restringe política com grant", "rejeita grant que amplia", "falha com interseção vazia de ferramentas" |
+| F31 | Each worker runs in a sandbox derived from the effective capability; unauthorized paths, network and environment are inaccessible. | `acceptance.test.ts`: the 7 tests "F31: …" (jail derived from the capability, filtered env, paths, network, fail closed, `claude_agent`); `test/operations/jail.test.ts` |
+| F32 | The worker has no tool to elevate privileges; requests to the Orchestrator are typed and validated. | `acceptance.test.ts`: "F32: pedido fora do schema é negado e não há ferramenta de elevação" |
+| F33 | Additional context returns bounded content when possible; widening the sandbox requires a new worker and a permissive policy. | `acceptance.test.ts`: "F33: contexto adicional volta truncado e ampliação exige novo worker" |
+| F34 | Spawn, turns, messages, denials, failures, retries and completion emit structured events per worker. | `acceptance.test.ts`: "F34: cada turno do worker emite worker_iteration com uso", "F34/F36: erro transitório gera retry único…" |
+| F35 | Events, `state.json` and `report.json` do not serialize secrets, environment values or sensitive I/O. | `acceptance.test.ts`: "F35: eventos do worker não serializam valores de ambiente nem I/O longo"; `test/orchestrator/worker-state.test.ts`: "C4: …(F35)" |
+| F36 | Retry only happens for explicitly retryable causes and respects the per-profile/budget ceiling. | `acceptance.test.ts`: "F36: erro não retryable não recebe retry", "F36: max_retries = 0 …", "F34/F36: …" |
+| F37 | **superseded by SPEC-0013 Q56 (A57, ADR-0025):** the server runs outside the jail and each run applies its own. Original text: The MCP example starts `hx mcp` inside `ai-jail`; `doctor` explains missing mounts/loopback. | `test/cli.test.ts`: "exemplo MCP encapsula hx mcp em ai-jail", "hx doctor imprime a fiação…" (sandbox/mounts/network lines) |
 
-## 10. Fases posteriores
+## 10. Later phases
 
-A telemetria desta fase é suficiente para reconstruir uma execução lendo arquivos do
-run, mas não para operar sessões ao vivo. Uma fase de **observabilidade de sessões e
-mensageria durável** poderá, quando houver demanda real, adicionar:
+The telemetry of this phase is enough to reconstruct an execution by reading the run's
+files, but not to operate live sessions. A phase of **session observability and
+durable messaging** may, when there is real demand, add:
 
-1. stream/fan-out de eventos para TUI/Control Center e correlacionamento de sessões
-   Claude Code ↔ `hx`;
-2. armazenamento consultável, árvore de workers/mensagens e replay;
-3. fila durável e retomada após crash, dependente da lacuna de execução durável do
-   roadmap;
-4. aprovação humana interativa para pedidos sensíveis;
-5. streaming/cancel/steering do `ClaudeAgentRunner`.
+1. stream/fan-out of events to the TUI/Control Center and correlation of
+   Claude Code ↔ `hx` sessions;
+2. queryable storage, a worker/message tree and replay;
+3. a durable queue and resumption after a crash, dependent on the roadmap's durable execution
+   gap;
+4. interactive human approval for sensitive requests;
+5. streaming/cancel/steering of the `ClaudeAgentRunner`.
 
-Essa separação evita fazer da segurança de capabilities dependente de UI, rede, banco
-ou sessão interativa.
+This separation keeps capability security from depending on UI, network, database
+or interactive session.

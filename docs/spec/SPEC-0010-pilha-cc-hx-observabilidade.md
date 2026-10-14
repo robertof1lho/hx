@@ -1,69 +1,69 @@
-# SPEC-0010 — Pilha CC + hx: o harness como motor de workflows delegáveis
+# SPEC-0010 — CC + hx stack: the harness as an engine of delegable workflows
 
-- **Status:** implementada — 6a–6d mergeadas (PRs #3–#9; 6d em `09a277f`); status corrigido em 2026-10-01
-- **Data:** 2026-09-05
-- **Depende de:** SPEC-0005..0009 (reescrita TS completa, `main` `8d6f9b5`), ADR-0006 (modo agêntico), ADR-0008 (hooks), ADR-0009 (operations), ADR-0011 (observabilidade).
-- **Origem:** a deliberação de 2026-09-04 sobre orquestração Claude Code + hx (deliberação + benchmarks; removido em 2026-10-06; está no histórico git: `git log --all -- docs/superpowers`) e as sessões de 2026-09-04/05.
-- **Abre:** a fila "Fases 6+" do [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md).
-- **Papel:** esta spec é um **charter de 4 fases** (6a/6b/6c/6d), como a ADR-0015 foi
-  para a reescrita. Cada fase vira seu próprio plano de implementação e sua própria
-  execução SDD. Não é para ser implementada num único passo.
-- **Projetos externos que a pilha usa:** [`ai-jail`](https://github.com/akitaonrails/ai-jail)
-  (sandbox) e [`ai-memory`](https://github.com/akitaonrails/ai-memory) (memória +
-  handoff). Ambos MIT e binários Rust externos — nenhum vira dependência de build do
-  `hx`. O monitoramento de assinaturas é responsabilidade do Omarchy e fica fora
-  desta pilha.
+- **Status:** implemented — 6a–6d merged (PRs #3–#9; 6d in `09a277f`); status corrected on 2026-10-01
+- **Date:** 2026-09-05
+- **Depends on:** SPEC-0005..0009 (complete TS rewrite, `main` `8d6f9b5`), ADR-0006 (agentic mode), ADR-0008 (hooks), ADR-0009 (operations), ADR-0011 (observability).
+- **Origin:** the 2026-09-04 deliberation on Claude Code + hx orchestration (deliberation + benchmarks; removed on 2026-10-06; it is in the git history: `git log --all -- docs/superpowers`) and the 2026-09-04/05 sessions.
+- **Opens:** the "Phases 6+" queue of [Gaps and triggers](../concepts/lacunas-e-gatilhos.md).
+- **Role:** this spec is a **4-phase charter** (6a/6b/6c/6d), as ADR-0015 was
+  for the rewrite. Each phase becomes its own implementation plan and its own
+  SDD execution. It is not meant to be implemented in a single step.
+- **External projects the stack uses:** [`ai-jail`](https://github.com/akitaonrails/ai-jail)
+  (sandbox) and [`ai-memory`](https://github.com/akitaonrails/ai-memory) (memory +
+  handoff). Both MIT and external Rust binaries — neither becomes a build dependency of
+  `hx`. Subscription monitoring is Omarchy's responsibility and stays outside
+  this stack.
 
 ---
 
-## 1. Objetivo
+## 1. Goal
 
-Parar de escolher entre "Claude Code" e "`hx`" e **usar os dois no papel em que
-cada um é melhor**:
+Stop choosing between "Claude Code" and "`hx`" and **use both in the role where
+each one is best**:
 
-- **Claude Code** é o front-end: TUI, subagents nativos, skills, hooks, plan mode,
-  memória. Nada disso é copiável — o binário é fechado (ver §5.2 do doc de origem).
-- **`hx`** é o motor de execução governada: fluxos com **etapas determinísticas**,
-  teto de gasto rígido, portões de validação, hooks interceptivos, multi-provedor
-  via CLIProxy, log auditável por run.
+- **Claude Code** is the front end: TUI, native subagents, skills, hooks, plan mode,
+  memory. None of this can be copied — the binary is closed (see §5.2 of the origin doc).
+- **`hx`** is the governed execution engine: flows with **deterministic steps**,
+  hard spending ceiling, validation gates, intercepting hooks, multi-provider
+  via CLIProxy, auditable log per run.
 
-O Claude Code conduz; quando o trabalho tem forma conhecida e merece rodar sem
-supervisão com orçamento e portões, ele **delega ao `hx`** e recebe de volta um
-veredito + artefatos. O monitoramento da **cota de assinatura** é responsabilidade
-do Omarchy, fora desta pilha. `ai-jail` fecha o perímetro.
+Claude Code drives; when the work has a known shape and deserves to run without
+supervision with a budget and gates, it **delegates to `hx`** and gets back a
+verdict + artifacts. Monitoring the **subscription quota** is Omarchy's responsibility,
+outside this stack. `ai-jail` closes the perimeter.
 
-### A divisão de trabalho
+### The division of labor
 
-| Responsabilidade | Fica com |
+| Responsibility | Stays with |
 |---|---|
-| Raciocínio de alto nível, decidir *quando* e *o que* delegar | Claude Code |
-| Edição de arquivo e exploração no fluxo principal | Claude Code (tools nativas) |
-| Execução de fluxo com fases fixas e transições verificáveis | `hx` (workflow registry) |
-| Teto de gasto rígido, portões, hooks, escolha de modelo por fase | `hx` |
-| Cota de assinatura (5h/7d/mês, reset) | Omarchy, fora desta pilha |
-| Perímetro de sandbox do processo | `ai-jail`, no lançamento |
-| Memória durável e handoff tipado entre agentes/provedores | `ai-memory` (MCP + HTTP), fora do `hx` |
-| Memória de trabalho de UM run (scratchpad) | `note_append` → `NOTES.md`, já existe |
-| Observabilidade costurada num terminal | `ControlCenter` do `hx` |
+| High-level reasoning, deciding *when* and *what* to delegate | Claude Code |
+| File editing and exploration in the main flow | Claude Code (native tools) |
+| Execution of a flow with fixed phases and verifiable transitions | `hx` (workflow registry) |
+| Hard spending ceiling, gates, hooks, model choice per phase | `hx` |
+| Subscription quota (5h/7d/month, reset) | Omarchy, outside this stack |
+| Process sandbox perimeter | `ai-jail`, at launch |
+| Durable memory and typed handoff between agents/providers | `ai-memory` (MCP + HTTP), outside `hx` |
+| Working memory of ONE run (scratchpad) | `note_append` → `NOTES.md`, already exists |
+| Observability stitched into one terminal | `hx`'s `ControlCenter` |
 
-### O que esta spec **não** é
+### What this spec **is not**
 
-- **Não** constrói o shim Anthropic. É infraestrutura (tradutor de formato), tem
-  opções prontas (`claude-code-router`), e não é código do `hx`. A spec documenta a
-  fiação e o risco; §7.1.
-- **Não** move a TUI do `hx` para dentro do Claude Code — impossível (§5.2 do doc
-  de origem). A `ControlCenter` roda **ao lado**, em outro terminal.
-- **Não** substitui `runAgentic()` nem o modo interativo. Ambos continuam.
-- **Não** implementa os 11 workflows catalogados em §5. A v1 entrega o motor e
-  três workflows; o resto é catálogo comprovando que o motor serve.
-- **Não** constrói um sistema de memória. `ai-memory` é o store; o `hx` só publica
-  observações e consome handoffs (§3 D9). Isto **fecha** a lacuna de longo prazo
-  *"Memória servida via MCP"* do ROADMAP — e a fecha **sem** o Postgres/pgvector que
-  aquele item pressupunha, porque o `ai-memory` é markdown + SQLite/FTS5.
+- It does **not** build the Anthropic shim. It is infrastructure (a format translator), it has
+  ready-made options (`claude-code-router`), and it is not `hx` code. The spec documents the
+  wiring and the risk; §7.1.
+- It does **not** move the `hx` TUI into Claude Code — impossible (§5.2 of the origin
+  doc). The `ControlCenter` runs **alongside**, in another terminal.
+- It does **not** replace `runAgentic()` nor the interactive mode. Both remain.
+- It does **not** implement the 11 workflows cataloged in §5. v1 delivers the engine and
+  three workflows; the rest is a catalog proving that the engine works.
+- It does **not** build a memory system. `ai-memory` is the store; `hx` only publishes
+  observations and consumes handoffs (§3 D9). This **closes** the ROADMAP's long-term gap
+  *"Memory served via MCP"* — and closes it **without** the Postgres/pgvector that
+  item assumed, because `ai-memory` is markdown + SQLite/FTS5.
 
 ---
 
-## 2. Arquitetura da pilha
+## 2. Stack architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -108,74 +108,74 @@ do Omarchy, fora desta pilha. `ai-jail` fecha o perímetro.
   ControlCenter (outro terminal) ── lê .ai/runs/
 ```
 
-**As duas setas que importam para o handoff:** o Claude Code fala com o `ai-memory`
-por MCP (tools) e por hooks de ciclo de vida — configuração dele, zero código do
-`hx`. O `hx` fala pelo `MemoryExporter` (um `EventSubscriber`, §3 D9) e por tools de
-memória no `ToolRegistry`. Os dois lados escrevem no mesmo store, escopado pelo
-mesmo projeto — é isso que faz a delegação carregar contexto em vez de só uma
+**The two arrows that matter for the handoff:** Claude Code talks to `ai-memory`
+via MCP (tools) and via lifecycle hooks — its own configuration, zero `hx`
+code. `hx` talks through the `MemoryExporter` (an `EventSubscriber`, §3 D9) and through memory
+tools in the `ToolRegistry`. Both sides write to the same store, scoped by the
+same project — that is what makes the delegation carry context instead of just a
 string.
 
-### Fronteiras — o que é código do `hx` e o que não é
+### Boundaries — what is `hx` code and what is not
 
-| Componente | É código do `hx`? | Fase |
+| Component | Is it `hx` code? | Phase |
 |---|---|---|
-| `src/workflows/` — registry + runner genérico | **sim** | 6a |
-| `src/mcp/` — servidor JSON-RPC/stdio | **sim** | 6b |
-| `operations.backend = "jail"` (opcional) | **sim, pequeno** | 6c |
-| `src/memory/` — `MemoryExporter` + tools de memória | **sim** | 6d |
-| shim Anthropic | não — infra, off-the-shelf | — |
-| `ai-jail` no lançamento | não — wrapper de CLI | — |
-| `ai-memory` (servidor, wiki, índice, MCP p/ o CC) | não — binário externo | — |
+| `src/workflows/` — registry + generic runner | **yes** | 6a |
+| `src/mcp/` — JSON-RPC/stdio server | **yes** | 6b |
+| `operations.backend = "jail"` (optional) | **yes, small** | 6c |
+| `src/memory/` — `MemoryExporter` + memory tools | **yes** | 6d |
+| Anthropic shim | no — infra, off-the-shelf | — |
+| `ai-jail` at launch | no — CLI wrapper | — |
+| `ai-memory` (server, wiki, index, MCP for CC) | no — external binary | — |
 
 ---
 
-## 3. Deliberação — decisões e alternativas consideradas
+## 3. Deliberation — decisions and alternatives considered
 
-Esta seção existe porque a pilha tem seis pontos onde a escolha óbvia é a errada.
+This section exists because the stack has six points where the obvious choice is the wrong one.
 
-### D1. MCP sem SDK — protocolo à mão
+### D1. MCP without an SDK — protocol by hand
 
-**Tensão:** T1 do projeto é *zero dependência de runtime no núcleo*, mantido por 5
-fases. `@modelcontextprotocol/sdk` é uma dependência grande.
+**Tension:** the project's T1 is *zero runtime dependencies in the core*, kept for 5
+phases. `@modelcontextprotocol/sdk` is a large dependency.
 
-**Decisão: implementar o protocolo à mão.** MCP é JSON-RPC 2.0 sobre stdio; a
-superfície que o `hx` precisa é minúscula — `initialize`, `tools/list`,
-`tools/call`, e `notifications/progress`. Sem resources, sem prompts, sem sampling.
-Bun já tem tudo (stdin/stdout, JSON). Estimativa: ~250 linhas.
+**Decision: implement the protocol by hand.** MCP is JSON-RPC 2.0 over stdio; the
+surface `hx` needs is tiny — `initialize`, `tools/list`,
+`tools/call`, and `notifications/progress`. No resources, no prompts, no sampling.
+Bun already has everything (stdin/stdout, JSON). Estimate: ~250 lines.
 
-| Alternativa | Por que não |
+| Alternative | Why not |
 |---|---|
-| `@modelcontextprotocol/sdk` como `optionalDependency` (padrão `react`/`ink`) | Peso desproporcional para 4 métodos. O `hx` já escreve seu próprio cliente OpenAI em vez de usar o pacote `openai` — mesmo princípio, mesmo precedente. |
-| Transport HTTP/SSE em vez de stdio | stdio é o default do `claude mcp add`, não abre porta, e o ciclo de vida do processo é gerido pelo cliente. HTTP só faria sentido para um `hx` remoto — fora de escopo. |
+| `@modelcontextprotocol/sdk` as an `optionalDependency` (the `react`/`ink` pattern) | Disproportionate weight for 4 methods. `hx` already writes its own OpenAI client instead of using the `openai` package — same principle, same precedent. |
+| HTTP/SSE transport instead of stdio | stdio is the default of `claude mcp add`, opens no port, and the process lifecycle is managed by the client. HTTP would only make sense for a remote `hx` — out of scope. |
 
-**Custo se errado:** drift de protocolo quando o MCP evoluir. Mitigação: fixar
-`protocolVersion` na resposta de `initialize` e ter um teste de conformidade que
-exercita o handshake completo contra bytes gravados.
+**Cost if wrong:** protocol drift when MCP evolves. Mitigation: pin
+`protocolVersion` in the `initialize` response and have a conformance test that
+exercises the full handshake against recorded bytes.
 
-### D2. Uma tool por workflow, geradas pelo registry
+### D2. One tool per workflow, generated by the registry
 
-**Decisão:** `tools/list` enumera o registry e devolve **uma tool por workflow**
-(`hx__implement`, `hx__fix_failing_tests`, …), com `description` vinda do
-`Workflow.describe` e `inputSchema` vindo do `Workflow.input`.
+**Decision:** `tools/list` enumerates the registry and returns **one tool per workflow**
+(`hx__implement`, `hx__fix_failing_tests`, …), with `description` coming from
+`Workflow.describe` and `inputSchema` coming from `Workflow.input`.
 
-Alternativa descartada: uma tool genérica `delegate_workflow(name, input)`. Mais
-simples de implementar, mas o modelo passa a ter que adivinhar nomes de workflow a
-partir de uma descrição-catálogo, e perde o schema por workflow. Descrições boas por
-tool é o que faz o Claude Code escolher a ferramenta certa.
+Discarded alternative: a generic tool `delegate_workflow(name, input)`. Simpler
+to implement, but the model then has to guess workflow names from
+a catalog description, and loses the per-workflow schema. Good per-tool descriptions
+are what make Claude Code pick the right tool.
 
-**Consequência que importa:** adicionar um workflow **não toca no servidor MCP**.
-Soltar o arquivo no registry já o publica como tool.
+**Consequence that matters:** adding a workflow **does not touch the MCP server**.
+Dropping the file in the registry already publishes it as a tool.
 
-### D3. Teto de gasto **de sessão**, não só de run — o buraco real da delegação
+### D3. Spending ceiling **per session**, not only per run — the real hole in delegation
 
-Este é o achado mais importante da deliberação anterior e não estava endereçado.
+This is the most important finding of the previous deliberation and it was not addressed.
 
-Hoje `[budget]`/`[budget_agentic]` são **por run**. Um `Orchestrator` por chamada de
-tool (D6) significa que cada delegação tem seu próprio teto — mas o Claude Code pode
-chamar a tool **50 vezes**, e nada soma. Do lado dele, cada chamada é opaca: ele não
-vê custo, tokens nem duração.
+Today `[budget]`/`[budget_agentic]` are **per run**. One `Orchestrator` per tool
+call (D6) means each delegation has its own ceiling — but Claude Code can
+call the tool **50 times**, and nothing adds up. On its side, each call is opaque: it does not
+see cost, tokens or duration.
 
-**Decisão:** o servidor MCP mantém um **acumulador de processo** e uma seção nova:
+**Decision:** the MCP server keeps a **process accumulator** and a new section:
 
 ```toml
 [mcp]
@@ -184,158 +184,158 @@ max_session_tokens  = 0
 max_workflow_calls  = 40     # quantas delegações por processo do servidor
 ```
 
-Cruzar um teto ligado faz `tools/call` **devolver erro sem rodar** — mensagem
-explícita de que a sessão bateu no teto e como religar. O acumulador soma o
-`spend` de cada workflow terminado.
+Crossing an enabled ceiling makes `tools/call` **return an error without running** — an
+explicit message that the session hit the ceiling and how to re-enable it. The accumulator adds up the
+`spend` of each finished workflow.
 
-Isso também fecha o **débito #6** (`[budget_agentic]` com tetos rígidos desligados)
-na camada certa: por-run continua permissivo para uso interativo; por-sessão é o
-que protege a delegação autônoma.
+This also closes **debt #6** (`[budget_agentic]` with hard ceilings disabled)
+at the right layer: per-run stays permissive for interactive use; per-session is
+what protects autonomous delegation.
 
-### D4. Autoria de workflow: built-in estático + projeto dinâmico
+### D4. Workflow authoring: static built-in + dynamic project
 
-O objetivo declarado é *"que seja fácil criar um módulo de máquina de estado novo"*.
+The stated goal is *"that it be easy to create a new state machine module"*.
 
-**Decisão: os dois caminhos.**
+**Decision: both paths.**
 
-- **Built-ins** (`src/workflows/*.ts`) — importados estaticamente em
-  `src/workflows/registry.ts`. Tipados, sem import dinâmico, uma linha para
-  registrar.
-- **Do projeto** (`.ai/workflows/*.ts`) — carregados por import dinâmico no
-  startup, exatamente como `loadHooks` já faz com `.ai/hooks/*`. Mesmo modelo de
-  confiança (código do projeto roda com privilégio total; `[workflows] enabled`
-  desliga), mesma mecânica, precedente existente.
+- **Built-ins** (`src/workflows/*.ts`) — statically imported in
+  `src/workflows/registry.ts`. Typed, no dynamic import, one line to
+  register.
+- **From the project** (`.ai/workflows/*.ts`) — loaded by dynamic import at
+  startup, exactly as `loadHooks` already does with `.ai/hooks/*`. Same trust
+  model (project code runs with full privilege; `[workflows] enabled`
+  turns it off), same mechanics, existing precedent.
 
-É o caminho do projeto que serve o objetivo: você escreve um workflow no **seu**
-repositório, sem tocar no código do `hx`, e ele aparece como tool MCP.
+It is the project path that serves the goal: you write a workflow in **your**
+repository, without touching `hx` code, and it shows up as an MCP tool.
 
-### D5. Máquina de estados em TS, não em YAML
+### D5. State machine in TS, not in YAML
 
-**Decisão:** um workflow é um **módulo TypeScript** — dados + funções pequenas.
+**Decision:** a workflow is a **TypeScript module** — data + small functions.
 
-Alternativa descartada (por ora): DSL declarativa em YAML, estilo Conductor. O
-`next()` quase sempre precisa de predicado real (`st.corrections >= budget.maxCorrectionLoops`),
-TS dá tipagem e o harness de teste com `FakeLLM` que já existe (`e2e-fake-llm.test.ts`)
-generaliza direto. Uma camada YAML pode ser construída **em cima** disso depois, se
-você se pegar escrevendo 20 workflows quase idênticos. Bate com o ethos do projeto:
-código onde código é mais claro.
+Discarded alternative (for now): a declarative YAML DSL, Conductor style. The
+`next()` almost always needs a real predicate (`st.corrections >= budget.maxCorrectionLoops`),
+TS provides typing, and the existing test harness with `FakeLLM` (`e2e-fake-llm.test.ts`)
+generalizes directly. A YAML layer can be built **on top** of this later, if
+you catch yourself writing 20 nearly identical workflows. It matches the project's ethos:
+code where code is clearer.
 
-### D6. Um `Orchestrator` por `tools/call`
+### D6. One `Orchestrator` per `tools/call`
 
-Cada delegação é um **run novo**: `runId`, `runDir`, `Spend`, `EventLog` próprios —
-igual a um `hx run` hoje. Nada de estado compartilhado entre delegações. Chamadas
-concorrentes do Claude Code não se pisam. O acumulador de sessão (D3) vive **acima**,
-no servidor, não no `Orchestrator`.
+Each delegation is a **new run**: its own `runId`, `runDir`, `Spend`, `EventLog` —
+just like an `hx run` today. No shared state between delegations. Concurrent
+calls from Claude Code do not step on each other. The session accumulator (D3) lives **above**,
+in the server, not in the `Orchestrator`.
 
-### D7. `ai-jail` é perímetro de processo, não backend de tool
+### D7. `ai-jail` is a process perimeter, not a tool backend
 
-`ai-jail` é um wrapper de CLI (bubblewrap + Landlock + seccomp no Linux). Há dois
-lugares onde ele poderia entrar:
+`ai-jail` is a CLI wrapper (bubblewrap + Landlock + seccomp on Linux). There are two
+places where it could come in:
 
-**Decisão principal: envolver o processo inteiro, custo zero de código.** O
-`.mcp.json` aponta para `ai-jail … -- hx mcp` em vez de `hx mcp`. Tudo que o
-servidor MCP roda — workflows, tools, shells — já nasce dentro do sandbox. Protege
-**todos** os caminhos de escape, não só o `run_command`.
+**Main decision: wrap the whole process, zero code cost.** The
+`.mcp.json` points to `ai-jail … -- hx mcp` instead of `hx mcp`. Everything the
+MCP server runs — workflows, tools, shells — is already born inside the sandbox. It protects
+**all** escape paths, not just `run_command`.
 
-**Decisão secundária, opcional: `operations.backend = "jail"`.** Encaixa na
-abstração que a ADR-0009 já definiu (`local` | `ssh` | `container`), para o caso de
-o `hx` rodar no host e querer enjaular só os comandos do agente. Pequeno, bem
-delimitado, e a ADR-0009 já previu a forma.
+**Secondary, optional decision: `operations.backend = "jail"`.** It fits into the
+abstraction that ADR-0009 already defined (`local` | `ssh` | `container`), for the case where
+`hx` runs on the host and wants to jail only the agent's commands. Small, well
+bounded, and ADR-0009 already anticipated the shape.
 
-**Configuração que a pilha exige** (a rede é `off` por padrão no `ai-jail`):
-loopback liberado para o CLIProxy (`127.0.0.1:8317`) e para o shim; `~/.claude`
-montado só se o `runtime: claude_agent` for usado; o diretório do projeto
-gravável; `$HOME` privado (o default já é).
+**Configuration the stack requires** (the network is `off` by default in `ai-jail`):
+loopback allowed for CLIProxy (`127.0.0.1:8317`) and for the shim; `~/.claude`
+mounted only if `runtime: claude_agent` is used; the project directory
+writable; `$HOME` private (the default already is).
 
-Isso também endereça parcialmente a lacuna de longo prazo do ROADMAP
-(*"isolamento mais forte que container"*) para o caso local — não é microVM, mas é
-muito mais que nada no host.
+This also partially addresses the ROADMAP's long-term gap
+(*"stronger isolation than a container"*) for the local case — it is not a microVM, but it is
+much more than nothing on the host.
 
-### D9. O `hx` publica memória como `EventSubscriber` — não constrói store
+### D9. `hx` publishes memory as an `EventSubscriber` — it does not build a store
 
-O `EventLog` **já** tem lista de assinantes: é assim que o `LangfuseExporter`
-funciona (ADR-0011), sem tocar no `AgentLoop` nem no `Orchestrator`.
+The `EventLog` **already** has a list of subscribers: that is how the `LangfuseExporter`
+works (ADR-0011), without touching the `AgentLoop` or the `Orchestrator`.
 
-**Decisão:** `MemoryExporter implements EventSubscriber`, mesma forma exata do
-exportador Langfuse. POSTa observações para o HTTP do `ai-memory`. Desligado por
-padrão (`[memory] enabled = false`), zero dependência nova (`fetch`, que o
-`LLMClient` já usa).
+**Decision:** `MemoryExporter implements EventSubscriber`, the exact same shape as the
+Langfuse exporter. It POSTs observations to the `ai-memory` HTTP endpoint. Off by
+default (`[memory] enabled = false`), zero new dependencies (`fetch`, which the
+`LLMClient` already uses).
 
-| Alternativa | Por que não |
+| Alternative | Why not |
 |---|---|
-| `hx` implementar seu próprio store de memória | Re-fazer wiki + FTS5 + entidades + handoff tipado é um projeto inteiro. O `ai-memory` já existe, é MIT, e o ROADMAP sempre tratou memória como "servida", não "construída". |
-| `hx` chamar o MCP do `ai-memory` como cliente | O `hx` viraria cliente MCP além de servidor MCP. O `ai-memory` expõe HTTP também; um POST é mais simples que um handshake JSON-RPC. |
-| Fazer via hook `.ai/hooks/*` do usuário | Funciona, e continua possível. Mas captura é infra de plataforma, não política de projeto — merece ser first-class como o Langfuse é. |
+| `hx` implementing its own memory store | Redoing wiki + FTS5 + entities + typed handoff is an entire project. `ai-memory` already exists, is MIT, and the ROADMAP always treated memory as "served", not "built". |
+| `hx` calling the `ai-memory` MCP as a client | `hx` would become an MCP client besides an MCP server. `ai-memory` also exposes HTTP; a POST is simpler than a JSON-RPC handshake. |
+| Doing it via the user's `.ai/hooks/*` hook | It works, and remains possible. But capture is platform infra, not project policy — it deserves to be first-class as Langfuse is. |
 
-**Custo se errado:** se o `ai-memory` mudar o contrato HTTP, um exportador quebra —
-isolado, desligável, e o `[observability] assinante falhou` do `EventLog` já engole
-exceção de assinante sem derrubar o run (precedente da Fase 2).
+**Cost if wrong:** if `ai-memory` changes its HTTP contract, an exporter breaks —
+isolated, can be turned off, and the `EventLog`'s `[observability] assinante falhou` already swallows
+subscriber exceptions without bringing down the run (Phase 2 precedent).
 
-### D10. Handoff tipado é **aditivo**, não substitui a string de retorno
+### D10. Typed handoff is **additive**, it does not replace the return string
 
-Hoje um sub-agente devolve `AgentResult.output` — uma string — que vira o resultado
-do tool call do pai. Isso **não muda**: é o que o modelo pai lê.
+Today a sub-agent returns `AgentResult.output` — a string — which becomes the result
+of the parent's tool call. That **does not change**: it is what the parent model reads.
 
-**Decisão:** o handoff tipado do `ai-memory` entra **ao lado**, como tools no
-`ToolRegistry` do `hx` — `memory_search`, `memory_handoff_create`,
-`memory_handoff_claim`. O agente **decide** quando usar, igual ao `note_append`
-(a ADR-0007 já estabeleceu essa filosofia: externalizar decisão é hábito do agente,
-não mágica do harness).
+**Decision:** `ai-memory`'s typed handoff comes in **alongside**, as tools in
+`hx`'s `ToolRegistry` — `memory_search`, `memory_handoff_create`,
+`memory_handoff_claim`. The agent **decides** when to use them, just like `note_append`
+(ADR-0007 already established this philosophy: externalizing decisions is an agent habit,
+not harness magic).
 
-Os três lugares onde handoff paga:
+The three places where handoff pays off:
 
-1. **Fronteira CC → `hx`.** O Claude Code cria um handoff com o que já aprendeu
-   (arquitetura, abordagens que falharam, decisões) e delega `hx__implement`. O
-   workflow **reivindica** o handoff na primeira fase e entra com contexto, não com
-   uma frase.
-2. **Fronteira `hx` → CC.** O workflow termina, cria um handoff de retorno com o
-   que descobriu; o Claude Code reivindica e continua sabendo.
-3. **Entre runs.** Um workflow que rodou ontem deixou entidades e decisões; o de
-   hoje busca antes de começar.
+1. **CC → `hx` boundary.** Claude Code creates a handoff with what it has already learned
+   (architecture, approaches that failed, decisions) and delegates `hx__implement`. The
+   workflow **claims** the handoff in the first phase and starts with context, not with
+   a sentence.
+2. **`hx` → CC boundary.** The workflow finishes, creates a return handoff with what
+   it discovered; Claude Code claims it and keeps the knowledge.
+3. **Between runs.** A workflow that ran yesterday left entities and decisions; today's
+   one searches before starting.
 
-Handoffs são *"typed, owned, claimed once"* no `ai-memory` — a semântica de
-"reivindicado uma vez" é o que impede dois agentes de agirem sobre o mesmo estado.
+Handoffs are *"typed, owned, claimed once"* in `ai-memory` — the "claimed
+once" semantics is what prevents two agents from acting on the same state.
 
-### D11. Fronteira de privacidade — o `EventLog` do `hx` carrega segredo
+### D11. Privacy boundary — `hx`'s `EventLog` carries secrets
 
-**Este é o ponto de maior risco da fase 6d.** `.ai/runs/*/events.jsonl` contém
-`tool_call.args` e `tool_call.result` truncados em 300 chars. Se uma tool leu um
-arquivo de credencial, **está lá**. O `ai-memory` tem modo multi-usuário e store
-compartilhado — forwardar isso é vazamento real.
+**This is the highest-risk point of phase 6d.** `.ai/runs/*/events.jsonl` contains
+`tool_call.args` and `tool_call.result` truncated at 300 chars. If a tool read a
+credentials file, **it is there**. `ai-memory` has a multi-user mode and a shared
+store — forwarding this is a real leak.
 
-**Decisão: allowlist conservadora, opt-in explícito para I/O de tool.**
+**Decision: conservative allowlist, explicit opt-in for tool I/O.**
 
-- O `MemoryExporter` publica por **allowlist de `kind`**, não tudo:
+- The `MemoryExporter` publishes by **`kind` allowlist**, not everything:
   `workflow_start`, `phase_done`, `run_end`/`agentic_run_end`, `validation`,
   `review`, `escalate_model`, `budget_stop`.
-- De `tool_call`, por padrão vai só a **forma**: nome da tool e ok/falha. **Nunca**
-  `args`/`result` verbatim, a menos de `[memory] capture_tool_io = true` explícito.
-- `[memory] exclude_kinds` permite apertar mais; o `[capture]` do próprio
-  `ai-memory` (exclusão por path) é a segunda barreira.
+- From `tool_call`, by default only the **shape** goes: tool name and ok/failure. **Never**
+  verbatim `args`/`result`, unless `[memory] capture_tool_io = true` is explicit.
+- `[memory] exclude_kinds` allows tightening further; `ai-memory`'s own `[capture]`
+  (exclusion by path) is the second barrier.
 
-Default conservador porque o modo de falha é assimétrico: perder uma observação
-custa contexto; vazar uma credencial custa a conta.
+A conservative default because the failure mode is asymmetric: losing an observation
+costs context; leaking a credential costs the account.
 
-### D12. `note_append` e memória não competem — são L1 e banco
+### D12. `note_append` and memory do not compete — they are L1 and the database
 
 | | `note_append` → `NOTES.md` | `ai-memory` |
 |---|---|---|
-| Escopo | UM run | entre runs, agentes, máquinas |
-| Custo | zero (arquivo local) | rede + servidor |
-| Sobrevive à compactação (Fase 5) | sim, vive fora da janela | sim, vive fora do processo |
-| Disponível offline | sim | não |
+| Scope | ONE run | across runs, agents, machines |
+| Cost | zero (local file) | network + server |
+| Survives compaction (Phase 5) | yes, lives outside the window | yes, lives outside the process |
+| Available offline | yes | no |
 
-**Decisão:** mantém os dois, sem sobreposição de papel. `note_append` continua sendo
-a mitigação barata que a ADR-0007 recomenda para decisões dentro do run; memória é
-para o que precisa sobreviver ao run. Uma fase de workflow pode, no fim, promover
-`NOTES.md` para uma entidade de memória — mas isso é escolha do workflow, não
-automatismo.
+**Decision:** keep both, with no overlap of role. `note_append` remains
+the cheap mitigation that ADR-0007 recommends for decisions within the run; memory is
+for what needs to survive the run. A workflow phase may, at the end, promote
+`NOTES.md` to a memory entity — but that is the workflow's choice, not
+automatic.
 
 ---
 
-## 4. Contratos
+## 4. Contracts
 
-### 4.1 `src/workflows/types.ts` (Fase 6a)
+### 4.1 `src/workflows/types.ts` (Phase 6a)
 
 ```ts
 export interface PhaseResult {
@@ -383,7 +383,7 @@ export interface Workflow {
 }
 ```
 
-### 4.2 `runWorkflow` — o runner genérico (Fase 6a)
+### 4.2 `runWorkflow` — the generic runner (Phase 6a)
 
 ```
 runWorkflow(wf, input) -> WorkflowSummary:
@@ -407,28 +407,28 @@ runWorkflow(wf, input) -> WorkflowSummary:
     st.phase = next
 ```
 
-Budget, hooks, `EventLog`, checkpoint e o tratamento de `LLMError`/`BudgetExceeded`
-ficam **aqui, uma vez**. Todo workflow herda de graça — é o que torna escrever um
-novo barato.
+Budget, hooks, `EventLog`, checkpoint and the handling of `LLMError`/`BudgetExceeded`
+live **here, once**. Every workflow inherits them for free — that is what makes writing a
+new one cheap.
 
 `WorkflowSummary = { runId; workflow; outcome; phases: string[]; spend; runDir; artifacts }`.
 
-### 4.3 `src/mcp/server.ts` (Fase 6b)
+### 4.3 `src/mcp/server.ts` (Phase 6b)
 
-JSON-RPC 2.0 sobre stdio, sem SDK (D1):
+JSON-RPC 2.0 over stdio, without an SDK (D1):
 
-| Método | Comportamento |
+| Method | Behavior |
 |---|---|
-| `initialize` | devolve `protocolVersion` fixo, `capabilities: { tools: {} }`, `serverInfo` |
-| `tools/list` | enumera o registry → uma tool por workflow (D2), nome `hx__<name>` |
-| `tools/call` | valida os tetos de sessão (D3) → `Orchestrator.create` novo (D6) → `runWorkflow` → resultado |
-| `notifications/progress` | emitido por `phase_done` **quando o cliente mandou `progressToken`** |
+| `initialize` | returns a fixed `protocolVersion`, `capabilities: { tools: {} }`, `serverInfo` |
+| `tools/list` | enumerates the registry → one tool per workflow (D2), name `hx__<name>` |
+| `tools/call` | validates the session ceilings (D3) → new `Orchestrator.create` (D6) → `runWorkflow` → result |
+| `notifications/progress` | emitted by `phase_done` **when the client sent a `progressToken`** |
 
-Resultado de `tools/call`: `{ outcome, phases, spend, runDir, artifacts }` — objetos
-grandes vão para disco, o caminho volta. Erro de teto de sessão volta como erro de
-tool (o modelo consegue ler e reagir), não como crash.
+Result of `tools/call`: `{ outcome, phases, spend, runDir, artifacts }` — large
+objects go to disk, the path comes back. A session-ceiling error comes back as a
+tool error (the model can read it and react), not as a crash.
 
-### 4.4 `src/memory/` (Fase 6d)
+### 4.4 `src/memory/` (Phase 6d)
 
 ```ts
 // src/memory/exporter.ts — mesma forma de src/observability/langfuse.ts
@@ -450,18 +450,18 @@ export interface MemoryHit { title: string; excerpt: string; path: string; score
 export interface Handoff { id: string; title: string; body: string; createdBy: string }
 ```
 
-**Tools no `ToolRegistry`** (registradas por `memoryTools(cfg, log)` em
-`rebuildRegistry`, só quando `[memory].enabled`):
+**Tools in the `ToolRegistry`** (registered by `memoryTools(cfg, log)` in
+`rebuildRegistry`, only when `[memory].enabled`):
 
-| Tool | `mutates` | Semântica |
+| Tool | `mutates` | Semantics |
 |---|---|---|
-| `memory_search(query, limit?)` | não | busca no projeto corrente; devolve títulos + trechos + caminhos |
-| `memory_handoff_create(title, body, tags?)` | não¹ | publica estado para outro agente reivindicar |
-| `memory_handoff_claim(id?)` | não¹ | reivindica (uma vez) o handoff mais recente ou o de `id` |
+| `memory_search(query, limit?)` | no | search in the current project; returns titles + excerpts + paths |
+| `memory_handoff_create(title, body, tags?)` | no¹ | publishes state for another agent to claim |
+| `memory_handoff_claim(id?)` | no¹ | claims (once) the most recent handoff or the one with `id` |
 
-¹ `mutates` no `hx` significa *"escreveu no repositório"* — o que dispara os portões
-(Fase 5, `loop.mutated`). Escrever memória **não** é mutação de repositório, então
-`mutates: false`: um handoff não deve disparar `bun test`.
+¹ `mutates` in `hx` means *"wrote to the repository"* — which is what fires the gates
+(Phase 5, `loop.mutated`). Writing memory is **not** a repository mutation, so
+`mutates: false`: a handoff must not fire `bun test`.
 
 **Config:**
 
@@ -475,221 +475,221 @@ capture_tool_io  = false                        # D11 — default conservador
 exclude_kinds    = []
 ```
 
-**Contrato de escopo:** `project` default = `basename(cfg.projectRoot)`, o mesmo
-nome que o Claude Code usará ao registrar o MCP do `ai-memory` no mesmo repositório.
-É esse acordo de nome que faz os dois lados verem a mesma memória — e é a única
-coisa que precisa bater entre as duas configurações.
+**Scope contract:** `project` default = `basename(cfg.projectRoot)`, the same
+name Claude Code will use when registering the `ai-memory` MCP in the same repository.
+It is this name agreement that makes both sides see the same memory — and it is the only
+thing that needs to match between the two configurations.
 
 ---
 
-## 5. O que fica no `hx` — o teste, e o catálogo
+## 5. What stays in `hx` — the test, and the catalog
 
-### O teste
+### The test
 
-Um fluxo pertence ao `hx` como máquina de estados quando **as quatro** valem:
+A flow belongs in `hx` as a state machine when **all four** hold:
 
-1. A **sequência de fases é fixa** — só o *conteúdo* de cada fase precisa de LLM.
-2. As **transições são verificáveis sem julgamento** — um teste, um lint, um exit
-   code, um arquivo que existe.
-3. Vale rodar **sem supervisão**, com teto rígido e log auditável.
-4. Você quer **veredito + artefato**, não uma conversa.
+1. The **sequence of phases is fixed** — only the *content* of each phase needs an LLM.
+2. The **transitions are verifiable without judgment** — a test, a lint, an exit
+   code, a file that exists.
+3. It is worth running **unsupervised**, with a hard ceiling and an auditable log.
+4. You want a **verdict + artifact**, not a conversation.
 
-Falhou alguma? Fica no Claude Code. Investigação aberta, "entenda isso e diga o que
-mudaria", qualquer coisa onde o próximo passo depende de julgamento sobre o que
-acabou de ser aprendido — **não** é máquina de estados. Forçar vira burocracia.
+Did any fail? It stays in Claude Code. Open investigation, "understand this and tell me what
+you would change", anything where the next step depends on judgment about what
+was just learned — that is **not** a state machine. Forcing it turns into bureaucracy.
 
-### Catálogo
+### Catalog
 
-**Na v1** (provam que o motor serve, cobrindo três formas diferentes):
+**In v1** (they prove the engine works, covering three different shapes):
 
-| Workflow | Grafo | Portões | Por que este |
+| Workflow | Graph | Gates | Why this one |
 |---|---|---|---|
-| `implement` | IMPLEMENT → VALIDATE → CORRECT↺ → REVIEW → CORRECT↺ → DONE | tipos/lint/testes + revisor | É o `run()` de hoje, portado. Prova que o motor não perdeu nada (F1). |
-| `fix-failing-tests` | RUN_SUITE → LOCALIZE → PATCH → SUITE_SCOPED↺ → FULL_SUITE → DONE | a própria suite | Loop guiado por dado (a lista de falhas), não por contador. |
-| `agentic` | uma fase só: o loop do `manager` | `commit` tool | Expõe `runAgentic()` como workflow — dá ao Claude Code a opção de delegar trabalho aberto. Prova que o motor acomoda o caso degenerado. |
+| `implement` | IMPLEMENT → VALIDATE → CORRECT↺ → REVIEW → CORRECT↺ → DONE | types/lint/tests + reviewer | It is today's `run()`, ported. Proves the engine lost nothing (F1). |
+| `fix-failing-tests` | RUN_SUITE → LOCALIZE → PATCH → SUITE_SCOPED↺ → FULL_SUITE → DONE | the suite itself | Loop driven by data (the list of failures), not by a counter. |
+| `agentic` | a single phase: the `manager` loop | `commit` tool | Exposes `runAgentic()` as a workflow — gives Claude Code the option to delegate open-ended work. Proves the engine accommodates the degenerate case. |
 
-**Catalogados, não construídos** — cada um é um arquivo em `<projeto>/.ai/workflows/` quando
-fizer falta:
+**Cataloged, not built** — each one is a file in `<projeto>/.ai/workflows/` when
+it is needed:
 
-| Workflow | Grafo | Portão que fecha cada fase |
+| Workflow | Graph | Gate that closes each phase |
 |---|---|---|
-| `upgrade-dependency` | BUMP → INSTALL → BUILD → SUITE → (vermelho) READ_CHANGELOG + PATCH_CALLSITES → SUITE↺ → REVIEW | build + suite |
-| `apply-codemod` | FIND_SITES → (lote) TRANSFORM → TYPECHECK↺ → FULL_SUITE → REVIEW_DIFF | typecheck + suite |
-| `triage-issue` | FETCH → REPRODUCE → *falha como esperado* → LOCALIZE → FIX → *red→green* → REVIEW → PR | repro-first |
+| `upgrade-dependency` | BUMP → INSTALL → BUILD → SUITE → (red) READ_CHANGELOG + PATCH_CALLSITES → SUITE↺ → REVIEW | build + suite |
+| `apply-codemod` | FIND_SITES → (batch) TRANSFORM → TYPECHECK↺ → FULL_SUITE → REVIEW_DIFF | typecheck + suite |
+| `triage-issue` | FETCH → REPRODUCE → *fails as expected* → LOCALIZE → FIX → *red→green* → REVIEW → PR | repro-first |
 | `review-branch` | BUILD → SUITE → LINT → DIFF_REVIEW → SUMMARIZE | build/suite/lint |
 | `release-prep` | BUMP → CHANGELOG → SUITE → BUILD_ARTIFACT → TAG | suite + build |
-| `bisect-regression` | git-bisect rodando o repro a cada passo → EXPLAIN_CULPRIT | o comando de repro |
-| `doc-sync` | DETECT_DRIFT → PATCH_DOCS → *build de docs / link-check* → REVIEW | build de docs |
-| `data-migration` | WRITE → DRY_RUN → *dry-run 0 + invariante* → APPLY → VERIFY | dry-run + invariante |
+| `bisect-regression` | git-bisect running the repro at each step → EXPLAIN_CULPRIT | the repro command |
+| `doc-sync` | DETECT_DRIFT → PATCH_DOCS → *docs build / link-check* → REVIEW | docs build |
+| `data-migration` | WRITE → DRY_RUN → *dry-run 0 + invariant* → APPLY → VERIFY | dry-run + invariant |
 
 ---
 
-## 6. Fases e critérios de aceitação
+## 6. Phases and acceptance criteria
 
-### Fase 6a — registry de workflows + runner genérico
+### Phase 6a — workflow registry + generic runner
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F1 | `implement` como workflow é **equivalente** ao `run()` de hoje — mesmos outcomes, mesmos eventos, mesma contabilidade | os testes de `e2e-fake-llm.test.ts` passam **sem mudança de asserção** |
-| F2 | `Orchestrator.run(task)` continua existindo e delega a `runWorkflow(workflows.implement, { task })` | `hx run "x"` inalterado; `test/cli.test.ts` intacto |
-| F3 | Um workflow novo em `src/workflows/` aparece sem tocar o runner | teste com workflow de brinquedo (2 fases) |
-| F4 | `.ai/workflows/*.ts` do projeto são carregados dinamicamente; `[workflows] enabled=false` desliga | teste com fixture tmp |
-| F5 | Fase inexistente / input inválido / perfil ausente → erro claro, não crash | testes de erro |
-| F6 | `BudgetExceeded` → `halted_budget`; `LLMError` → `halted_llm_error`; ambos com `report.json` escrito | teste com `FakeLLM` que lança |
-| F7 | `next()` nunca chama LLM | inspeção + `spend.llmCalls` inalterado por transição |
+| F1 | `implement` as a workflow is **equivalent** to today's `run()` — same outcomes, same events, same accounting | the `e2e-fake-llm.test.ts` tests pass **with no assertion change** |
+| F2 | `Orchestrator.run(task)` keeps existing and delegates to `runWorkflow(workflows.implement, { task })` | `hx run "x"` unchanged; `test/cli.test.ts` intact |
+| F3 | A new workflow in `src/workflows/` shows up without touching the runner | test with a toy workflow (2 phases) |
+| F4 | The project's `.ai/workflows/*.ts` are loaded dynamically; `[workflows] enabled=false` turns it off | test with a tmp fixture |
+| F5 | Nonexistent phase / invalid input / missing profile → clear error, not a crash | error tests |
+| F6 | `BudgetExceeded` → `halted_budget`; `LLMError` → `halted_llm_error`; both with `report.json` written | test with a `FakeLLM` that throws |
+| F7 | `next()` never calls an LLM | inspection + `spend.llmCalls` unchanged per transition |
 
-### Fase 6b — servidor MCP
+### Phase 6b — MCP server
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F8 | `initialize` / `tools/list` / `tools/call` respondem JSON-RPC 2.0 válido | teste de conformidade com bytes gravados |
-| F9 | `tools/list` tem uma tool por workflow registrado, com `describe`/`input` do próprio workflow | registry com 2 workflows → 2 tools |
-| F10 | `tools/call` roda o workflow e devolve `{ outcome, phases, spend, runDir, artifacts }` | teste com `FakeLLM` |
-| F11 | Teto de sessão (`[mcp]`) cruzado → tool devolve **erro sem rodar** | teste que estoura `max_workflow_calls` |
-| F12 | Cada `tools/call` cria um `Orchestrator` novo — `runId`/`runDir`/`Spend` distintos | duas chamadas → dois run dirs |
-| F13 | `progressToken` presente → `notifications/progress` por fase; ausente → nenhuma notificação | dois testes |
-| F14 | T1 mantido — nenhuma dependência nova | `package.json` sem `dependencies` |
+| F8 | `initialize` / `tools/list` / `tools/call` respond with valid JSON-RPC 2.0 | conformance test with recorded bytes |
+| F9 | `tools/list` has one tool per registered workflow, with the workflow's own `describe`/`input` | registry with 2 workflows → 2 tools |
+| F10 | `tools/call` runs the workflow and returns `{ outcome, phases, spend, runDir, artifacts }` | test with `FakeLLM` |
+| F11 | Session ceiling (`[mcp]`) crossed → tool returns an **error without running** | test that blows `max_workflow_calls` |
+| F12 | Each `tools/call` creates a new `Orchestrator` — distinct `runId`/`runDir`/`Spend` | two calls → two run dirs |
+| F13 | `progressToken` present → `notifications/progress` per phase; absent → no notification | two tests |
+| F14 | T1 kept — no new dependency | `package.json` without `dependencies` |
 
-### Fase 6c — sandbox e fiação
+### Phase 6c — sandbox and wiring
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F15 | `operations.backend = "jail"` roda comandos via `ai-jail`; argv verificável sem o binário | seam injetável (padrão `sshSync`/`execSync` da Fase 3) |
-| F16 | `doctor` reporta a pilha: workflows registrados, tetos `[mcp]` e backend de operations | `test/cli.test.ts` |
+| F15 | `operations.backend = "jail"` runs commands via `ai-jail`; argv verifiable without the binary | injectable seam (Phase 3's `sshSync`/`execSync` pattern) |
+| F16 | `doctor` reports the stack: registered workflows, `[mcp]` ceilings and operations backend | `test/cli.test.ts` |
 
-### Fase 6d — memória e handoff (`ai-memory`)
+### Phase 6d — memory and handoff (`ai-memory`)
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| F20 | `[memory].enabled = false` (default) → nenhuma requisição, nenhuma tool registrada, comportamento idêntico ao de hoje | suite existente inalterada + teste do caminho desligado |
-| F21 | `MemoryExporter.subscriber` publica só os `kind` da allowlist (D11) | teste com `FakeClient`: emite 10 kinds, confere os publicados |
-| F22 | `capture_tool_io = false` (default) → `tool_call` publica **só** nome + ok/falha; nunca `args`/`result` | teste que emite `tool_call` com segredo no `args` e afirma que não vaza |
-| F23 | `capture_tool_io = true` → publica o I/O; `exclude_kinds` remove kinds mesmo da allowlist | dois testes |
-| F24 | Assinante que lança **não** derruba o run (precedente Fase 2) | `FakeClient` que rejeita → run completa |
-| F25 | `memory_search` / `memory_handoff_create` / `memory_handoff_claim` registradas com `mutates: false`; um handoff **não** dispara os portões | teste de registry + teste de `loop.mutated` |
-| F26 | `project` default = `basename(projectRoot)`; `token_env` lido do ambiente, nunca do TOML | `test/config.test.ts` |
-| F27 | Um workflow consegue reivindicar um handoff na 1ª fase e criar um de retorno na última | teste de workflow com `FakeClient` |
+| F20 | `[memory].enabled = false` (default) → no requests, no tools registered, behavior identical to today's | existing suite unchanged + test of the disabled path |
+| F21 | `MemoryExporter.subscriber` publishes only the allowlisted `kind`s (D11) | test with `FakeClient`: emits 10 kinds, checks the published ones |
+| F22 | `capture_tool_io = false` (default) → `tool_call` publishes **only** name + ok/failure; never `args`/`result` | test that emits `tool_call` with a secret in `args` and asserts it does not leak |
+| F23 | `capture_tool_io = true` → publishes the I/O; `exclude_kinds` removes kinds even from the allowlist | two tests |
+| F24 | A subscriber that throws does **not** bring down the run (Phase 2 precedent) | `FakeClient` that rejects → run completes |
+| F25 | `memory_search` / `memory_handoff_create` / `memory_handoff_claim` registered with `mutates: false`; a handoff does **not** fire the gates | registry test + `loop.mutated` test |
+| F26 | `project` default = `basename(projectRoot)`; `token_env` read from the environment, never from the TOML | `test/config.test.ts` |
+| F27 | A workflow can claim a handoff in the 1st phase and create a return one in the last | workflow test with `FakeClient` |
 
-### Transversais (as quatro fases)
+### Cross-cutting (all four phases)
 
-| # | Critério |
+| # | Criterion |
 |---|---|
-| T1 | Zero dependência de runtime no núcleo — `package.json` sem `dependencies`; MCP à mão (D1) |
-| T2 | `strict`, sem `any`; `bun run check` verde |
-| T3 | Nenhuma asserção dos ~207 testes existentes muda |
+| T1 | Zero runtime dependencies in the core — `package.json` without `dependencies`; MCP by hand (D1) |
+| T2 | `strict`, no `any`; `bun run check` green |
+| T3 | No assertion of the ~207 existing tests changes |
 
 ---
 
-## 7. Segurança e limites
+## 7. Security and limits
 
-### 7.1 O shim reproxia a assinatura — risco de ToS
+### 7.1 The shim re-proxies the subscription — ToS risk
 
-Apontar `ANTHROPIC_BASE_URL` para um shim que fronta uma **assinatura** Claude
-(Pro/Max) e a re-serve como API é zona cinzenta do ToS: o plano é para uso
-interativo pelos apps oficiais, não para reproxy arbitrário. Pode acionar proteção
-de conta.
+Pointing `ANTHROPIC_BASE_URL` at a shim that fronts a Claude **subscription**
+(Pro/Max) and re-serves it as an API is a gray area of the ToS: the plan is for interactive
+use through the official apps, not for arbitrary re-proxying. It may trigger account
+protection.
 
-**Mitigação estrutural que a pilha já tem:** o caminho de **delegação não passa
-pelo shim**. O `hx` fala direto com o CLIProxy em formato OpenAI, como `hx run` já
-faz hoje. Só a sessão principal do Claude Code atravessa o shim. Quem quiser evitar
-o risco por completo usa o Claude Code com login normal e mantém só a delegação MCP
-— a pilha funciona sem o shim, com menos alcance de modelo.
+**Structural mitigation the stack already has:** the **delegation** path does not go
+through the shim. `hx` talks directly to CLIProxy in OpenAI format, as `hx run` already
+does today. Only the main Claude Code session goes through the shim. Whoever wants to avoid
+the risk entirely uses Claude Code with a normal login and keeps only the MCP delegation
+— the stack works without the shim, with less model reach.
 
-### 7.2 O que a delegação herda
+### 7.2 What delegation inherits
 
-O servidor MCP dá ao Claude Code a capacidade de rodar workflows que escrevem
-arquivos e rodam comandos. As guardas **não** são novas — são as do `hx`:
-`[tools].allow_commands`, os hooks (`BEFORE_TOOL_CALL` pode vetar por nome),
-`[validation].gates`, e o `Sandbox`/`operations`. O que esta spec acrescenta é o
-teto **de sessão** (D3), que é a única guarda que faltava para uso autônomo.
+The MCP server gives Claude Code the ability to run workflows that write
+files and run commands. The guards are **not** new — they are `hx`'s:
+`[tools].allow_commands`, the hooks (`BEFORE_TOOL_CALL` can veto by name),
+`[validation].gates`, and the `Sandbox`/`operations`. What this spec adds is the
+**session** ceiling (D3), which is the only guard that was missing for autonomous use.
 
-### 7.3 Modelos de falha da pilha
+### 7.3 Failure modes of the stack
 
-| Componente cai | Efeito |
+| Component goes down | Effect |
 |---|---|
-| shim | Claude Code não fala com modelo nenhum. Delegação MCP continua funcionando. |
-| CLIProxy | shim e `hx` falham; workflows terminam `halted_llm_error` com `report.json` |
-| servidor MCP | as tools somem do Claude Code; ele segue sozinho |
-| `ai-jail` | nada roda — é o wrapper externo. Falha visível no lançamento, não silenciosa. |
-| `ai-memory` | assinante falha e é engolido (F24); tools de memória devolvem erro como qualquer tool. Runs continuam. Perde-se contexto entre agentes, não o trabalho. |
+| shim | Claude Code talks to no model at all. MCP delegation keeps working. |
+| CLIProxy | shim and `hx` fail; workflows end `halted_llm_error` with `report.json` |
+| MCP server | the tools disappear from Claude Code; it carries on alone |
+| `ai-jail` | nothing runs — it is the external wrapper. A visible failure at launch, not a silent one. |
+| `ai-memory` | the subscriber fails and is swallowed (F24); memory tools return an error like any tool. Runs continue. Context between agents is lost, not the work. |
 
-### 7.4 O que a memória pode vazar (D11)
+### 7.4 What memory can leak (D11)
 
-A superfície de risco da fase 6d **não** é o `ai-memory` — é o que o `hx` decide
-mandar para ele. `events.jsonl` carrega `tool_call.args`/`result`: se uma tool leu
-`.env` ou um arquivo de credencial, o conteúdo truncado está no evento.
+The risk surface of phase 6d is **not** `ai-memory` — it is what `hx` decides
+to send to it. `events.jsonl` carries `tool_call.args`/`result`: if a tool read
+`.env` or a credentials file, the truncated content is in the event.
 
-Três barreiras, nesta ordem:
+Three barriers, in this order:
 
-1. **Allowlist de `kind`** no `MemoryExporter` — a maioria dos eventos nunca sai.
-2. **`capture_tool_io = false` por padrão** — de `tool_call` sai só nome + ok/falha.
-   Ligar é decisão consciente, por repositório.
-3. **`[capture]` do próprio `ai-memory`** — exclusão por path, segunda rede.
+1. **`kind` allowlist** in the `MemoryExporter` — most events never leave.
+2. **`capture_tool_io = false` by default** — from `tool_call` only name + ok/failure leaves.
+   Turning it on is a conscious decision, per repository.
+3. **`ai-memory`'s own `[capture]`** — exclusion by path, a second net.
 
-E o `token_env`: o bearer do `ai-memory` é lido do **ambiente**, nunca do
-`config.toml` — mesma disciplina que `[llm].api_key_env` já segue (F26). Num
-`ai-memory` multi-usuário/compartilhado, `capture_tool_io = true` deve ser tratado
-como decisão de time, não de indivíduo.
-
----
-
-## 8. Riscos
-
-1. **Escopo.** Três fases, cada uma com plano e SDD próprios. Tentar num passo só
-   repete o erro que a ADR-0015 evitou. **Mitigação:** 6a é auto-suficiente e útil
-   sozinha (organiza o `run()`); 6b só faz sentido depois; 6c é independente e pode
-   vir a qualquer momento.
-2. **F1 é o critério mais difícil.** Portar `run()` para o motor sem mudar nenhuma
-   asserção existente é o mesmo tipo de restrição que D11 (Fase 4) e D-carry
-   (Fase 5) — ambas passaram, mas exigiram disciplina de "byte-equivalente quando
-   ausente". **Mitigação:** 6a começa pelo teste, não pelo motor.
-3. **Drift de protocolo MCP** (D1). **Mitigação:** `protocolVersion` fixo + teste de
-   conformidade.
-4. **`ai-jail` é Linux/macOS.** O ambiente de desenvolvimento atual é Windows —
-   `operations.backend = "jail"` e o wrap de processo não são exercitáveis aqui.
-   **Mitigação:** seam injetável (F15) verifica a construção do argv sem o binário;
-   o teste de spawn real fica `skipIf(win32)`, como os de SSH/container da Fase 3.
-5. **Um workflow do projeto (`.ai/workflows/*.ts`) roda com privilégio total**, como
-   os hooks. Mesmo modelo de confiança da ADR-0008, mesma chave de desligar.
-6. **Vazamento por captura de memória** (D11/§7.4). É o risco mais caro da pilha
-   porque falha silenciosamente e para fora do processo. **Mitigação:** três
-   barreiras em camadas, default conservador, e F22 é um teste que injeta um segredo
-   no `args` e afirma que ele não sai.
-7. **Acoplamento a dois binários externos** (`ai-jail`, `ai-memory`), ambos do
-   mesmo autor e jovens. **Mitigação:** cada um entra por trás de uma interface que
-   o `hx` já tem (`operations.backend`, `EventSubscriber`) e cada um é opt-in com
-   degradação definida (§7.3). Nenhum é dependência de build. Trocar qualquer um
-   por outro projeto é implementar uma interface, não refatorar o harness.
-8. **Nome de projeto precisa bater** entre o `[memory].project` do `hx` e o escopo
-   que o Claude Code usa no MCP do `ai-memory`. Se divergirem, os dois lados
-   escrevem memórias que nunca se encontram — falha silenciosa e confusa.
-   **Mitigação:** default derivado de `basename(projectRoot)` nos dois lados (F26) e
-   o `doctor` imprime o `project` efetivo (F16).
+And `token_env`: the `ai-memory` bearer is read from the **environment**, never from
+`config.toml` — the same discipline `[llm].api_key_env` already follows (F26). In a
+multi-user/shared `ai-memory`, `capture_tool_io = true` must be treated
+as a team decision, not an individual one.
 
 ---
 
-## 9. Primeiro passo
+## 8. Risks
 
-Fase 6a, e só ela:
+1. **Scope.** Three phases, each with its own plan and SDD. Trying it in a single step
+   repeats the mistake ADR-0015 avoided. **Mitigation:** 6a is self-sufficient and useful
+   on its own (it organizes `run()`); 6b only makes sense afterwards; 6c is independent and can
+   come at any time.
+2. **F1 is the hardest criterion.** Porting `run()` to the engine without changing any
+   existing assertion is the same kind of constraint as D11 (Phase 4) and D-carry
+   (Phase 5) — both passed, but required the discipline of "byte-equivalent when
+   absent". **Mitigation:** 6a starts with the test, not with the engine.
+3. **MCP protocol drift** (D1). **Mitigation:** pinned `protocolVersion` + conformance
+   test.
+4. **`ai-jail` is Linux/macOS.** The current development environment is Windows —
+   `operations.backend = "jail"` and the process wrap cannot be exercised here.
+   **Mitigation:** an injectable seam (F15) verifies the argv construction without the binary;
+   the real spawn test is `skipIf(win32)`, like Phase 3's SSH/container ones.
+5. **A project workflow (`.ai/workflows/*.ts`) runs with full privilege**, like
+   the hooks. Same trust model as ADR-0008, same off switch.
+6. **Leak through memory capture** (D11/§7.4). It is the most expensive risk of the stack
+   because it fails silently and outside the process. **Mitigation:** three
+   layered barriers, a conservative default, and F22 is a test that injects a secret
+   into `args` and asserts that it does not get out.
+7. **Coupling to two external binaries** (`ai-jail`, `ai-memory`), both from the
+   same author and young. **Mitigation:** each one comes in behind an interface that
+   `hx` already has (`operations.backend`, `EventSubscriber`) and each one is opt-in with
+   defined degradation (§7.3). Neither is a build dependency. Swapping either one
+   for another project means implementing an interface, not refactoring the harness.
+8. **The project name must match** between `hx`'s `[memory].project` and the scope
+   Claude Code uses in the `ai-memory` MCP. If they diverge, the two sides
+   write memories that never meet — a silent and confusing failure.
+   **Mitigation:** default derived from `basename(projectRoot)` on both sides (F26) and
+   `doctor` prints the effective `project` (F16).
+
+---
+
+## 9. First step
+
+Phase 6a, and only it:
 
 ```bash
 git switch -c ts-fase-6a
 ```
 
-Escrever o plano da fase 6a (workflow registry) a partir das
-§4.1/§4.2 e dos critérios F1–F7. A ordem dentro da fase é: **primeiro** provar F1
-(os testes de `e2e-fake-llm.test.ts` continuam passando contra um `implement`
-portado), **depois** generalizar.
+Write the phase 6a plan (workflow registry) from
+§4.1/§4.2 and criteria F1–F7. The order within the phase is: **first** prove F1
+(the `e2e-fake-llm.test.ts` tests keep passing against a ported
+`implement`), **then** generalize.
 
-### Ordem das fases, e por quê
+### Order of the phases, and why
 
-| Fase | Depende de | Entrega valor sozinha? |
+| Phase | Depends on | Delivers value on its own? |
 |---|---|---|
-| **6a** workflow registry | — | **sim** — organiza o `run()` e destrava autoria de fluxo, mesmo sem Claude Code |
-| **6b** servidor MCP | 6a (não há o que expor sem workflows) | sim — a delegação passa a existir |
-| **6c** cota + sandbox | — (independente) | sim — pode vir a qualquer momento |
-| **6d** memória + handoff | nenhuma tecnicamente; **paga mais depois de 6b** (o handoff CC↔`hx` é a metade que importa) | parcialmente — sozinha dá memória entre runs do `hx`; o ganho grande é com 6b |
+| **6a** workflow registry | — | **yes** — organizes `run()` and unblocks flow authoring, even without Claude Code |
+| **6b** MCP server | 6a (there is nothing to expose without workflows) | yes — delegation comes into existence |
+| **6c** quota + sandbox | — (independent) | yes — can come at any time |
+| **6d** memory + handoff | none technically; **pays off more after 6b** (the CC↔`hx` handoff is the half that matters) | partially — on its own it gives memory across `hx` runs; the big gain is with 6b |
 
-6a é o gargalo real. 6c é o único que pode ser feito em paralelo sem conflito de
-arquivo. 6d antes de 6b entrega só metade do valor — vale esperar, a menos que
-memória entre runs do próprio `hx` já esteja fazendo falta.
+6a is the real bottleneck. 6c is the only one that can be done in parallel without file
+conflicts. 6d before 6b delivers only half the value — it is worth waiting, unless
+memory across `hx`'s own runs is already being missed.

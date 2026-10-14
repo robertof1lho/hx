@@ -1,85 +1,85 @@
-# SPEC-0016 — Ciclo de vida DDD que fecha com a documentação da feature
+# SPEC-0016 — DDD lifecycle that closes with the feature's documentation
 
-- **Status:** implementada (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): frentes L (`1e8dce7`) e D (`366a118`); §Domínio exigida em specs com Data ≥ 2026-10-07; DOCUMENT/ARCHIVE testados só com LLM falso
-- **Data:** 2026-10-06
-- **Depende de:** ADR-0019, ADR-0020, ADR-0026, SPEC-0015
-- **Fontes:** pesquisa da sessão de 2026-10-06 (Evans, DDD Reference; Vernon; ddd-crew: bounded context canvas, aggregate design canvas, context mapping; Matt Pocock `domain-modeling`; GitHub spec-kit; Kiro; OpenSpec; Martraire, Living Documentation; Keep a Changelog), resumida na RESEARCH-0004 e no relatório da sessão; pedido do operador: o ciclo de implementação com DDD termina gerando a documentação da feature com os artefatos
+- **Status:** implemented (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): fronts L (`1e8dce7`) and D (`366a118`); §Domain required in specs with Date ≥ 2026-10-07; DOCUMENT/ARCHIVE tested only with a fake LLM
+- **Date:** 2026-10-06
+- **Depends on:** ADR-0019, ADR-0020, ADR-0026, SPEC-0015
+- **Sources:** research from the 2026-10-06 session (Evans, DDD Reference; Vernon; ddd-crew: bounded context canvas, aggregate design canvas, context mapping; Matt Pocock `domain-modeling`; GitHub spec-kit; Kiro; OpenSpec; Martraire, Living Documentation; Keep a Changelog), summarized in RESEARCH-0004 and in the session report; operator's request: the implementation cycle with DDD ends by generating the feature's documentation with the artifacts
 
-## 1. Problema
+## 1. Problem
 
-O hx cobre especificar (workflow `spec`), implementar e verificar (`implement`, portões, revisor),
-mas o ciclo não começa no domínio nem termina num registro da feature:
-- **Começo:** o glossário é um `.ai/CONTEXT.md` plano, sem contextos delimitados nem mapa de
-  contextos; a spec não tem seção de domínio, de modelo (agregados, invariantes, eventos) nem de
-  plano de tarefas (`docs/templates/SPEC.md`, `src/wiki/spec-check.ts`).
-- **Fechamento:** `--spec` só exige que o status saia de `proposta`/`rascunho`
-  (`src/wiki/gate.ts`, conjunto `OPEN`); não confere que cada critério tem estado e evidência.
-- **Registro:** não existe página da feature, changelog nem arquivamento. .ai/runs/ fica fora do
-  git, então a evidência de cada run se perde se nada a destilar para `docs/`. O `report.json` não
-  guarda a spec alvo nem o commit de base (`src/orchestrator/machine.ts`).
+hx covers specifying (the `spec` workflow), implementing and verifying (`implement`, gates, reviewer),
+but the cycle neither starts at the domain nor ends in a record of the feature:
+- **Start:** the glossary is a flat `.ai/CONTEXT.md`, with no bounded contexts and no context
+  map; the spec has no domain section, no model section (aggregates, invariants, events) and no
+  task plan (`docs/templates/SPEC.md`, `src/wiki/spec-check.ts`).
+- **Closing:** `--spec` only requires the status to leave `proposta`/`rascunho`
+  (`src/wiki/gate.ts`, set `OPEN`); it does not check that each criterion has a state and evidence.
+- **Record:** there is no feature page, no changelog and no archiving. .ai/runs/ stays out of
+  git, so the evidence of each run is lost if nothing distills it into `docs/`. `report.json` does
+  not store the target spec nor the base commit (`src/orchestrator/machine.ts`).
 
-## 2. Decisões
+## 2. Decisions
 
-- **D1 — Spec ancorada, cerimônia opcional.** As fases de domínio, desenho e plano são
-  habilitadoras, não portões, para um bug pequeno não passar por tudo (crítica de Böckeler ao
-  spec-first). Os portões só cobram uma seção quando ela existe.
-- **D2 — Report com rastreio.** `report.json` ganha `spec` (o `--spec` do run) e `baseCommit`
-  (HEAD no início do run).
-- **D3 — Fechar exige evidência.** Com `--spec`, o portão `spec-evidencia` exige que a tabela de
-  critérios tenha as colunas `Estado` e `Evidência` preenchidas em toda linha, e que evidência no
-  formato `test/...` ou `arquivo:linha` aponte para um caminho existente.
-- **D4 — Página da feature gerada.** Tipo novo `feature` em `docs/features/SPEC-NNNN-<slug>.md`.
-  Blocos entre marcadores `<!-- hx:gerado:<bloco> -->` são gerados por código a partir dos runs da
-  spec (`report.json.spec`) e do git: critérios × evidência, runs (desfecho, fases, correções,
-  revisão, custo), portões, diff (`git diff --stat <baseCommit>..HEAD`), testes adicionados, ADRs
-  criados ou citados, mudanças de glossário e páginas afetadas. O agente escreve só **Resumo**,
-  **Entrada de changelog** e **Pendências**. `hx wiki feature SPEC-NNNN` gera; `--check` confere
-  que os blocos gerados batem com uma renderização nova (como `index --check`).
-- **D5 — DOCUMENT e ARCHIVE no `implement`.** Com `--spec`, depois do REVIEW aprovado e antes do
-  DONE: DOCUMENT gera a página da feature e pede ao agente as três seções; ARCHIVE marca a spec
-  `implementada (feature: docs/features/…; commit X)`, acrescenta a entrada em `CHANGELOG.md`
-  (`## [Unreleased]`, categorias do Keep a Changelog) e registra no log da wiki.
-- **D6 — Domínio na spec.** O modelo de spec ganha **§Domínio** (contexto, termos, história de
-  domínio opcional em frases numeradas), **§Modelo** opcional (tabela por agregado:
-  `Invariante | Comando | Evento | Estados`) e **§Plano** opcional
-  (`| T# | Critérios | Altere | Depende |`). Critérios podem usar a forma EARS
+- **D1 — Anchored spec, optional ceremony.** The domain, design and plan phases are
+  enablers, not gates, so a small bug does not go through all of them (Böckeler's critique of
+  spec-first). The gates only check a section when it exists.
+- **D2 — Report with traceability.** `report.json` gains `spec` (the run's `--spec`) and `baseCommit`
+  (HEAD at the start of the run).
+- **D3 — Closing requires evidence.** With `--spec`, the `spec-evidencia` gate requires the
+  criteria table to have the `Estado` and `Evidência` columns filled in on every row, and that evidence in
+  the `test/...` or `arquivo:linha` format points to an existing path.
+- **D4 — Generated feature page.** New `feature` type in `docs/features/SPEC-NNNN-<slug>.md`.
+  Blocks between `<!-- hx:gerado:<bloco> -->` markers are generated by code from the spec's runs
+  (`report.json.spec`) and from git: criteria × evidence, runs (outcome, phases, fixes,
+  review, cost), gates, diff (`git diff --stat <baseCommit>..HEAD`), tests added, ADRs
+  created or cited, glossary changes and affected pages. The agent writes only **Summary**,
+  **Changelog entry** and **Pending items**. `hx wiki feature SPEC-NNNN` generates it; `--check` checks
+  that the generated blocks match a fresh rendering (like `index --check`).
+- **D5 — DOCUMENT and ARCHIVE in `implement`.** With `--spec`, after REVIEW is approved and before
+  DONE: DOCUMENT generates the feature page and asks the agent for the three sections; ARCHIVE marks the spec
+  `implementada (feature: docs/features/…; commit X)`, adds the entry to `CHANGELOG.md`
+  (`## [Unreleased]`, Keep a Changelog categories) and records it in the wiki log.
+- **D6 — Domain in the spec.** The spec template gains **§Domain** (context, terms, optional domain
+  story in numbered sentences), an optional **§Model** (table per aggregate:
+  `Invariante | Comando | Evento | Estados`) and an optional **§Plan**
+  (`| T# | Critérios | Altere | Depende |`). Criteria may use the EARS form
   ("QUANDO … O SISTEMA DEVE …").
-- **D7 — Contextos delimitados, criados sob demanda.** docs/domain/mapa-de-contextos.md (criado sob demanda)
-  (contexto, propósito, relação e direção, segundo os padrões de context mapping) e glossário por
-  contexto: seções `## <Contexto>` no `.ai/CONTEXT.md`, separadas em `.ai/contexts/<ctx>.md` só
-  quando houver mais de um contexto. Nada é criado vazio.
-- **D8 — Coerência de domínio no lint.** Regra `dominio-coerente`: todo contexto citado na §Domínio
-  de uma spec existe no mapa, e todo termo listado existe no glossário; cada invariante da §Modelo
-  cita pelo menos um ID de critério; com §Plano, todo critério é coberto por uma tarefa e nenhum
-  arquivo aparece em duas tarefas da mesma onda.
+- **D7 — Bounded contexts, created on demand.** docs/domain/mapa-de-contextos.md (created on demand)
+  (context, purpose, relationship and direction, following the context mapping patterns) and a glossary per
+  context: `## <Contexto>` sections in `.ai/CONTEXT.md`, split into `.ai/contexts/<ctx>.md` only
+  when there is more than one context. Nothing is created empty.
+- **D8 — Domain coherence in the lint.** Rule `dominio-coerente`: every context cited in a spec's
+  §Domain exists in the map, and every listed term exists in the glossary; each invariant in §Model
+  cites at least one criterion ID; with §Plan, every criterion is covered by a task and no
+  file appears in two tasks of the same wave.
 
-## 3. Critérios de aceite
+## 3. Acceptance criteria
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| L1 | `report.json` de um run com `--spec SPEC-0001` traz `spec` e `baseCommit` | teste em `test/orchestrator/` |
-| L2 | Com `--spec`, o portão falha enquanto alguma linha de critério não tem `Estado` e `Evidência`, ou cita test/x.test.ts/`arquivo:linha` inexistente; passa com tudo preenchido | testes em `test/wiki/gate*.test.ts` |
-| L3 | `hx wiki feature SPEC-NNNN` cria `docs/features/SPEC-NNNN-<slug>.md` com os blocos gerados a partir de runs e git falsos; `--check` reprova bloco gerado editado à mão e aprova o recém-gerado | testes em `test/wiki/feature*.test.ts` |
-| L4 | `implement --spec` com revisão aprovada passa por DOCUMENT e ARCHIVE: página da feature com as três seções do agente, spec `implementada (feature: …)`, entrada em `CHANGELOG.md` sob `[Unreleased]`, log da wiki | teste de workflow com LLM falso |
-| L5 | `docs/index.md` lista a seção Features; o lint cobra o vínculo spec ↔ feature | teste em `test/wiki/` |
-| D1 | O modelo de spec tem §Domínio, §Modelo (opcional) e §Plano (opcional); `spec-completa` exige §Domínio e aceita spec sem §Modelo/§Plano | testes em `test/wiki/spec-check*.test.ts` |
-| D2 | `dominio-coerente` aponta contexto ou termo da §Domínio ausente do mapa/glossário, invariante sem ID de critério, critério sem tarefa e arquivo repetido na mesma onda | testes em `test/wiki/lint*.test.ts` |
-| D3 | A skill `modelo-de-dominio` cria o mapa de contextos e o glossário por contexto só com conteúdo; as skills `planejamento` e `wiki` usam §Domínio/§Modelo/§Plano | inspeção das skills; `hx doctor` lista as skills sem erro |
-| T1 | `bun run check` verde | `bun run check` |
+| L1 | `report.json` of a run with `--spec SPEC-0001` carries `spec` and `baseCommit` | test in `test/orchestrator/` |
+| L2 | With `--spec`, the gate fails while any criterion row lacks `Estado` and `Evidência`, or cites a nonexistent test/x.test.ts/`arquivo:linha`; it passes with everything filled in | tests in `test/wiki/gate*.test.ts` |
+| L3 | `hx wiki feature SPEC-NNNN` creates `docs/features/SPEC-NNNN-<slug>.md` with the blocks generated from fake runs and git; `--check` rejects a hand-edited generated block and approves a freshly generated one | tests in `test/wiki/feature*.test.ts` |
+| L4 | `implement --spec` with an approved review goes through DOCUMENT and ARCHIVE: feature page with the agent's three sections, spec `implementada (feature: …)`, entry in `CHANGELOG.md` under `[Unreleased]`, wiki log | workflow test with a fake LLM |
+| L5 | `docs/index.md` lists the Features section; the lint checks the spec ↔ feature link | test in `test/wiki/` |
+| D1 | The spec template has §Domain, §Model (optional) and §Plan (optional); `spec-completa` requires §Domain and accepts a spec without §Model/§Plan | tests in `test/wiki/spec-check*.test.ts` |
+| D2 | `dominio-coerente` flags a context or term in §Domain missing from the map/glossary, an invariant without a criterion ID, a criterion without a task and a file repeated in the same wave | tests in `test/wiki/lint*.test.ts` |
+| D3 | The `modelo-de-dominio` skill creates the context map and the per-context glossary only with content; the `planejamento` and `wiki` skills use §Domain/§Model/§Plan | inspection of the skills; `hx doctor` lists the skills without error |
+| T1 | `bun run check` green | `bun run check` |
 
-## 4. Fora de escopo
+## 4. Out of scope
 
-- Canvas completos do ddd-crew (throughput, tamanho), quadros de EventStorming e diagramas C4.
-- Spec como código gerado (estilo Tessl).
-- Changelog gerado automaticamente a partir de commits.
+- Full ddd-crew canvases (throughput, size), EventStorming boards and C4 diagrams.
+- Spec as generated code (Tessl style).
+- Changelog generated automatically from commits.
 
-## 5. Riscos e perguntas abertas
+## 5. Risks and open questions
 
-**Execução em paralelo (decisão do operador, 2026-10-06), junto com as seis frentes da SPEC-0015.**
-Duas frentes: **L** (fechamento: L1–L5, dona de `src/workflows/implement.ts`, `src/workflows/wiki.ts`,
+**Parallel execution (operator's decision, 2026-10-06), together with the six fronts of SPEC-0015.**
+Two fronts: **L** (closing: L1–L5, owner of `src/workflows/implement.ts`, `src/workflows/wiki.ts`,
 `src/wiki/gate.ts`, `src/wiki/feature.ts`, `src/wiki/docs.ts`, `src/wiki/index-gen.ts`,
-`src/wiki/command.ts`) e **D** (começo: D1–D3, dona de `src/wiki/templates.ts`,
+`src/wiki/command.ts`) and **D** (start: D1–D3, owner of `src/wiki/templates.ts`,
 `src/wiki/spec-check.ts`, `src/wiki/lint.ts`, `docs/templates/*`, `.ai/skills/{modelo-de-dominio,planejamento,wiki}`).
 
-- Tarefas que não fecham uma spec continuam com o fluxo atual, sem DOCUMENT/ARCHIVE.
-- A página da feature cresce com muitos runs; o bloco de runs resume (últimos N e totais).
+- Tasks that do not close a spec keep the current flow, without DOCUMENT/ARCHIVE.
+- The feature page grows with many runs; the runs block summarizes (last N and totals).
