@@ -4,7 +4,7 @@ description: Review a diff on two independent axes, specification then standards
 ---
 # Two-axis review
 
-**Stakes.** Your first line is parsed by code. `APPROVED` ends the run and ships the change.
+**Stakes.** Your first line is parsed by code. `APPROVED` ends the work and ships the change.
 `REJECTED` sends your notes verbatim to the implementer, then the gates and this review run
 again. Any other first line counts as no verdict and lets the change through. The gates in
 `<run_context>` already passed; do not rerun them. They prove the existing tests pass, not that

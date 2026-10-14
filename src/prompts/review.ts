@@ -28,7 +28,7 @@ export function parseVerdict(output: string): boolean | null {
 export const LEDGER_FORMAT = [
   "End your answer with the criteria ledger: a fenced block opened with ```criteria and closed with ```, holding one JSON object per line and nothing else:",
   '{"id": "<criterion #>", "verdict": "met" | "unmet" | "partial", "evidence": "<file:line and what it shows>"}',
-  "Write one line per criterion of <task> (when <task> has no Criteria table, number the items of your step 1 list C1, C2, …) and one line with id S1, S2, … per blocking finding of step 3. Each unmet or partial line names in `evidence` the file:line of what is missing or wrong: the orchestrator discards an unmet or partial line without a file:line, and that point then does not block the change. The first line is REJECTED exactly when a ledger line is unmet or partial.",
+  "Write one line per criterion of <task> (when <task> has no Criteria table, number the items of your step 1 list C1, C2, …) and one line with id S1, S2, … per blocking finding of step 3. Each unmet or partial line names in `evidence` the file:line of what is missing or wrong: an unmet or partial line without a file:line is discarded, and that point then does not block the change. The first line is REJECTED exactly when a ledger line is unmet or partial.",
 ].join("\n");
 
 const STEPS = [
@@ -217,7 +217,7 @@ export function reReviewBlock(round: number, lines: readonly LedgerLine[], delta
   const open = lines.filter((l) => l.verdict !== "met");
   const met = lines.filter((l) => l.verdict === "met");
   return [
-    `## Re-review (review ${round} of this run)`,
+    `## Re-review (review ${round} of this task)`,
     "The previous review rejected the change and the implementing agent corrected it. The previous ledger, failing lines first:",
     ...open.map(ledgerLine),
     ...met.map(ledgerLine),

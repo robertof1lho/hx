@@ -1,37 +1,37 @@
-# ADR-0015: Reescrita em TypeScript (runtime Bun)
+# ADR-0015: Rewrite in TypeScript (Bun runtime)
 
-- **Status:** aceito — concluído em 2026-09-05 (SPEC-0005..0009 implementadas)
-- **Data:** 2026-09-02
+- **Status:** accepted — done on 2026-09-05 (SPEC-0005..0009 implemented)
+- **Date:** 2026-09-02
 
-## Contexto
-O `hx` provou o design em 13 ADRs e 4 specs, mas nunca rodou uma tarefa real de
-ponta a ponta. A aposta é de ecossistema: TS/Node é onde vivem Claude Code, Codex
-CLI, o SDK da Anthropic, o Ink. Brainstorm de 2026-09-02 escolheu corte limpo,
-port em fases, runtime Bun, pacote único.
+## Context
+`hx` proved the design in 13 ADRs and 4 specs, but never ran a real task
+end to end. The bet is on the ecosystem: TS/Node is where Claude Code, Codex
+CLI, the Anthropic SDK and Ink live. A 2026-09-02 brainstorm chose a clean cut,
+a phased port, the Bun runtime, a single package.
 
-## Decisão
-Reescrita completa em TS sob Bun, em 5 fases (SPEC-0005..0009), cada uma portando
-uma spec/ADR e passando pelos mesmos critérios de aceitação. O Python é congelado:
-`git tag v0-python`, `harness/`+`tests/`+`pyproject.toml` → `reference/`, apagado
-quando o TS passa em A1–D12 de todas as fases. `config.toml` e `.ai/` ficam na
-raiz (dado, lido pelas duas implementações).
+## Decision
+Complete rewrite in TS on Bun, in 5 phases (SPEC-0005..0009), each one porting
+a spec/ADR and passing the same acceptance criteria. The Python is frozen:
+`git tag v0-python`, `harness/`+`tests/`+`pyproject.toml` → `reference/`, deleted
+when the TS passes A1–D12 of all phases. `config.toml` and `.ai/` stay at the
+root (data, read by both implementations).
 
-Bun cobre TS, test runner, `Bun.spawn`, `fetch` e import de `.toml` — o núcleo
-fica com ZERO dependência de runtime (o espírito "só stdlib" da SPEC-0001,
-preservado). `ink`+`react` entram só na Fase 4 (TUI).
+Bun covers TS, the test runner, `Bun.spawn`, `fetch` and `.toml` imports — the core
+has ZERO runtime dependencies (the "stdlib only" spirit of SPEC-0001,
+preserved). `ink`+`react` come in only in Phase 4 (TUI).
 
-**ADR-0012 (threads vs asyncio) → substituído por SPEC-0005.** Ele escolheu
-threads só para evitar reescrever tudo em async; no Bun async é o modelo.
+**ADR-0012 (threads vs asyncio) → superseded by SPEC-0005.** It chose
+threads only to avoid rewriting everything in async; in Bun, async is the model.
 
-## Consequências
-Fácil: cada ADR 0001–0011/0013 transita sem mudança de intenção; os critérios de
-aceitação já existem. Difícil: semanas sem harness rodável — mitigado por
-`reference/` + tag e por cada fase entregar critérios verificáveis. Risco: Bun é
-mais novo que Node; `.bun-version` fixa a versão.
+## Consequences
+Easy: each ADR 0001–0011/0013 carries over without a change of intent; the acceptance
+criteria already exist. Hard: weeks without a runnable harness — mitigated by
+`reference/` + tag and by each phase delivering verifiable criteria. Risk: Bun is
+newer than Node; `.bun-version` pins the version.
 
-> **Concluído (2026-09-05):** as 5 fases (SPEC-0005..0009) estão implementadas e
-> mergeadas no `main`. `reference/` (o Python congelado — `harness/` + `tests/` +
-> `pyproject.toml`) foi **removido** neste mesmo dia; o tag `v0-python` (`86254c6`,
-> local e no remoto) preserva o Python para consulta. Os comentários `// paridade:`
-> em `src/` viram breadcrumbs históricos — apontam para caminhos que só existem no
-> tag. Fila "Fases 6+" liberada em [Lacunas e gatilhos](../concepts/lacunas-e-gatilhos.md).
+> **Done (2026-09-05):** the 5 phases (SPEC-0005..0009) are implemented and
+> merged into `main`. `reference/` (the frozen Python — `harness/` + `tests/` +
+> `pyproject.toml`) was **removed** on this same day; the `v0-python` tag (`86254c6`,
+> local and on the remote) preserves the Python for reference. The `// paridade:` comments
+> in `src/` become historical breadcrumbs — they point at paths that only exist in the
+> tag. The "Phases 6+" queue is released in [Gaps and triggers](../concepts/lacunas-e-gatilhos.md).

@@ -118,7 +118,9 @@ describe("EnvSetup", () => {
 
   test("nota do run_command quando o setup acabou de rodar ou falhou", async () => {
     const ok = harness({ "pyproject.toml": "x" });
-    expect(setupNote(await ok.setup.ensure(), undefined)).toContain("installed the dependencies");
+    expect(setupNote(await ok.setup.ensure(), undefined)).toContain(
+      "dependencies were just installed",
+    );
     expect(setupNote(await ok.setup.ensure(), undefined)).toBeUndefined();
   });
 

@@ -180,7 +180,7 @@ export function qaBlock(qa: QA[]): string {
 
 export function backlogTask(qa: QA[]): string {
   return `## Goal
-Turn the person's onboarding answers into one SPEC (status \`proposta\`) for the first thing they want to build or change in this project (the answer to the first question), with the rest of their wishes as a backlog.
+Turn the person's onboarding answers into one SPEC (status \`proposed\`) for the first thing they want to build or change in this project (the answer to the first question), with the rest of their wishes as a backlog.
 
 ## Context
 - Current state of the project: \`${STATE_PAGE}\` (written by the onboarding survey) and \`AGENTS.md\`.
@@ -257,7 +257,7 @@ Deliver the person's first priority, specified in ${specId}: ${summary}.
 ## Criteria
 | # | Criterion | How to verify |
 |---|---|---|
-${rows.map((r) => `| ${r[0] ?? ""} | ${r[1]} | ${r[2]} |`).join("\n")}${agentic ? "" : `\n| W1 | ${specId} leaves 'proposta' with evidence | wiki-regressao gate green |`}
+${rows.map((r) => `| ${r[0] ?? ""} | ${r[1]} | ${r[2]} |`).join("\n")}${agentic ? "" : `\n| W1 | ${specId} leaves 'proposed' with evidence | wiki-regressao gate green |`}
 
 ## Done when
 Every criterion has evidence and every gate is green.

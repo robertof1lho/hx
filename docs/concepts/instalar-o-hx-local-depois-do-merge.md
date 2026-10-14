@@ -1,50 +1,52 @@
 ---
-title: Instalar o hx local depois do merge
+title: Installing the local hx after a merge
 type: concept
-status: rascunho
+status: draft
 updated: 2026-10-12
 confidence: medium
-summary: Como o binário local `~/.local/bin/hx-exe` é reconstruído e trocado de forma atômica depois de um merge no main (scripts/install-local.mjs e o hook post-merge).
+summary: How the local binary `~/.local/bin/hx-exe` is rebuilt and swapped atomically after a merge into main (scripts/install-local.mjs and the post-merge hook).
 sources: scripts/install-local.mjs, scripts/git-hooks/post-merge, scripts/git-hooks/install.sh
 ---
 
-# Instalar o hx local depois do merge
+# Installing the local hx after a merge
 
-O `~/.local/bin/hx-exe` é o binário que o atalho do observatório (Super+Alt+O) e os runs
-headless usam na máquina do operador. Ele não vem de release: sai do build do checkout. Em
-2026-10-12 a 0.2.0 entrou no main e o `hx-exe` ficou na 0.1.0, porque nada o reconstruía.
+`~/.local/bin/hx-exe` is the binary that the observatório shortcut (Super+Alt+O) and the
+headless runs use on the operator's machine. It does not come from a release: it comes from the
+checkout's build. On 2026-10-12 0.2.0 landed in main and `hx-exe` stayed at 0.1.0, because nothing
+rebuilt it.
 
-## O script
+## The script
 
 `bun run install:local` (= `bun scripts/install-local.mjs`):
 
-1. compila o alvo da máquina chamando `scripts/build.mjs --target linux-<arch>` (o mesmo build
-   da release: versão do `package.json`, commit, piso e TUI do observatório embutidos);
-2. copia `dist/hx-linux-<arch>` para um temporário no diretório do destino e exige que ele
-   responda `version`; se falhar, nada é trocado e o script sai com erro;
-3. copia o binário atual para `<destino>.prev` (um backup só, sobrescrito a cada instalação);
-4. troca por `rename` do temporário sobre o destino: o destino nunca some e processos já
-   rodando seguem no inode antigo;
-5. imprime `versão antiga → versão nova`.
+1. compiles the machine's target by calling `scripts/build.mjs --target linux-<arch>` (the same
+   build as the release: version from `package.json`, commit, floor and observatório TUI embedded);
+2. copies `dist/hx-linux-<arch>` to a temporary file in the destination directory and requires it
+   to answer `version`; if that fails, nothing is swapped and the script exits with an error;
+3. copies the current binary to `<destino>.prev` (a single backup, overwritten on each install);
+4. swaps by `rename` of the temporary file over the destination: the destination never disappears
+   and processes already running stay on the old inode;
+5. prints `old version → new version`.
 
-Opções: `--dest <caminho>` (padrão `$HX_INSTALL_DEST`, senão `~/.local/bin/hx-exe`),
-`--skip-build` (usa o `dist/` que já existe) e `--from <binário>` (instala outro arquivo; usado
-pelos testes). Com `CI` definido, ou fora de Linux x64/arm64, sai 0 com um aviso.
+Options: `--dest <caminho>` (default `$HX_INSTALL_DEST`, otherwise `~/.local/bin/hx-exe`),
+`--skip-build` (uses the `dist/` that already exists) and `--from <binário>` (installs another
+file; used by the tests). With `CI` set, or outside Linux x64/arm64, it exits 0 with a warning.
 
-Para voltar à versão anterior: `mv ~/.local/bin/hx-exe.prev ~/.local/bin/hx-exe`.
+To go back to the previous version: `mv ~/.local/bin/hx-exe.prev ~/.local/bin/hx-exe`.
 
-## O hook post-merge
+## The post-merge hook
 
-`scripts/git-hooks/post-merge` roda o script em segundo plano quando o branch atual é `main`
-(merge `--no-ff` de um worktree ou `git pull`). A saída vai para
-`~/.local/state/hx/install-local.log` (respeita `$XDG_STATE_HOME`); o hook sai 0 sempre, mesmo
-sem `bun` ou com o build quebrado, então nunca bloqueia nem reprova o merge. O build leva
-alguns minutos: confira o log antes de abrir o observatório logo depois de um merge.
+`scripts/git-hooks/post-merge` runs the script in the background when the current branch is `main`
+(a `--no-ff` merge from a worktree or a `git pull`). The output goes to
+`~/.local/state/hx/install-local.log` (it honors `$XDG_STATE_HOME`); the hook always exits 0, even
+without `bun` or with a broken build, so it never blocks or fails the merge. The build takes
+a few minutes: check the log before opening the observatório right after a merge.
 
-O hook não vem ativo. Ative uma vez por clone com `sh scripts/git-hooks/install.sh`, que faz
-`git config --local core.hooksPath scripts/git-hooks` e recusa sobrescrever um `core.hooksPath`
-já configurado com outro valor. Como a configuração do clone vale para os worktrees dele, os
-worktrees de feature também passam a usar `scripts/git-hooks`; o hook só age no `main`.
+The hook is not active by default. Enable it once per clone with `sh scripts/git-hooks/install.sh`,
+which runs `git config --local core.hooksPath scripts/git-hooks` and refuses to overwrite a
+`core.hooksPath` already configured with another value. Since the clone's configuration applies
+to its worktrees, feature worktrees also start using `scripts/git-hooks`; the hook only acts on
+`main`.
 
-## Contradições
-Nenhuma registrada.
+## Contradictions
+None recorded.

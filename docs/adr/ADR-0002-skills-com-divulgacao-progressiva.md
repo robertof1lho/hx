@@ -1,27 +1,27 @@
-# ADR-0002: Skills como arquivos com divulgação progressiva
+# ADR-0002: Skills as files with progressive disclosure
 
-- **Status:** aceito; emendado por ADR-0033 (no run, a skill chega eager ou nomeada na tarefa; catálogo por perfil)
-- **Data:** 2026-08-30
+- **Status:** accepted; amended by ADR-0033 (in a run, the skill arrives eager or named in the task; catalog per profile)
+- **Date:** 2026-08-30
 
-## Contexto
-Procedimentos ("como escrever um ADR aqui", "como fazer uma migração") precisam estar
-disponíveis ao agente. Colocá-los todos no system prompt é caro e piora o *context rot*:
-a precisão de recuperação cai conforme a janela cresce.
+## Context
+Procedures ("how to write an ADR here", "how to do a migration") need to be
+available to the agent. Putting them all in the system prompt is expensive and worsens *context rot*:
+retrieval accuracy drops as the window grows.
 
-## Decisão
-Cada skill é uma pasta com `SKILL.md` e frontmatter `name`/`description`. No system prompt
-entra **apenas** o catálogo (nome + descrição, ~15 tokens por skill). O corpo é carregado
-sob demanda pela ferramenta `skill_open`. Arquivos de apoio na pasta são listados, não
-inseridos.
+## Decision
+Each skill is a folder with `SKILL.md` and `name`/`description` frontmatter. **Only** the
+catalog (name + description, ~15 tokens per skill) goes into the system prompt. The body is loaded
+on demand by the `skill_open` tool. Supporting files in the folder are listed, not
+inserted.
 
-## Alternativas consideradas
-| Opção | Prós | Contras | Por que não |
+## Alternatives considered
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Tudo no system prompt | simples; cacheável | custo linear; dilui o sinal | não escala com o nº de skills |
-| RAG por embeddings | seleção automática | infraestrutura + latência + recall imperfeito | complexidade sem demanda na fase 1 |
-| Catálogo + `skill_open` | custo quase zero; o modelo escolhe; editável à mão | uma ida e volta a mais quando usa | **escolhida** |
+| Everything in the system prompt | simple; cacheable | linear cost; dilutes the signal | does not scale with the number of skills |
+| RAG over embeddings | automatic selection | infrastructure + latency + imperfect recall | complexity without demand in phase 1 |
+| Catalog + `skill_open` | near-zero cost; the model chooses; hand-editable | one extra round trip when used | **chosen** |
 
-## Consequências
-Fácil: adicionar dezenas de skills sem inflar o prompt; versionar procedimentos em git.
-Difícil: a `description` vira a interface — descrição ruim, skill nunca é aberta.
-Reversão: trivial (concatenar os corpos no prompt).
+## Consequences
+Easy: adding dozens of skills without inflating the prompt; versioning procedures in git.
+Hard: the `description` becomes the interface — bad description, the skill is never opened.
+Reversal: trivial (concatenate the bodies into the prompt).

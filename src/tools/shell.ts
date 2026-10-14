@@ -236,7 +236,7 @@ export function allowlistReason(
  * autorização é do operador (modo auto ou `[tools].allow_commands`), não um pedido no chat.
  */
 export const STRICT_HINT =
-  'This run is in strict permission mode, so you cannot get it approved from here: the operator can allow it by running in auto mode (`[permissions] mode = "auto"` or `hx run --permission-mode auto`) or by adding it to `[tools].allow_commands`. Reach the goal with an allowed command, or say in your final report that this command is needed.';
+  'This task is in strict permission mode, so you cannot get it approved from here: the operator can allow it by running in auto mode (`[permissions] mode = "auto"`) or by adding it to `[tools].allow_commands`. Reach the goal with an allowed command, or say in your final report that this command is needed.';
 
 export function shellTools(
   sandbox: Sandbox,

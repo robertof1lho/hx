@@ -34,8 +34,8 @@ it was: a bug or improvement you notice on the way goes to `note_append("noticed
    that name the old symbol or path; assertions and expected values stay as they were. A test
    whose expectation has to change means behaviour changed: stop and report it.
    *Done when:* every batch ended with a green typecheck and every change-marked site is done.
-4. **Move what points at the code.** Comments that link code to elsewhere move with it (in hx
-   itself: `// paridade:` and `// decisão: ADR-NNNN`). When the run has a `<wiki>` block, update
+4. **Move what points at the code.** Comments that link code to elsewhere move with it (for
+   example `// paridade:` and `// decisão: ADR-NNNN`). When your context has a `<wiki>` block, update
    every `docs/` page that cites a moved or deleted path: the `wiki-regressao` gate fails on a
    cited path that no longer exists.
    *Done when:* no comment, doc or config line in the inventory still points at the old form.

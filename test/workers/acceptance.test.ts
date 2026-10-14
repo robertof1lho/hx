@@ -380,7 +380,7 @@ test("F33: contexto adicional volta truncado e ampliação exige novo worker", a
   expect(first.truncated).toBe(true);
   expect(first.content.length).toBe(40_000);
   expect(JSON.parse(out[1] ?? "{}").status).toBe("denied");
-  expect(JSON.parse(out[2] ?? "{}").reason).toMatch(/restart this worker/);
+  expect(JSON.parse(out[2] ?? "{}").reason).toMatch(/worker to be restarted/);
 });
 
 // ---------- F34 / F36 ----------

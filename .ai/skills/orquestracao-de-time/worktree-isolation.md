@@ -7,7 +7,7 @@
   still apply. The result ends with one line per child: `patch <agent>#<index>: <detail>`,
   where `<detail>` is `applied`, `no changes` or `CONFLICT: <git output>`.
 - Worktrees are removed afterwards, on success, error or abort.
-- When the run has no local git repository or the operations backend is not local, the call
+- When there is no local git repository or the operations backend is not local, the call
   returns an error and starts no child; repeat without `isolation` only if the subtasks write
   disjoint files.
 

@@ -1,92 +1,97 @@
 ---
-title: Publicar uma release estável
+title: Publishing a stable release
 type: concept
-status: rascunho
+status: draft
 updated: 2026-10-07
 confidence: medium
-summary: Passo a passo do operador para publicar uma release estável (tag vX.Y.Z) com o código-fonte privado, os binários espelhados no repo público hx-releases e o npm por Trusted Publishing.
+summary: The operator's step by step for publishing a stable release (tag vX.Y.Z) with the private source code, the binaries mirrored in the public hx-releases repo and npm via Trusted Publishing.
 sources: .github/workflows/release.yml
 ---
 
-# Publicar uma release estável
+# Publishing a stable release
 
-O repositório do código-fonte, `robertof1lho/hx`, é **privado**; os assets de cada release
-ficam espelhados no repositório **público** `robertof1lho/hx-releases`, de onde baixam o
-`hx init`/`hx upgrade` (`RELEASES_REPO` em `src/cli-commands/releases.ts`), o `postinstall` do
-wrapper npm (`npm-wrapper/bin/install.js`) e quem segue o `INSTALL.md` — sem token (decisão do
-operador, 2026-10-07). Os binários compilados expõem o JS empacotado; isso é aceito.
+The source code repository, `robertof1lho/hx`, is **private**; each release's assets
+are mirrored in the **public** repository `robertof1lho/hx-releases`, from which
+`hx init`/`hx upgrade` (`RELEASES_REPO` in `src/cli-commands/releases.ts`), the npm wrapper's
+`postinstall` (`npm-wrapper/bin/install.js`) and anyone following `INSTALL.md` download — without
+a token (operator's decision, 2026-10-07). The compiled binaries expose the bundled JS; that is
+accepted.
 
-O workflow `.github/workflows/release.yml` roda ao empurrar uma tag `v*` (ou por
-`workflow_dispatch`) e tem quatro jobs:
+The `.github/workflows/release.yml` workflow runs when a `v*` tag is pushed (or via
+`workflow_dispatch`) and has four jobs:
 
-1. **`build`** chama o `build-portable.yml`, que compila um executável por alvo com
-   `bun build --compile` (`scripts/build.mjs --target <alvo>`, Bun fixado em `.bun-version`):
-   `hx-linux-x64` e `hx-linux-arm64` num runner Ubuntu e `hx-windows-x64.exe` num runner
-   Windows (ADR-0027). Os binários levam o runtime do Bun e o piso de perfis/skills embutidos
-   (ADR-0026): quem baixa não precisa de Bun. Não há binários macOS nem Homebrew.
-2. **`create-release`** publica a release `vX.Y.Z` no repo privado com os binários, o pacote
-   do harness, o `CHECKSUMS` e o manifesto.
-3. **`mirror-releases`** baixa esses assets e cria a mesma release em `hx-releases` (ou, se ela
-   já existe, reenvia os assets com `--clobber`), autenticado pelo secret `HX_RELEASES_TOKEN`.
-   Sem o secret, **pula com um aviso (`::notice::`)**.
-4. **`publish-npm`** roda depois do espelho e publica `@robertof1lho/hx` por **Trusted
-   Publishing** (OIDC): `id-token: write`, npm >= 11.5.1, `npm publish --access public`, sem
-   token do npm em secret. Antes de publicar confere que `hx-linux-x64` da versão existe em
-   `hx-releases` (o `postinstall` baixaria dali); se não existe, pula com aviso. Uma tag com
-   sufixo semver (`-rc1`, `-beta`) é prerelease e pula o npm (publicar é irreversível).
+1. **`build`** calls `build-portable.yml`, which compiles one executable per target with
+   `bun build --compile` (`scripts/build.mjs --target <alvo>`, Bun pinned in `.bun-version`):
+   `hx-linux-x64` and `hx-linux-arm64` on an Ubuntu runner and `hx-windows-x64.exe` on a Windows
+   runner (ADR-0027). The binaries carry the Bun runtime and the embedded profile/skill floor
+   (ADR-0026): whoever downloads them does not need Bun. There are no macOS binaries and no
+   Homebrew.
+2. **`create-release`** publishes the `vX.Y.Z` release in the private repo with the binaries, the
+   harness package, `CHECKSUMS` and the manifest.
+3. **`mirror-releases`** downloads those assets and creates the same release in `hx-releases` (or,
+   if it already exists, re-uploads the assets with `--clobber`), authenticated by the
+   `HX_RELEASES_TOKEN` secret. Without the secret, it **is skipped with a warning (`::notice::`)**.
+4. **`publish-npm`** runs after the mirror and publishes `@robertof1lho/hx` via **Trusted
+   Publishing** (OIDC): `id-token: write`, npm >= 11.5.1, `npm publish --access public`, with no
+   npm token in a secret. Before publishing it checks that the version's `hx-linux-x64` exists in
+   `hx-releases` (the `postinstall` would download from there); if it does not exist, it is skipped
+   with a warning. A tag with a semver suffix (`-rc1`, `-beta`) is a prerelease and skips npm
+   (publishing is irreversible).
 
-Tokens clássicos e de automação do npm não existem mais (revogados em dezembro de 2025); o
-secret `NPM_TOKEN` não é usado.
+Classic and automation npm tokens no longer exist (revoked in December 2025); the
+`NPM_TOKEN` secret is not used.
 
-O binário local do operador (`~/.local/bin/hx-exe`) não vem da release: é reconstruído do
-checkout depois de cada merge no main, ver
-[Instalar o hx local depois do merge](instalar-o-hx-local-depois-do-merge.md).
+The operator's local binary (`~/.local/bin/hx-exe`) does not come from the release: it is rebuilt
+from the checkout after each merge into main, see
+[Installing the local hx after a merge](instalar-o-hx-local-depois-do-merge.md).
 
-## Configuração única
+## One-time setup
 
-1. **Repo `hx-releases`.** Público, com ao menos um commit (um README basta): o
-   `gh release create` cria a tag no branch padrão dele.
-2. **Secret `HX_RELEASES_TOKEN`.** No GitHub, crie um *fine-grained personal access token* com
-   acesso só ao repositório `robertof1lho/hx-releases` e permissão *Contents: Read and write*.
-   Em `robertof1lho/hx`, *Settings → Secrets and variables → Actions → New repository secret*,
-   crie `HX_RELEASES_TOKEN` com esse valor. O PAT expira: renove-o antes da data.
-3. **Primeira publicação do pacote no npm (manual).** O Trusted Publisher só pode ser
-   configurado num pacote que já existe. Com a release da versão já em `hx-releases` (o
-   `postinstall` baixa de lá):
+1. **The `hx-releases` repo.** Public, with at least one commit (a README is enough):
+   `gh release create` creates the tag on its default branch.
+2. **The `HX_RELEASES_TOKEN` secret.** On GitHub, create a *fine-grained personal access token*
+   with access only to the `robertof1lho/hx-releases` repository and the permission *Contents:
+   Read and write*. In `robertof1lho/hx`, *Settings → Secrets and variables → Actions → New
+   repository secret*, create `HX_RELEASES_TOKEN` with that value. The PAT expires: renew it
+   before the date.
+3. **First publication of the package on npm (manual).** The Trusted Publisher can only be
+   configured on a package that already exists. With the version's release already in
+   `hx-releases` (the `postinstall` downloads from there):
    ```bash
    npm login                       # conta robertof1lho, com 2FA
    cd npm-wrapper
    npm publish --access public     # pede o código 2FA
    ```
-4. **Trusted Publisher no npmjs.** Em npmjs.com, pacote `@robertof1lho/hx` → *Settings →
-   Trusted Publisher → GitHub Actions*: organização/usuário `robertof1lho`, repositório `hx`,
-   workflow `release.yml` (sem ambiente). Depois disso, as releases publicam sozinhas. Opcional:
-   em *Publishing access*, exija 2FA e proíba tokens, já que o único caminho de publicação passa
-   a ser o OIDC.
+4. **Trusted Publisher on npmjs.** On npmjs.com, package `@robertof1lho/hx` → *Settings →
+   Trusted Publisher → GitHub Actions*: organization/user `robertof1lho`, repository `hx`,
+   workflow `release.yml` (no environment). After that, releases publish on their own. Optional:
+   in *Publishing access*, require 2FA and forbid tokens, since the only publication path
+   becomes OIDC.
 
-Proveniência (`--provenance`) não é gerada: o npm só a emite para publicações vindas de
-repositório público, e o workflow roda no repo privado. O `repository.url` do
-`npm-wrapper/package.json` continua `git+https://github.com/robertof1lho/hx.git`, o repositório
-que publica.
+Provenance (`--provenance`) is not generated: npm only emits it for publications coming from a
+public repository, and the workflow runs in the private repo. The `repository.url` of
+`npm-wrapper/package.json` remains `git+https://github.com/robertof1lho/hx.git`, the repository
+that publishes.
 
-## A cada release
+## On each release
 
-1. **Confira o `main`.** CI verde — inclusive o job `binary-linux` (binário num `ubuntu:24.04`
-   sem Bun). O job `windows` (o `.exe` num `windows-latest`) só roda em tag `v*` ou à mão
-   (*Actions → CI → Run workflow*), para poupar a cota de minutos; rode-o à mão antes da tag.
-2. **Crie a tag.** `git tag v0.2.0 && git push origin v0.2.0` (ou rode o workflow *Release*
-   manualmente informando `0.2.0`). A versão do `npm-wrapper/package.json` é ajustada no job
-   (`npm version --allow-same-version`), não precisa de commit.
-3. **Acompanhe o workflow.** Em *Actions → Release* leia os avisos: `mirror-releases pulado`
-   indica `HX_RELEASES_TOKEN` ausente; `publish-npm pulado` indica que a release não chegou a
-   `hx-releases`. Corrigido o secret, rode o workflow de novo (*Re-run all jobs*): o espelho é
-   idempotente.
+1. **Check `main`.** Green CI — including the `binary-linux` job (the binary in an `ubuntu:24.04`
+   without Bun). The `windows` job (the `.exe` on a `windows-latest`) only runs on a `v*` tag or
+   by hand (*Actions → CI → Run workflow*), to save the minutes quota; run it by hand before the
+   tag.
+2. **Create the tag.** `git tag v0.2.0 && git push origin v0.2.0` (or run the *Release* workflow
+   manually entering `0.2.0`). The version in `npm-wrapper/package.json` is adjusted in the job
+   (`npm version --allow-same-version`), no commit needed.
+3. **Follow the workflow.** In *Actions → Release* read the warnings: `mirror-releases pulado`
+   indicates `HX_RELEASES_TOKEN` is missing; `publish-npm pulado` indicates that the release did
+   not reach `hx-releases`. Once the secret is fixed, run the workflow again (*Re-run all jobs*):
+   the mirror is idempotent.
 
-## Sem o Actions
+## Without Actions
 
-Com o Actions parado (cobrança bloqueada, por exemplo), `scripts/release-manual.sh` repete à
-mão os passos do `release.yml`, na mesma ordem e com os mesmos nomes de assets. Antes, suba a
-`version` do `package.json` num merge no `main`; rode no `main` limpo:
+With Actions stopped (billing blocked, for example), `scripts/release-manual.sh` repeats
+`release.yml`'s steps by hand, in the same order and with the same asset names. First, bump the
+`version` in `package.json` in a merge into `main`; run it on a clean `main`:
 
 ```bash
 scripts/release-manual.sh build    # bun run check, build:all, pacote do harness, manifesto, notas
@@ -96,25 +101,25 @@ npm login                          # conta robertof1lho, com 2FA
 scripts/release-manual.sh npm      # publica @robertof1lho/hx na versão do package.json
 ```
 
-O passo `npm` usa uma cópia do `npm-wrapper` com a versão ajustada (nada a commitar) e recusa
-publicar se o binário ainda não estiver em `hx-releases`.
+The `npm` step uses a copy of `npm-wrapper` with the adjusted version (nothing to commit) and
+refuses to publish if the binary is not yet in `hx-releases`.
 
-## Verificação
+## Verification
 
-- `gh run view` mostra `mirror-releases` e `publish-npm` como *success* (ou *skipped*/aviso),
-  nunca *failure* por falta de configuração.
-- `gh release view vX.Y.Z --repo robertof1lho/hx-releases` lista `hx-linux-*`,
-  `hx-windows-x64.exe`, `hx-harness-*`, `CHECKSUMS-*` e `manifest-*`.
+- `gh run view` shows `mirror-releases` and `publish-npm` as *success* (or *skipped*/warning),
+  never *failure* for lack of configuration.
+- `gh release view vX.Y.Z --repo robertof1lho/hx-releases` lists `hx-linux-*`,
+  `hx-windows-x64.exe`, `hx-harness-*`, `CHECKSUMS-*` and `manifest-*`.
 - `curl -fsIL https://github.com/robertof1lho/hx-releases/releases/download/vX.Y.Z/hx-linux-x64`
-  responde 200 sem token.
-- `npm view @robertof1lho/hx version` devolve a versão publicada; `npm install -g
-  @robertof1lho/hx` instala e `hx version` roda.
-- O binário baixado roda sem Bun: `./hx-linux-x64 version` mostra a versão, o commit e
-  `target: linux-x64`; `file hx-windows-x64.exe` diz `PE32+`.
+  answers 200 without a token.
+- `npm view @robertof1lho/hx version` returns the published version; `npm install -g
+  @robertof1lho/hx` installs and `hx version` runs.
+- The downloaded binary runs without Bun: `./hx-linux-x64 version` shows the version, the commit and
+  `target: linux-x64`; `file hx-windows-x64.exe` says `PE32+`.
 
-## Contradições
+## Contradictions
 
-- `scripts/generate-release-manifest.mjs` monta as URLs do `manifest-<versão>.json` com
-  `GITHUB_REPOSITORY`, que no Actions é o repo privado: o manifesto espelhado em `hx-releases`
-  ainda aponta para `robertof1lho/hx`. Nada no hx lê essas URLs; corrigir quando o script for
-  tocado.
+- `scripts/generate-release-manifest.mjs` builds the URLs of `manifest-<versão>.json` with
+  `GITHUB_REPOSITORY`, which in Actions is the private repo: the manifest mirrored in `hx-releases`
+  still points at `robertof1lho/hx`. Nothing in hx reads those URLs; fix it when the script is
+  touched.

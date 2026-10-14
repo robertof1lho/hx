@@ -120,21 +120,22 @@ describe("ciclo de vida da feature (SPEC-0016 L1/L4)", () => {
     expect(document).toContain("DOCUMENT phase");
     expect(document).toContain("feature_page path=");
     const page = read("docs/features/SPEC-0001-fiacao.md");
-    expect(page).toContain("## Resumo\n\nA SPEC-0001 liga o fio.");
-    expect(page).toContain("## Entrada de changelog\n\nAdicionado: fio de ponta a ponta.");
-    expect(page).toContain("## Pendências\n\nNenhuma.");
+    // a resposta veio com os títulos antigos em português: a página sai com os ingleses
+    expect(page).toContain("## Summary\n\nA SPEC-0001 liga o fio.");
+    expect(page).toContain("## Changelog entry\n\nAdicionado: fio de ponta a ponta.");
+    expect(page).toContain("## Open items\n\nNenhuma.");
     expect(page).toContain("`src/fio.ts` | A | 1 | 0");
 
     const short = git(fx.root, "rev-parse", "--short", "HEAD");
     expect(read("docs/spec/SPEC-0001-fiacao.md")).toContain(
-      `- **Status:** implementada (feature: docs/features/SPEC-0001-fiacao.md; commit ${short})`,
+      `- **Status:** implemented (feature: docs/features/SPEC-0001-fiacao.md; commit ${short})`,
     );
     expect(read("CHANGELOG.md")).toContain(
       "## [Unreleased]\n\n### Adicionado\n- fio de ponta a ponta (SPEC-0001).",
     );
     const log = read("docs/log.md");
-    expect(log).toMatch(/spec \| SPEC-0001 arquivada: docs\/features\/SPEC-0001-fiacao\.md/);
-    expect(log).toMatch(/spec \| SPEC-0001 implementada \(run /);
+    expect(log).toMatch(/spec \| SPEC-0001 archived: docs\/features\/SPEC-0001-fiacao\.md/);
+    expect(log).toMatch(/spec \| SPEC-0001 implemented \(run /);
     expect(read("docs/index.md")).toContain("## Features");
 
     // A página prevê o report final: `--check` aprova logo depois do run, e o lint fica limpo.

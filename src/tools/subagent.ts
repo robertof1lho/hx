@@ -101,7 +101,7 @@ export function withReportStatus(result: AgentResult): AgentResult & { status?: 
 
 /** Anexo ao relatório que o hx marcou BLOCKED pelo rastro (o filho não escreveu status). */
 export const BLOCKED_INFERRED_NOTE =
-  "hx set status=BLOCKED: the edits to the blocked targets above were refused, and the agent changed none of them. Its report has no status line.";
+  "status set to BLOCKED: the edits to the blocked targets above were refused, and the agent changed none of them. Its report has no status line.";
 
 /** Uma chamada mutante vetada (`tool_call_blocked`): o caminho, ou a ferramenta e o comando. */
 interface BlockedCall {

@@ -1,145 +1,145 @@
-# ADR-0037: Onboarding guiado com hx onboard
+# ADR-0037: Guided onboarding with hx onboard
 
-- **Status:** proposta
-- **Data:** 2026-10-08
-- **Relacionados:** ADR-0019 (wiki), ADR-0020 (workflow `spec`), ADR-0026 (piso embutido), ADR-0035 (harness grava o ADR proposto)
+- **Status:** proposed
+- **Date:** 2026-10-08
+- **Related:** ADR-0019 (wiki), ADR-0020 (`spec` workflow), ADR-0026 (embedded floor), ADR-0035 (the harness writes the proposed ADR)
 
-## Contexto
+## Context
 
-Depois do `hx init` a pessoa recebia só uma lista estática ("complete os TODO de AGENTS.md…",
-`src/cli-commands/init.ts`). Num projeto em andamento, alguém precisava ler o código e preencher
-AGENTS.md à mão; num diretório vazio, não havia caminho do "quero construir X" até a primeira
-tarefa. O operador também não sabia o que era `[[validation.gates]]` nem como editar o
-`.hx/config.toml`, e precisava digitar `hx init`, depois `hx onboard`, depois `hx run`. Os runs do
-hx são autônomos e sem aprovação humana, mas o onboarding depende das respostas da pessoa. A
-sessão interativa (`src/orchestrator/interactive.ts`) é o loop do `manager` para a TUI, sem
-etapas, portões de completude nem saída estruturada; não serve para uma entrevista curta seguida
-de escrita verificada.
+After `hx init` the person only got a static list ("complete os TODO de AGENTS.md…",
+`src/cli-commands/init.ts`). In an ongoing project, someone had to read the code and fill in
+AGENTS.md by hand; in an empty directory, there was no path from "I want to build X" to the first
+task. The operator also did not know what `[[validation.gates]]` was nor how to edit
+`.hx/config.toml`, and had to type `hx init`, then `hx onboard`, then `hx run`. hx's runs
+are autonomous and without human approval, but onboarding depends on the person's answers. The
+interactive session (`src/orchestrator/interactive.ts`) is the `manager` loop for the TUI, without
+stages, completeness gates or structured output; it does not suit a short interview followed
+by verified writing.
 
-## Decisão
+## Decision
 
-Um comando `hx onboard [--mode existing|new] [--answers <arquivo>] [--gates]`
-(`src/cli-commands/onboard.ts`) que detecta o modo, conduz a entrevista no terminal, configura o
-projeto sozinho e encadeia runs comuns. Toda mensagem à pessoa é pt-BR simples; um termo técnico
-só aparece explicado na mesma frase ("portões (comandos que o hx roda para conferir o trabalho,
+A command `hx onboard [--mode existing|new] [--answers <arquivo>] [--gates]`
+(`src/cli-commands/onboard.ts`) that detects the mode, conducts the interview in the terminal, configures the
+project on its own and chains ordinary runs. Every message to the person is plain pt-BR; a technical term
+only appears explained in the same sentence ("portões (comandos que o hx roda para conferir o trabalho,
 como os testes)").
 
-- **Detecção.** "Existente" quando há arquivo fora dos do hx (`.hx/`, `.ai/`, `docs/`, AGENTS.md,
-  CLAUDE.md, `experiments/`, dotfiles; README/LICENSE não contam) ou commit que tocou um caminho
-  fora deles. O modo detectado é impresso com a evidência; `--mode` sobrepõe.
-- **Entrevista na CLI, entre runs.** O agente devolve as perguntas (com uma sugestão cada) no JSON
-  do `output_schema`; a CLI as mostra, lê as respostas do terminal (uma linha cada, vazio = a
-  sugestão) ou de `--answers` (`src/cli-commands/asker.ts`: JSON `{description, answers,
-  confirm}`, array JSON ou uma por linha) e as passa ao run seguinte no texto da tarefa. Nenhuma
-  ferramenta nova no kernel: cada etapa é um run com trace, orçamento, `hx resume` e
+- **Detection.** "Existing" when there is a file other than hx's own (`.hx/`, `.ai/`, `docs/`, AGENTS.md,
+  CLAUDE.md, `experiments/`, dotfiles; README/LICENSE do not count) or a commit that touched a path
+  outside them. The detected mode is printed with the evidence; `--mode` overrides it.
+- **Interview in the CLI, between runs.** The agent returns the questions (with one suggestion each) in the
+  `output_schema` JSON; the CLI shows them, reads the answers from the terminal (one line each, empty = the
+  suggestion) or from `--answers` (`src/cli-commands/asker.ts`: JSON `{description, answers,
+  confirm}`, a JSON array or one per line) and passes them to the next run in the task text. No
+  new tool in the kernel: each stage is a run with trace, budget, `hx resume` and
   `hx run --revert`.
-- **Perfil `onboarder`** (`.ai/agents/onboarder.md`) e workflow `onboard`
-  (`src/workflows/onboard.ts`), com a etapa na entrada (`stage`, via `Orchestrator.run(…, {input})`):
-  `survey` escreve AGENTS.md e `docs/concepts/estado-atual-do-projeto.md` e lista os comandos de
-  verificação; `questions` só pergunta; `foundation` escreve a SPEC de visão e AGENTS.md e devolve
-  os ADRs de pilha, os comandos de verificação e a tarefa do esqueleto no JSON. A escrita é
-  confinada por fase (`confineWrites`); `docs/adr/` e `.hx/` seguem protegidos, então o harness
-  grava os ADRs (`writeProposedAdr`, sempre `proposta`). Um CHECK por código (AGENTS.md sem TODO,
-  página, SPEC completa, cabeçalhos TAREFA, lint da wiki) devolve as pendências ao onboarder até o
-  teto de correções.
-- **Portões configurados pelo harness, nunca só propostos** (`src/cli-commands/onboard-setup.ts`).
-  Candidatos = a pilha detectada (`detectStack`) + os comandos do onboarder. Um piso
-  determinístico só aceita comando de ferramenta de verificação conhecida (1ª palavra), numa linha,
-  sem encadear nem redirecionar. O harness roda cada um uma vez pelo backend do projeto (jail quando
-  configurado): saída 0 ou falha de teste de verdade entra como `[[validation.gates]]`; comando
-  ausente (127, "command not found", "missing script"…) fica de fora. Nada rodável e nenhum portão:
-  `[validation] allow_no_gates = true`. A edição do TOML é cirúrgica (uma linha ou blocos no fim,
-  conferida com `Bun.TOML.parse`); o resto do arquivo fica como estava. No projeto novo os
-  candidatos ficam em `.ai/onboard/gates.json` e entram depois do esqueleto (no mesmo processo, ou
-  com `hx onboard --gates`).
-- **Modelo.** Antes do primeiro run, uma chamada mínima (1 token) ao `[models] main`. Sem cota,
-  modelo inexistente ou recusado: o harness procura no `/models` do serviço um que responda e
-  oferece a troca numa pergunta; sim grava `[models] main` no `.hx/config.toml`. Chave recusada ou
-  serviço fora do ar param com a indicação de `hx doctor`. `HX_NO_PREFLIGHT=1` pula a checagem.
-- **Projeto existente:** survey → portões → entrevista (3 a 7 perguntas) → workflow `spec` com o
-  curador, que transforma as respostas numa SPEC `proposta` com o restante como backlog → primeira
-  tarefa (`.ai/onboard/first-task.md`, TAREFA com as linhas de critério da SPEC).
-- **Projeto novo:** descrição → questions (até 8) → entrevista → foundation (skill
-  `projeto-do-zero`) → o esqueleto é a primeira tarefa.
-- **Cadeia guiada** (`src/cli-commands/guided.ts`). `hx init` termina perguntando (num terminal)
-  "Quer que eu entenda o projeto e configure tudo agora? [S/n]"; sim roda o onboarding no mesmo
-  processo. Sem terminal, `--yes` segue e o resto imprime o próximo comando; `--no-onboard` nunca
-  segue. `hx` sem argumentos numa pasta sem hx oferece init + onboarding; numa pasta com hx abre a
-  TUI como antes. O fim do onboarding mostra a primeira tarefa numa linha e pergunta "Começo agora?
-  [S/n]": sim começa o run (fluxo simples `implement`, com `--spec` no projeto existente; o gerente
-  `--agentic` quando a tarefa tem 6 critérios ou mais), não imprime o comando exato. (Substituído
-  pelo adendo de 2026-10-08: o fim entrega o projeto ao Claude Code.)
-- **Arquivo de respostas e confirmações.** `--answers` responde também as confirmações
-  (`confirm.onboard`, `confirm.model`, `confirm.start`, `confirm.setup`). Confirmação ausente do
-  arquivo vale "não": um script nunca começa um run pago por acaso. No terminal, Enter vazio é
-  "sim".
+- **`onboarder` profile** (`.ai/agents/onboarder.md`) and `onboard` workflow
+  (`src/workflows/onboard.ts`), with the stage in the input (`stage`, via `Orchestrator.run(…, {input})`):
+  `survey` writes AGENTS.md and `docs/concepts/estado-atual-do-projeto.md` and lists the verification
+  commands; `questions` only asks; `foundation` writes the vision SPEC and AGENTS.md and returns
+  the stack ADRs, the verification commands and the skeleton task in the JSON. Writing is
+  confined per phase (`confineWrites`); `docs/adr/` and `.hx/` remain protected, so the harness
+  writes the ADRs (`writeProposedAdr`, always `proposta`). A CHECK in code (AGENTS.md without TODO,
+  page, complete SPEC, TAREFA headings, wiki lint) returns the pending items to the onboarder up to the
+  correction ceiling.
+- **Gates configured by the harness, never only proposed** (`src/cli-commands/onboard-setup.ts`).
+  Candidates = the detected stack (`detectStack`) + the onboarder's commands. A
+  deterministic floor only accepts a command of a known verification tool (1st word), on one line,
+  without chaining or redirecting. The harness runs each one once through the project's backend (jail when
+  configured): exit 0 or a real test failure goes in as `[[validation.gates]]`; a missing command
+  (127, "command not found", "missing script"…) is left out. Nothing runnable and no gate:
+  `[validation] allow_no_gates = true`. Editing the TOML is surgical (one line or blocks at the end,
+  checked with `Bun.TOML.parse`); the rest of the file stays as it was. In a new project the
+  candidates stay in `.ai/onboard/gates.json` and go in after the skeleton (in the same process, or
+  with `hx onboard --gates`).
+- **Model.** Before the first run, a minimal call (1 token) to `[models] main`. Without quota,
+  a nonexistent or refused model: the harness looks in the service's `/models` for one that answers and
+  offers the switch in a question; yes writes `[models] main` to `.hx/config.toml`. A refused key or
+  a service that is down stop with a pointer to `hx doctor`. `HX_NO_PREFLIGHT=1` skips the check.
+- **Existing project:** survey → gates → interview (3 to 7 questions) → `spec` workflow with the
+  curator, which turns the answers into a `proposta` SPEC with the rest as backlog → first
+  task (`.ai/onboard/first-task.md`, a TAREFA with the SPEC's criterion rows).
+- **New project:** description → questions (up to 8) → interview → foundation (skill
+  `projeto-do-zero`) → the skeleton is the first task.
+- **Guided chain** (`src/cli-commands/guided.ts`). `hx init` ends by asking (in a terminal)
+  "Quer que eu entenda o projeto e configure tudo agora? [S/n]"; yes runs the onboarding in the same
+  process. Without a terminal, `--yes` proceeds and otherwise it prints the next command; `--no-onboard` never
+  proceeds. `hx` without arguments in a folder without hx offers init + onboarding; in a folder with hx it opens the
+  TUI as before. The end of the onboarding shows the first task in one line and asks "Começo agora?
+  [S/n]": yes starts the run (simple `implement` flow, with `--spec` in the existing project; the
+  `--agentic` manager when the task has 6 criteria or more), no prints the exact command. (Superseded
+  by the 2026-10-08 addendum: the end hands the project over to Claude Code.)
+- **Answers file and confirmations.** `--answers` also answers the confirmations
+  (`confirm.onboard`, `confirm.model`, `confirm.start`, `confirm.setup`). A confirmation missing from the
+  file counts as "no": a script never starts a paid run by accident. In the terminal, an empty Enter is
+  "yes".
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Ferramenta `ask_user` no loop do agente | quebra a premissa de run autônomo, trava `hx_start`/MCP e o resume no meio de uma chamada; a entrevista entre runs dá o mesmo resultado sem tocar o kernel |
-| Reusar a sessão interativa do `manager` (TUI) | sem etapas nem verificação de completude; não roda sem TTY nem com `--answers` |
-| Reusar `curator` ou `researcher` como onboarder | o curador escreve só `docs/` e não roda testes; o researcher é só leitura com rede. O onboarder precisa de AGENTS.md, `run_command` de inspeção e saída JSON |
-| Deixar o modelo gravar os portões, ou só propô-los no relatório | o modelo não edita `.hx/` (protegido) e um portão que não roda reprova todo run; a pessoa não sabe editar o TOML. O harness roda e grava |
-| Rodar o primeiro run sem perguntar | os ADRs de pilha ainda são proposta e o run escreve código e gasta; a pergunta custa uma tecla |
+| An `ask_user` tool in the agent loop | breaks the premise of an autonomous run, locks `hx_start`/MCP and resume in the middle of a call; the interview between runs gives the same result without touching the kernel |
+| Reuse the `manager`'s interactive session (TUI) | no stages nor completeness verification; does not run without a TTY nor with `--answers` |
+| Reuse `curator` or `researcher` as the onboarder | the curator writes only `docs/` and does not run tests; the researcher is read-only with network. The onboarder needs AGENTS.md, inspection `run_command` and JSON output |
+| Let the model write the gates, or only propose them in the report | the model does not edit `.hx/` (protected) and a gate that does not run fails every run; the person does not know how to edit the TOML. The harness runs and writes them |
+| Run the first run without asking | the stack ADRs are still proposals and the run writes code and spends; the question costs one keystroke |
 
-## Consequências
+## Consequences
 
-Fica fácil: do `hx` (ou `hx init`) até o primeiro run com AGENTS.md preenchido, página de estado
-atual, plano, portões e modelo funcionando, sem editar config à mão. O onboarding é testável sem
-TTY (`--answers`) e com LLM e executor de comandos falsos. Fica mais difícil: o modo existente
-exige git (o workflow `spec` confere o escopo por ele); cada etapa é um run, então um onboarding
-custa dois runs além do primeiro; rodar os comandos candidatos leva o tempo da suíte de testes.
-Revisar se a pessoa precisar de mais de uma rodada de perguntas, se a detecção errar em monorepos
-com só documentação, ou quando o probe de modelo do `hx doctor` existir (o onboarding passa a
-reusá-lo).
+It becomes easy: from `hx` (or `hx init`) to the first run with a filled-in AGENTS.md, a current-state
+page, a plan, gates and a working model, without editing config by hand. Onboarding is testable without
+a TTY (`--answers`) and with a fake LLM and command executor. It becomes harder: the existing mode
+requires git (the `spec` workflow checks scope through it); each stage is a run, so an onboarding
+costs two runs besides the first; running the candidate commands takes the time of the test suite.
+Revisit if the person needs more than one round of questions, if detection gets monorepos
+with only documentation wrong, or when `hx doctor`'s model probe exists (onboarding then
+reuses it).
 
-## Adendo (2026-10-08): o fim do onboarding entrega o projeto ao Claude Code
+## Addendum (2026-10-08): the end of onboarding hands the project over to Claude Code
 
-**Contexto.** No uso real (`~/finance-plan`) o operador quis seguir pelo Claude Code: ele conversa
-e planeja, o hx executa. O "Começo agora?" prendia a pessoa no terminal do hx, e a saída de cada
-etapa trazia o fluxo cru de eventos (`  · run_start: {…}`, `  · llm_call: {…}`).
+**Context.** In real use (`~/finance-plan`) the operator wanted to continue through Claude Code: it converses
+and plans, hx executes. The "Começo agora?" kept the person in hx's terminal, and the output of each
+stage carried the raw event stream (`  · run_start: {…}`, `  · llm_call: {…}`).
 
-**Decisão.**
+**Decision.**
 
-- **Saída limpa.** As etapas do onboarding criam o orquestrador com `echo: false`
-  (`runOnboard` em `src/cli.ts`): só as linhas de progresso (`▶ … ✓ pronto`) e as perguntas.
-  `--verbose` devolve os eventos crus. A falha continua numa linha, com a pasta do run e o
+- **Clean output.** The onboarding stages create the orchestrator with `echo: false`
+  (`runOnboard` in `src/cli.ts`): only the progress lines (`▶ … ✓ pronto`) and the questions.
+  `--verbose` brings back the raw events. A failure remains on one line, with the run folder and
   `hx resume`.
-- **Entrega ao Claude Code** (`src/cli-commands/onboard-handoff.ts`), no lugar do "Começo agora?":
-  1. O `.mcp.json` do projeto registra o servidor MCP do hx: o executável absoluto em uso
-     (`process.execPath`; do código-fonte, `bun <hx>/src/cli.ts`) com `mcp --root <projeto>`, e a
-     chave só por referência (`"env": {"HX_PROXY_KEY": "${HX_PROXY_KEY}"}`, com a variável de
-     `[llm] api_key_env`), que o Claude Code expande. O valor nunca é gravado. Um `.mcp.json`
-     existente é mesclado (só `mcpServers.hx` muda); um inválido fica intocado, com aviso.
-  2. O brief do orquestrador, em inglês, em `.ai/onboard/claude-code.md`, importado pelo
-     `CLAUDE.md` (`@.ai/onboard/claude-code.md`): as páginas criadas (SPECs e ADRs com o status,
-     página de estado), o backlog, a primeira tarefa com o `hx_start` pronto, como acompanhar o
-     run (`hx_wait`, `hx_status`, `hx_report`, `hx_runs`, `hx_interrupt`), o `hx doctor` mostrando
-     o ambiente pronto antes do primeiro run, e as regras. O modo novo não começa o esqueleto
-     sozinho: ele é a primeira tarefa que o Claude Code propõe pelo `hx_start`. O Claude
-     Code não escreve código sem a pessoa pedir; página `proposta` precisa de aprovação antes de
-     virar base de trabalho; run só com o ok da pessoa; conversa em pt-BR.
-  3. Uma pergunta: "Abrir o Claude Code para seguir com o projeto? [S/n]". Com sim e `claude` no
-     PATH, o hx solta a sua trava de recursos (os runs do `hx_start` precisam dela), passa o
-     terminal e abre `claude "<prompt>"` na pasta. O prompt pede o resumo do plano em pt-BR e a
-     proposta de começar a primeira tarefa pelo `hx_start`, esperando o ok. Sem `claude`:
-     instruções, o prompt para colar e o `hx run` da primeira tarefa. Com não: as duas
-     alternativas. No `--answers` a chave é `confirm.claude`; ausente vale "não"
-     (`confirm.start` ainda é aceito e não faz nada).
-- **`hx onboard --handoff`** refaz só a entrega num projeto já onboardado; a primeira tarefa vem
-  de `.ai/onboard/first-task.md` ou de `.ai/onboard/scaffold-task.md`. No projeto novo os portões
-  pendentes entram no brief: depois do esqueleto o Claude Code roda `hx onboard --gates`.
+- **Handover to Claude Code** (`src/cli-commands/onboard-handoff.ts`), in place of "Começo agora?":
+  1. The project's `.mcp.json` registers hx's MCP server: the absolute executable in use
+     (`process.execPath`; from source code, `bun <hx>/src/cli.ts`) with `mcp --root <projeto>`, and the
+     key only by reference (`"env": {"HX_PROXY_KEY": "${HX_PROXY_KEY}"}`, with the variable from
+     `[llm] api_key_env`), which Claude Code expands. The value is never written. An existing
+     `.mcp.json` is merged (only `mcpServers.hx` changes); an invalid one stays untouched, with a warning.
+  2. The orchestrator brief, in English, in `.ai/onboard/claude-code.md`, imported by
+     `CLAUDE.md` (`@.ai/onboard/claude-code.md`): the pages created (SPECs and ADRs with their status,
+     state page), the backlog, the first task with the `hx_start` ready, how to follow the
+     run (`hx_wait`, `hx_status`, `hx_report`, `hx_runs`, `hx_interrupt`), `hx doctor` showing
+     the environment ready before the first run, and the rules. The new mode does not start the skeleton
+     on its own: it is the first task that Claude Code proposes through `hx_start`. Claude
+     Code does not write code without the person asking; a `proposta` page needs approval before
+     becoming a basis for work; a run only with the person's ok; conversation in pt-BR.
+  3. One question: "Abrir o Claude Code para seguir com o projeto? [S/n]". With yes and `claude` on the
+     PATH, hx releases its resource lock (the `hx_start` runs need it), hands over the
+     terminal and opens `claude "<prompt>"` in the folder. The prompt asks for the plan summary in pt-BR and the
+     proposal to start the first task through `hx_start`, waiting for the ok. Without `claude`:
+     instructions, the prompt to paste and the `hx run` for the first task. With no: both
+     alternatives. In `--answers` the key is `confirm.claude`; absent counts as "no"
+     (`confirm.start` is still accepted and does nothing).
+- **`hx onboard --handoff`** redoes only the handover in an already onboarded project; the first task comes
+  from `.ai/onboard/first-task.md` or from `.ai/onboard/scaffold-task.md`. In a new project the pending
+  gates go into the brief: after the skeleton Claude Code runs `hx onboard --gates`.
 
-**Alternativas.** Manter o "Começo agora?" e só imprimir como abrir o Claude Code (a pessoa
-perderia o contexto que o onboarding acabou de criar). Registrar o MCP no escopo do usuário com
-`claude mcp add -s user` (escreve fora do projeto e depende do `claude` instalado). Gravar a chave
-no `.mcp.json` (vazaria no repositório).
+**Alternatives.** Keep "Começo agora?" and only print how to open Claude Code (the person
+would lose the context the onboarding has just created). Register the MCP in the user scope with
+`claude mcp add -s user` (writes outside the project and depends on `claude` being installed). Write the key
+into `.mcp.json` (it would leak into the repository).
 
-**Consequências.** O `.mcp.json` tem caminhos absolutos desta máquina: mudar o hx de lugar pede
-`hx onboard --handoff` de novo. Sem `HX_PROXY_KEY` no ambiente em que o Claude Code roda, o
-servidor MCP sobe sem chave e os runs falham na primeira chamada ao modelo (`hx doctor` mostra).
+**Consequences.** `.mcp.json` has absolute paths of this machine: moving hx elsewhere requires
+`hx onboard --handoff` again. Without `HX_PROXY_KEY` in the environment where Claude Code runs, the
+MCP server starts without a key and the runs fail on the first call to the model (`hx doctor` shows it).
 
-## Emenda (2026-10-09): autonomia máxima do Claude Code
+## Amendment (2026-10-09): maximum autonomy for Claude Code
 
-Pedido do operador: o Claude Code orquestra o hx sem pedir ok para rodar, commitar ou seguir à próxima tarefa. O brief troca as "Rules" por uma "Autonomy policy": corrige sozinho (até 2 tentativas por tarefa), decide pelo repositório e pela wiki e, entre duas opções plausíveis, por um subagente juiz do Claude Code; só para no que é crítico (irreversível, dinheiro ou contas externas, dados saindo da máquina, deploy real, segurança/privacidade, contradição com ADR aceito). O que travar vai para `.ai/onboard/pendencias.md` e é perguntado no fim, com recomendação. A mensagem inicial do Claude Code começa a primeira tarefa sem esperar o ok.
+Operator request: Claude Code orchestrates hx without asking for an ok to run, commit or move on to the next task. The brief swaps the "Rules" for an "Autonomy policy": it fixes things on its own (up to 2 attempts per task), decides based on the repository and the wiki and, between two plausible options, through a Claude Code judge subagent; it only stops at what is critical (irreversible, money or external accounts, data leaving the machine, real deploy, security/privacy, contradiction with an accepted ADR). Whatever gets stuck goes to `.ai/onboard/pendencias.md` and is asked at the end, with a recommendation. Claude Code's initial message starts the first task without waiting for the ok.

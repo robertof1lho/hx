@@ -129,7 +129,7 @@ export function correctionInstruction(original: string, scope = ""): string {
     "1. Read <handoff> in <run_context>: why you are correcting, the current diff and the run notes. Done when you can name the failing gate or each reviewer point.",
     `2. Fix each point at its root cause, editing on top of the work already in the diff${scope}. Done when every point has a change or a file:line showing it already holds.`,
     "3. Run the failing gate's command yourself when run_command allows it. Done when it passes, or when you can state why it cannot run here.",
-    "4. Finish with your report (see role in <run_context>); the orchestrator then reruns the gates.",
+    "4. Finish with your report (see role in <run_context>); the gates then run again.",
   ].join("\n");
 }
 
@@ -293,12 +293,13 @@ export function reviewPhase(
   };
 }
 
-/** Instrução do DOCUMENT (texto para o modelo, PROMPTING.md): as três seções, em pt-BR. */
+/** Instrução do DOCUMENT (texto para o modelo, PROMPTING.md): as três seções da página da
+ *  feature, em inglês como toda a wiki. */
 export function documentInstruction(original: string, page: { path: string; content: string }) {
   return [
     taskBlock(original),
     "",
-    "You are in the DOCUMENT phase: the change for the task above passed the validation gates and the review. The orchestrator generated the feature page below from the runs and git; its `hx:gerado` blocks are maintained by code.",
+    "You are in the DOCUMENT phase: the change for the task above passed the validation gates and the review. The feature page below was generated from the task history and git; its `hx:gerado` blocks are maintained by code.",
     "",
     `<feature_page path="${page.path}">`,
     page.content.trimEnd(),
@@ -306,15 +307,15 @@ export function documentInstruction(original: string, page: { path: string; cont
     "",
     "Steps:",
     "1. Read the feature page; open the spec and the changed files with read_file only where the page leaves a question. Done when you can say what the feature delivers to its user and what is still open.",
-    "2. Write the three sections described below. Leave every file as it is: the orchestrator writes your sections into the page. Done when each section has content.",
+    "2. Write the three sections described below. Leave every file as it is: your sections are written into the page for you. Done when each section has content.",
     "",
-    "Output: your final message is exactly these three sections, headings verbatim, written in Brazilian Portuguese, with nothing before or after them:",
-    "## Resumo",
+    "Output: your final message is exactly these three sections, headings verbatim, written in English, with nothing before or after them:",
+    "## Summary",
     "Two to five sentences: what the feature delivers and why, citing the spec ID.",
-    "## Entrada de changelog",
-    "One line `<Categoria>: <text>`, where Categoria is one of the Keep a Changelog categories: Adicionado, Modificado, Obsoleto, Removido, Corrigido, Segurança.",
-    "## Pendências",
-    "One bullet per criterion left partial, item left out of scope or follow-up; the single line `Nenhuma.` when there is none.",
+    "## Changelog entry",
+    "One line `<Category>: <text>`, where Category is one of the Keep a Changelog categories: Added, Changed, Deprecated, Removed, Fixed, Security.",
+    "## Open items",
+    "One bullet per criterion left partial, item left out of scope or follow-up; the single line `None.` when there is none.",
   ].join("\n");
 }
 
@@ -644,7 +645,7 @@ export const implementWorkflow: Workflow = {
         return result.ok ? "ARCHIVE" : "FAIL";
       },
     },
-    // SPEC-0016 L4: spec `implementada (feature: …)`, CHANGELOG e log da wiki.
+    // SPEC-0016 L4: spec `implemented (feature: …)`, CHANGELOG e log da wiki.
     ARCHIVE: {
       async run(ctx) {
         featureArchive(ctx);

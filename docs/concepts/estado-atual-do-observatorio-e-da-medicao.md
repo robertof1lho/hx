@@ -1,52 +1,53 @@
 ---
-title: Estado atual do observatório e da medição
+title: Current state of the observatório and of measurement
 type: concept
-status: vigente
+status: current
 updated: 2026-10-13
 confidence: high
-summary: O que o observatório e a medição do hx fazem hoje (main @ 88ef982): mudanças do observatório em 2026-10-12, suítes de eval, baselines e pendências medidas.
+summary: What hx's observatório and measurement do today (main @ 88ef982): observatório changes on 2026-10-12, eval suites, baselines and measured open items.
 sources: docs/concepts/estado-atual-do-hx.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, observatorio/src/sources/run-cache.ts
 ---
 
-# Estado atual do observatório e da medição
+# Current state of the observatório and of measurement
 
-Subpágina de [Estado atual do hx](estado-atual-do-hx.md), separada para a página principal caber no limite
-de tamanho da wiki. Base: `main` @ `88ef982`, conferido em 2026-10-12.
+Subpage of [Current state of hx](estado-atual-do-hx.md), split off so the main page fits within
+the wiki's size limit. Base: `main` @ `88ef982`, checked on 2026-10-12.
 
 ## Observatório
 
-- **Observatório, mudanças de 2026-10-12** (`observatorio/`):
-  - **Payload de `tool_call`**: em run vivo aparece como "pendente" e se completa sozinho quando a próxima
-    `llm_call` chega. Só diz "não pôde ser recuperado" quando o agente ou o run terminou.
-  - **Linha do tempo e detalhe do run**:
-    - o esforço de cada chamada;
-    - "⏳ LLM em voo há N s · agente · modelo";
-    - ⏱ nas chamadas acima do p95 do run (≥ 10 chamadas);
-    - custo por fase no Gantt, com a razão revisão/implementação.
-  - **Alertas novos**: `revisao_degradada` (revisão sem independência de família, com o reset de cada modelo
-    sem cota) e `correcao_sem_progresso` (CORRECT com `changed=0`, `escalation_skipped` ou duas
-    reprovações seguidas).
-  - **A API não trava em projetos com logs grandes**: resumos e linhas do tempo por run ficam em cache
-    (`observatorio/src/sources/run-cache.ts`). Arquivo igual não é relido, e arquivo que cresce lê só os bytes novos.
-    Medido sobre o finance-plan (175 MB de runs) sob polling de 2 s: cada endpoint caiu de 3–7 s para
-    20–60 ms.
+- **Observatório, changes from 2026-10-12** (`observatorio/`):
+  - **`tool_call` payload**: in a live run it shows as "pending" and completes by itself when the
+    next `llm_call` arrives. It only says "could not be recovered" when the agent or the run has
+    finished.
+  - **Timeline and run detail**:
+    - the effort of each call;
+    - "⏳ LLM in flight for N s · agent · model";
+    - ⏱ on calls above the run's p95 (≥ 10 calls);
+    - cost per phase in the Gantt, with the review/implementation ratio.
+  - **New alerts**: `revisao_degradada` (review without family independence, with the reset of each
+    model that has no quota) and `correcao_sem_progresso` (CORRECT with `changed=0`,
+    `escalation_skipped` or two rejections in a row).
+  - **The API does not hang on projects with large logs**: per-run summaries and timelines are
+    cached (`observatorio/src/sources/run-cache.ts`). An unchanged file is not reread, and a file
+    that grows reads only the new bytes. Measured on finance-plan (175 MB of runs) under 2 s
+    polling: each endpoint dropped from 3–7 s to 20–60 ms.
 
-## Medição
+## Measurement
 
-- **Suíte `observatorio`** (Q59, Q61): 6 casos reais em `evals/observatorio/` (F1b, F2,
-  F3d-3, F4, F6, F5c — só API), cada um com `repo/`, `oracle/` oculto e `reference/`;
-  `hx eval observatorio --check-oracles` prova que o oráculo falha no início e passa na
-  referência. Toda tentativa grava `reviewApproved`/`falseApproval`.
-- **Portão do eval vê teste vermelho** (Q61, A77) e o **revisor sempre dá veredito**:
-  `final_verdict: true` em `.ai/agents/reviewer.md` dá um turno final sem ferramentas.
-  `hx eval` recusa caso com `reference/` em sala com backend `local` (A79).
-- **Baselines** em `evals/baselines/`: `baseline-observatorio-50b2f1b.json` (3 casos, k=1,
-  3/3, 0 aprovações falsas). O baseline k=3 dos 6 casos (Q61.5) está sendo medido com
-  `claude-sonnet-5` (o `sonnet-5-5` saiu do CLIProxy em 2026-10-06).
-- **Evals por skill** (`hx eval skills`, RESEARCH-0004): cada cenário roda com e sem a skill no
-  catálogo e em modelo barato e forte; `tdd` e `conflitos-de-merge` com 3 cenários cada
-  (`evals/skills/`), oráculos provados, primeira medição real pendente.
-  A suíte `smoke` está congelada (A71), com `baseline-df34c2d.json` como referência.
-- **Pendências medidas** (Q62, A80): nenhum gatilho disparou em 28 runs reais; Q26
-  cascata, Q29, Q33 e Q46 fechados com dado; reproduza com
+- **`observatorio` suite** (Q59, Q61): 6 real cases in `evals/observatorio/` (F1b, F2,
+  F3d-3, F4, F6, F5c — API only), each with `repo/`, hidden `oracle/` and `reference/`;
+  `hx eval observatorio --check-oracles` proves that the oracle fails at the start and passes on
+  the reference. Every attempt records `reviewApproved`/`falseApproval`.
+- **The eval gate sees a red test** (Q61, A77) and the **reviewer always gives a verdict**:
+  `final_verdict: true` in `.ai/agents/reviewer.md` grants a final turn without tools.
+  `hx eval` refuses a case with `reference/` in a room with the `local` backend (A79).
+- **Baselines** in `evals/baselines/`: `baseline-observatorio-50b2f1b.json` (3 cases, k=1,
+  3/3, 0 false approvals). The k=3 baseline of the 6 cases (Q61.5) is being measured with
+  `claude-sonnet-5` (`sonnet-5-5` left CLIProxy on 2026-10-06).
+- **Per-skill evals** (`hx eval skills`, RESEARCH-0004): each scenario runs with and without the
+  skill in the catalog and on a cheap and a strong model; `tdd` and `conflitos-de-merge` with 3
+  scenarios each (`evals/skills/`), oracles proven, first real measurement pending.
+  The `smoke` suite is frozen (A71), with `baseline-df34c2d.json` as the reference.
+- **Measured open items** (Q62, A80): no trigger fired in 28 real runs; Q26
+  cascade, Q29, Q33 and Q46 closed with data; reproduce with
   `python3 evals/tools/gatilhos-q62/medir.py`.

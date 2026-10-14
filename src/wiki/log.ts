@@ -7,10 +7,10 @@ export const LOG_PATH = "docs/log.md";
 export const LOG_OPS = ["ingest", "query", "lint", "edit", "decision", "spec"] as const;
 export type LogOp = (typeof LOG_OPS)[number];
 
-export const LOG_HEADER = `# Log da wiki
+export const LOG_HEADER = `# Wiki log
 
-Registro cronológico, só de acréscimos. Cada entrada: \`## [data] operação | mensagem\`.
-Escreva com \`hx wiki log <operação> "<mensagem>"\`; não edite entradas antigas.
+Chronological, append-only record. Each entry: \`## [date] operation | message\`.
+Write with \`hx wiki log <operation> "<message>"\`; do not edit old entries.
 
 `;
 

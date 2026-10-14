@@ -45,9 +45,20 @@ describe("wiki/docs", () => {
     expect(loadDocs(fx.root)).toEqual([]);
   });
 
-  it("statusKey normaliza a primeira palavra sem acento", () => {
-    expect(statusKey("Substituído por SPEC-0005 (Bun…)")).toBe("substituido");
-    expect(statusKey("implementada (merge abc)")).toBe("implementada");
+  it("statusKey normaliza a primeira palavra para a forma inglesa canônica", () => {
+    expect(statusKey("Substituído por SPEC-0005 (Bun…)")).toBe("superseded");
+    expect(statusKey("superseded by SPEC-0005 (Bun…)")).toBe("superseded");
+    expect(statusKey("implementada (merge abc)")).toBe("implemented");
+    expect(statusKey("implemented (merge abc)")).toBe("implemented");
+    expect(statusKey("proposta")).toBe("proposed");
+    expect(statusKey("Proposed")).toBe("proposed");
+    expect(statusKey("aceito (emendado por ADR-0009)")).toBe("accepted");
+    expect(statusKey("rascunho")).toBe("draft");
+    expect(statusKey("vigente")).toBe("current");
+    expect(statusKey("concluída")).toBe("done");
+    expect(statusKey("parcial")).toBe("partial");
+    expect(statusKey("contestado")).toBe("contested");
+    expect(statusKey("desconhecido")).toBe("desconhecido");
     expect(statusKey(null)).toBeNull();
   });
 });

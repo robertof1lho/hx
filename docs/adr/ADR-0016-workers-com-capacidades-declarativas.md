@@ -1,62 +1,62 @@
-# ADR-0016: Workers com capacidades declarativas
+# ADR-0016: Workers with declarative capabilities
 
-- **Status:** aceito; emendado por ADR-0028 (teto de comandos e rede vem do projeto)
-- **Data:** 2026-09-12
-- **Relacionados:** ADR-0007, ADR-0009, ADR-0011, ADR-0013, SPEC-0010
+- **Status:** accepted; amended by ADR-0028 (the command and network ceiling comes from the project)
+- **Date:** 2026-09-12
+- **Related:** ADR-0007, ADR-0009, ADR-0011, ADR-0013, SPEC-0010
 
-## Contexto
+## Context
 
-Os perfis atuais em `.ai/agents/*.md` descrevem modelo, ferramentas e prompt, mas
-não constituem um limite verificável de filesystem, rede, ambiente ou ferramentas.
-Ao delegar subtarefas, prompts não são uma fronteira de segurança: o worker precisa
-receber somente as capacidades necessárias e não poder ampliá-las.
+The current profiles in `.ai/agents/*.md` describe model, tools and prompt, but
+do not constitute a verifiable boundary for filesystem, network, environment or tools.
+When delegating subtasks, prompts are not a security boundary: the worker needs to
+receive only the capabilities it needs and must not be able to widen them.
 
-Projetos também precisam de uma visão auditável das permissões de cada papel sem
-copiar perfis inteiros nem alterar o código do `hx`.
+Projects also need an auditable view of each role's permissions without
+copying whole profiles or changing `hx`'s code.
 
-## Decisão
+## Decision
 
-O `hx` terá perfis **vanilla** versionados pelo produto. Cada perfil define o teto de
-capacidade e os campos que um grant pode especializar. Cada projeto declara, em
-`.hx/workers.toml` (em projetos anteriores ao `hx init`, o `workers.toml` em `.ai/`), quais perfis habilita e suas restrições locais.
+`hx` will have **vanilla** profiles versioned by the product. Each profile defines the
+capability ceiling and the fields that a grant can specialize. Each project declares, in
+`.hx/workers.toml` (in projects predating `hx init`, the `workers.toml` in `.ai/`), which profiles it enables and their local restrictions.
 
-O Orchestrator cria um worker com uma tarefa e um grant efêmero. A capacidade efetiva
-é a interseção de perfil vanilla, política do projeto e grant da tarefa:
+The Orchestrator creates a worker with a task and an ephemeral grant. The effective capability
+is the intersection of the vanilla profile, the project policy and the task grant:
 
 ```
 capacidade efetiva = vanilla ∩ projeto ∩ grant
 ```
 
-O projeto e o grant só restringem. Um grant não cria uma ferramenta, skill, mount,
-permissão de escrita ou acesso de rede ausente no perfil vanilla. O worker não se
-autoamplia: pedidos de contexto ou capacidade seguem uma mensagem tipada ao
-Orchestrator, que responde com conteúdo limitado, nega, ou inicia outro worker com
-perfil adequado.
+The project and the grant only restrict. A grant does not create a tool, skill, mount,
+write permission or network access absent from the vanilla profile. The worker does not
+widen itself: requests for context or capability go as a typed message to the
+Orchestrator, which replies with limited content, denies, or starts another worker with
+a suitable profile.
 
-O conjunto inclui ferramentas, skills autorizadas, comandos, paths de leitura/escrita,
-rede, mounts, ambiente permitido, orçamento e limite de iterações. A execução usa o
-perímetro `ai-jail`; políticas são convertidas em mounts e rede antes do processo do
-worker iniciar.
+The set includes tools, authorized skills, commands, read/write paths,
+network, mounts, allowed environment, budget and iteration limit. Execution uses the
+`ai-jail` perimeter; policies are converted into mounts and network before the
+worker process starts.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Por que não |
+| Option | Why not |
 |---|---|
-| Somente frontmatter por agente | mistura defaults do produto com política local e não limita sandbox verificavelmente |
-| Permissões inteiramente por tarefa | repete políticas, dificulta auditoria e favorece grants excessivos |
-| Permitir que o grant amplie perfil | transforma o Orchestrator em escalonador de privilégios e quebra menor privilégio |
-| Worker pede acesso direto ao usuário | não há política central, registro uniforme nem decisão consistente |
+| Only per-agent frontmatter | mixes product defaults with local policy and does not limit the sandbox verifiably |
+| Permissions entirely per task | repeats policies, makes auditing harder and favors excessive grants |
+| Allow the grant to widen the profile | turns the Orchestrator into a privilege escalator and breaks least privilege |
+| Worker asks the user for access directly | there is no central policy, uniform record or consistent decision |
 
-## Consequências
+## Consequences
 
-**Positivas:** capacidades por papel ficam visíveis e revisáveis; tarefas recebem
-escopo mínimo; o mesmo perfil se comporta previsivelmente entre projetos; todos os
-pedidos de ampliação atravessam uma fronteira observável.
+**Positive:** capabilities per role become visible and reviewable; tasks receive
+minimal scope; the same profile behaves predictably across projects; all
+widening requests cross an observable boundary.
 
-**Custos:** a configuração precisa de validação rigorosa; alguns fluxos antes implícitos
-precisarão declarar paths e comandos; perfis vanilla passam a ser contrato compatível
-entre versões do `hx`.
+**Costs:** the configuration needs rigorous validation; some previously implicit flows
+will need to declare paths and commands; vanilla profiles become a compatible contract
+across `hx` versions.
 
-**Não decidido aqui:** aprovação humana para capacidades sensíveis é política do
-projeto e será formalizada na SPEC-0011. Replay, dashboard e streaming de sessões não
-são necessários para impor capacidades e ficam fora desta decisão.
+**Not decided here:** human approval for sensitive capabilities is project
+policy and will be formalized in SPEC-0011. Replay, dashboard and session streaming are
+not needed to enforce capabilities and stay outside this decision.

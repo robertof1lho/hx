@@ -1,69 +1,69 @@
 ---
-title: Visão geral e por onde começar
+title: Overview and where to start
 type: concept
-status: vigente
+status: current
 updated: 2026-10-06
 confidence: high
-summary: O que é o hx, o princípio que guia cada decisão e o roteiro de uma sessão nova (agente ou humano); substitui o antigo HANDOFF.md como porta de entrada.
+summary: What hx is, the principle that guides every decision and the roadmap for a new session (agent or human); replaces the old HANDOFF.md as the entry point.
 sources: docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/adr/ADR-0014-worktree-dedicado-por-funcionalidade.md, docs/adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md, docs/concepts/lacunas-e-gatilhos.md, CLAUDE.md, .hx/config.toml
 ---
 
-# Visão geral e por onde começar
+# Overview and where to start
 
-Esta página é a porta de entrada do projeto. Ela substitui o antigo `HANDOFF.md`, removido
-em 2026-10-06: o conhecimento que ele carregava foi repartido em páginas de conceito da
-wiki (ADR-0019), cada uma com fonte e data, em vez de um arquivo único que envelhecia.
+This page is the project's entry point. It replaces the old `HANDOFF.md`, removed
+on 2026-10-06: the knowledge it carried was split into wiki concept pages (ADR-0019), each
+with a source and a date, instead of a single file that went stale.
 
-## O que é o hx
+## What hx is
 
-`hx` é um harness agêntico artesanal para engenharia de software. Nasceu em Python e foi
-reescrito em TypeScript sobre Bun (ADR-0015, concluído em 2026-09-05; o Python ficou
-congelado no tag `v0-python`). O princípio que guiou cada decisão:
+`hx` is a hand-built agentic harness for software engineering. It was born in Python and was
+rewritten in TypeScript on Bun (ADR-0015, done on 2026-09-05; the Python version stayed
+frozen at the tag `v0-python`). The principle that guided every decision:
 
-> Poucos componentes, responsabilidades claras, máximo de validação determinística,
-> mínimo de contexto desperdiçado, LLM só quando agrega valor.
+> Few components, clear responsibilities, maximum deterministic validation,
+> minimum wasted context, LLM only when it adds value.
 
-Na prática: quando uma escolha fica entre "mais robusto, mas com mais componente" e
-"mais simples, mas que exige um gatilho para evoluir depois", o projeto escolhe o segundo
-caminho e **anota o gatilho** em vez de construir preventivamente (SPEC-0001 §7 e
-[Lacunas e gatilhos](lacunas-e-gatilhos.md)). Por isso tantos itens da fila aparecem como
-"só com gatilho".
+In practice: when a choice falls between "more robust, but with more components" and
+"simpler, but requiring a trigger to evolve later", the project picks the second
+path and **writes down the trigger** instead of building preventively (SPEC-0001 §7 and
+[Gaps and triggers](lacunas-e-gatilhos.md)). That is why so many queue items show up as
+"only with a trigger".
 
 The owner's decisions about what hx must keep being (general-purpose, easy to use, any
 provider, nothing lands without proof) are in the [hx Charter](carta-do-hx.md): every proposed
 change is checked against it before it becomes a task.
 
-## Mapa da wiki
+## Wiki map
 
-| Pergunta | Página |
+| Question | Page |
 |---|---|
-| Por que uma decisão foi tomada? | o ADR correspondente, listado em `docs/index.md` |
-| Como o projeto chegou até aqui? | [História do hx](historia-do-hx.md) |
-| O que funciona hoje, com evidência? | [Estado atual do hx](estado-atual-do-hx.md) |
-| O que sabidamente não funciona ou nunca foi testado? | [Limitações conhecidas](limitacoes-conhecidas.md) |
-| O que falta fazer? | [Fila de trabalho](fila-de-trabalho.md) |
-| O que o código não deixa óbvio? | [Cuidados não óbvios](cuidados-nao-obvios.md) |
-| Como publicar a release estável? | [Publicar uma release estável](publicar-uma-release-estavel.md) |
+| Why was a decision made? | the corresponding ADR, listed in `docs/index.md` |
+| How did the project get here? | [History of hx](historia-do-hx.md) |
+| What works today, with evidence? | [Current state of hx](estado-atual-do-hx.md) |
+| What is known not to work or was never tested? | [Known limitations](limitacoes-conhecidas.md) |
+| What is left to do? | [Work queue](fila-de-trabalho.md) |
+| What does the code not make obvious? | [Non-obvious caveats](cuidados-nao-obvios.md) |
+| How do I publish the stable release? | [Publishing a stable release](publicar-uma-release-estavel.md) |
 
-## Por onde começar (sessão nova)
+## Where to start (new session)
 
-1. `bun src/cli.ts wiki orient` e `docs/index.md`; abra só as páginas da tarefa.
-2. Leia `AGENTS.md` (instruções do projeto, curto de propósito; o `CLAUDE.md` o importa e só acrescenta regras do operador) e
-   [Lacunas e gatilhos](lacunas-e-gatilhos.md).
-3. `bun install` e `bun run check` antes de mexer em qualquer coisa.
-4. Suba o CLIProxy (`http://127.0.0.1:8317/v1`, chave em `$HX_PROXY_KEY`) e rode
-   `bun --env-file=.env run src/cli.ts doctor`. Sem proxy, qualquer `hx run` termina em
-   erro de LLM.
-5. **Extensão** (agente, skill, hook, worker): são arquivos em `.ai/` (ou `.hx/` num
-   projeto inicializado); não precisa tocar o núcleo.
-6. **Núcleo** (`src/kernel/`, `src/orchestrator/`): leia o ADR relevante primeiro. Cada um
-   registra as alternativas descartadas, o que evita reabrir debate resolvido.
-7. Trabalho novo em worktree dedicado (ADR-0014); o `main` só recebe merge `--no-ff`.
+1. `bun src/cli.ts wiki orient` and `docs/index.md`; open only the pages for the task.
+2. Read `AGENTS.md` (project instructions, short on purpose; `CLAUDE.md` imports it and only adds operator rules) and
+   [Gaps and triggers](lacunas-e-gatilhos.md).
+3. `bun install` and `bun run check` before touching anything.
+4. Start CLIProxy (`http://127.0.0.1:8317/v1`, key in `$HX_PROXY_KEY`) and run
+   `bun --env-file=.env run src/cli.ts doctor`. Without the proxy, any `hx run` ends in an
+   LLM error.
+5. **Extension** (agent, skill, hook, worker): these are files in `.ai/` (or `.hx/` in an
+   initialized project); there is no need to touch the core.
+6. **Core** (`src/kernel/`, `src/orchestrator/`): read the relevant ADR first. Each one
+   records the discarded alternatives, which avoids reopening a settled debate.
+7. New work in a dedicated worktree (ADR-0014); `main` only receives `--no-ff` merges.
 
-## Onde mora cada tipo de verdade
+## Where each kind of truth lives
 
-- **Contrato e comportamento:** o código e os testes. A wiki diz decisão e porquê.
-- **Estado de uma spec:** a linha `Status:` dela e os itens com critério verificável.
-- **Histórico de entregas:** `git log --first-parent main` (merges por item da spec).
-- **Configuração de referência do repositório:** `.hx/config.toml` (o mesmo lugar em que `hx init` grava a config de qualquer projeto).
-- **Projeto recém-inicializado:** depois do `hx init`, `hx onboard` levanta o estado de um projeto em andamento ou funda um projeto do zero com uma entrevista curta ([ADR-0037](../adr/ADR-0037-onboarding-guiado-com-hx-onboard.md)).
+- **Contract and behavior:** the code and the tests. The wiki states the decision and the why.
+- **State of a spec:** its `Status:` line and the items with a verifiable criterion.
+- **Delivery history:** `git log --first-parent main` (merges per spec item).
+- **The repository's reference configuration:** `.hx/config.toml` (the same place where `hx init` writes any project's config).
+- **Freshly initialized project:** after `hx init`, `hx onboard` surveys the state of an ongoing project or founds a project from scratch with a short interview ([ADR-0037](../adr/ADR-0037-onboarding-guiado-com-hx-onboard.md)).

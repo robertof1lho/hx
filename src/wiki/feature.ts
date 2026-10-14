@@ -1,7 +1,7 @@
 // Página da feature (SPEC-0016 D4/L3): `docs/features/SPEC-NNNN-<slug>.md`, uma por spec.
 // Os blocos entre `<!-- hx:gerado:<bloco> -->` e `<!-- /hx:gerado:<bloco> -->` são gerados
 // por código a partir dos runs da spec (`report.json.spec`, `events.jsonl`) e do git; só o
-// Resumo, a Entrada de changelog e as Pendências são texto livre (do agente ou de um humano).
+// Summary, o Changelog entry e os Open items são texto livre (do agente ou de um humano).
 // `--check` confere que os blocos batem com uma renderização nova, como `index --check`.
 // Também mora aqui o arquivamento (D5): status da spec e entrada no `CHANGELOG.md`.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -38,21 +38,29 @@ export const BLOCKS = [
 export type BlockName = (typeof BLOCKS)[number];
 
 const BLOCK_TITLE: Record<BlockName, string> = {
-  criterios: "Critérios e evidência",
+  criterios: "Criteria and evidence",
   runs: "Runs",
-  portoes: "Portões",
+  portoes: "Gates",
   diff: "Diff",
-  testes: "Testes adicionados",
+  testes: "Tests added",
   adrs: "ADRs",
-  glossario: "Glossário",
-  paginas: "Páginas afetadas",
+  glossario: "Glossary",
+  paginas: "Affected pages",
 };
 
 /** As três seções que o agente escreve (D4), na ordem da página. */
-export const AGENT_SECTIONS = ["Resumo", "Entrada de changelog", "Pendências"] as const;
-export type AgentSections = Partial<Record<(typeof AGENT_SECTIONS)[number], string>>;
+export const AGENT_SECTIONS = ["Summary", "Changelog entry", "Open items"] as const;
+export type AgentSectionName = (typeof AGENT_SECTIONS)[number];
+export type AgentSections = Partial<Record<AgentSectionName, string>>;
 
-const PLACEHOLDER = "_A preencher (DOCUMENT do `hx implement --spec` ou à mão)._";
+/** Títulos das mesmas seções nas páginas e respostas em português (antes de 2026-10-14). */
+const SECTION_ALIASES: Record<AgentSectionName, string[]> = {
+  Summary: ["Resumo"],
+  "Changelog entry": ["Entrada de changelog"],
+  "Open items": ["Pendências"],
+};
+
+const PLACEHOLDER = "_To be filled (DOCUMENT phase of `hx implement --spec`, or by hand)._";
 /** Runs mostrados na tabela; os totais cobrem todos (SPEC-0016 §5). */
 const LAST_RUNS = 10;
 
@@ -299,12 +307,12 @@ function rowsOrNone(header: string[], rows: string[][], none: string): string {
 }
 
 const NO_BASE =
-  "_Sem commit de base: nenhum run com `--spec` registrou `baseCommit` (ou o git não respondeu)._";
+  "_No base commit: no run with `--spec` recorded a `baseCommit` (or git did not answer)._";
 
 function changes(d: FeatureData, keep: (r: DiffRow) => boolean, none: string): string {
   if (!d.diff) return NO_BASE;
   return rowsOrNone(
-    ["Arquivo", "Estado", "+", "−"],
+    ["File", "Status", "+", "−"],
     d.diff
       .filter(keep)
       .map((r) => [
@@ -327,8 +335,8 @@ export function renderBlocks(d: FeatureData): Record<BlockName, string> {
   const loops = d.runs.reduce((sum, r) => sum + r.correctionLoops, 0);
   const runsHead =
     d.runs.length === 0
-      ? "_Nenhum run com `--spec` registrado em `.ai/runs/`._"
-      : `${d.runs.length} run(s), ${done} concluído(s), ${loops} correção(ões), US$ ${usd.toFixed(4)} no total${d.runs.length > shown.length ? `; últimos ${shown.length} abaixo` : ""}.`;
+      ? "_No run with `--spec` recorded in `.ai/runs/`._"
+      : `${d.runs.length} run(s), ${done} completed, ${loops} correction(s), US$ ${usd.toFixed(4)} in total${d.runs.length > shown.length ? `; last ${shown.length} below` : ""}.`;
   const total = d.diff
     ? d.diff.reduce((acc, r) => ({ a: acc.a + (r.added ?? 0), r: acc.r + (r.removed ?? 0) }), {
         a: 0,
@@ -337,20 +345,20 @@ export function renderBlocks(d: FeatureData): Record<BlockName, string> {
     : null;
   const pages = new Set<string>(d.runs.flatMap((r) => r.impact));
   for (const r of d.diff ?? []) if (r.path.startsWith("docs/")) pages.add(r.path);
-  const yesNo = (v: boolean | null) => (v === null ? "—" : v ? "ok" : "falhou");
+  const yesNo = (v: boolean | null) => (v === null ? "—" : v ? "ok" : "failed");
   return {
     criterios: d.criteria
       ? rowsOrNone(
-          ["#", "Critério", "Estado", "Evidência"],
+          ["#", "Criterion", "State", "Evidence"],
           d.criteria.rows.map((r) => [r.id, r.criterion, r.state, r.evidence]),
-          "_A tabela de critérios da spec está vazia._",
+          "_The spec's criteria table is empty._",
         )
-      : "_A spec não tem tabela de critérios._",
+      : "_The spec has no criteria table._",
     runs:
       d.runs.length === 0
         ? runsHead
         : `${runsHead}\n\n${rowsOrNone(
-            ["Run", "Desfecho", "Fases", "Correções", "Revisão", "US$"],
+            ["Run", "Outcome", "Phases", "Corrections", "Review", "US$"],
             shown.map((r) => [
               `\`${r.runId}\``,
               r.outcome,
@@ -362,38 +370,38 @@ export function renderBlocks(d: FeatureData): Record<BlockName, string> {
             "",
           )}`,
     portoes: rowsOrNone(
-      ["Run", "Validação", "Portões", "Wiki"],
+      ["Run", "Validation", "Gates", "Wiki"],
       shown.map((r) => [
         `\`${r.runId}\``,
         yesNo(r.validationPassed),
         r.validation ?? "—",
         yesNo(r.wikiGate),
       ]),
-      "_Nenhum run registrou portões._",
+      "_No run recorded gates._",
     ),
     diff: d.diff
-      ? `Base \`${d.baseCommit}\` → árvore de trabalho: ${d.diff.length} arquivo(s), +${total?.a ?? 0} −${total?.r ?? 0}.\n\n${changes(d, () => true, "_Sem mudanças._")}`
+      ? `Base \`${d.baseCommit}\` → working tree: ${d.diff.length} file(s), +${total?.a ?? 0} −${total?.r ?? 0}.\n\n${changes(d, () => true, "_No changes._")}`
       : NO_BASE,
     testes: d.diff
       ? rowsOrNone(
-          ["Teste"],
+          ["Test"],
           d.diff
             .filter((r) => r.status === "A" && r.path.startsWith("test/"))
             .map((r) => [`\`${r.path}\``]),
-          "_Nenhum arquivo de teste novo._",
+          "_No new test file._",
         )
       : NO_BASE,
     adrs:
       d.adrs.created.length + d.adrs.cited.length === 0
-        ? "_Nenhum ADR criado ou citado._"
+        ? "_No ADR created or cited._"
         : [
-            ...(d.adrs.created.length ? [`- Criados: ${d.adrs.created.join(", ")}`] : []),
-            ...(d.adrs.cited.length ? [`- Citados pela spec: ${d.adrs.cited.join(", ")}`] : []),
+            ...(d.adrs.created.length ? [`- Created: ${d.adrs.created.join(", ")}`] : []),
+            ...(d.adrs.cited.length ? [`- Cited by the spec: ${d.adrs.cited.join(", ")}`] : []),
           ].join("\n"),
-    glossario: changes(d, (r) => GLOSSARY(r.path), "_Sem mudanças de glossário._"),
+    glossario: changes(d, (r) => GLOSSARY(r.path), "_No glossary changes._"),
     paginas:
       pages.size === 0
-        ? "_Nenhuma página da wiki afetada._"
+        ? "_No wiki page affected._"
         : [...pages]
             .sort()
             .map((p) => `- \`${p}\``)
@@ -441,10 +449,10 @@ export function renderFeaturePage(
     `# Feature ${d.spec.id} — ${specTitle(d.spec)}`,
     "",
     `- **Spec:** [${d.spec.id}](../spec/${specFile})`,
-    "- **Status:** vigente",
-    `- **Data:** ${now.toISOString().slice(0, 10)}`,
+    "- **Status:** current",
+    `- **Date:** ${now.toISOString().slice(0, 10)}`,
     "",
-    `<!-- Os blocos hx:gerado vêm de \`hx wiki feature ${d.spec.id}\` (runs e git); não os edite à mão: \`--check\` confere. -->`,
+    `<!-- The hx:gerado blocks come from \`hx wiki feature ${d.spec.id}\` (runs and git); do not edit them by hand: \`--check\` compares them. -->`,
     "",
   ];
   for (const name of AGENT_SECTIONS) {
@@ -466,10 +474,17 @@ export function refreshBlocks(text: string, d: FeatureData): string {
   return out;
 }
 
-/** Troca o corpo de uma seção `## <nome>` (até a próxima `## `), ou a acrescenta. */
-export function replaceSection(text: string, name: string, body: string): string {
+/** Troca o corpo de uma seção `## <nome>` (ou de um dos `aliases`, até a próxima `## `), ou a
+ *  acrescenta como `## <nome>`. */
+export function replaceSection(
+  text: string,
+  name: string,
+  body: string,
+  aliases: readonly string[] = [],
+): string {
   const lines = text.split("\n");
-  const start = lines.findIndex((l) => l.trim() === `## ${name}`);
+  const heads = new Set([name, ...aliases].map((n) => `## ${n}`));
+  const start = lines.findIndex((l) => heads.has(l.trim()));
   if (start < 0) return `${text.trimEnd()}\n\n## ${name}\n\n${body.trim()}\n`;
   let end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
   if (end < 0) end = lines.length;
@@ -480,7 +495,8 @@ function fold(s: string): string {
   return s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 }
 
-/** As três seções na resposta do agente (`## Resumo`, …); o que faltar fica de fora. */
+/** As três seções na resposta do agente (`## Summary`, …, ou os títulos em português); o
+ *  que faltar fica de fora. */
 export function parseAgentSections(text: string): AgentSections {
   const out: AgentSections = {};
   const parts = text.split(/^#{2,3}\s+/m).slice(1);
@@ -488,7 +504,9 @@ export function parseAgentSections(text: string): AgentSections {
     const nl = part.indexOf("\n");
     const head = fold(nl < 0 ? part : part.slice(0, nl)).replace(/[:*]/g, "");
     const body = nl < 0 ? "" : part.slice(nl + 1).trim();
-    const name = AGENT_SECTIONS.find((s) => head.startsWith(fold(s)));
+    const name = AGENT_SECTIONS.find((s) =>
+      [s, ...SECTION_ALIASES[s]].some((alias) => head.startsWith(fold(alias))),
+    );
     if (name && body !== "") out[name] = body;
   }
   return out;
@@ -514,8 +532,9 @@ export function writeFeature(
     ? renderFeaturePage(d, opts.sections, opts.now)
     : refreshBlocks(readFileSync(abs, "utf-8"), d);
   if (!created) {
-    for (const [name, body] of Object.entries(opts.sections ?? {})) {
-      if (body?.trim()) content = replaceSection(content, name, body);
+    for (const name of AGENT_SECTIONS) {
+      const body = opts.sections?.[name];
+      if (body?.trim()) content = replaceSection(content, name, body, SECTION_ALIASES[name]);
     }
   }
   mkdirSync(dirname(abs), { recursive: true });
@@ -570,7 +589,7 @@ export function parseChangelogEntry(text: string, fallback: string): ChangelogEn
   const first = text
     .split("\n")
     .map((l) => l.trim().replace(/^[-*]\s+/, ""))
-    .find((l) => l !== "" && !l.startsWith("_A preencher"));
+    .find((l) => l !== "" && !l.startsWith("_A preencher") && !l.startsWith("_To be filled"));
   if (!first) return { category: "Modificado", line: fallback };
   const m = /^\**\s*([\p{L}]+)\s*\**\s*[:—–-]\s*\**\s*(.+)$/u.exec(first);
   const category = m ? CATEGORY[fold(m[1] ?? "")] : undefined;
@@ -618,8 +637,8 @@ export function appendChangelog(root: string, entry: ChangelogEntry): boolean {
   return true;
 }
 
-/** Status de arquivamento: `implementada (feature: docs/features/…; commit X)`. */
-export function archivedStatus(key: "implementada" | "parcial", feature: string, sha: string) {
+/** Status de arquivamento: `implemented (feature: docs/features/…; commit X)`. */
+export function archivedStatus(key: "implemented" | "partial", feature: string, sha: string) {
   return `${key} (feature: ${feature}; commit ${sha})`;
 }
 

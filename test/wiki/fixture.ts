@@ -64,3 +64,67 @@ export const SPEC_1 = `# SPEC-0001 — Fiação
 ## Problema
 Texto.
 `;
+
+// Os mesmos documentos com o vocabulário inglês (decisão de 2026-10-14): a wiki aceita os dois.
+export const ADR_1_EN = `# ADR-0001: One loop only
+
+- **Status:** accepted
+- **Date:** 2026-08-30
+
+## Context
+Text. Implemented in SPEC-0001.
+
+## Decision
+The harness runs a single loop. Second sentence.
+`;
+
+export const SPEC_1_EN = `# SPEC-0001 — Wiring
+
+- **Status:** proposed
+- **Date:** 2026-09-01
+- **Depends on:** ADR-0001
+
+## Problem
+The wire is loose. Second sentence.
+`;
+
+// Wiki saudável em inglês: o mesmo par ADR + SPEC de `healthy`.
+export function healthyEnglish(fx: Fixture): void {
+  fx.write("docs/adr/ADR-0001-one-loop.md", ADR_1_EN);
+  fx.write("docs/spec/SPEC-0001-wiring.md", SPEC_1_EN.replace("proposed", "implemented"));
+  syncIndex(fx);
+  fx.write("docs/log.md", LOG_HEADER);
+}
+
+/** Spec completa escrita no template inglês (todas as seções preenchidas). */
+export function ENGLISH_SPEC(id: string, date: string): string {
+  return `# ${id} — Review flow
+
+- **Status:** proposed
+- **Date:** ${date}
+- **Depends on:**
+- **Sources:**
+
+## 1. Problem
+The reviewer approves diffs without reading the spec (run 20261003T1).
+
+## 2. Domain
+- **Context:** —
+- **Terms:** Reviewer
+
+## 3. Decisions
+D1. The harness hands the spec to the reviewer, because without it the criterion does not exist.
+
+## 5. Acceptance criteria
+| # | Criterion | How to verify |
+|---|---|---|
+| F1 | The reviewer receives the spec | test \`review receives spec\` in test/orchestrator |
+| F2 | Without a spec, the old flow keeps working | \`bun test\` green |
+
+## 7. Out of scope
+Human review.
+
+## 8. Risks and open questions
+None.
+`;
+}

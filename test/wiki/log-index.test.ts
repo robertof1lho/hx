@@ -18,7 +18,7 @@ describe("wiki/log", () => {
     appendLog(fx.root, "ingest", "docs/raw/a.md", day);
     appendLog(fx.root, "edit", "ADR-0001 revisado", day);
     const text = readFileSync(join(fx.root, "docs/log.md"), "utf-8");
-    expect(text.startsWith("# Log da wiki")).toBe(true);
+    expect(text.startsWith("# Wiki log")).toBe(true);
     const parsed = parseLog(text);
     expect(parsed.invalid).toEqual([]);
     expect(parsed.entries.map((e) => `${e.date} ${e.op} ${e.message}`)).toEqual([
@@ -61,7 +61,7 @@ describe("wiki/index-gen", () => {
   it("lista cada documento por seção com link relativo ao índice", () => {
     const md = renderIndex(loadDocs(fx.root));
     expect(md).toContain("## ADRs");
-    expect(md).toContain("| ID | Título | Resumo | Status |");
+    expect(md).toContain("| ID | Title | Summary | Status |");
     expect(md).toContain("| [ADR-0001](adr/ADR-0001-um-loop.md) | Um loop só | Texto. | aceito |");
     expect(md).toContain("| [SPEC-0001](spec/SPEC-0001-fiacao.md) | Fiação | Texto. | proposta |");
     expect(md).toContain("| [Loop](concepts/loop.md) | Como o loop funciona | vigente |");

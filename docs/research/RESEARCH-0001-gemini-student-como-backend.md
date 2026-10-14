@@ -1,100 +1,100 @@
-# RESEARCH-0001 — Usar a cota Gemini de estudante como backend de modelo
+# RESEARCH-0001 — Using the student Gemini quota as a model backend
 
-- **Status:** concluída
-- **Data:** 2026-09-01
-- **Pergunta:** dá para alimentar o loop do harness (via CLIProxyAPI, ADR-0010) com
-  uma conta Google de estudante ("Edu"), sem depender do Antigravity? E dá para usar
-  essa mesma conta *dentro* do Antigravity, o que resolveria por outro caminho?
-- **Método:** pesquisa web (subagente, ~34 fontes), 2026-09-01. Nomes de modelo, cotas
-  e políticas do Google mudaram várias vezes entre nov/2025 e mar/2026 — os números
-  aqui são os mais recentes encontrados; **reconfirmar antes de agir**.
+- **Status:** done
+- **Date:** 2026-09-01
+- **Question:** can the harness loop (via CLIProxyAPI, ADR-0010) be fed with
+  a Google student account ("Edu"), without depending on Antigravity? And can that same account
+  be used *inside* Antigravity, which would solve it by another path?
+- **Method:** web research (subagent, ~34 sources), 2026-09-01. Google's model names, quotas
+  and policies changed several times between Nov/2025 and Mar/2026 — the numbers
+  here are the most recent ones found; **reconfirm before acting**.
 
 ---
 
-## 0. Aviso que atravessa tudo: a oferta de estudante não é uniforme
+## 0. A warning that runs through everything: the student offer is not uniform
 
-A promoção "Google AI grátis para estudantes" entrega planos diferentes por região:
+The "free Google AI for students" promotion delivers different plans by region:
 
-| Região | Plano concedido (12 meses) | Equivalência |
+| Region | Plan granted (12 months) | Equivalence |
 |---|---|---|
-| **EUA** | **Google AI Pro** | plano de US$ 19,99/mês — "4x usage limits", 2 TB+ |
-| **~140 outros países** (Brasil incluído) | **Google AI Plus** | plano inferior — "2x usage limits", ~400 GB |
-| Bolívia, Albânia, Canadá, Hong Kong, Macau, Tunísia | não elegível | — |
+| **US** | **Google AI Pro** | US$ 19.99/month plan — "4x usage limits", 2 TB+ |
+| **~140 other countries** (Brazil included) | **Google AI Plus** | lower plan — "2x usage limits", ~400 GB |
+| Bolivia, Albania, Canada, Hong Kong, Macau, Tunisia | not eligible | — |
 
-O selo **"Edu"** na conta indica só a *promoção*, não o tier. Antigravity e Gemini CLI
-tratam **AI Pro** e **AI Plus** de forma diferente — por isso várias respostas abaixo
-são **DEPENDE (do país da oferta)**.
+The **"Edu"** badge on the account only indicates the *promotion*, not the tier. Antigravity and Gemini CLI
+treat **AI Pro** and **AI Plus** differently — that is why several answers below
+are **DEPENDS (on the offer's country)**.
 
-**Situação do operador (2026-09-01):** só o selo "Edu" está visível; o tier não foi
-confirmado. Sinais indiretos (idioma, região) apontam **AI Plus**. Confirmar em
-`play.google.com/store/account/subscriptions` ou `one.google.com` (o volume de
-armazenamento entrega: 15 GB = sem plano; 400 GB–1 TB = AI Plus; 2 TB+ = AI Pro).
+**The operator's situation (2026-09-01):** only the "Edu" badge is visible; the tier has not been
+confirmed. Indirect signals (language, region) point to **AI Plus**. Confirm at
+`play.google.com/store/account/subscriptions` or `one.google.com` (the amount of
+storage gives it away: 15 GB = no plan; 400 GB–1 TB = AI Plus; 2 TB+ = AI Pro).
 
 ---
 
-## 1. CLIProxyAPI + conta Gemini de estudante
+## 1. CLIProxyAPI + student Gemini account
 
-### 1.1 Modos de autenticação Gemini que o CLIProxyAPI suporta
+### 1.1 Gemini authentication modes that CLIProxyAPI supports
 
-| Modo | O que é | Login | Config (`config.yaml`) | Credencial em `~/.cli-proxy-api/` |
+| Mode | What it is | Login | Config (`config.yaml`) | Credential in `~/.cli-proxy-api/` |
 |---|---|---|---|---|
-| **Gemini CLI OAuth** (Code Assist) | Mesmo fluxo OAuth do `gemini` oficial. Reaproveita a cota ligada à **conta Google** (Code Assist Individual, ou AI Pro/Ultra se a conta assinar). | `cli-proxy-api --login` (callback `localhost:8085`); `--login --no-browser` p/ headless; `--login --project_id <ID>` p/ fixar projeto GCP. Plugin novo: `--geminicli-login`. | Nenhuma key obrigatória. `oauth-model-alias.aistudio` / `.vertex` p/ renomear modelos. | JSON tipo `gemini-cli` (múltiplos `project_ids` viram "virtual auths"). |
-| **Google AI Studio API key** | Chave `AIza...` de aistudio.google.com. Chamada direta a `generativelanguage.googleapis.com`. | Sem OAuth — cola a key no config. | `generative-language-api-key: [ ... ]` ou bloco novo `gemini-api-key:` (`api-key`, `weight`, `base-url`, `models`). | Nenhuma (key no config). |
-| **Vertex AI** | Projeto GCP com billing/IAM. Service-account JSON (OAuth2) ou API key Vertex. | Sem `--login`; aponta o JSON / `GOOGLE_APPLICATION_CREDENTIALS`. | `vertex-api-key:` ou service account + `project_id` + `location`. | JSON de service account (você fornece). |
-| **Antigravity OAuth** | OAuth da IDE Antigravity. Dá `gemini-3-pro`/`-flash` e Claude sob a cota do Antigravity ligada ao plano Google AI da conta. | `cli-proxy-api --antigravity-login` (callback `localhost:51121`); `--no-browser` disponível. | — | JSON de auth do Antigravity. |
+| **Gemini CLI OAuth** (Code Assist) | Same OAuth flow as the official `gemini`. Reuses the quota tied to the **Google account** (Code Assist Individual, or AI Pro/Ultra if the account subscribes). | `cli-proxy-api --login` (callback `localhost:8085`); `--login --no-browser` for headless; `--login --project_id <ID>` to pin a GCP project. New plugin: `--geminicli-login`. | No key required. `oauth-model-alias.aistudio` / `.vertex` to rename models. | `gemini-cli` type JSON (multiple `project_ids` become "virtual auths"). |
+| **Google AI Studio API key** | An `AIza...` key from aistudio.google.com. Direct call to `generativelanguage.googleapis.com`. | No OAuth — paste the key into the config. | `generative-language-api-key: [ ... ]` or the new `gemini-api-key:` block (`api-key`, `weight`, `base-url`, `models`). | None (key in the config). |
+| **Vertex AI** | GCP project with billing/IAM. Service-account JSON (OAuth2) or Vertex API key. | No `--login`; point to the JSON / `GOOGLE_APPLICATION_CREDENTIALS`. | `vertex-api-key:` or service account + `project_id` + `location`. | Service account JSON (you provide it). |
+| **Antigravity OAuth** | The Antigravity IDE's OAuth. Gives `gemini-3-pro`/`-flash` and Claude under the Antigravity quota tied to the account's Google AI plan. | `cli-proxy-api --antigravity-login` (callback `localhost:51121`); `--no-browser` available. | — | Antigravity auth JSON. |
 
-Todos gravam em `auth-dir` (default `~/.cli-proxy-api`). Dá para logar **várias contas**
-do mesmo provedor → round-robin / failover. O núcleo do harness continua falando
-OpenAI-compatible em `http://127.0.0.1:8317/v1`; o CLIProxyAPI traduz.
+All of them write to `auth-dir` (default `~/.cli-proxy-api`). You can log in **several accounts**
+of the same provider → round-robin / failover. The harness core keeps speaking
+OpenAI-compatible at `http://127.0.0.1:8317/v1`; CLIProxyAPI translates.
 
-### 1.2 A conta de estudante autentica em qual modo?
+### 1.2 Which mode does the student account authenticate in?
 
-**a) Gemini CLI OAuth — SIM. É o único caminho em que o plano de estudante "vale" algo.**
+**a) Gemini CLI OAuth — YES. It is the only path in which the student plan is "worth" something.**
 
-- O `gemini` oficial faz OAuth com **qualquer conta Google**. Sem assinatura → tier
-  **Code Assist Individual**: ~1.000 req/dia, ~60/min.
-- Se a conta tiver assinatura, o onboarding do Code Assist detecta e sobe o teto:
+- The official `gemini` does OAuth with **any Google account**. Without a subscription → the
+  **Code Assist Individual** tier: ~1,000 req/day, ~60/min.
+- If the account has a subscription, Code Assist onboarding detects it and raises the cap:
 
-  | Plano da conta | Requisições/dia |
+  | Account plan | Requests/day |
   |---|---|
-  | Code Assist Individual (grátis) | 1.000 |
-  | Google AI Pro | 1.500 |
-  | Google AI Ultra | 2.000 |
+  | Code Assist Individual (free) | 1,000 |
+  | Google AI Pro | 1,500 |
+  | Google AI Ultra | 2,000 |
 
-- **Mudança de 25/03/2026** (discussão #2239, "Google Tightens Gemini CLI Abuse
-  Detection"): no **tier grátis**, os modelos **Pro** (`gemini-2.5-pro` / `gemini-3-pro`)
-  passaram a exigir plano pago; conta grátis fica só com **Flash**. Ter AI Pro de
-  estudante é justamente o que reabre os modelos Pro pelo OAuth.
-- O CLIProxyAPI **reaproveita esse fluxo** — a cota/tier recebido é o que o Google
-  associa à conta.
-  - Estudante **EUA (AI Pro)** → 1.500/dia + modelos Pro pelo proxy.
-  - Estudante **internacional (AI Plus)** → **DEPENDE**: sem documentação de que AI
-    Plus suba o teto do Code Assist; provável continuar em 1.000/dia (tier Individual).
-    Nenhuma fonte confirma bump para AI Plus.
+- **Change of 25/03/2026** (discussion #2239, "Google Tightens Gemini CLI Abuse
+  Detection"): on the **free tier**, the **Pro** models (`gemini-2.5-pro` / `gemini-3-pro`)
+  started requiring a paid plan; a free account only gets **Flash**. Having student AI Pro
+  is exactly what reopens the Pro models through OAuth.
+- CLIProxyAPI **reuses that flow** — the quota/tier received is whatever Google
+  associates with the account.
+  - **US student (AI Pro)** → 1,500/day + Pro models through the proxy.
+  - **International student (AI Plus)** → **DEPENDS**: no documentation that AI
+    Plus raises the Code Assist cap; it probably stays at 1,000/day (Individual tier).
+    No source confirms a bump for AI Plus.
 
-**b) API key do Google AI Studio — SIM, dá para gerar; mas o free tier é IGUAL para todos.**
+**b) Google AI Studio API key — YES, one can be generated; but the free tier is THE SAME for everyone.**
 
-- Qualquer conta gera key grátis. O free tier da Gemini API **não depende do plano**.
-- Doc oficial "Google AI plans": *"AI Studio UI only: Google AI plan benefits apply
+- Any account generates a free key. The Gemini API free tier **does not depend on the plan**.
+- Official "Google AI plans" doc: *"AI Studio UI only: Google AI plan benefits apply
   only within the Google AI Studio web interface. Direct use of the Gemini API (API
   keys / external apps) is billed and managed separately."*
-- Limites recentes do free tier via key: da ordem de **~250 req/dia**, **só Flash** (Pro
-  via key exige billing). Pior que o caminho OAuth.
-- **Não aproveita a cota de estudante.** Serve como fallback pequeno.
+- Recent free-tier limits via key: on the order of **~250 req/day**, **Flash only** (Pro
+  via key requires billing). Worse than the OAuth path.
+- **It does not take advantage of the student quota.** It serves as a small fallback.
 
-**c) A assinatura AI Pro/Advanced dá acesso programático (API)? — NÃO.**
+**c) Does the AI Pro/Advanced subscription give programmatic (API) access? — NO.**
 
-- AI Pro / Ultra são assinaturas de **produto de consumo** (app Gemini, Gemini no
-  Gmail/Docs, NotebookLM, AI Studio **web**). Nenhuma inclui acesso à API nem sobe o
-  tier da Gemini API.
-- Único "uso programático" que a assinatura afeta é **indireto**: pelo OAuth do
-  Code Assist/Gemini CLI (item a) — que tecnicamente não é a "Gemini API", e sim o
-  backend do Code Assist. É essa brecha que o CLIProxyAPI explora (e a que o Google
-  está caçando — ver 1.4).
+- AI Pro / Ultra are **consumer product** subscriptions (Gemini app, Gemini in
+  Gmail/Docs, NotebookLM, AI Studio **web**). None includes API access or raises the
+  Gemini API tier.
+- The only "programmatic use" the subscription affects is **indirect**: through the
+  Code Assist/Gemini CLI OAuth (item a) — which technically is not the "Gemini API", but the
+  Code Assist backend. That is the loophole CLIProxyAPI exploits (and the one Google
+  is hunting down — see 1.4).
 
-### 1.3 Passo a passo (caminho recomendado: Gemini CLI OAuth)
+### 1.3 Step by step (recommended path: Gemini CLI OAuth)
 
-**1. Config mínima** (`~/.cli-proxy-api/config.yaml`):
+**1. Minimal config** (`~/.cli-proxy-api/config.yaml`):
 
 ```yaml
 host: ""
@@ -116,7 +116,7 @@ api-keys:
 #       alias: "gemini-pro"
 ```
 
-**2. Login OAuth com a conta de estudante:**
+**2. OAuth login with the student account:**
 
 ```bash
 # máquina com navegador:
@@ -129,12 +129,12 @@ cli-proxy-api --login --no-browser        # imprime URL p/ colar no navegador
 cli-proxy-api --login --project_id SEU_PROJECT_ID
 ```
 
-Na seleção de projeto: **se tiver AI Pro, escolha o projeto ligado à assinatura;
-evite os `gen-lang-client-*` automáticos**, que ficam presos no tier restrito. O token
-vira JSON em `~/.cli-proxy-api/`. Pode rodar `--login` várias vezes com contas
-diferentes para balanceamento.
+At project selection: **if you have AI Pro, choose the project tied to the subscription;
+avoid the automatic `gen-lang-client-*` ones**, which stay stuck on the restricted tier. The token
+becomes JSON in `~/.cli-proxy-api/`. You can run `--login` several times with different
+accounts for load balancing.
 
-**3. Subir e testar:**
+**3. Start and test:**
 
 ```bash
 cli-proxy-api                              # 127.0.0.1:8317
@@ -148,148 +148,148 @@ curl http://127.0.0.1:8317/v1/chat/completions \
   -d '{"model":"gemini-2.5-pro","messages":[{"role":"user","content":"ping"}]}'
 ```
 
-**Modelos tipicamente disponíveis pelo OAuth** (confirmar com `/v1/models`):
-`gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.0-flash`; nas builds recentes
-`gemini-3-pro` / `gemini-3-flash` (canal EXPERIMENTAL que o plugin ativa). Conta grátis
-pós-25/03/2026 → espere só os `*-flash`.
+**Models typically available through OAuth** (confirm with `/v1/models`):
+`gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-2.0-flash`; in recent builds
+`gemini-3-pro` / `gemini-3-flash` (EXPERIMENTAL channel that the plugin enables). Free account
+after 25/03/2026 → expect only the `*-flash` ones.
 
-**Amarração no harness:** `config.toml` já aponta `[llm].base_url` para o proxy e lê
-`HX_PROXY_KEY`. Um modelo Gemini entra via `[models]` (ex.: `main = "gemini-2.5-pro"`)
-e a cota casa com `"gemini-*" = "gemini"` em `[quota]` (já existe). Ver ADR-0010.
+**Wiring in the harness:** `config.toml` already points `[llm].base_url` at the proxy and reads
+`HX_PROXY_KEY`. A Gemini model goes in via `[models]` (e.g. `main = "gemini-2.5-pro"`)
+and the quota matches `"gemini-*" = "gemini"` in `[quota]` (already exists). See ADR-0010.
 
-### 1.4 Limites e risco de ToS/ban
+### 1.4 Limits and ToS/ban risk
 
 **Rate limits / quota**
-- OAuth Individual grátis: **1.000 req/dia**, ~60/min.
-- OAuth + AI Pro: **1.500/dia**. + Ultra: **2.000/dia**. AI Plus: sem confirmação de aumento.
-- Cota diária **não some** em plano de assinatura — só pay-as-you-go (Vertex / key com
-  billing) escapa da contagem por requisição.
-- API key AI Studio free: ~250/dia, Flash.
-- Pós-25/03/2026: modelos Pro exigem plano pago no caminho OAuth grátis.
+- Free Individual OAuth: **1,000 req/day**, ~60/min.
+- OAuth + AI Pro: **1,500/day**. + Ultra: **2,000/day**. AI Plus: no confirmation of an increase.
+- The daily quota **does not go away** on a subscription plan — only pay-as-you-go (Vertex / key with
+  billing) escapes per-request counting.
+- Free AI Studio API key: ~250/day, Flash.
+- After 25/03/2026: Pro models require a paid plan on the free OAuth path.
 
-**Risco de ToS / ban — REAL e documentado (ALTO).** Marcar **não recomendado se a
-conta é importante:**
-- Issue #1803 ("Account Suspended After Using Gemini CLI + Antigravity"): suspensão
-  **permanente**; motivo do Google = *"logging in using third-party software"*, mesmo
-  sem automação agressiva. Atingiu Gemini CLI, Antigravity e Code Assist juntos.
-- Issue #1823 / discussão #1884: formulário de **apelação** para "ToS suspension for
-  Antigravity, Gemini CLI, and Gemini Code Assist" — volume alto o suficiente para
-  virar tópico fixo.
+**ToS / ban risk — REAL and documented (HIGH).** Mark as **not recommended if the
+account is important:**
+- Issue #1803 ("Account Suspended After Using Gemini CLI + Antigravity"): **permanent**
+  suspension; Google's reason = *"logging in using third-party software"*, even
+  without aggressive automation. It hit Gemini CLI, Antigravity and Code Assist together.
+- Issue #1823 / discussion #1884: **appeal** form for "ToS suspension for
+  Antigravity, Gemini CLI, and Gemini Code Assist" — high enough volume to
+  become a pinned topic.
 - Issue #1637: "Google blocked my 3 email id at once".
-- Discussão #2239 (25/03/2026): Google apertou a **detecção de abuso**, foco explícito
-  em *"third-party OAuth misuse"*; recomendação da própria comunidade foi *remover o
-  provider Gemini CLI para não cair em ban*.
-- O risco recai sobre a **conta Google inteira** (Gmail, Drive), não só a cota de IA.
-- API key do AI Studio é um pouco menos arriscada (canal de API "de verdade"), mas tem
-  ToS de uso automatizado e free tier pequeno.
+- Discussion #2239 (25/03/2026): Google tightened **abuse detection**, with an explicit focus
+  on *"third-party OAuth misuse"*; the community's own recommendation was to *remove the
+  Gemini CLI provider to avoid getting banned*.
+- The risk falls on the **whole Google account** (Gmail, Drive), not just the AI quota.
+- The AI Studio API key is a bit less risky (a "real" API channel), but it has
+  ToS on automated use and a small free tier.
 
 ---
 
-## 2. Conta de estudante DENTRO do Antigravity
+## 2. Student account INSIDE Antigravity
 
-### 2.1 O Antigravity aceita conta Google pessoal e usa o plano da conta? — SIM.
+### 2.1 Does Antigravity accept a personal Google account and use the account's plan? — YES.
 
-- Antigravity (IDE/agent do Google, ~nov/2025, preview público gratuito, Win/mac/Linux)
-  loga com **conta Google pessoal comum**.
-- **Não tem assinatura própria.** A doc de Plans diz que ele usa os planos Google AI da
-  conta: Free / AI Plus / AI Pro / AI Ultra (5x / 20x) / rota organizacional via GCP.
-- Tier grátis: Gemini 3 Pro, Gemini 3 Flash, e (em janelas variáveis) modelos Claude,
-  tab completions ilimitadas, Agent Manager, Browser.
+- Antigravity (Google's IDE/agent, ~Nov/2025, free public preview, Win/mac/Linux)
+  logs in with an **ordinary personal Google account**.
+- **It has no subscription of its own.** The Plans doc says it uses the account's Google AI
+  plans: Free / AI Plus / AI Pro / AI Ultra (5x / 20x) / organizational route via GCP.
+- Free tier: Gemini 3 Pro, Gemini 3 Flash, and (in varying windows) Claude models,
+  unlimited tab completions, Agent Manager, Browser.
 
-### 2.2 Logando com a conta de estudante, ganha limites de AI Pro? — DEPENDE do país.
+### 2.2 Logging in with the student account, does it get AI Pro limits? — DEPENDS on the country.
 
-- **Blog do Google, 05/12/2025** ("Pro and Ultra subscribers now have higher rate
-  limits for Google Antigravity"): assinantes **Pro e Ultra** recebem os limites mais
-  altos, com **quotas que renovam a cada 5 horas**. Plano grátis passou a um teto
-  **semanal** maior.
-- Doc de Plans do Antigravity:
+- **Google blog, 05/12/2025** ("Pro and Ultra subscribers now have higher rate
+  limits for Google Antigravity"): **Pro and Ultra** subscribers get the highest
+  limits, with **quotas that renew every 5 hours**. The free plan moved to a larger
+  **weekly** cap.
+- Antigravity's Plans doc:
 
-  | Plano | Cota no Antigravity |
+  | Plan | Quota in Antigravity |
   |---|---|
-  | Google AI Ultra | máxima; refresh a cada 5h + teto semanal alto; modelos de terceiros |
-  | Google AI Pro | alta; refresh a cada 5h até o teto semanal |
-  | Demais (Free e, pela redação, **AI Plus**) | "meaningful quota, refreshed weekly" — só teto semanal, sem refresh de 5h |
+  | Google AI Ultra | maximum; refresh every 5h + high weekly cap; third-party models |
+  | Google AI Pro | high; refresh every 5h up to the weekly cap |
+  | Others (Free and, by the wording, **AI Plus**) | "meaningful quota, refreshed weekly" — weekly cap only, no 5h refresh |
 
-- Portanto:
-  - Estudante **EUA (= AI Pro)** → **SIM**: ao logar no Antigravity com essa conta,
-    pega o tier Pro automaticamente (o Antigravity lê a assinatura ligada à conta).
-  - Estudante **internacional (= AI Plus)** → **NÃO** ganha tier Pro; fica na faixa de
-    cota semanal, acima do Free mas sem o benefício de 5h.
-- Caveat: há relato no fórum oficial de assinatura paga não reconhecida no
-  Antigravity/VS Code — em geral é conta logada diferente da que tem o plano, ou
-  propagação lenta. Confirmar que é a **mesma** conta no Antigravity e no app Gemini.
+- Therefore:
+  - **US student (= AI Pro)** → **YES**: on logging into Antigravity with that account,
+    it gets the Pro tier automatically (Antigravity reads the subscription tied to the account).
+  - **International student (= AI Plus)** → does **NOT** get the Pro tier; it stays in the
+    weekly quota band, above Free but without the 5h benefit.
+- Caveat: there is a report on the official forum of a paid subscription not recognized in
+  Antigravity/VS Code — usually it is a logged-in account different from the one with the plan, or
+  slow propagation. Confirm that it is the **same** account in Antigravity and in the Gemini app.
 
-### 2.3 Documentação de que a oferta de estudante cobre o Antigravity? — DEPENDE / indireto.
+### 2.3 Documentation that the student offer covers Antigravity? — DEPENDS / indirect.
 
-- Não há página do Google dizendo textualmente isso.
-- Cadeia lógica documentada: (1) a oferta de estudante nos EUA **é** AI Pro; (2)
-  Antigravity usa o plano Google AI da conta; (3) AI Pro dá o tier alto no Antigravity
-  (blog 05/12/2025). Logo, para estudante-EUA, **sim, por transitividade**.
-- Para quem recebeu **AI Plus**, sem benefício de tier Pro no Antigravity.
+- There is no Google page saying this literally.
+- Documented logical chain: (1) the student offer in the US **is** AI Pro; (2)
+  Antigravity uses the account's Google AI plan; (3) AI Pro gives the high tier in Antigravity
+  (blog 05/12/2025). Hence, for a US student, **yes, by transitivity**.
+- For whoever received **AI Plus**, no Pro tier benefit in Antigravity.
 
-### 2.4 Reaproveitar o token OAuth do Antigravity no CLIProxyAPI? — SIM, suportado nativamente.
+### 2.4 Reuse the Antigravity OAuth token in CLIProxyAPI? — YES, supported natively.
 
-- CLIProxyAPI tem provider **Antigravity** de primeira classe: `cli-proxy-api
-  --antigravity-login` (callback `localhost:51121`, `--no-browser` ok). Faz o próprio
-  OAuth estilo Antigravity e grava o JSON em `~/.cli-proxy-api/`. Não precisa extrair
-  nada do app instalado — é o mesmo fluxo.
-- Precedente equivalente fora do CLIProxyAPI: `NoeFabris/opencode-antigravity-auth` —
-  OAuth com conta pessoal (callback `51121`), refresh token em
-  `~/.config/opencode/antigravity-accounts.json`, expõe `gemini-3-pro`, `gemini-3-flash`,
-  `claude-sonnet`/`opus`, com **quota dupla** (pool Antigravity + pool Gemini CLI, com
+- CLIProxyAPI has a first-class **Antigravity** provider: `cli-proxy-api
+  --antigravity-login` (callback `localhost:51121`, `--no-browser` ok). It does its own
+  Antigravity-style OAuth and writes the JSON to `~/.cli-proxy-api/`. There is no need to extract
+  anything from the installed app — it is the same flow.
+- Equivalent precedent outside CLIProxyAPI: `NoeFabris/opencode-antigravity-auth` —
+  OAuth with a personal account (callback `51121`), refresh token in
+  `~/.config/opencode/antigravity-accounts.json`, exposes `gemini-3-pro`, `gemini-3-flash`,
+  `claude-sonnet`/`opus`, with a **double quota** (Antigravity pool + Gemini CLI pool, with
   fallback).
-- **Vantagem:** usa a cota do Antigravity (com AI Pro, refresh de 5h) em vez do teto
-  rígido de 1.000–1.500/dia do Code Assist.
-- **Desvantagem:** **mesmo risco de ban** — as suspensões relatadas (#1803, #1823)
-  foram justamente de contas usando Antigravity + Gemini CLI via terceiros.
-- Não existe modo que aceite um blob de credencial "colado" do app Antigravity; o
-  suportado é o próprio `--antigravity-login`.
+- **Advantage:** uses the Antigravity quota (with AI Pro, 5h refresh) instead of Code Assist's
+  hard cap of 1,000–1,500/day.
+- **Disadvantage:** **the same ban risk** — the reported suspensions (#1803, #1823)
+  were precisely of accounts using Antigravity + Gemini CLI through third parties.
+- There is no mode that accepts a credential blob "pasted" from the Antigravity app; what is
+  supported is `--antigravity-login` itself.
 
 ---
 
-## 3. Recomendação
+## 3. Recommendation
 
-**Caminho mais viável para usar a cota de estudante como backend do harness:**
+**The most viable path to use the student quota as the harness backend:**
 
-1. **Se a conta for Google AI Pro (EUA):** melhor custo/benefício é **CLIProxyAPI com
-   provider Antigravity** (`--antigravity-login`) — aproveita o tier Pro (refresh a cada
-   5h, cota generosa, `gemini-3-pro`). Segundo melhor: `--login` (Gemini CLI OAuth),
-   1.500 req/dia + modelos Pro. Ambos saem em `http://127.0.0.1:8317/v1` sem mudança no
-   núcleo.
-2. **Se for Google AI Plus (fora dos EUA — provável caso do operador):** o plano quase
-   não ajuda nesses caminhos. Usar `--login` (Gemini CLI OAuth) e contar com ~1.000
-   req/dia, provavelmente só Flash pós-março/2026. Modelos Pro estáveis → só
-   **Vertex / API key com billing** (pay-as-you-go), que não é "de graça".
-3. **API key do AI Studio:** só como fallback pequeno (~250/dia, Flash). Não usa a cota
-   de estudante.
+1. **If the account is Google AI Pro (US):** the best cost/benefit is **CLIProxyAPI with the
+   Antigravity provider** (`--antigravity-login`) — it takes advantage of the Pro tier (refresh every
+   5h, generous quota, `gemini-3-pro`). Second best: `--login` (Gemini CLI OAuth),
+   1,500 req/day + Pro models. Both come out at `http://127.0.0.1:8317/v1` with no change to the
+   core.
+2. **If it is Google AI Plus (outside the US — the operator's likely case):** the plan barely
+   helps on these paths. Use `--login` (Gemini CLI OAuth) and count on ~1,000
+   req/day, probably Flash only after March/2026. Stable Pro models → only
+   **Vertex / API key with billing** (pay-as-you-go), which is not "free".
+3. **AI Studio API key:** only as a small fallback (~250/day, Flash). It does not use the student
+   quota.
 
-**Primeiro passo prático:** confirmar se a oferta é AI Pro ou AI Plus
-(`play.google.com/store/account/subscriptions`). Isso decide se algum caminho gratuito
-vale a pena.
+**Practical first step:** confirm whether the offer is AI Pro or AI Plus
+(`play.google.com/store/account/subscriptions`). That decides whether any free path
+is worth it.
 
-**Riscos (todos os caminhos OAuth via CLIProxyAPI):**
-- **Ban permanente da conta Google inteira** por "login com software de terceiros" —
-  documentado e recorrente (#1803, #1637, #1823; discussão #2239, 25/03/2026). Detecção
-  intensificada em 2026.
-- Cota diária não é removível em plano de assinatura; modelos Pro migraram para pago no
-  tier grátis.
-- Assinatura pode não ser reconhecida se a conta logada não for exatamente a do plano.
+**Risks (all OAuth paths via CLIProxyAPI):**
+- **Permanent ban of the whole Google account** for "login with third-party software" —
+  documented and recurring (#1803, #1637, #1823; discussion #2239, 25/03/2026). Detection
+  intensified in 2026.
+- The daily quota cannot be removed on a subscription plan; Pro models moved to paid on the
+  free tier.
+- The subscription may not be recognized if the logged-in account is not exactly the one with the plan.
 
-**Mitigações:** usar conta Google **secundária/descartável** para o OAuth (não a
-principal com Gmail/Drive críticos); não rodar carga automatizada 24/7; manter fallback
-(API key AI Studio, ou provider Claude/Codex do próprio CLIProxyAPI) para quando a conta
-Gemini for bloqueada; acompanhar as issues do repo antes de escalar uso.
+**Mitigations:** use a **secondary/disposable** Google account for the OAuth (not the
+main one with critical Gmail/Drive); do not run automated load 24/7; keep a fallback
+(AI Studio API key, or CLIProxyAPI's own Claude/Codex provider) for when the Gemini
+account gets blocked; follow the repo's issues before scaling up usage.
 
-**Zero risco:** nenhuma opção acima é oficialmente permitida. O único uso 100% dentro
-dos Termos é **Vertex AI / Gemini API key com billing** (pay-as-you-go) — que não
-aproveita a cota de estudante.
+**Zero risk:** none of the options above is officially allowed. The only use 100% within
+the Terms is **Vertex AI / Gemini API key with billing** (pay-as-you-go) — which does not
+take advantage of the student quota.
 
 ---
 
-## 4. Fontes (com data quando disponível)
+## 4. Sources (with date when available)
 
 **CLIProxyAPI**
-- github.com/router-for-me/CLIProxyAPI (README, `config.example.yaml`) — ativo 2026
+- github.com/router-for-me/CLIProxyAPI (README, `config.example.yaml`) — active 2026
 - github.com/router-for-me/cpa-plugin-gemini-cli
 - help.router-for.me · router-for-me-cliproxyapi.mintlify.app/introduction
 - deepwiki.com/router-for-me/CLIProxyAPI/4.2-gemini-and-vertex-endpoints
@@ -297,22 +297,22 @@ aproveita a cota de estudante.
 - github.com/router-for-me/CLIProxyAPI/discussions/2239 — "PSA: Google Tightens Gemini CLI Abuse Detection", 25/03/2026
 - github.com/router-for-me/CLIProxyAPI/issues/1803, /1823, /1637 · discussions/1884
 
-**Cotas Gemini CLI / API**
-- geminicli.com/docs/resources/quota-and-pricing/ — 1.000 / 1.500 / 2.000 por dia
+**Gemini CLI / API quotas**
+- geminicli.com/docs/resources/quota-and-pricing/ — 1,000 / 1,500 / 2,000 per day
 - github.com/google-gemini/gemini-cli/blob/main/docs/resources/quota-and-pricing.md
 - ai.google.dev/gemini-api/docs/google-ai-plans — "AI Studio UI only"
 - gemini.google/subscriptions/
 
-**Oferta de estudante**
+**Student offer**
 - blog.google/innovation-and-ai/products/gemini-app/student-offer-google-ai/
 - gemini.google/students/
-- felloai.com/how-to-claim-your-free-google-ai-pro-for-students/ — atualizado 21/08/2026 (AI Pro EUA vs AI Plus ~140 países; regiões excluídas)
+- felloai.com/how-to-claim-your-free-google-ai-pro-for-students/ — updated 21/08/2026 (AI Pro US vs AI Plus ~140 countries; excluded regions)
 - tomsguide.com/ai/gemini-ai-pro-is-free-for-students-for-one-year... (2026)
 
 **Antigravity**
 - antigravity.google/docs/plans/ · antigravity.google/pricing/ · antigravity.google/blog/changes-to-antigravity-plans
 - blog.google/feed/new-antigravity-rate-limits-pro-ultra-subsribers/ — 05/12/2025
-- support.google.com/gemini/thread/390473268 — assinatura não reconhecida no Antigravity/VS Code
+- support.google.com/gemini/thread/390473268 — subscription not recognized in Antigravity/VS Code
 - en.wikipedia.org/wiki/Google_Antigravity
-- github.com/NoeFabris/opencode-antigravity-auth — OAuth Antigravity, quota dupla
+- github.com/NoeFabris/opencode-antigravity-auth — Antigravity OAuth, double quota
 - github.com/google-gemini/gemini-cli/discussions/20632 — "Addressing Antigravity Bans"

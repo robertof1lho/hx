@@ -80,7 +80,7 @@ async function checkTarget(u: URL, o: WebOptions): Promise<void> {
   if (u.username || u.password) throw new WebError("blocked", "URLs with credentials are refused");
   const port = effectivePort(u);
   if ((o.blockedPorts ?? []).includes(port)) {
-    throw new WebError("blocked", `port ${port} is reserved for the hx model proxy`);
+    throw new WebError("blocked", `port ${port} is reserved for the local model proxy`);
   }
   const host = u.hostname
     .replace(/^\[|\]$/g, "")

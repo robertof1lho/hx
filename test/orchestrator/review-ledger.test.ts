@@ -161,7 +161,7 @@ test.skipIf(!hasGit)(
     expect(userText(llm.reviewerCalls[0]?.messages ?? [])).not.toContain("## Re-review");
     // 2ª: ledger anterior (falhando primeiro) e o diff desde a 1ª — só o arquivo do CORRECT
     const second = userText(llm.reviewerCalls[1]?.messages ?? []);
-    expect(second).toContain("## Re-review (review 2 of this run)");
+    expect(second).toContain("## Re-review (review 2 of this task)");
     expect(second).toContain("- C2: unmet (failing since review 1): src/c2.ts:7 falta");
     const delta = second.slice(
       second.indexOf("### Diff since the previous review"),

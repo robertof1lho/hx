@@ -89,7 +89,7 @@ function limit(value: number, unit: string): string {
 /** `<budget>` com os tetos deste agente (0 = sem teto). */
 export function budgetBlock(b: RunBudget): string {
   const usd = b.maxUsd > 0 ? `USD ${b.maxUsd.toFixed(2)}` : "no limit";
-  return `<budget>iterations: ${limit(b.maxIterations, "for this agent")}; LLM calls: ${limit(b.maxLlmCalls, "for the run")}; wall clock: ${limit(b.maxWallSeconds, "s for the run")}; idle: ${limit(b.maxIdleSeconds, "s without any run activity stops the run")}; cost: ${usd}. Past half of the iterations a <budget>i/N iterations</budget> reminder is appended; at the limit this agent stops and the phase fails.</budget>`;
+  return `<budget>iterations: ${limit(b.maxIterations, "for this agent")}; LLM calls: ${limit(b.maxLlmCalls, "for the whole task")}; wall clock: ${limit(b.maxWallSeconds, "s for the whole task")}; idle: ${limit(b.maxIdleSeconds, "s without any activity stops the task")}; cost: ${usd}. Past half of the iterations a <budget>i/N iterations</budget> reminder is appended; at the limit this agent stops and the phase fails.</budget>`;
 }
 
 /** `<validation_gates>`: nome e comando literais, na ordem em que rodam. */
@@ -122,12 +122,12 @@ const AUTO_DESTRUCTIVE =
 /** Q55: o que muda para o agente no modo auto (no strict, nada é acrescentado). */
 export function autoPermissionsText(p: { authority: boolean; agentic: boolean }): string {
   const head =
-    "permissions: auto — no human approves actions during this run; the sandbox and the hard floor are the barrier and you decide inside them. Commands outside the allowlist run directly and are logged.";
+    "permissions: auto — no human approves actions while you work; the sandbox and the hard floor are the barrier and you decide inside them. Commands outside the allowlist run directly and are logged.";
   const role = p.authority
     ? "You have authority: you may run destructive actions yourself, and you grant them to other agents with `authorize(agent, pattern, reason)` when a child reports `BLOCKED: needs authorization from the manager`; authorize only what the task needs, as narrowly as possible, then delegate again."
     : p.agentic
       ? "You do not have authority: a destructive action returns `BLOCKED: needs authorization from the manager`; do not retry it in another form — put the exact command and why it is needed in your final report so the manager can authorize it."
-      : "You do not have authority and this run has no manager: a destructive action returns BLOCKED; reach the goal another way or report that the operator must do it.";
+      : "You do not have authority and no manager is present: a destructive action returns BLOCKED; reach the goal another way or report that the operator must do it.";
   return `${head} ${AUTO_DESTRUCTIVE} ${role} ${AUTO_FLOOR}`;
 }
 
@@ -141,7 +141,7 @@ function commitsText(label: string, commits: readonly MergeCommit[], omitted: nu
 export function mergeBlock(m: MergeInProgress): string {
   return [
     "<merge_in_progress>",
-    "The run started in the middle of a `git merge` stopped on conflicts. hx read both sides at run start; each commit message states what that side was for, and the merged result must keep both intents.",
+    "The work starts in the middle of a `git merge` stopped on conflicts. Both sides were read before you started; each commit message states what that side was for, and the merged result must keep both intents.",
     `conflicted files:\n${m.conflicted.map((f) => `- ${f}`).join("\n") || "(none left)"}`,
     commitsText("ours (HEAD)", m.ours, m.omittedOurs),
     commitsText(`theirs (${m.theirsRef})`, m.theirs, m.omittedTheirs),
@@ -189,7 +189,7 @@ export function environmentOf(
       return {
         backend:
           "local — no sandbox: tools and commands run directly on the operator's machine, in the project root",
-        network: "not restricted by hx",
+        network: "not restricted",
         writable: "the whole project; tool paths are relative to the project root",
         readable: "the whole project",
         shell: localShell(),
@@ -224,7 +224,7 @@ export function environmentOf(
 }
 
 const WEB_ACCESS =
-  "web_fetch and web_search reach the open internet from the hx process; every access is logged with its URL or query";
+  "web_fetch and web_search reach the open internet; every access is logged with its URL or query";
 
 /** Rede do perfil (NET): `open` acrescenta as ferramentas de internet; o shell segue igual. */
 export function withNetworkAccess(env: RunEnvironment, access: NetworkAccess): RunEnvironment {
@@ -242,7 +242,7 @@ export function workerEnvironment(cap: {
   return withNetworkAccess(
     {
       backend:
-        "worker jail — file tools enforce the paths below in hx; run_command runs inside ai-jail with only these paths mounted; secrets (.env, keys, .git internals, run logs) are denied",
+        "worker jail — file tools enforce the paths below; run_command runs inside ai-jail with only these paths mounted; secrets (.env, keys, .git internals, run logs) are denied",
       network: cap.network.length
         ? `only these hosts: ${cap.network.join(", ")}`
         : "none (no network access)",
@@ -261,12 +261,12 @@ export function configGates(gates: readonly GateSpec[]): RunGate[] {
 export const WIKI_GATE: RunGate = {
   name: "wiki-regressao",
   builtin:
-    "runs after the gates above pass; fails when wiki lint finds errors that did not exist at the start of the run, or when the target SPEC (hx run --spec) is still `proposta`",
+    "runs after the gates above pass; fails when wiki lint finds errors that did not exist at the start of the task, or when the target SPEC is still `proposed`",
 };
 
 /** Portões que o workflow `spec` roda no lugar dos do config.toml. */
 export const SPEC_GATES: readonly RunGate[] = [
-  { name: "escopo-docs", builtin: "fails when any file outside docs/ changed during the run" },
+  { name: "escopo-docs", builtin: "fails when any file outside docs/ changed during the task" },
   {
     name: "spec-completa",
     builtin:
@@ -314,20 +314,20 @@ const REPORT =
 
 function afterImplement(p: PositionInput): string {
   const review = p.reviewEnabled
-    ? "If all pass, an independent reviewer reads your diff against <task>: APPROVED completes the run; REJECTED sends its notes and the failing criteria back to you in a CORRECT phase, and correction rounds continue while the set of failing criteria shrinks (the run halts when two reviews in a row fail without fewer criteria failing)."
-    : "If all pass, the run completes (review is disabled for this run).";
-  return `the orchestrator runs every gate in <validation_gates>, in order, on the repository as you left it. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops, then one retry on a stronger model, then the run halts). Stopping without finishing (iteration, exploration or repetition limit) halts the run.`;
+    ? "If all pass, an independent reviewer reads your diff against <task>: APPROVED completes the task; REJECTED sends its notes and the failing criteria back to you in a CORRECT phase, and correction rounds continue while the set of failing criteria shrinks (the task halts when two reviews in a row fail without fewer criteria failing)."
+    : "If all pass, the task completes (review is disabled for this task).";
+  return `every gate in <validation_gates> runs, in order, on the repository as you left it. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops, then one retry on a stronger model, then the task halts). Stopping without finishing (iteration, exploration or repetition limit) halts the task.`;
 }
 
 function afterSpec(p: PositionInput): string {
   const review = p.reviewEnabled
-    ? "If all pass, an independent reviewer judges the SPEC: APPROVED completes the run; REJECTED sends its notes back to you in a CORRECT phase."
-    : "If all pass, the run completes (review is disabled for this run).";
-  return `the orchestrator runs the gates in <validation_gates>. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops).`;
+    ? "If all pass, an independent reviewer judges the SPEC: APPROVED completes the task; REJECTED sends its notes back to you in a CORRECT phase."
+    : "If all pass, the task completes (review is disabled for this task).";
+  return `the gates in <validation_gates> run. ${review} A failing gate sends its output back to you in a CORRECT phase (up to ${p.maxCorrectionLoops} correction loops).`;
 }
 
 const STRUCTURED =
-  "only the JSON object your output_schema asks for, as the summary of complete_task; the orchestrator parses it, and anything else fails this step";
+  "only the JSON object your output_schema asks for, as the summary of complete_task; it is parsed by code, and anything else fails this step";
 
 /**
  * ADR-0032: posição dos passos opcionais do `implement` (oracle, REPRODUCE, SIMPLIFY, passes de
@@ -337,20 +337,20 @@ function stepPosition(p: PositionInput): RunPosition | null {
   if (p.workflow !== "implement") return null;
   if (p.role === "oracle")
     return {
-      now: "advise the implementing agent, whose corrections keep failing, from <handoff> (why it is correcting, the diff and its notes) and the run's trace",
-      next: "your JSON goes into the handoff of the next CORRECT phase; assessment blocker with confidence high ends the run instead.",
+      now: "advise the implementing agent, whose corrections keep failing, from <handoff> (why it is correcting, the diff and its notes) and the agent's trace",
+      next: "your JSON goes into the handoff of the next CORRECT phase; assessment blocker with confidence high ends the task instead.",
       expects: STRUCTURED,
     };
   if (p.phase === "REPRODUCE")
     return {
       now: "write tests that fail now and pass once <task> is implemented; you may write only the test paths <environment> lists",
-      next: "the orchestrator re-runs each test command and keeps only those that fail; the implementing agent then works with them as extra gates, and your test files stay frozen.",
+      next: "each test command is re-run and only those that fail are kept; the implementing agent then works with them as extra gates, and your test files stay frozen.",
       expects: STRUCTURED,
     };
   if (p.phase === "SIMPLIFY")
     return {
       now: "simplify the code of the current diff without changing its behaviour; you may edit only the files <environment> lists",
-      next: "the orchestrator re-runs every gate: if any fails, it restores these files to their state before this phase; then the independent review runs.",
+      next: "every gate runs again: if any fails, these files are restored to their state before this phase; then the independent review runs.",
       expects: STRUCTURED,
     };
   if (
@@ -359,7 +359,7 @@ function stepPosition(p: PositionInput): RunPosition | null {
   )
     return {
       now: "run your review pass over the current diff of the repository, in parallel with the independent reviewer",
-      next: "the orchestrator computes the verdict from your findings: BLOCK with a critical or high finding sends them to the implementing agent in a CORRECT phase.",
+      next: "the verdict is computed from your findings: BLOCK with a critical or high finding sends them to the implementing agent in a CORRECT phase.",
       expects: STRUCTURED,
     };
   return null;
@@ -406,7 +406,7 @@ export function describePosition(p: PositionInput): RunPosition {
     case "onboard:SURVEY":
       return {
         now: "survey this existing project: fill AGENTS.md, write the current-state page and prepare the interview questions; code stays untouched",
-        next: "the harness checks AGENTS.md, the page and the wiki lint; a failure comes back to you with the list. Then the operator answers your questions and a spec run turns the answers into a backlog SPEC.",
+        next: "AGENTS.md, the page and the wiki lint are checked by code; a failure comes back to you with the list. Then the operator answers your questions and a spec task turns the answers into a backlog SPEC.",
         expects: "complete_task with the JSON of your output schema",
       };
     case "onboard:QUESTIONS":
@@ -418,20 +418,20 @@ export function describePosition(p: PositionInput): RunPosition {
     case "onboard:FOUNDATION":
       return {
         now: "lay the foundation of a new project: vision SPEC, stack ADRs, AGENTS.md, gates and the scaffold task; no code yet",
-        next: "the harness writes the ADRs, checks the SPEC, AGENTS.md and the wiki lint; a failure comes back to you with the list. The scaffold runs later as an implement run; the harness configures the gates once it exists.",
+        next: "your ADRs are written for you and the SPEC, AGENTS.md and the wiki lint are checked by code; a failure comes back to you with the list. The scaffold is built later as an implement task; the gates are configured once it exists.",
         expects: "complete_task with the JSON of your output schema",
       };
     case "agentic:RUN":
       return {
         now: "deliver <task> end to end: you decide when to research, delegate, validate and commit",
-        next: "there are no fixed phases. `run_validation` runs the gates and reports; `commit` runs them again and refuses unless all pass. The run ends when you send a final message without tool calls.",
+        next: "there are no fixed phases. `run_validation` runs the gates and reports; `commit` runs them again and refuses unless all pass. The task ends when you send a final message without tool calls.",
         expects:
-          "your final message ends the run: in Brazilian Portuguese, what was delivered, the commit(s) made and anything left open",
+          "your final message ends the task: in Brazilian Portuguese, what was delivered, the commit(s) made and anything left open",
       };
     case "session:TURN":
       return {
         now: "answer the operator's messages in this interactive session; each message is one turn",
-        next: `after a turn in which you changed files, the orchestrator runs the gates; a failure comes back as a "[validation failed]" message, up to ${p.maxCorrectionLoops} times per turn.`,
+        next: `after a turn in which you changed files, the gates run; a failure comes back as a "[validation failed]" message, up to ${p.maxCorrectionLoops} times per turn.`,
         expects: "a reply to the operator in Brazilian Portuguese",
       };
   }
@@ -440,14 +440,14 @@ export function describePosition(p: PositionInput): RunPosition {
   if (p.phase === "REVIEW") {
     return {
       now: "independently review the current diff of the repository against <task>",
-      next: "APPROVED completes the run. REJECTED sends your notes verbatim to the implementing agent in a CORRECT phase; then the gates and this review run again.",
+      next: "APPROVED completes the task. REJECTED sends your notes verbatim to the implementing agent in a CORRECT phase; then the gates and this review run again.",
       expects:
         "the first line is exactly APPROVED or REJECTED; below it, the justification in Brazilian Portuguese. On REJECTED, list each problem with file:line and what must change",
     };
   }
   return {
     now: `phase ${p.phase} of the ${p.workflow} workflow: follow the instruction in this message`,
-    next: "the orchestrator chooses the next phase from your result.",
+    next: "the next phase is chosen from your result.",
     expects: "your final message (no tool calls) is your result, in Brazilian Portuguese",
   };
 }
@@ -467,8 +467,8 @@ export function childPosition(
   if (isolation === "selection") {
     // ADR-0034: o juiz do best-of-N não é membro do time; o veredito é o resultado.
     return {
-      now: `you are the selection judge that the orchestrator started for a best-of-N spawn_team of ${parent.agent}, during phase ${parent.phase} of the ${parent.workflow} workflow. The candidates are listed in this message; the order carries no meaning.`,
-      next: "the orchestrator asks the same question again with the candidates in another order; only a winner named both times is applied, and nothing is applied otherwise.",
+      now: `you are the selection judge of a best-of-N spawn_team of ${parent.agent}, during phase ${parent.phase} of the ${parent.workflow} workflow. The candidates are listed in this message; the order carries no meaning.`,
+      next: "the same question is asked again with the candidates in another order; only a winner named both times is applied, and nothing is applied otherwise.",
       expects: "only the JSON your output_schema describes, through complete_task",
     };
   }

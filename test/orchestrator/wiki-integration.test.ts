@@ -247,7 +247,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     expect(s.correctionLoops).toBe(1);
     expect(fake.coder().some((t) => t.includes("ainda está 'proposta'"))).toBe(true);
     const log = readFileSync(join(fx.root, "docs/log.md"), "utf-8");
-    expect(log).toMatch(/spec \| SPEC-0001 implementada/);
+    expect(log).toMatch(/spec \| SPEC-0001 implemented/);
   });
 
   test("--spec sem wiki no projeto é erro explícito, não silêncio", async () => {
@@ -298,7 +298,7 @@ describe("wiki no fluxo autônomo (ADR-0020)", () => {
     const s = await (await orch(fake)).run("documente");
     expect(s.outcome).toBe("completed");
     expect(readFileSync(join(fx.root, "docs/log.md"), "utf-8")).toMatch(
-      /edit \| run .* atualizou docs\/adr\/ADR-0001-um-loop\.md/,
+      /edit \| run .* updated docs\/adr\/ADR-0001-um-loop\.md/,
     );
   });
 });
