@@ -88,7 +88,7 @@ Operation history: [log.md](log.md).
 
 | Page | Summary | Status |
 |---|---|---|
-| [hx Charter](concepts/carta-do-hx.md) | The owner's decisions about what hx must keep being, as verifiable items; the yardstick every proposed change (from the news radar, an agent or a person) is checked against before it becomes code. | draft |
+| [hx Charter](concepts/carta-do-hx.md) | The owner's decisions about what hx must keep being, as verifiable items; the yardstick every proposed change (from the news radar, an agent or a person) is checked against before it becomes code. | current |
 | [Non-obvious caveats](concepts/cuidados-nao-obvios.md) | Traps the code does not make obvious — hooks with full privilege, sandbox opt-out, budgets, subscription cost, the Langfuse id, versioned .hx/, eval and proxy — and the why behind each one. | current |
 | [Delivering through GitHub with hx](concepts/entregar-pelo-github-com-o-hx.md) | How hx opens a draft PR at the end of a run (--pr, hx pr), starts from an issue (--issue) and fixes CI (hx fix-ci), always through the gh CLI and only with green gates (SPEC-0015 G1–G4). | current |
 | [Current state of hx](concepts/estado-atual-do-hx.md) | What hx does today (main @ 88ef982, release v0.2.0 and the open items of 2026-10-12), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it. | current |

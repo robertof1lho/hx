@@ -1,9 +1,9 @@
 ---
 title: hx Charter
 type: concept
-status: draft
+status: current
 updated: 2026-10-14
-confidence: medium
+confidence: high
 summary: The owner's decisions about what hx must keep being, as verifiable items; the yardstick every proposed change (from the news radar, an agent or a person) is checked against before it becomes code.
 sources: docs/concepts/visao-geral-e-por-onde-comecar.md, docs/concepts/lacunas-e-gatilhos.md, docs/spec/SPEC-0001-fiacao-inicial.md, docs/adr/ADR-0001-um-unico-loop-de-agente.md, docs/adr/ADR-0003-orquestrador-deterministico.md, docs/adr/ADR-0014-worktree-dedicado-por-funcionalidade.md, docs/adr/ADR-0015-reescrita-typescript.md, docs/adr/ADR-0019-llm-wiki-como-camada-de-conhecimento-do-projeto.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0027-executavel-para-windows-alem-de-linux.md, docs/adr/ADR-0030-juizes-nunca-caem-na-familia-do-implementador.md, docs/adr/ADR-0031-revisao-inconclusiva-nao-aprova-e-turno-final-sem-ferramentas-no-limite.md, docs/adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md
 ---
@@ -110,6 +110,7 @@ never reused: a retired item stays in the history.
 |---|---|---|
 | 2026-10-14 | Initial draft (C1–C20) | Yardstick for the news radar and for the automatic evolution of hx |
 | 2026-10-14 | C18: wiki in English, only the final answer in Portuguese | Owner's decision |
+| 2026-10-14 | Approved by the owner (C1–C20) | Becomes the yardstick of the news radar |
 
 ## Contradictions
 
