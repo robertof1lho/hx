@@ -29,6 +29,10 @@ path and **writes down the trigger** instead of building preventively (SPEC-0001
 [Gaps and triggers](lacunas-e-gatilhos.md)). That is why so many queue items show up as
 "only with a trigger".
 
+The owner's decisions about what hx must keep being (general-purpose, easy to use, any
+provider, nothing lands without proof) are in the [hx Charter](carta-do-hx.md): every proposed
+change is checked against it before it becomes a task.
+
 ## Wiki map
 
 | Question | Page |
