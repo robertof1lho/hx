@@ -1,58 +1,58 @@
-# ADR-0017: Contrato de design web declarativo
+# ADR-0017: Declarative web design contract
 
-- **Status:** aceito
-- **Data:** 2026-09-14
-- **Relacionados:** ADR-0001, ADR-0002, ADR-0003, ADR-0014, ADR-0016
+- **Status:** accepted
+- **Date:** 2026-09-14
+- **Related:** ADR-0001, ADR-0002, ADR-0003, ADR-0014, ADR-0016
 
-## Contexto
+## Context
 
-O `hx` recebe tarefas de produtos web em que a direção visual costuma existir apenas
-na conversa: tom, densidade, tipografia, componentes, estados e restrições. Um agente
-pode implementar requisitos funcionais e ainda produzir uma interface visualmente
-incoerente, genérica ou incompatível com preferências explícitas do projeto.
+`hx` receives web product tasks in which the visual direction usually exists only
+in the conversation: tone, density, typography, components, states and constraints. An agent
+can implement the functional requirements and still produce a visually
+incoherent, generic interface, or one incompatible with the project's explicit preferences.
 
-Prompts longos repetidos em cada tarefa não são uma fonte de verdade revisável. Um
-sistema de design completo em código também seria prematuro: o harness não deve impor
-biblioteca CSS, framework ou uma camada de renderização própria a cada projeto.
+Long prompts repeated in every task are not a reviewable source of truth. A
+complete design system in code would also be premature: the harness should not impose a
+CSS library, framework or its own rendering layer on every project.
 
-## Decisão
+## Decision
 
-Projetos web podem declarar um **contrato de design** opcional em `<projeto>/.ai/design.md`.
-O arquivo é Markdown versionado, legível por pessoas e estruturado por seções fixas.
-Ele registra a intenção visual e os critérios verificáveis do projeto; não gera CSS,
-não substitui especificações de produto e não altera ferramentas por si só.
+Web projects may declare an optional **design contract** in `<projeto>/.ai/design.md`.
+The file is versioned Markdown, human-readable and structured in fixed sections.
+It records the project's visual intent and verifiable criteria; it does not generate CSS,
+does not replace product specifications and does not change tools by itself.
 
-O contrato é carregado por divulgação progressiva:
+The contract is loaded through progressive disclosure:
 
-1. o catálogo de contexto informa que o projeto possui contrato de design e apresenta
-   um resumo curto;
-2. tarefas que criem ou alterem interface devem abrir o arquivo antes de planejar;
-3. o trecho relevante é incluído no contexto de implementadores e reviewers de UI;
-4. o reviewer avalia aderência ao contrato além dos gates funcionais.
+1. the context catalog says that the project has a design contract and presents
+   a short summary;
+2. tasks that create or change the interface must open the file before planning;
+3. the relevant excerpt is included in the context of UI implementers and reviewers;
+4. the reviewer evaluates adherence to the contract in addition to the functional gates.
 
-A ausência de `<projeto>/.ai/design.md` preserva o comportamento atual do `hx`. O arquivo é
-contexto do projeto, não fronteira de segurança: permissões continuam sendo definidas
-pelas capacidades efetivas de workers e pelo sandbox.
+The absence of `<projeto>/.ai/design.md` preserves `hx`'s current behavior. The file is
+project context, not a security boundary: permissions remain defined
+by the workers' effective capabilities and by the sandbox.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Por que não |
+| Option | Why not |
 |---|---|
-| Direção visual somente no prompt da tarefa | perde contexto entre runs, não é auditável e incentiva repetição |
-| Tokens obrigatórios em JSON/TOML | rígido para intenção qualitativa e pouco confortável para autoria humana |
-| Gerar um design system/código automaticamente | cria acoplamento indevido a framework e ultrapassa o papel de contrato |
-| Permitir formato livre sem seções | reduz comparabilidade, descoberta e revisão sistemática |
+| Visual direction only in the task prompt | loses context between runs, is not auditable and encourages repetition |
+| Mandatory tokens in JSON/TOML | rigid for qualitative intent and uncomfortable for human authoring |
+| Automatically generate a design system/code | creates undue coupling to a framework and goes beyond the role of a contract |
+| Allow a free format without sections | reduces comparability, discovery and systematic review |
 
-## Consequências
+## Consequences
 
-**Positivas:** a direção visual é versionada junto do projeto; tarefas e reviews usam
-a mesma fonte de verdade; a interface pode ser avaliada contra restrições explícitas;
-o contrato funciona com React, HTML estático ou outro frontend.
+**Positive:** the visual direction is versioned with the project; tasks and reviews use
+the same source of truth; the interface can be evaluated against explicit constraints;
+the contract works with React, static HTML or any other frontend.
 
-**Custos:** o contrato exige manutenção quando a direção muda; alguns requisitos
-qualitativos continuam a exigir inspeção humana ou visual; a primeira implementação
-precisará limitar tamanho e fornecer resumo sem perder regras negativas importantes.
+**Costs:** the contract requires maintenance when the direction changes; some qualitative
+requirements still require human or visual inspection; the first implementation
+will need to limit size and provide a summary without losing important negative rules.
 
-**Não decidido aqui:** geração de screenshots, avaliação visual por modelo, biblioteca
-de componentes, editor gráfico, exportação de tokens e sincronização com Figma. Esses
-itens só são considerados quando uso repetido do contrato revelar um gargalo real.
+**Not decided here:** screenshot generation, visual evaluation by a model, component
+library, graphical editor, token export and Figma synchronization. These
+items are only considered when repeated use of the contract reveals a real bottleneck.

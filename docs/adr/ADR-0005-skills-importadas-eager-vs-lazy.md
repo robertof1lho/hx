@@ -1,73 +1,73 @@
-# ADR-0005: Skills importadas de terceiros, e a distinção eager/lazy
+# ADR-0005: Skills imported from third parties, and the eager/lazy distinction
 
-- **Status:** aceito
-- **Data:** 2026-08-30
+- **Status:** accepted
+- **Date:** 2026-08-30
 
-## Contexto
+## Context
 
-O repositório `mattpocock/skills` (MIT, ~240k estrelas) oferece disciplinas de
-engenharia como `SKILL.md` — mesmo formato de frontmatter (`name`/`description`) que
-o nosso `skills/loader.py` já lê. Duas coisas não mapeiam direto:
+The `mattpocock/skills` repository (MIT, ~240k stars) offers engineering
+disciplines as `SKILL.md` — the same frontmatter format (`name`/`description`) that
+our `skills/loader.py` already reads. Two things do not map directly:
 
-1. Ele distingue skills **user-invoked** (comando que o humano digita, tipo
-   orquestração de um fluxo inteiro) de **model-invoked** (disciplina reutilizável que
-   o agente abre sozinho). Nosso harness é headless por padrão — não há humano
-   digitando `/comando` durante um `hx run`. As skills user-invoked de lá (`grill-me`,
-   `to-tickets`, `triage`, `wayfinder`) pressupõem interação de ida-e-volta com um
-   humano ou um rastreador de issues (GitHub/Linear) que não temos.
-2. A skill `code-review` de lá assume o tool nativo `Agent` do Claude Code para rodar
-   duas sub-revisões em paralelo. Nosso `delegate` é sequencial e aponta para perfis
-   nomeados em `.ai/agents/` — não existe "sub-agente genérico ad-hoc".
-3. Nosso `reviewer` roda em `runtime: claude_agent` (ADR-0004) — ele NÃO tem acesso ao
-   nosso tool `skill_open`, porque dentro de um `claude -p` as ferramentas são as do
-   Claude Code, não as nossas. Uma skill nossa só chega lá se for **entregue via
-   `--append-system-prompt`**, não catalogada para abertura sob demanda.
+1. It distinguishes **user-invoked** skills (a command the human types, such as
+   orchestrating a whole flow) from **model-invoked** ones (a reusable discipline that
+   the agent opens on its own). Our harness is headless by default — there is no human
+   typing `/command` during an `hx run`. Its user-invoked skills (`grill-me`,
+   `to-tickets`, `triage`, `wayfinder`) assume back-and-forth interaction with a
+   human or an issue tracker (GitHub/Linear) that we do not have.
+2. Its `code-review` skill assumes Claude Code's native `Agent` tool to run
+   two sub-reviews in parallel. Our `delegate` is sequential and points at profiles
+   named in `.ai/agents/` — there is no "generic ad-hoc sub-agent".
+3. Our `reviewer` runs in `runtime: claude_agent` (ADR-0004) — it does NOT have access to
+   our `skill_open` tool, because inside a `claude -p` the tools are
+   Claude Code's, not ours. One of our skills only reaches it if it is **delivered via
+   `--append-system-prompt`**, not cataloged for on-demand opening.
 
-## Decisão
+## Decision
 
-**Importar por reescrita, não por cópia.** Adaptamos cinco disciplinas para o nosso
-vocabulário, tools e idioma, como arquivos novos em `.ai/skills/`: `tdd`,
-`diagnostico-de-bugs`, `revisao-dois-eixos` (duas passadas sequenciais em vez de dois
-sub-agentes paralelos — menos um componente, mesmo benefício de não deixar um eixo
-mascarar o outro), `pesquisa-com-evidencias`, mais duas de apoio (`modelo-de-dominio`,
-`modulos-profundos`) e o artefato `.ai/CONTEXT.md` que a primeira mantém.
+**Import by rewriting, not by copying.** We adapted five disciplines to our
+vocabulary, tools and language, as new files in `.ai/skills/`: `tdd`,
+`diagnostico-de-bugs`, `revisao-dois-eixos` (two sequential passes instead of two
+parallel sub-agents — one component fewer, same benefit of not letting one axis
+mask the other), `pesquisa-com-evidencias`, plus two supporting ones (`modelo-de-dominio`,
+`modulos-profundos`) and the `.ai/CONTEXT.md` artifact that the first one maintains.
 
-**`eager_skills` no frontmatter do perfil** (novo campo) resolve o problema do
-`reviewer`: o corpo da skill listada ali é concatenado ao `system_prompt` na
-construção do perfil, ANTES de rodar, pelos dois runtimes igualmente
-(`Orchestrator.with_eager_skills`). Uma skill eager custa tokens toda vez, então só
-faz sentido para uma skill que o perfil vai quase sempre precisar:
+**`eager_skills` in the profile frontmatter** (new field) solves the
+`reviewer` problem: the body of the skill listed there is concatenated to the `system_prompt` when
+the profile is built, BEFORE running, by both runtimes alike
+(`Orchestrator.with_eager_skills`). An eager skill costs tokens every time, so it only
+makes sense for a skill the profile will almost always need:
 
-| Perfil | Skill eager | Por quê eager e não lazy |
+| Profile | Eager skill | Why eager and not lazy |
 |---|---|---|
-| `main` | `tdd` | usado na maioria das tarefas com comportamento verificável |
-| `researcher` | `pesquisa-com-evidencias` | é a única disciplina que ele segue |
-| `reviewer` | `revisao-dois-eixos` | **obrigatório** — `runtime=claude_agent` não tem `skill_open` |
+| `main` | `tdd` | used in most tasks with verifiable behavior |
+| `researcher` | `pesquisa-com-evidencias` | it is the only discipline it follows |
+| `reviewer` | `revisao-dois-eixos` | **mandatory** — `runtime=claude_agent` has no `skill_open` |
 
-`diagnostico-de-bugs` e `modulos-profundos` ficam **lazy** (catálogo, abertas via
-`skill_open`): úteis, mas não em toda tarefa — pagar o custo só quando o `main` decidir
-que precisa preserva a divulgação progressiva do ADR-0002.
+`diagnostico-de-bugs` and `modulos-profundos` stay **lazy** (catalog, opened via
+`skill_open`): useful, but not in every task — paying the cost only when `main` decides
+it needs them preserves the progressive disclosure of ADR-0002.
 
-## O que ficou de fora, e por quê (mapeado aos gatilhos da SPEC-0001 §7)
+## What was left out, and why (mapped to the triggers of SPEC-0001 §7)
 
-| Skill de origem | Por que não agora | Gatilho para reconsiderar |
+| Source skill | Why not now | Trigger to reconsider |
 |---|---|---|
-| `triage`, `wayfinder`, `to-tickets` | dependem de rastreador de issues (GitHub/Linear) | quando integrarmos uma ferramenta de tracker |
-| `grill-me`, `grill-with-docs`, `to-questionnaire` | interview humano-agente síncrono; nosso `main` roda headless | se abrirmos um modo interativo antes do `hx run` |
-| `handoff` | já cobrimos com `state.json`/`NOTES.md`/`report.json` | se handoff entre execuções distintas virar necessidade real |
-| `improve-codebase-architecture` | scan periódico pesado, produz HTML — mais componente que o MVP precisa | quando `hx check` não bastar para saúde arquitetural |
-| `wizard`, `prototype` | geram artefato para humano executar/decidir interativamente, fora do loop determinístico | caso surja uma tarefa recorrente desse tipo |
-| `writing-for-agents` | meta-skill sobre como escrever skills — útil para nós humanos escrevendo `.ai/`, não para o agente em runtime | referência de leitura ocasional, não integrada |
+| `triage`, `wayfinder`, `to-tickets` | depend on an issue tracker (GitHub/Linear) | when we integrate a tracker tool |
+| `grill-me`, `grill-with-docs`, `to-questionnaire` | synchronous human-agent interview; our `main` runs headless | if we open an interactive mode before `hx run` |
+| `handoff` | already covered by `state.json`/`NOTES.md`/`report.json` | if handoff between distinct executions becomes a real need |
+| `improve-codebase-architecture` | heavy periodic scan, produces HTML — more component than the MVP needs | when `hx check` is not enough for architectural health |
+| `wizard`, `prototype` | produce an artifact for a human to execute/decide interactively, outside the deterministic loop | if a recurring task of that kind comes up |
+| `writing-for-agents` | meta-skill about how to write skills — useful for us humans writing `.ai/`, not for the agent at runtime | occasional reading reference, not integrated |
 
-## Consequências
+## Consequences
 
-**Fácil:** trocar `eager_skills` para `lazy` (ou vice-versa) editando uma linha de
-frontmatter — reversível sem tocar código. Adicionar a próxima skill adaptada é criar
-uma pasta.
+**Easy:** switching `eager_skills` to `lazy` (or vice versa) by editing one line of
+frontmatter — reversible without touching code. Adding the next adapted skill means creating
+a folder.
 
-**Difícil:** skills eager não testadas com `hx doctor`/testes unitários que confiram o
-texto esperado no prompt (feito para as três aqui — ver `tests/test_eager_skills.py`)
-podem divergir silenciosamente do que o perfil realmente recebe.
+**Hard:** eager skills not tested with `hx doctor`/unit tests that check the
+expected text in the prompt (done for the three here — see `tests/test_eager_skills.py`)
+can silently diverge from what the profile actually receives.
 
-**Cuidado de manutenção:** o conteúdo é nosso, não um espelho automático do upstream.
-Se `mattpocock/skills` evoluir a disciplina, a atualização aqui é manual.
+**Maintenance caution:** the content is ours, not an automatic mirror of upstream.
+If `mattpocock/skills` evolves the discipline, the update here is manual.

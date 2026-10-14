@@ -1,53 +1,53 @@
-# ADR-0014: Funcionalidades e subagentes rodam em worktree git dedicado
+# ADR-0014: Features and subagents run in a dedicated git worktree
 
-- **Status:** aceito
-- **Data:** 2026-09-06
+- **Status:** accepted
+- **Date:** 2026-09-06
 
-## Contexto
-O desenvolvimento do `hx` já usa o fluxo `superpowers` (SDD — um subagente
-implementador por tarefa, revisão entre tarefas, revisão de branch inteira ao
-final). Esse fluxo pressupõe um workspace isolado: o `sdd-workspace` escreve
-ledger e artefatos em `.superpowers/sdd/<plano>/`, e as tarefas commitam em
-sequência numa branch de feature. Rodar isso direto no `main` mistura trabalho em
-andamento com a branch estável, deixa o `main` sujo enquanto uma fase não fecha, e
-torna qualquer descarte ("essa fase não vingou") um `git reset` arriscado em vez
-de um `git worktree remove`.
+## Context
+Development of `hx` already uses the `superpowers` flow (SDD — one implementer
+subagent per task, review between tasks, whole-branch review at the
+end). That flow assumes an isolated workspace: `sdd-workspace` writes a
+ledger and artifacts to `.superpowers/sdd/<plano>/`, and the tasks commit in
+sequence on a feature branch. Running it directly on `main` mixes work in
+progress with the stable branch, leaves `main` dirty while a phase is not closed, and
+turns any discard ("this phase did not pan out") into a risky `git reset` instead
+of a `git worktree remove`.
 
-Até aqui isso era hábito, não regra escrita — nenhum ADR, README ou CLAUDE.md
-mencionava worktree. Sessões novas do Claude Code começam sem esse contexto.
+Until now this was a habit, not a written rule — no ADR, README or CLAUDE.md
+mentioned worktrees. New Claude Code sessions start without this context.
 
-## Decisão
-Toda funcionalidade nova, port de fase (SPEC-000x) e execução de SDD acontece
-num **worktree git dedicado**, criado a partir do `main` atualizado, numa branch
-de feature nomeada (`ts-fase-N`, `wip/<assunto>`, etc.). O `main` só recebe
-merge — nunca commits diretos de trabalho em andamento.
+## Decision
+Every new feature, phase port (SPEC-000x) and SDD execution happens
+in a **dedicated git worktree**, created from an up-to-date `main`, on a named feature
+branch (`ts-fase-N`, `wip/<assunto>`, etc.). `main` only receives
+merges — never direct commits of work in progress.
 
-- O worktree é criado com o skill `superpowers:using-git-worktrees` (ou
-  `git worktree add`) no início do trabalho, antes da primeira tarefa.
-- Subagentes implementadores herdam o worktree do controlador; não criam os
-  seus. O isolamento é de branch/working-tree, não de processo.
-- Fecha-se com `superpowers:finishing-a-development-branch`: merge `--no-ff` no
-  `main`, depois `git worktree remove` + `git branch -d`.
-- **Exceções, sem worktree:** edição de um único arquivo de doc/config, hotfix de
-  uma linha, ou quando o operador declara explicitamente "trabalhe no lugar"
-  nesta sessão. A exceção é do operador, não do agente — na dúvida, cria o
+- The worktree is created with the `superpowers:using-git-worktrees` skill (or
+  `git worktree add`) at the start of the work, before the first task.
+- Implementer subagents inherit the controller's worktree; they do not create their
+  own. The isolation is of branch/working tree, not of process.
+- It is closed with `superpowers:finishing-a-development-branch`: `--no-ff` merge into
+  `main`, then `git worktree remove` + `git branch -d`.
+- **Exceptions, without a worktree:** editing a single doc/config file, a one-line
+  hotfix, or when the operator explicitly declares "work in place"
+  in this session. The exception belongs to the operator, not the agent — when in doubt, create the
   worktree.
 
-## Alternativas consideradas
-| Opção | Isolamento | Troca de contexto | Descarte | Custo |
+## Alternatives considered
+| Option | Isolation | Context switch | Discard | Cost |
 |---|---|---|---|---|
-| Commits direto no `main` | nenhum | zero | `git reset` arriscado | `main` sujo entre fases |
-| Branch de feature no mesmo working-tree | de branch | `git checkout` (mexe nos arquivos) | `git branch -D` | stash/checkout a cada ida-e-volta |
-| **Worktree dedicado** | de branch **e** de working-tree | `cd` para outra pasta | `git worktree remove` | um diretório a mais em disco |
+| Commits directly on `main` | none | zero | risky `git reset` | `main` dirty between phases |
+| Feature branch in the same working tree | of branch | `git checkout` (touches the files) | `git branch -D` | stash/checkout on every back-and-forth |
+| **Dedicated worktree** | of branch **and** of working tree | `cd` to another folder | `git worktree remove` | one more directory on disk |
 
-## Consequências
-**Fácil:** o `main` fica sempre limpo e testável; comparar a fase em andamento com
-o `main` é abrir duas pastas; abandonar uma linha de trabalho é remover um
-diretório; o fluxo SDD roda como foi desenhado.
+## Consequences
+**Easy:** `main` stays always clean and testable; comparing the phase in progress with
+`main` means opening two folders; abandoning a line of work means removing a
+directory; the SDD flow runs as it was designed.
 
-**Difícil:** um passo de setup a mais no começo de cada tarefa; o operador precisa
-saber em qual pasta está. Mitigado por o skill fazer o trabalho e por esta regra
-estar no `CLAUDE.md` (lido toda sessão).
+**Hard:** one more setup step at the start of each task; the operator needs to
+know which folder they are in. Mitigated by the skill doing the work and by this rule
+being in `CLAUDE.md` (read every session).
 
-**Reversão:** voltar a "branch no mesmo working-tree" é só parar de rodar o
-`git worktree add` — nada no código depende disto.
+**Reversal:** going back to "branch in the same working tree" just means stopping running
+`git worktree add` — nothing in the code depends on this.

@@ -1,44 +1,44 @@
-# ADR-0041: TUI do observatório embutida no binário do hx
+# ADR-0041: The observatório TUI embedded in the hx binary
 
-- **Status:** proposta
-- **Data:** 2026-10-09
-- **Relacionados:** ADR-0039 (observatório no repositório do hx), ADR-0027 (binário autossuficiente), ADR-0026 (piso embutido)
+- **Status:** proposed
+- **Date:** 2026-10-09
+- **Related:** ADR-0039 (observatório in the hx repository), ADR-0027 (self-sufficient binary), ADR-0026 (embedded floor)
 
-## Contexto
-Desde a ADR-0039, `hx observatorio` só funcionava do checkout: rodava `bun run tui` em
-`observatorio/`, que compila a TUI (Go) e sobe a API com `bun src/server.ts`. No binário
-instalado (ADR-0027) não há `observatorio/` nem Bun, e o comando só explicava que era preciso
-clonar o repositório. O operador quer o observatório no binário. A API é TypeScript sem
-dependências e o `bun build --compile` a leva junto; a TUI é Go e precisa de um executável
-próprio por sistema e arquitetura.
+## Context
+Since ADR-0039, `hx observatorio` only worked from the checkout: it ran `bun run tui` in
+`observatorio/`, which compiles the TUI (Go) and starts the API with `bun src/server.ts`. In the installed
+binary (ADR-0027) there is neither `observatorio/` nor Bun, and the command only explained that you had to
+clone the repository. The operator wants the observatório in the binary. The API is TypeScript without
+dependencies and `bun build --compile` takes it along; the TUI is Go and needs its own executable
+per operating system and architecture.
 
-## Decisão
-O binário do hx leva as duas metades do observatório:
+## Decision
+The hx binary carries both halves of the observatório:
 
-- **API:** `hx observatorio serve [observatorio.toml]` sobe a API do observatório no próprio
-  processo. A config padrão é `$HX_HOME/observatorio.toml`. O comando põe o executável em `HX_EXE`,
-  e a API usa esse executável para pausar, continuar e apagar runs quando não há o fonte do hx.
-- **TUI:** `scripts/build.mjs` compila a TUI para o GOOS/GOARCH de cada alvo, sem cgo e só com o
-  `vendor/`, e a embute por `import … with { type: "file" }` (`src/_observatorio-tui.ts`, gerado
-  e apagado no build). Na primeira vez, `hx observatorio` grava a TUI em
-  `$HX_HOME/observatorio/<hash>/`, com escrita atômica e um diretório por versão. Depois a lança
-  com `HX_OBSERVATORIO_EXE`, e o launcher Go sobe a API por `<hx> observatorio serve` em vez de
+- **API:** `hx observatorio serve [observatorio.toml]` starts the observatório's API in the same
+  process. The default config is `$HX_HOME/observatorio.toml`. The command puts the executable in `HX_EXE`,
+  and the API uses that executable to pause, continue and delete runs when hx's source is not there.
+- **TUI:** `scripts/build.mjs` compiles the TUI for each target's GOOS/GOARCH, without cgo and only with
+  `vendor/`, and embeds it through `import … with { type: "file" }` (`src/_observatorio-tui.ts`, generated
+  and deleted in the build). The first time, `hx observatorio` writes the TUI to
+  `$HX_HOME/observatorio/<hash>/`, with an atomic write and one directory per version. Then it launches it
+  with `HX_OBSERVATORIO_EXE`, and the Go launcher starts the API through `<hx> observatorio serve` instead of
   `bun src/server.ts`.
-- Do checkout, nada muda: `bun run tui` em `observatorio/`.
-- `HX_BUILD_NO_TUI=1` compila sem a TUI. Nesse caso, o `hx observatorio` do binário explica e
-  sai com 2.
+- From the checkout, nothing changes: `bun run tui` in `observatorio/`.
+- `HX_BUILD_NO_TUI=1` compiles without the TUI. In that case, the binary's `hx observatorio` explains and
+  exits with 2.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Publicar a TUI como artefato separado da release | Seriam dois downloads e duas versões que podem divergir; o binário deixaria de ser autossuficiente (ADR-0027) |
-| Reescrever a TUI em TS (ink, como `src/tui/`) | É um trabalho grande e duplica uma TUI que já funciona e tem testes |
-| Baixar a TUI na primeira execução | Precisa de rede e de um lugar para publicar, e tira a garantia de que a TUI é a do mesmo commit |
+| Publish the TUI as a separate release artifact | It would be two downloads and two versions that can diverge; the binary would stop being self-sufficient (ADR-0027) |
+| Rewrite the TUI in TS (ink, like `src/tui/`) | It is a large amount of work and duplicates a TUI that already works and has tests |
+| Download the TUI on first run | Requires network and a place to publish, and removes the guarantee that the TUI is from the same commit |
 
-## Consequências
-- O binário cresce cerca de 8 MB por alvo, e o build e a CI passam a precisar do Go
-  (`actions/setup-go` com a versão de `observatorio/tui/go.mod`).
-- A TUI extraída fica em `$HX_HOME/observatorio/<hash>/`. As versões antigas ficam lá, como no
-  piso embutido.
-- Revisar se a TUI ganhar dependência de cgo, se o binário passar de um limite de tamanho que
-  incomode a distribuição, ou se a TUI for reescrita em TS.
+## Consequences
+- The binary grows about 8 MB per target, and the build and CI now need Go
+  (`actions/setup-go` with the version from `observatorio/tui/go.mod`).
+- The extracted TUI stays in `$HX_HOME/observatorio/<hash>/`. Old versions stay there, as with the
+  embedded floor.
+- Revisit if the TUI gains a cgo dependency, if the binary goes past a size limit that
+  bothers distribution, or if the TUI is rewritten in TS.

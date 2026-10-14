@@ -1,63 +1,63 @@
-# ADR-0010: CLIProxyAPI no lugar do litellm
+# ADR-0010: CLIProxyAPI in place of litellm
 
-- **Status:** aceito
-- **Data:** 2026-08-31
-- **Emenda:** revê uma linha da tabela de alternativas do ADR-0004.
-- **Emendado por:** ADR-0013 (a ressalva "para julgamento, `claude -p` ganha" deixou de valer; o resto segue vigente).
+- **Status:** accepted
+- **Date:** 2026-08-31
+- **Amendment:** revises one row of ADR-0004's alternatives table.
+- **Amended by:** ADR-0013 (the caveat "for judging, `claude -p` wins" no longer holds; the rest remains current).
 
-## Contexto
+## Context
 
-O ADR-0004 rejeitou "token OAuth para alimentar o loop" com *"não é caminho
-suportado; quebra a qualquer atualização"*, e concluiu que a assinatura Claude só
-entra como agente inteiro (`claude -p`), nunca como modelo plugável.
+ADR-0004 rejected "OAuth token to feed the loop" with *"not a supported
+path; breaks on any update"*, and concluded that the Claude subscription only
+enters as a whole agent (`claude -p`), never as a pluggable model.
 
-Desde então: (1) o [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
-empacota exatamente esse caminho — login OAuth das assinaturas Claude, ChatGPT e
-Gemini, exposto como endpoint OpenAI-compatible local — mantido por terceiros, em
-Go, com tradução de dialeto testada. (2) Uma spike (2026-08-31) confirmou que o
-endpoint devolve `tool_calls` e `usage` no formato que o nosso `AgentLoop` já
-consome, sem adaptação. (3) O litellm é a única dependência não-stdlib do núcleo.
+Since then: (1) [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
+packages exactly that path — OAuth login for the Claude, ChatGPT and
+Gemini subscriptions, exposed as a local OpenAI-compatible endpoint — maintained by third parties, in
+Go, with tested dialect translation. (2) A spike (2026-08-31) confirmed that the
+endpoint returns `tool_calls` and `usage` in the format our `AgentLoop` already
+consumes, without adaptation. (3) litellm is the core's only non-stdlib dependency.
 
-## Decisão
+## Decision
 
-`kernel/llm.py` deixa de usar `litellm` e passa a falar HTTP (`urllib.request`,
-stdlib) com o CLIProxy em `http://127.0.0.1:8317/v1`. `runtime = "model"` passa a
-cobrir tudo que vem pelo proxy, incluindo Claude-como-completion.
+`kernel/llm.py` stops using `litellm` and starts speaking HTTP (`urllib.request`,
+stdlib) with the CLIProxy at `http://127.0.0.1:8317/v1`. `runtime = "model"` now
+covers everything that comes through the proxy, including Claude-as-completion.
 
-**O `reviewer` continua em `claude -p` (`runtime = "claude_agent"`).** O proxy dá
-Claude-como-completion; `claude -p` dá Claude-como-agente, com as ferramentas e a
-compactação do Claude Code. Para julgamento, o segundo ganha — a ADR-0004 segue
-valendo para esse papel.
+**The `reviewer` stays on `claude -p` (`runtime = "claude_agent"`).** The proxy gives
+Claude-as-completion; `claude -p` gives Claude-as-agent, with Claude Code's tools and
+compaction. For judging, the second wins — ADR-0004 still
+holds for that role.
 
-**Custo em dólar passa a ser estimado localmente** a partir de `[prices]` no
-`config.toml` (tabela parcial: só os modelos usados). O proxy não devolve custo. O
-número oficial de custo vive no Langfuse (ADR-0011), que deriva de `model +
-tokens`. `max_usd` vira backstop; os tetos que mordem no caminho do proxy são
-`max_tokens` e `max_llm_calls`.
+**Dollar cost is now estimated locally** from `[prices]` in
+`config.toml` (partial table: only the models used). The proxy does not return cost. The
+official cost number lives in Langfuse (ADR-0011), which derives it from `model +
+tokens`. `max_usd` becomes a backstop; the ceilings that bite on the proxy path are
+`max_tokens` and `max_llm_calls`.
 
-**Cota de assinatura vira per-provedor.** Com ChatGPT/Gemini/Claude atrás do mesmo
-proxy, cada assinatura tem sua janela de uso. `max_subscription_calls` e
-`Spend.subscription_calls` viram `dict[str, int]`; o provedor de um modelo sai de
-um glob em `[quota]`. Formato `int` antigo ainda é aceito (vira `{"_default": n}`).
+**Subscription quota becomes per-provider.** With ChatGPT/Gemini/Claude behind the same
+proxy, each subscription has its own usage window. `max_subscription_calls` and
+`Spend.subscription_calls` become `dict[str, int]`; a model's provider comes from
+a glob in `[quota]`. The old `int` format is still accepted (it becomes `{"_default": n}`).
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Opção | Prós | Contras | Por que não |
+| Option | Pros | Cons | Why not |
 |---|---|---|---|
-| Manter litellm | já funciona | dependência não-stdlib; não resolve assinatura como modelo | o CLIProxy cobre os dois |
-| litellm + CLIProxy lado a lado | transição gradual | duas camadas de roteamento | sem benefício — os dois falam OpenAI |
-| Só `claude -p`, sem proxy para Claude | caminho 100% sancionado | perde Claude barato como coder; não resolve ChatGPT/Gemini | proxy destrava os três de uma vez |
+| Keep litellm | already works | non-stdlib dependency; does not solve subscription-as-model | CLIProxy covers both |
+| litellm + CLIProxy side by side | gradual transition | two routing layers | no benefit — both speak OpenAI |
+| Only `claude -p`, no proxy for Claude | 100% sanctioned path | loses cheap Claude as coder; does not solve ChatGPT/Gemini | the proxy unlocks all three at once |
 
-## Consequências
+## Consequences
 
-**Fácil:** núcleo vira stdlib pura; trocar de provedor é editar `[models]` +
-`[quota]`; `runtime: claude_api` continua sendo o plano B se o OAuth do proxy
-quebrar numa atualização da OpenAI/Anthropic.
+**Easy:** the core becomes pure stdlib; switching providers means editing `[models]` +
+`[quota]`; `runtime: claude_api` remains plan B if the proxy's OAuth
+breaks in an OpenAI/Anthropic update.
 
-**Difícil:** o caminho do proxy depende de um projeto de terceiros e de fluxos
-OAuth não-oficiais — risco de ToS e de quebra em atualização, aceito
-conscientemente aqui. `max_usd` deixa de ser um teto real para o caminho do proxy.
+**Hard:** the proxy path depends on a third-party project and on unofficial OAuth
+flows — ToS risk and risk of breaking on update, consciously
+accepted here. `max_usd` stops being a real ceiling for the proxy path.
 
-**Risco operacional:** proxy fora do ar = `LLMError` em toda chamada. `hx doctor`
-faz um ping em `/v1/models` e avisa. Subir o proxy como serviço supervisionado é
-responsabilidade do operador, fora do harness.
+**Operational risk:** proxy down = `LLMError` on every call. `hx doctor`
+pings `/v1/models` and warns. Running the proxy as a supervised service is the
+operator's responsibility, outside the harness.

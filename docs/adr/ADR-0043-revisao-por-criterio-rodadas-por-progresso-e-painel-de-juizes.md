@@ -1,115 +1,115 @@
-# ADR-0043: Revisão por critério, rodadas por progresso e painel de juízes
+# ADR-0043: Per-criterion review, rounds by progress and a judge panel
 
-- **Status:** aceito
-- **Data:** 2026-10-13
-- **Relacionados:** ADR-0024, ADR-0030, ADR-0031, ADR-0032
+- **Status:** accepted
+- **Date:** 2026-10-13
+- **Related:** ADR-0024, ADR-0030, ADR-0031, ADR-0032
 
-## Contexto
-Os runs finance-plan `20261013T010245-02bffc` (t32) e `20261013T010250-0cf6b3` (t30), ambos do
-`implement` sem gerente, revisaram 4 vezes cada. Em todas as revisões o revisor verificou de novo
-todos os critérios do zero (N1…N6 e C1 no t32; o mesmo no t30, com A7), embora só C1 (A7 no t30)
-falhasse em cada uma. O laço parou no teto fixo `max_correction_loops = 3`. O teto não olhava se a
-rodada tinha progredido: corta um run que estava convergindo e deixa girar um que já parou.
+## Context
+The finance-plan runs `20261013T010245-02bffc` (t32) and `20261013T010250-0cf6b3` (t30), both of
+`implement` without a manager, reviewed 4 times each. In every review the reviewer re-verified
+all the criteria from scratch (N1…N6 and C1 in t32; the same in t30, with A7), even though only C1 (A7 in t30)
+failed in each one. The loop stopped at the fixed ceiling `max_correction_loops = 3`. The ceiling did not look at whether the
+round had made progress: it cuts a run that was converging and lets one that has already stalled keep spinning.
 
-No mesmo dia, toda revisão rodou em `claude-opus-5-5`, a família do implementador
-(`model_family_degraded`, ADR-0030 `prefer`). O `gpt-5.6-terra` estava sem cota até 2026-10-31 e
-o Gemini Pro até 2026-10-15. A revisão aprovava sem nenhum juiz independente.
+On the same day, every review ran on `claude-opus-5-5`, the implementer's family
+(`model_family_degraded`, ADR-0030 `prefer`). `gpt-5.6-terra` was out of quota until 2026-10-31 and
+Gemini Pro until 2026-10-15. The review approved without any independent judge.
 
-Sondagem de 2026-10-13 pelo CLIProxy local:
+Probe of 2026-10-13 through the local CLIProxy:
 
-| Modelo | Resultado |
+| Model | Result |
 |---|---|
-| `gemini-3-flash` | responde e chama ferramenta certo (1,1 s, `read_file` com argumentos válidos) |
-| `gemini-3.8-flash-high` | sem cota |
+| `gemini-3-flash` | answers and calls a tool correctly (1.1 s, `read_file` with valid arguments) |
+| `gemini-3.8-flash-high` | no quota |
 | `gemini-3.6-flash-high`, `gemini-3.7-flash-high` | 404 |
-| `gpt-oss-120b-medium` | passa numa chamada isolada com ferramenta, mas travou como juiz em laço longo (run b53543) |
+| `gpt-oss-120b-medium` | passes in an isolated call with a tool, but stalled as a judge in a long loop (run b53543) |
 
-A emenda de 2026-10-13 do ADR-0024 já cobre outro caso: o ponto que falha depende de uma ação
-bloqueada (`halted_needs_authority`). Esta decisão trata do laço quando o bloqueio não é a causa.
+ADR-0024's 2026-10-13 amendment already covers another case: the failing point depends on a blocked
+action (`halted_needs_authority`). This decision deals with the loop when the block is not the cause.
 
-## Decisão
-A revisão do `implement` passa a ser por critério e com evidência. As rodadas de correção seguem
-enquanto o conjunto de critérios que falham encolhe. Quando o revisor roda sem independência de
-família, aprovar exige dois juízes.
+## Decision
+The `implement` review becomes per criterion and evidence-based. Correction rounds continue
+while the set of failing criteria shrinks. When the reviewer runs without family
+independence, approving requires two judges.
 
-**Ledger por critério** (`src/prompts/review.ts`, `src/workflows/ledger.ts`):
-- O revisor termina a resposta com um bloco ```` ```criteria ````. O bloco tem uma linha JSON
-  `{id, verdict: met|unmet|partial, evidence}` por critério da tarefa e uma por achado bloqueante
-  (`S1`, `S2`…). A 1ª linha `APPROVED`/`REJECTED` continua.
-- Um `unmet`/`partial` sem `arquivo:linha` na evidência é inválido. O revisor recebe um pedido de
-  conserto, uma vez só. O que continuar sem evidência vira `met`, com o evento
-  `review_invalid_rejection`. Um `REJECTED` sem nenhuma linha que falha recebe o mesmo
-  tratamento. O ledger decide: aprovado exatamente quando nenhuma linha falha com evidência.
-- O ledger fica em `state.data.reviewLedger` (vai ao `state.json`, sobrevive ao `hx resume`). Ele
-  guarda, por revisão, o número, o veredito, os ids que falham e a árvore git revisada
-  (`git write-tree` numa cópia do índice), e, por critério, o histórico de vereditos e evidências.
-  Cada revisão com ledger emite `review_ledger`.
-- Um revisor sem bloco `criteria` (perfil antigo ou de projeto) segue o caminho legado, valendo
-  só a 1ª linha.
+**Per-criterion ledger** (`src/prompts/review.ts`, `src/workflows/ledger.ts`):
+- The reviewer ends the response with a ```` ```criteria ```` block. The block has one JSON line
+  `{id, verdict: met|unmet|partial, evidence}` per task criterion and one per blocking finding
+  (`S1`, `S2`…). The 1st line `APPROVED`/`REJECTED` remains.
+- An `unmet`/`partial` without `arquivo:linha` in the evidence is invalid. The reviewer gets a request to
+  fix it, only once. Whatever remains without evidence becomes `met`, with the
+  `review_invalid_rejection` event. A `REJECTED` without any failing line gets the same
+  treatment. The ledger decides: approved exactly when no line fails with evidence.
+- The ledger lives in `state.data.reviewLedger` (goes to `state.json`, survives `hx resume`). It
+  keeps, per review, the number, the verdict, the failing ids and the reviewed git tree
+  (`git write-tree` on a copy of the index), and, per criterion, the history of verdicts and evidence.
+  Each review with a ledger emits `review_ledger`.
+- A reviewer without a `criteria` block (old or project profile) follows the legacy path, with
+  only the 1st line counting.
 
-**Re-revisão por delta:** da 2ª revisão em diante, o pedido ao revisor ganha o bloco
-`## Re-review`. O bloco traz o ledger anterior (primeiro as linhas que falham, com a revisão desde
-a qual falham) e o diff desde a revisão anterior, calculado contra a árvore gravada nela. O
-revisor confirma primeiro cada linha que falhava. Depois faz um passe curto de regressão: só
-sinaliza uma linha atendida que o delta tocou ou quebrou. O diff inteiro continua no pedido. O
-handoff do CORRECT ganha `## Failing criteria`: cada critério que falha, há quantas revisões e a
-evidência do revisor. A seção do ADR-0024 com o que já foi bloqueado continua.
+**Re-review by delta:** from the 2nd review on, the request to the reviewer gains the
+`## Re-review` block. The block carries the previous ledger (first the failing lines, with the review since
+which they have been failing) and the diff since the previous review, computed against the tree recorded in it. The
+reviewer first confirms each line that was failing. Then it does a short regression pass: it only
+flags a met line that the delta touched or broke. The whole diff remains in the request. The
+CORRECT handoff gains `## Failing criteria`: each failing criterion, for how many reviews, and the
+reviewer's evidence. ADR-0024's section with what has already been blocked remains.
 
-**Rodadas por progresso** (CORRECT_CHECK):
-1. `halted_needs_authority` (emenda do ADR-0024) é avaliado primeiro e vence.
-2. Teto de segurança: `[budget] max_review_rounds` (padrão 8) rodadas de correção no run, de
-   portão ou de revisão. Atingido, o run sai em `halted_max_corrections` com o evento
-   `correction_cap`.
-3. Quando o CORRECT_CHECK vem de uma REVIEW que reprovou pelo ledger, o número de critérios que
-   falham é comparado com o da revisão anterior que também reprovou pelo ledger:
-   - se caiu estritamente, segue;
-   - se não caiu, é uma parada (`review_stalled`). O mesmo conjunto, ou outro do mesmo tamanho ou
-     maior, conta como parada. Na primeira parada o CORRECT seguinte escala para `models.strong`,
-     uma vez (`max_model_escalations`), quando este existe e é diferente do modelo atual. Sem
-     escalonamento possível, o run sai em `halted_no_progress`, e o motivo nomeia os critérios
-     que ainda falham e desde qual revisão (`noProgress` no report).
-4. Portão vermelho, ou reprovação sem ledger, mantém o teto fixo: `max_correction_loops` rodadas
-   seguidas desse tipo, depois o escalonamento, depois `halted_max_corrections`. O contador zera a
-   cada revisão que reprova pelo ledger. É aqui que `max_correction_loops` continua valendo.
+**Rounds by progress** (CORRECT_CHECK):
+1. `halted_needs_authority` (ADR-0024 amendment) is evaluated first and wins.
+2. Safety ceiling: `[budget] max_review_rounds` (default 8) correction rounds in the run, from
+   gates or from review. When reached, the run exits with `halted_max_corrections` and the
+   `correction_cap` event.
+3. When the CORRECT_CHECK comes from a REVIEW that rejected through the ledger, the number of failing
+   criteria is compared with that of the previous review that also rejected through the ledger:
+   - if it dropped strictly, it continues;
+   - if it did not drop, it is a stall (`review_stalled`). The same set, or another of the same size or
+     larger, counts as a stall. On the first stall the next CORRECT escalates to `models.strong`,
+     once (`max_model_escalations`), when it exists and differs from the current model. With no
+     escalation possible, the run exits with `halted_no_progress`, and the reason names the criteria
+     that still fail and since which review (`noProgress` in the report).
+4. A red gate, or a rejection without a ledger, keeps the fixed ceiling: `max_correction_loops` consecutive
+   rounds of that kind, then escalation, then `halted_max_corrections`. The counter resets on
+   each review that rejects through the ledger. This is where `max_correction_loops` still applies.
 
-**Painel de dois juízes** (`src/orchestrator/review.ts`): quando o LLMClient serve o revisor com a
-família do implementador (`model_family_degraded` desse agente durante a revisão), o mesmo pedido
-vai a um segundo juiz. Ele é o primeiro modelo de `[models] panel_reviewer` (padrão
-`["gemini-3-flash"]`, `[]` desliga) que cumpre todas estas condições:
-- tem família conhecida e diferente da do juiz degradado;
-- não está na memória de cota do LLMClient (`unavailable`);
-- conclui com veredito e sem degradar.
+**Two-judge panel** (`src/orchestrator/review.ts`): when the LLMClient serves the reviewer with the
+implementer's family (`model_family_degraded` for that agent during the review), the same request
+goes to a second judge. It is the first model of `[models] panel_reviewer` (default
+`["gemini-3-flash"]`, `[]` turns it off) that meets all of these conditions:
+- has a known family different from that of the degraded judge;
+- is not in the LLMClient's quota memory (`unavailable`);
+- concludes with a verdict and without degrading.
 
-As regras do painel:
-- A aprovação exige que os dois aprovem.
-- Cada juiz passa pela regra de evidência.
-- Os ledgers se fundem: um critério falha se qualquer juiz o reprova com evidência, e as
-  evidências vão juntas, marcadas com o juiz.
-- O painel emite `review_panel {judges, verdicts, approved}`, e o report ganha `reviewPanels`.
-- Sem segundo juiz utilizável, fica a revisão degradada única, com o aviso de sempre e o evento
-  `review_panel_unavailable`.
-- Quando o revisor volta a ser servido pela outra família, o painel não roda.
+The panel's rules:
+- Approval requires both to approve.
+- Each judge goes through the evidence rule.
+- The ledgers are merged: a criterion fails if either judge rejects it with evidence, and the
+  pieces of evidence go together, marked with the judge.
+- The panel emits `review_panel {judges, verdicts, approved}`, and the report gains `reviewPanels`.
+- Without a usable second judge, the single degraded review remains, with the usual warning and the
+  `review_panel_unavailable` event.
+- When the reviewer is again served by the other family, the panel does not run.
 
-## Alternativas consideradas
-| Alternativa | Por que não |
+## Alternatives considered
+| Alternative | Why not |
 |---|---|
-| Subir `max_correction_loops` | Mantém o defeito: o teto continua cego ao progresso e só gasta mais rodadas paradas |
-| Parar só com o mesmo conjunto exato em duas revisões | Uma troca de critério do mesmo tamanho (C1 sai, C2 entra) giraria sem fim até o teto de segurança |
-| Reprovação sem evidência continua reprovando | É o laço que se quer evitar: o implementador não tem o que corrigir e repete a rodada |
-| Painel sempre ligado | Dobra o custo da revisão quando a família independente já julga |
-| `gpt-oss-120b-medium` como segundo juiz | Travou como juiz em laço longo (run b53543) |
-| Re-revisão só com o diff do delta | O revisor perde o contexto para a regressão; o delta vai junto do diff inteiro |
+| Raise `max_correction_loops` | Keeps the defect: the ceiling stays blind to progress and only spends more stalled rounds |
+| Stop only with the exact same set in two reviews | A swap of criteria of the same size (C1 leaves, C2 enters) would spin endlessly up to the safety ceiling |
+| A rejection without evidence keeps rejecting | It is the loop we want to avoid: the implementer has nothing to fix and repeats the round |
+| Panel always on | Doubles the cost of review when the independent family is already judging |
+| `gpt-oss-120b-medium` as the second judge | Stalled as a judge in a long loop (run b53543) |
+| Re-review with only the delta diff | The reviewer loses the context for regression; the delta goes along with the whole diff |
 
-## Consequências
-- O revisor gasta menos rodadas confirmando o que já passou. O implementador sabe quais critérios
-  falham há várias revisões e que precisa mudar de abordagem.
-- Um run que converge passa do antigo teto de 3 correções. Um run parado para na 2ª revisão sem
-  queda, ou na 3ª quando há `models.strong`.
-- O revisor precisa produzir o bloco `criteria`. Um perfil de projeto sem ele cai no caminho
-  legado, com teto fixo.
-- A fusão dos ledgers depende de os dois juízes usarem os mesmos ids. A tarefa com tabela
-  `Criteria` garante isso; sem tabela, os ids `C1…` dos dois juízes podem não casar.
-- O observatório mostra `review_ledger` (`1/7 falhando (C1 há 3 rodadas)`) e `review_panel` na aba
-  review do detalhe do run.
-- Revisar quando: a família independente voltar em definitivo (o painel fica raro), ou quando os
-  evals mostrarem que a regra "estritamente menos" para runs que convergiriam.
+## Consequences
+- The reviewer spends fewer rounds confirming what has already passed. The implementer knows which criteria
+  have been failing for several reviews and that it needs to change approach.
+- A run that converges goes past the old ceiling of 3 corrections. A stalled run stops at the 2nd review without
+  a drop, or at the 3rd when there is `models.strong`.
+- The reviewer needs to produce the `criteria` block. A project profile without it falls into the legacy
+  path, with a fixed ceiling.
+- Merging the ledgers depends on both judges using the same ids. A task with a
+  `Criteria` table guarantees that; without a table, the two judges' `C1…` ids may not match.
+- The observatório shows `review_ledger` (`1/7 falhando (C1 há 3 rodadas)`) and `review_panel` in the
+  review tab of the run detail.
+- Revisit when: the independent family comes back for good (the panel becomes rare), or when the
+  evals show that the "strictly fewer" rule stops runs that would have converged.

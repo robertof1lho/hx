@@ -1,95 +1,95 @@
-# ADR-0022: Ciclo de vida da memória do ai-memory: microcompactação, compactação por conclusão e divisão por projeto
+# ADR-0022: Lifecycle of ai-memory's memory: microcompaction, compaction on completion and per-project split
 
-- **Status:** aceito (emendado em 2026-10-05: apagar histórico só com consentimento do operador)
-- **Data:** 2026-10-05
-- **Relacionados:** ADR-0007, ADR-0011, ADR-0021
+- **Status:** accepted (amended on 2026-10-05: delete history only with the operator's consent)
+- **Date:** 2026-10-05
+- **Related:** ADR-0007, ADR-0011, ADR-0021
 
-## Contexto
+## Context
 
-O ADR-0021 separou as camadas (a wiki em `docs/` é a autoridade; o ai-memory guarda o episódico e
-os handoffs). Ele não disse como o ai-memory **para de crescer**. Medição no notebook do operador em
-2026-10-05 (ai-memory 2.4.0, leitura direta do banco em modo somente-leitura):
+ADR-0021 separated the layers (the wiki in `docs/` is the authority; ai-memory keeps the episodic part and
+the handoffs). It did not say how ai-memory **stops growing**. Measurement on the operator's notebook on
+2026-10-05 (ai-memory 2.4.0, direct reading of the database in read-only mode):
 
-- O banco tem ~110 MB, e **~85% é observação bruta**: 67 mil linhas (62 MB) mais 18 MB de índice
-  de busca. As 172 páginas, que são o conhecimento destilado, ocupam 2,2 MB.
-- 91% das observações vêm dos hooks `pre-tool-use` e `post-tool-use` (uma linha por ferramenta de
-  cada sessão); só o corpo das `post-tool-use` soma 33,5 MB. Ritmo: ~2.500 linhas/dia, picos de 13 mil.
-- `observation_retention_days = 0`: o bruto **nunca** é apagado. 48% dele pertence a sessões já
-  consolidadas há mais de 14 dias, ou seja, já redundante com a página-resumo.
-- Divisão por projeto doente: o maior "projeto" (15 mil observações) é a pasta-raiz do workspace,
-  que mistura sessões de vários repositórios; o `hx` aparece espalhado por 22 diretórios (worktrees).
-- Tarefas que não fecham: cada sessão encerrada abre um handoff; 34 abertos e 31 expirados, 37
-  com mais de 7 dias.
-- Incidente de 2026-09-25: o gravador único do banco saturou com a enxurrada de hooks (82 respostas
-  descartadas), e o serviço consumiu 2,4 núcleos por 2h24, pico de 1,5 GB de RAM e **1,8 GB de swap**:
-  `MemoryHigh` empurra para o swap em vez de conter, e o swap não tinha teto. Em 2026-09-24, um
-  segundo `serve` no mesmo diretório fez o `systemd` religar o serviço 435 vezes num dia.
+- The database is ~110 MB, and **~85% is raw observation**: 67 thousand rows (62 MB) plus 18 MB of search
+  index. The 172 pages, which are the distilled knowledge, take up 2.2 MB.
+- 91% of the observations come from the `pre-tool-use` and `post-tool-use` hooks (one row per tool of
+  each session); the body of the `post-tool-use` ones alone adds up to 33.5 MB. Pace: ~2,500 rows/day, peaks of 13 thousand.
+- `observation_retention_days = 0`: the raw data is **never** deleted. 48% of it belongs to sessions
+  consolidated more than 14 days ago, that is, already redundant with the summary page.
+- Unhealthy per-project split: the largest "project" (15 thousand observations) is the workspace's root folder,
+  which mixes sessions from several repositories; `hx` appears scattered across 22 directories (worktrees).
+- Tasks that do not close: each ended session opens a handoff; 34 open and 31 expired, 37
+  older than 7 days.
+- Incident of 2026-09-25: the database's single writer saturated with the flood of hooks (82 responses
+  dropped), and the service consumed 2.4 cores for 2h24, peaking at 1.5 GB of RAM and **1.8 GB of swap**:
+  `MemoryHigh` pushes to swap instead of containing, and swap had no ceiling. On 2026-09-24, a
+  second `serve` in the same directory made `systemd` restart the service 435 times in one day.
 
-A VM do Estante (954 MB de RAM) vai rodar o `hx`; se o ai-memory for junto, o mesmo crescimento
-derruba a VM inteira. A decisão abaixo vale para a VM e para qualquer instalação nova.
+The Estante VM (954 MB of RAM) will run `hx`; if ai-memory goes along, the same growth
+brings down the whole VM. The decision below applies to the VM and to any new installation.
 
-## Decisão
+## Decision
 
-A memória segue o mesmo princípio da compactação de contexto (ADR-0007): **o rascunho existe para
-virar página**. Quando a tarefa termina e a página existe, o bruto passa a ser **elegível** para
-limpeza; sair de fato só acontece com o consentimento do operador (item 2), nunca por idade nem
-sozinho.
+Memory follows the same principle as context compaction (ADR-0007): **the draft exists to
+become a page**. When the task ends and the page exists, the raw data becomes **eligible** for
+cleanup; actually removing it only happens with the operator's consent (item 2), never by age nor
+on its own.
 
-1. **Microcompactação na origem (contínua, sem LLM).** Na VM quem produz eventos é o exportador do
-   `hx` (`src/memory/exporter.ts`), não os hooks do Claude Code: ele envia só eventos de fase
-   (`phase_done`, `validation`, `review`, `run_end`), com `capture_tool_io = false` e `tool_call`
-   excluído. O servidor tem `hook_rate_per_sec` (freio de enxurrada) e `embedding_provider = "none"`
-   (sem o modelo de 87 MB em memória; a busca textual e por entidade continua).
-2. **Compactação por conclusão, apagar só com consentimento.** Quando uma tarefa do `hx` termina (o
-   fechamento da run), a sessão é finalizada (página-resumo, que existe mesmo sem LLM), fica um
-   **registro pequeno** dela (do lado do `hx`, SPEC-0013 Q49) e o handoff dela é aceito ou cancelado,
-   não fica aberto. Fechar handoff é mudar estado, não apagar. **Nenhum histórico é apagado sem o
-   consentimento do operador**: nem pela instalação, nem pelo timer, nem pelo servidor.
-3. **Janela de manutenção (timer diário) que não apaga nada.** Em ordem: `backup` (com rotação das
-   cópias), um **relatório** do que uma limpeza removeria, projeto a projeto (`forget-sweep --dry-run`),
-   o aviso de orçamento por projeto e `compact --confirm` (que não apaga nada) **só** quando o `status`
-   acusar espaço recuperável acima de um limite. Limpar de verdade é um comando explícito
-   (`ai-memory-limpar`): lista o que sairia, faz backup e só executa se o operador digitar `APAGAR`;
-   sem terminal, recusa. Ele roda o sweep com uma config temporária (decaimento padrão e a carência
-   pedida no comando), sem tocar no config real.
-   O próprio servidor do ai-memory roda um *forget sweep* agendado (visto no log: "scheduled forget
-   sweep completed"); para ele não apagar sozinho, o config real usa `observation_retention_days = 0`,
-   `cold_threshold = 0.0` (nenhuma página fica fria: a pontuação nunca é negativa) e
-   `hard_delete_after_days = 36500`. TTLs escritos explicitamente numa página (`expires_at`) continuam
-   valendo, porque são uma escolha explícita de quem escreveu.
-4. **Divisão por projeto.** Um projeto por repositório, com `[memory].project` explícito no `hx` e o
-   marcador `.ai-memory.toml`; `routing.mid_session = "sticky"` (a sessão não se divide quando o agente
-   muda de pasta); nenhuma sessão na raiz do workspace. A manutenção mede o volume bruto por projeto e
-   avisa quando um passa do orçamento; `audit-contamination` (somente leitura) detecta mistura.
-5. **Freios de recurso do serviço.** `MemoryMax` com **`MemorySwapMax`** baixo (o que faltou no
-   incidente), `CPUQuota`, prioridade abaixo do uso interativo e limite de reinícios
-   (`StartLimitBurst`). Na VM a soma dos tetos de Estante, CLIProxy, ai-memory e `hx` (Q48) precisa
-   caber na RAM.
+1. **Microcompaction at the source (continuous, no LLM).** On the VM the event producer is the
+   `hx` exporter (`src/memory/exporter.ts`), not Claude Code's hooks: it sends only phase events
+   (`phase_done`, `validation`, `review`, `run_end`), with `capture_tool_io = false` and `tool_call`
+   excluded. The server has `hook_rate_per_sec` (flood brake) and `embedding_provider = "none"`
+   (without the 87 MB model in memory; text and entity search keep working).
+2. **Compaction on completion, delete only with consent.** When an `hx` task ends (the
+   run's closing), the session is finalized (summary page, which exists even without an LLM), a
+   **small record** of it remains (on the `hx` side, SPEC-0013 Q49) and its handoff is accepted or canceled,
+   it does not stay open. Closing a handoff is changing state, not deleting. **No history is deleted without
+   the operator's consent**: not by the installation, not by the timer, not by the server.
+3. **Maintenance window (daily timer) that deletes nothing.** In order: `backup` (with rotation of the
+   copies), a **report** of what a cleanup would remove, project by project (`forget-sweep --dry-run`),
+   the per-project budget warning and `compact --confirm` (which deletes nothing) **only** when `status`
+   reports reclaimable space above a limit. Actually cleaning is an explicit command
+   (`ai-memory-limpar`): it lists what would go, makes a backup and only executes if the operator types `APAGAR`;
+   without a terminal, it refuses. It runs the sweep with a temporary config (default decay and the grace period
+   requested in the command), without touching the real config.
+   The ai-memory server itself runs a scheduled *forget sweep* (seen in the log: "scheduled forget
+   sweep completed"); so that it does not delete on its own, the real config uses `observation_retention_days = 0`,
+   `cold_threshold = 0.0` (no page goes cold: the score is never negative) and
+   `hard_delete_after_days = 36500`. TTLs written explicitly in a page (`expires_at`) remain
+   in effect, because they are an explicit choice of whoever wrote them.
+4. **Per-project split.** One project per repository, with an explicit `[memory].project` in `hx` and the
+   `.ai-memory.toml` marker; `routing.mid_session = "sticky"` (the session does not split when the agent
+   changes folders); no session at the workspace root. Maintenance measures the raw volume per project and
+   warns when one exceeds its budget; `audit-contamination` (read-only) detects mixing.
+5. **Service resource brakes.** `MemoryMax` with a low **`MemorySwapMax`** (what was missing in the
+   incident), `CPUQuota`, priority below interactive use and a restart limit
+   (`StartLimitBurst`). On the VM the sum of the ceilings of Estante, CLIProxy, ai-memory and `hx` (Q48) needs to
+   fit in RAM.
 
-## Alternativas consideradas
+## Alternatives considered
 
-| Alternativa | Por que não |
+| Alternative | Why not |
 |---|---|
-| Poda automática depois de uma carência (versão original deste ADR) | Substituída pela emenda: o operador exige consentimento para apagar histórico. O crescimento passa a ser contido na origem (microcompactação) e pela limpeza explícita. |
-| Expiração por idade de tudo | Apagaria sessões não concluídas e perderia o insumo da consolidação. O operador rejeitou explicitamente. |
-| Apagar direto no SQLite por regra própria ("sessão concluída") | O banco tem índices FTS e gatilhos; escrita fora do ai-memory arrisca corromper. Fica como pedido de recurso ao ai-memory. |
-| `purge-session` ao concluir | Apaga a sessão **e a página-resumo**: perde exatamente o que se quer guardar. |
-| Manter os hooks de ferramenta do Claude Code na VM | Na VM não há Claude Code interativo; o produtor é o `hx`, que já filtra na origem. |
-| Embeddings locais na VM | ~87 MB de modelo residente e CPU de inferência numa VM de 954 MB; FTS e entidades bastam para o volume da VM. |
+| Automatic pruning after a grace period (original version of this ADR) | Superseded by the amendment: the operator requires consent to delete history. Growth is now contained at the source (microcompaction) and by explicit cleanup. |
+| Expiration of everything by age | Would delete unfinished sessions and lose the input for consolidation. The operator explicitly rejected it. |
+| Deleting directly in SQLite by our own rule ("completed session") | The database has FTS indexes and triggers; writing outside ai-memory risks corruption. It stays as a feature request to ai-memory. |
+| `purge-session` on completion | Deletes the session **and the summary page**: loses exactly what we want to keep. |
+| Keep Claude Code's tool hooks on the VM | On the VM there is no interactive Claude Code; the producer is `hx`, which already filters at the source. |
+| Local embeddings on the VM | ~87 MB of resident model and inference CPU on a 954 MB VM; FTS and entities are enough for the VM's volume. |
 
-## Consequências
+## Consequences
 
-- Na VM o banco cresce com o número de **páginas e eventos de fase**, não de chamadas de ferramenta;
-  a manutenção é determinística e não chama LLM.
-- Sem consentimento, nada sai: o freio de crescimento é a microcompactação na origem. Se o banco
-  crescer mesmo assim, o relatório diário mostra o quanto uma limpeza liberaria, e a decisão é do
-  operador.
-- Achado ao validar numa cópia dos dados reais: o `forget-sweep` com carência de 3 dias apontou
-  **0 observações podáveis** nos projetos avaliados, mesmo com sessões consolidadas. A poda nativa do
-  bruto é mais restritiva do que a documentação sugere; não conte com ela para liberar espaço sem
-  antes ler o relatório.
-- Não existe no ai-memory hoje: poda disparada diretamente pela conclusão da tarefa e cota por
-  projeto. A manutenção aproxima as duas (relatório diário, limpeza explícita com consentimento e aviso por orçamento).
-- Gatilhos para revisar: o banco da VM passar de 50 MB em um mês; o ai-memory ganhar poda por
-  evento ou cota por projeto; ou a consolidação com LLM ser ligada (muda o que a página guarda e,
-  portanto, quanto do bruto ainda vale a pena manter).
+- On the VM the database grows with the number of **pages and phase events**, not of tool calls;
+  maintenance is deterministic and does not call an LLM.
+- Without consent, nothing goes: the growth brake is microcompaction at the source. If the database
+  grows anyway, the daily report shows how much a cleanup would free, and the decision is the
+  operator's.
+- Finding while validating on a copy of the real data: `forget-sweep` with a 3-day grace period reported
+  **0 prunable observations** in the evaluated projects, even with consolidated sessions. The native pruning of
+  raw data is more restrictive than the documentation suggests; do not count on it to free space without
+  reading the report first.
+- Does not exist in ai-memory today: pruning triggered directly by task completion and a per-project
+  quota. Maintenance approximates both (daily report, explicit cleanup with consent and a budget warning).
+- Triggers to revisit: the VM database passing 50 MB in a month; ai-memory gaining pruning per
+  event or a per-project quota; or LLM consolidation being turned on (it changes what the page keeps and,
+  therefore, how much of the raw data is still worth keeping).
