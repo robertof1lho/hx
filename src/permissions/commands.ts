@@ -3,7 +3,7 @@
 // (modo auto: exige autoridade ou autorização). Reaproveita o parser da allowlist (src/tools/shell.ts, Q04):
 // o que ele recusa vira motivo; o que aceita é examinado por token, parte a parte, vendo
 // através de wrappers (`sudo`, `env`, `timeout`…) e de `bash -c "<script>"`.
-import { parseCommand } from "../tools/shell.ts";
+import { isNoopRedirection, parseCommand } from "../tools/shell.ts";
 
 // Prefixos que só embrulham o comando real: `sudo rm -rf x` ainda é `rm`.
 // Trilha S2: cada wrapper declara as opções que conhece — `flags` (sem valor), `values`
@@ -227,7 +227,9 @@ function classify(head: string, args: string[]): Found[] {
  * Comandos que `tokens` pode executar. Com `fanout`, uma opção de wrapper desconhecida
  * faz cada sufixo restante virar candidato (sem novo fanout: todo sufixo já é coberto).
  */
-export function commandOf(tokens: string[], fanout = true): Found[] {
+export function commandOf(all: string[], fanout = true): Found[] {
+  // `2>&1`, `2>/dev/null`… não são argumentos do comando.
+  const tokens = all.filter((t) => !isNoopRedirection(t));
   let k = 0;
   let wrapper: string | null = null;
   let optsDone = false;
