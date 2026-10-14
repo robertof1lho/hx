@@ -197,7 +197,7 @@ local domain/API specification before the implementation.
 | F43 | UI review uses the documented constraints, states, accessibility and criteria. | `design.test.ts`: "F43: checklist cobre restrições, estados, acessibilidade e tokens/layout", "F43/F44: reviewer de UI recebe contrato + checklist…" |
 | F44 | `report.json` records title, path, diagnostics and whether the contract was applied. | `design.test.ts`: "F44: bloco de report com caminho, título, aplicado e diagnósticos", "F43/F44: …", "U1–U3: …" (inconclusive review/no verdict/rejected) |
 | F45 | The demo uses React/Vite + local Bun/SQLite API, has sessions, reviews, mock exams and planning up to 2026-10-02. | inspection of the `os-study-planner` repo (React/Vite + `server/` Bun/SQLite) and `hx doctor --root` (design ok) |
-| F46 | The demo meets its `<projeto>/.ai/design.md`, including the sober/focused look, responsiveness and basic accessibility requirements. | `hx run --ui` per screen in the demo with `bun test` + `bun run build` gates green and `report.json` → `design.applied: true`; review against `<projeto>/.ai/design.md` |
+| F46 | The demo meets its `<projeto>/.ai/design.md`, including the sober/focused look, responsiveness and basic accessibility requirements. | `hx run --ui` per room in the demo with `bun test` + `bun run build` gates green and `report.json` → `design.applied: true`; review against `<projeto>/.ai/design.md` |
 
 ## 10. Later phases
 
