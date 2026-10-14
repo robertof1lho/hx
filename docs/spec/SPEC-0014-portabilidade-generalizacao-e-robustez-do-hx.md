@@ -1,194 +1,194 @@
-# SPEC-0014 — Portabilidade, generalização e robustez do hx
+# SPEC-0014 — Portability, generalization and robustness of hx
 
-- **Status:** implementada (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): ondas 1–5 em frentes paralelas, merges `9e4b28b`…`bf527bd`; executável Windows verificado na CI (job `windows`); a suíte inteira no Windows segue com `continue-on-error` até zerar as falhas restantes
-- **Data:** 2026-10-06
-- **Depende de:** ADR-0009, ADR-0010, ADR-0016, ADR-0018, ADR-0023, ADR-0026, ADR-0027, ADR-0028
-- **Fontes:** RESEARCH-0004; varredura somente-leitura do código em 2026-10-06 (arquivo:linha abaixo)
+- **Status:** implemented (2026-10-06, branch `worktree-perfis-padrao-skill-hx`): waves 1–5 in parallel fronts, merges `9e4b28b`…`bf527bd`; Windows executable verified in CI (job `windows`); the full suite on Windows stays with `continue-on-error` until the remaining failures reach zero
+- **Date:** 2026-10-06
+- **Depends on:** ADR-0009, ADR-0010, ADR-0016, ADR-0018, ADR-0023, ADR-0026, ADR-0027, ADR-0028
+- **Sources:** RESEARCH-0004; read-only sweep of the code on 2026-10-06 (file:line below)
 
-## 1. Problema
+## 1. Problem
 
-O hx roda bem neste repositório, nesta máquina e com o CLIProxy deste operador. Fora disso,
-falha de três jeitos.
+hx runs well in this repository, on this machine and with this operator's CLIProxy. Outside of that,
+it fails in three ways.
 
-**Portabilidade (rodar em qualquer máquina Linux).**
-- O artefato da release é um bundle JS com `#!/usr/bin/env bun` (`scripts/build.mjs`, `Bun.build`
-  com `target: "bun"`): exige Bun instalado. `bun build --compile` não é usado. O artefato
-  `linux-arm64` é o mesmo JS gerado num runner x64. A CI usa `bun-version: latest`
-  (`.github/workflows/build-portable.yml`), então o build não é reproduzível. O `INSTALL.md` não
-  diz que precisa de Bun, e o exemplo Docker parte de `node:22-alpine`.
-- O wrapper npm monta o comando como string e roda com `shell: true`
-  (`npm-wrapper/bin/hx.js:65`): `hx run "adicionar X"` é quebrado em palavras e um metacaractere
-  de shell na tarefa é executado (falha de segurança).
-- O `hx_start` do MCP relança `<HX_ROOT>/src/cli.ts` (`src/mcp/control.ts:85,101-113`), que não
-  existe no binário instalado.
-- Repo privado: `hx init`/`hx upgrade` só baixam com `GITHUB_TOKEN`, e o 404 aparece como
-  "versão não encontrada" (`src/cli-commands/releases.ts:48,63-65`). `hx upgrade` atualiza só o
-  `.hx/`, não o binário, e recusa tags `-rc` (`src/cli-commands/upgrade.ts:46`).
+**Portability (running on any Linux machine).**
+- The release artifact is a JS bundle with `#!/usr/bin/env bun` (`scripts/build.mjs`, `Bun.build`
+  with `target: "bun"`): it requires Bun installed. `bun build --compile` is not used. The
+  `linux-arm64` artifact is the same JS generated on an x64 runner. CI uses `bun-version: latest`
+  (`.github/workflows/build-portable.yml`), so the build is not reproducible. `INSTALL.md` does not
+  say Bun is needed, and the Docker example starts from `node:22-alpine`.
+- The npm wrapper builds the command as a string and runs it with `shell: true`
+  (`npm-wrapper/bin/hx.js:65`): `hx run "adicionar X"` is split into words and a shell
+  metacharacter in the task is executed (security flaw).
+- The MCP `hx_start` relaunches `<HX_ROOT>/src/cli.ts` (`src/mcp/control.ts:85,101-113`), which does not
+  exist in the installed binary.
+- Private repo: `hx init`/`hx upgrade` only download with `GITHUB_TOKEN`, and the 404 shows up as
+  "version not found" (`src/cli-commands/releases.ts:48,63-65`). `hx upgrade` only updates
+  `.hx/`, not the binary, and rejects `-rc` tags (`src/cli-commands/upgrade.ts:46`).
 
-**Generalização (qualquer projeto, linguagem e provedor).**
-- Bun/TypeScript está fixo nos padrões: `DEFAULT_ALLOW` (src/config.ts:18-28), os comandos
-  dos perfis vanilla de worker (`src/workers/profiles.ts:97,131,148`), o `WORKERS_TEMPLATE` do
-  init (`src/cli-commands/init.ts`, `src/**`, `test/**`, `bun test`), o hook de diagnóstico que
-  só conhece o biome (`src/hooks/diagnostics.ts:27-36`) e o texto das skills (`tdd`,
-  `diagnostico-de-bugs`, `revisao-dois-eixos` mandam rodar `bun test`). Num projeto Python, Go
-  ou Rust o worker não consegue rodar `pytest`/`cargo test`: a capacidade é vanilla ∩ projeto, e o
-  projeto só restringe.
-- **Zero portões passa em silêncio:** `ValidationReport.passed` é `every(...)`, verdadeiro na lista
-  vazia (`src/validation/gates.ts:79`). Sem `[validation]`, o `implement` aprova, o `commit` do
-  modo agêntico commita sem verificar nada (`src/tools/agentic.ts:119`) e `hx check` sai 0.
-- Modelos presos ao catálogo de um proxy: `main = gpt-5.5` por padrão e perfis com
-  `gpt-oss-120b-medium`, `claude-opus-5-5`, `gpt-5.6-terra` no frontmatter. O preflight lista
-  `/models` mas não confere os modelos configurados (`src/kernel/preflight.ts:20-40`): um
-  catálogo diferente só aparece como falha depois de percorrer toda a cadeia de fallback.
-- Só o dialeto OpenAI com `Authorization: Bearer` (`src/kernel/llm.ts:356-360`); a API nativa da
-  Anthropic e provedores com `x-api-key` não funcionam; chave vazia vira `Bearer `.
-- `network: ["loopback:8317"]` dos perfis vanilla é recusado pelo parser
-  (`src/operations/jail.ts:669`): pela interseção, nenhum projeto consegue liberar um host para
-  um worker, e a allowlist da Q38 fica inalcançável.
+**Generalization (any project, language and provider).**
+- Bun/TypeScript is hardcoded in the defaults: `DEFAULT_ALLOW` (src/config.ts:18-28), the commands
+  of the vanilla worker profiles (`src/workers/profiles.ts:97,131,148`), init's `WORKERS_TEMPLATE`
+  (`src/cli-commands/init.ts`, `src/**`, `test/**`, `bun test`), the diagnostics hook that
+  only knows biome (`src/hooks/diagnostics.ts:27-36`) and the text of the skills (`tdd`,
+  `diagnostico-de-bugs`, `revisao-dois-eixos` say to run `bun test`). In a Python, Go
+  or Rust project the worker cannot run `pytest`/`cargo test`: the capability is vanilla ∩ project, and the
+  project can only restrict.
+- **Zero gates passes silently:** `ValidationReport.passed` is `every(...)`, true on the empty
+  list (`src/validation/gates.ts:79`). Without `[validation]`, `implement` approves, the agentic mode's
+  `commit` commits without verifying anything (`src/tools/agentic.ts:119`) and `hx check` exits 0.
+- Models tied to one proxy's catalog: `main = gpt-5.5` by default and profiles with
+  `gpt-oss-120b-medium`, `claude-opus-5-5`, `gpt-5.6-terra` in the frontmatter. The preflight lists
+  `/models` but does not check the configured models (`src/kernel/preflight.ts:20-40`): a
+  different catalog only shows up as a failure after going through the whole fallback chain.
+- Only the OpenAI dialect with `Authorization: Bearer` (`src/kernel/llm.ts:356-360`); Anthropic's native
+  API and providers with `x-api-key` do not work; an empty key becomes `Bearer `.
+- The vanilla profiles' `network: ["loopback:8317"]` is rejected by the parser
+  (`src/operations/jail.ts:669`): through the intersection, no project can allow a host for
+  a worker, and the Q38 allowlist becomes unreachable.
 
-**Robustez (falhar alto, nunca a meio caminho).**
-- Workers exigem ai-jail mesmo com backend `local` (`src/workers/runner.ts:124`), e `jail = false`
-  é recusado para worker com `run_command` (`src/workers/config.ts:131`): sem bubblewrap, o
-  code-writer não roda teste nenhum.
-- A CLI não tem captura de nível superior: erro em `loadConfig`/`Orchestrator.create` sai como
-  stack trace do Bun, sem `report.json`; há `process.exit(2)` depois de criar o orquestrador
-  (`src/cli.ts:671-697`); `--budget-usd` inválido vira `NaN`; um comando digitado errado abre a TUI
-  com o erro como prompt (`src/cli.ts:724-727`).
-- `hx doctor` não confere versão do Bun, existência dos modelos, chave vazia, identidade git,
-  portões vazios nem a exigência de ai-jail dos workers; proxy inacessível não muda o código de
-  saída (`src/cli.ts:267,362-375,594`).
-- Worktrees de `spawn_team` órfãos depois de SIGKILL nunca são limpos (não há `worktree prune` em
-  `src/`); a trava de run tem corrida entre dois processos que veem a mesma trava velha
-  (`src/kernel/resources.ts:224-229`); `hx resume` recomeça a fase sem deduplicar efeitos.
-- Os testes e2e de `ssh` e `container` só rodam com variável de ambiente, nunca na CI.
+**Robustness (fail loudly, never halfway).**
+- Workers require ai-jail even with the `local` backend (`src/workers/runner.ts:124`), and `jail = false`
+  is rejected for a worker with `run_command` (`src/workers/config.ts:131`): without bubblewrap, the
+  code-writer runs no test at all.
+- The CLI has no top-level catch: an error in `loadConfig`/`Orchestrator.create` comes out as
+  a Bun stack trace, without `report.json`; there is a `process.exit(2)` after creating the orchestrator
+  (`src/cli.ts:671-697`); an invalid `--budget-usd` becomes `NaN`; a mistyped command opens the TUI
+  with the error as the prompt (`src/cli.ts:724-727`).
+- `hx doctor` does not check the Bun version, the existence of the models, an empty key, git identity,
+  empty gates nor the workers' ai-jail requirement; an unreachable proxy does not change the exit
+  code (`src/cli.ts:267,362-375,594`).
+- `spawn_team` worktrees orphaned after SIGKILL are never cleaned up (there is no `worktree prune` in
+  `src/`); the run lock has a race between two processes that see the same stale lock
+  (`src/kernel/resources.ts:224-229`); `hx resume` restarts the phase without deduplicating effects.
+- The `ssh` and `container` e2e tests only run with an environment variable, never in CI.
 
-## 2. Decisões
+## 2. Decisions
 
-- **D1 — Linux x64/arm64 e Windows x64 (ADR-0027, emenda o ADR-0023).** Portabilidade é
-  "qualquer Linux x64/arm64 ou Windows x64 sem pré-requisito além do sandbox da plataforma".
-  No Windows não há ai-jail: backend `local` ou `container`, shell do Git for Windows ou `cmd`.
-  macOS fica fora até decisão de produto (§5).
-- **D2 — Binário autossuficiente.** A release passa a publicar executáveis de
-  `bun build --compile --target=bun-linux-{x64,arm64}` e `bun-windows-x64` (`hx-windows-x64.exe`), com a versão do Bun fixada na CI; o bundle
-  com shebang deixa de ser o artefato. O piso embutido (ADR-0026) continua dentro do binário.
-- **D3 — Sem portão não há entrega silenciosa.** Zero portões emite `gates_empty` (evento e
-  aviso no report), faz o `hx doctor` sair com erro e faz o `commit` recusar, salvo
-  `[validation] allow_no_gates = true` declarado no projeto. O `implement` segue rodando, mas o
-  report marca a ausência.
-- **D4 — A pilha do projeto define os comandos.** `hx init` detecta a pilha (`package.json` e o
-  gerenciador pelo lockfile, `pyproject.toml`, `go.mod`, `Cargo.toml`) e gera portões,
-  `allow_commands` e caminhos dos workers. Os perfis vanilla deixam de fixar comandos: o teto de
-  comandos de um worker passa a ser os comandos dos portões do projeto mais a allowlist dele (a
-  regra de interseção do ADR-0016 continua; muda só o vanilla, que vira "o projeto decide"). O
-  mesmo vale para `network` dos vanilla (`["*"]` = o projeto decide). Regra registrada no
-  ADR-0028. As skills falam em "o
-  comando de teste dos portões" em vez de `bun test`.
-- **D5 — Modelos conferidos antes de gastar.** Preflight e `hx doctor` comparam `[models]`, o
-  `model:` de cada perfil e as cadeias de fallback com o `/models` do provedor; modelo ausente sem
-  substituto disponível falha antes da primeira chamada, com a dica de remapear. `[models]` ganha
-  `profiles.<nome> = "<modelo>"` para remapear perfis padrão sem copiar o arquivo.
-- **D6 — Provedor por configuração.** `[llm] auth_header = "bearer" | "x-api-key"` e
-  `extra_headers`; chave vazia não envia o cabeçalho. Documentar os provedores verificados
-  (CLIProxy, OpenAI, OpenRouter, Ollama, vLLM). A API nativa da Anthropic fica fora (§4).
-- **D7 — Sem ai-jail, opt-in explícito e auditado.** `[workers] unsandboxed_shell = true` libera
-  workers com `run_command` sem jail; o report e o `hx doctor` marcam `unsandboxed_workers`. O
-  padrão continua falhando fechado.
-- **D8 — Toda saída escreve o fim.** Um único invólucro na CLI captura erros e sinais e grava
-  `run_end` com `failureClass` (e `report.json` quando há run); flags numéricas e comandos são
-  validados antes de qualquer efeito; comando desconhecido sai com erro e sugestão.
-- **D9 — Distribuição honesta.** Wrapper npm com `spawnSync(binário, argv)` sem shell; `hx_start`
-  relança `process.execPath` com `detached: true` (sem `setsid` nem `src/cli.ts`);
-  `releases.ts` aceita `GH_TOKEN` e dá a dica de token no 404; `hx upgrade` aceita `-rc` e diz
-  como atualizar o binário (ou se atualiza); `INSTALL.md` reflete o binário compilado.
-- **D10 — Limpeza na partida.** No início de cada run, `git worktree prune` e remoção dos
-  `wt-*` órfãos do scratch; a trava de run troca o "apaga e recria" por rename atômico.
+- **D1 — Linux x64/arm64 and Windows x64 (ADR-0027, amends ADR-0023).** Portability is
+  "any Linux x64/arm64 or Windows x64 with no prerequisite beyond the platform's sandbox".
+  On Windows there is no ai-jail: `local` or `container` backend, Git for Windows shell or `cmd`.
+  macOS stays out until a product decision (§5).
+- **D2 — Self-sufficient binary.** The release starts publishing executables from
+  `bun build --compile --target=bun-linux-{x64,arm64}` and `bun-windows-x64` (`hx-windows-x64.exe`), with the Bun version pinned in CI; the bundle
+  with a shebang stops being the artifact. The embedded floor (ADR-0026) stays inside the binary.
+- **D3 — No gate means no silent delivery.** Zero gates emits `gates_empty` (event and
+  warning in the report), makes `hx doctor` exit with an error and makes `commit` refuse, unless
+  `[validation] allow_no_gates = true` is declared in the project. `implement` keeps running, but the
+  report flags the absence.
+- **D4 — The project's stack defines the commands.** `hx init` detects the stack (`package.json` and the
+  package manager from the lockfile, `pyproject.toml`, `go.mod`, `Cargo.toml`) and generates gates,
+  `allow_commands` and worker paths. The vanilla profiles stop hardcoding commands: a worker's command
+  ceiling becomes the project's gate commands plus its allowlist (the
+  intersection rule of ADR-0016 stays; only the vanilla changes, becoming "the project decides"). The
+  same holds for the vanilla `network` (`["*"]` = the project decides). Rule recorded in
+  ADR-0028. The skills talk about "the
+  gates' test command" instead of `bun test`.
+- **D5 — Models checked before spending.** Preflight and `hx doctor` compare `[models]`, the
+  `model:` of each profile and the fallback chains with the provider's `/models`; a missing model with no
+  available substitute fails before the first call, with the hint to remap. `[models]` gains
+  `profiles.<nome> = "<modelo>"` to remap default profiles without copying the file.
+- **D6 — Provider by configuration.** `[llm] auth_header = "bearer" | "x-api-key"` and
+  `extra_headers`; an empty key does not send the header. Document the verified providers
+  (CLIProxy, OpenAI, OpenRouter, Ollama, vLLM). Anthropic's native API stays out (§4).
+- **D7 — Without ai-jail, explicit and audited opt-in.** `[workers] unsandboxed_shell = true` allows
+  workers with `run_command` without a jail; the report and `hx doctor` flag `unsandboxed_workers`. The
+  default keeps failing closed.
+- **D8 — Every exit writes the end.** A single wrapper in the CLI catches errors and signals and writes
+  `run_end` with `failureClass` (and `report.json` when there is a run); numeric flags and commands are
+  validated before any effect; an unknown command exits with an error and a suggestion.
+- **D9 — Honest distribution.** npm wrapper with `spawnSync(binário, argv)` without a shell; `hx_start`
+  relaunches `process.execPath` with `detached: true` (no `setsid` nor `src/cli.ts`);
+  `releases.ts` accepts `GH_TOKEN` and gives the token hint on 404; `hx upgrade` accepts `-rc` and says
+  how to update the binary (or updates itself); `INSTALL.md` reflects the compiled binary.
+- **D10 — Cleanup at startup.** At the start of each run, `git worktree prune` and removal of the
+  orphan `wt-*` in scratch; the run lock replaces "delete and recreate" with an atomic rename.
 
-## 3. Critérios de aceite
+## 3. Acceptance criteria
 
-Ondas na ordem de execução; cada onda é mesclável sozinha.
+Waves in execution order; each wave can be merged on its own.
 
-**Onda 1 — falhar alto (S, sem mudança de comportamento para quem já configurou tudo)**
+**Wave 1 — fail loudly (S, no behavior change for those who already configured everything)**
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| R1 | Zero portões emite `gates_empty`, o report lista o aviso e o `commit` recusa com `BLOCKED:` salvo `allow_no_gates = true` | teste em `test/tools/agentic.test.ts` "commit sem portões"; teste em `test/validation/` para o evento |
-| R2 | `hx doctor` sai ≠ 0 com: portões vazios, modelo configurado ausente do `/models`, chave do LLM vazia, proxy inacessível, Bun abaixo da versão mínima | teste em `test/cli/doctor*.test.ts` com proxy falso; `hx doctor; echo $?` num projeto sem portões imprime `1` |
-| R3 | Erro em `loadConfig`/`Orchestrator.create` sai com mensagem de uma linha e código ≠ 0, sem stack trace; com run criado, `run_end` tem `failureClass` | teste em `test/cli.test.ts` com config TOML inválido |
-| R4 | `--budget-usd abc` e comando desconhecido saem com erro antes de qualquer efeito | teste em `test/cli.test.ts` |
-| R5 | Wrapper npm repassa `hx run "a b; touch x"` como um argumento só e não cria `x` | teste em `test/scripts/` executando `npm-wrapper/bin/hx.js` com binário falso |
+| R1 | Zero gates emits `gates_empty`, the report lists the warning and `commit` refuses with `BLOCKED:` unless `allow_no_gates = true` | test in `test/tools/agentic.test.ts` "commit sem portões"; test in `test/validation/` for the event |
+| R2 | `hx doctor` exits ≠ 0 with: empty gates, configured model missing from `/models`, empty LLM key, unreachable proxy, Bun below the minimum version | test in `test/cli/doctor*.test.ts` with a fake proxy; `hx doctor; echo $?` in a project without gates prints `1` |
+| R3 | An error in `loadConfig`/`Orchestrator.create` exits with a one-line message and code ≠ 0, without a stack trace; with a run created, `run_end` has `failureClass` | test in `test/cli.test.ts` with an invalid TOML config |
+| R4 | `--budget-usd abc` and an unknown command exit with an error before any effect | test in `test/cli.test.ts` |
+| R5 | npm wrapper passes `hx run "a b; touch x"` on as a single argument and does not create `x` | test in `test/scripts/` executing `npm-wrapper/bin/hx.js` with a fake binary |
 
-**Onda 2 — generalização**
+**Wave 2 — generalization**
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| G1 | `hx init` num projeto Python (`pyproject.toml`), Go (`go.mod`) e Rust (`Cargo.toml`) gera portões, `allow_commands` e caminhos da pilha | `test/cli-commands/init-template.test.ts` com um fixture por pilha |
-| G2 | Worker code-writer num projeto Python roda `pytest` quando é comando de portão do projeto; continua sem rodar comando fora dos portões e da allowlist | teste em `test/workers/` |
-| G3 | Nenhum `bun` fixo em `src/config/index.ts` `DEFAULT_ALLOW`, `src/workers/profiles.ts` nem nas skills padrão | `grep -rn "bun test" src/workers/profiles.ts .ai/skills` vazio; teste PP de skills |
-| G4 | Preflight falha antes da primeira chamada quando nenhum modelo da cadeia de um perfil existe no `/models`, com a dica de remapear; `[models] profiles.reader = "x"` remapeia o perfil | teste em `test/kernel/preflight.test.ts` com proxy falso |
-| G5 | `auth_header = "x-api-key"` envia `x-api-key`; chave vazia não envia cabeçalho de autenticação | teste em `test/kernel/llm*.test.ts` com servidor falso |
-| G6 | Um projeto consegue liberar `example.com` a um worker (allowlist Q38 alcançável) | teste em `test/workers/capabilities*.test.ts` |
+| G1 | `hx init` in a Python (`pyproject.toml`), Go (`go.mod`) and Rust (`Cargo.toml`) project generates the stack's gates, `allow_commands` and paths | `test/cli-commands/init-template.test.ts` with one fixture per stack |
+| G2 | A code-writer worker in a Python project runs `pytest` when it is a project gate command; it still does not run commands outside the gates and the allowlist | test in `test/workers/` |
+| G3 | No hardcoded `bun` in `src/config/index.ts` `DEFAULT_ALLOW`, `src/workers/profiles.ts` nor in the default skills | `grep -rn "bun test" src/workers/profiles.ts .ai/skills` empty; skills PP test |
+| G4 | Preflight fails before the first call when no model in a profile's chain exists in `/models`, with the hint to remap; `[models] profiles.reader = "x"` remaps the profile | test in `test/kernel/preflight.test.ts` with a fake proxy |
+| G5 | `auth_header = "x-api-key"` sends `x-api-key`; an empty key sends no authentication header | test in `test/kernel/llm*.test.ts` with a fake server |
+| G6 | A project can allow `example.com` for a worker (Q38 allowlist reachable) | test in `test/workers/capabilities*.test.ts` |
 
-**Onda 3 — portabilidade e distribuição**
+**Wave 3 — portability and distribution**
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| P1 | A release publica executáveis compilados `hx-linux-x64` e `hx-linux-arm64` que rodam `hx version` e `hx doctor` numa imagem sem Bun | job da CI que roda o binário em `ubuntu:24.04` limpo; `file hx-linux-x64` diz ELF |
-| P2 | A versão do Bun da CI é fixa | `.github/workflows/build-portable.yml` sem `latest` |
-| P3 | `hx_start` funciona a partir do binário instalado | teste e2e em `test/mcp/control.test.ts` usando `process.execPath` |
-| P4 | 404 de repo privado sem token diz para exportar `GITHUB_TOKEN`/`GH_TOKEN`; `GH_TOKEN` é aceito | teste em `test/cli-commands/releases.test.ts` (fake com `privateRepo`) |
-| P5 | `hx upgrade v0.2.0-rc1` é aceito | teste em `test/cli-commands/upgrade.test.ts` |
-| P6 | `INSTALL.md` descreve o binário compilado, sem pré-requisito de Bun | inspeção do `INSTALL.md` |
+| P1 | The release publishes compiled executables `hx-linux-x64` and `hx-linux-arm64` that run `hx version` and `hx doctor` in an image without Bun | CI job that runs the binary on a clean `ubuntu:24.04`; `file hx-linux-x64` says ELF |
+| P2 | The CI's Bun version is pinned | `.github/workflows/build-portable.yml` without `latest` |
+| P3 | `hx_start` works from the installed binary | e2e test in `test/mcp/control.test.ts` using `process.execPath` |
+| P4 | A private-repo 404 without a token says to export `GITHUB_TOKEN`/`GH_TOKEN`; `GH_TOKEN` is accepted | test in `test/cli-commands/releases.test.ts` (fake with `privateRepo`) |
+| P5 | `hx upgrade v0.2.0-rc1` is accepted | test in `test/cli-commands/upgrade.test.ts` |
+| P6 | `INSTALL.md` describes the compiled binary, with no Bun prerequisite | inspection of `INSTALL.md` |
 
-**Onda 4 — robustez de execução**
+**Wave 4 — execution robustness**
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| R6 | `unsandboxed_shell = true` deixa o worker com `run_command` rodar sem ai-jail; report e doctor marcam `unsandboxed_workers`; sem a chave, segue falhando fechado | teste em `test/workers/` |
-| R7 | Worktree `wt-*` órfão de um run morto é removido na partida do próximo run | teste em `test/operations/worktree*.test.ts` |
-| R8 | Dois processos disputando uma trava velha: só um vence, e nenhum apaga a trava nova do outro | teste em `test/kernel/resources*.test.ts` |
-| R9 | Os e2e de `ssh` e `container` rodam na CI (serviço Docker no job) | `.github/workflows/` com o job; `gh run view` verde |
+| R6 | `unsandboxed_shell = true` lets the worker with `run_command` run without ai-jail; report and doctor flag `unsandboxed_workers`; without the key, it keeps failing closed | test in `test/workers/` |
+| R7 | An orphan `wt-*` worktree from a dead run is removed at the start of the next run | test in `test/operations/worktree*.test.ts` |
+| R8 | Two processes competing for a stale lock: only one wins, and neither deletes the other's new lock | test in `test/kernel/resources*.test.ts` |
+| R9 | The `ssh` and `container` e2e run in CI (Docker service in the job) | `.github/workflows/` with the job; `gh run view` green |
 
-**Onda 5 — Windows (ADR-0027)**
+**Wave 5 — Windows (ADR-0027)**
 
-| # | Critério | Como se verifica |
+| # | Criterion | How to verify |
 |---|---|---|
-| W1 | A release e a CI produzem `hx-windows-x64.exe` compilado, sem exigir Bun | job `windows-latest` da CI baixa o artefato e roda `hx-windows-x64.exe version` |
-| W2 | Num `windows-latest` limpo, `hx doctor`, `hx init`, `hx wiki orient`, `hx wiki index`, `hx wiki lint` e `hx check` saem 0 num projeto recém-iniciado | job `windows-smoke` da CI verde |
-| W3 | `hx init` no Windows grava `backend = "local"` e o opt-in dos workers sem jail, com comentário | teste em `test/cli-commands/init*.test.ts` com plataforma simulada; job `windows-smoke` confere o arquivo |
-| W4 | `run_command` e portões no Windows usam o `bash` do Git for Windows quando presente e `cmd.exe` sem ele; `<run_context>` e `hx doctor` dizem qual | teste unitário com `Bun.which` simulado; job `windows-smoke` roda um portão `echo ok` |
-| W5 | Ferramentas de arquivo aceitam `\` e `/`, recusam escapar da raiz também com caminho em outra letra de unidade ou caixa diferente, e devolvem caminhos com `/` | teste em `test/tools/fs*.test.ts` com caminhos Windows (`path.win32`) |
-| W6 | A suíte de testes roda no `windows-latest` (testes POSIX-only marcados e justificados) | job da CI `bun test` no Windows verde |
+| W1 | The release and CI produce a compiled `hx-windows-x64.exe`, without requiring Bun | CI `windows-latest` job downloads the artifact and runs `hx-windows-x64.exe version` |
+| W2 | On a clean `windows-latest`, `hx doctor`, `hx init`, `hx wiki orient`, `hx wiki index`, `hx wiki lint` and `hx check` exit 0 in a freshly initialized project | CI `windows-smoke` job green |
+| W3 | `hx init` on Windows writes `backend = "local"` and the opt-in for workers without a jail, with a comment | test in `test/cli-commands/init*.test.ts` with a simulated platform; `windows-smoke` job checks the file |
+| W4 | `run_command` and gates on Windows use Git for Windows' `bash` when present and `cmd.exe` without it; `<run_context>` and `hx doctor` say which | unit test with a simulated `Bun.which`; `windows-smoke` job runs an `echo ok` gate |
+| W5 | File tools accept `\` and `/`, refuse to escape the root also with a path on another drive letter or with different case, and return paths with `/` | test in `test/tools/fs*.test.ts` with Windows paths (`path.win32`) |
+| W6 | The test suite runs on `windows-latest` (POSIX-only tests marked and justified) | CI `bun test` job on Windows green |
 
-## 4. Fora de escopo
+## 4. Out of scope
 
-- **macOS:** ADR-0023 vale para ele; o gatilho é um operador real precisando.
-- **Sandbox nativo do Windows:** fora (ADR-0027); isolamento no Windows é via `container`.
-- **API nativa da Anthropic (Messages):** o CLIProxy e OpenRouter já expõem Claude no dialeto
-  OpenAI; o gatilho é um usuário sem acesso a nenhum dos dois.
-- **Deduplicação de efeitos no `hx resume`** (L): exige marcador por chamada de ferramenta; o
-  gatilho é um caso real de efeito duplicado depois de um resume.
-- **Dividir `orchestrator/machine.ts`:** refatoração de risco alto, sem mudança de comportamento;
-  fica para depois da onda 2, que mexe nas mesmas fronteiras.
-- **Publicar no npm:** segue dependendo do `NPM_TOKEN` (concept de release).
+- **macOS:** ADR-0023 holds for it; the trigger is a real operator needing it.
+- **Native Windows sandbox:** out (ADR-0027); isolation on Windows is via `container`.
+- **Anthropic's native API (Messages):** CLIProxy and OpenRouter already expose Claude in the OpenAI
+  dialect; the trigger is a user without access to either of them.
+- **Effect deduplication in `hx resume`** (L): requires a marker per tool call; the
+  trigger is a real case of a duplicated effect after a resume.
+- **Splitting `orchestrator/machine.ts`:** high-risk refactoring, with no behavior change;
+  left for after wave 2, which touches the same boundaries.
+- **Publishing to npm:** still depends on `NPM_TOKEN` (release concept).
 
-## 5. Riscos e perguntas abertas
+## 5. Risks and open questions
 
-**Execução em paralelo (decisão do operador, 2026-10-06).** As ondas rodam ao mesmo tempo, uma
-frente por worktree a partir do mesmo commit, com dono por arquivo para evitar conflito; o
-controlador mescla na ordem A → B1 → B2 → D → C1 → C2 e roda `bun run check` depois de cada
-merge. Frentes: **A** onda 1 sem o doctor (portões vazios, CLI, flags); **B1** G1–G3, G6
-(pilha, workers, skills); **B2** G4, G5 e R2 (modelos, provedor, doctor); **C1** P1–P6, R5 e W1
-(build, CI, release, wrapper npm, INSTALL); **C2** W3–W6 e P3 (código Windows, MCP); **D** R6–R9.
+**Parallel execution (operator's decision, 2026-10-06).** The waves run at the same time, one
+front per worktree from the same commit, with an owner per file to avoid conflicts; the
+controller merges in the order A → B1 → B2 → D → C1 → C2 and runs `bun run check` after each
+merge. Fronts: **A** wave 1 without the doctor (empty gates, CLI, flags); **B1** G1–G3, G6
+(stack, workers, skills); **B2** G4, G5 and R2 (models, provider, doctor); **C1** P1–P6, R5 and W1
+(build, CI, release, npm wrapper, INSTALL); **C2** W3–W6 and P3 (Windows code, MCP); **D** R6–R9.
 
 
-- **Repo privado** (dono do produto): tornar o repositório ou só as releases públicas resolve o
-  `hx init` sem token em qualquer máquina; manter privado exige token em toda máquina (P4 só melhora
-  a mensagem).
-- **D4 muda a regra dos perfis vanilla:** o teto de comandos passa a vir do projeto. A defesa
-  continua no jail sem rede e no piso do modo `auto`; vale um ADR emendando o ADR-0016 antes da
-  onda 2.
-- **D7 é um opt-out de segurança:** o padrão continua fechado, mas um projeto pode desligar o jail
-  dos workers. A marca no report e no doctor é a mitigação.
-- **`bun build --compile`** gera binários de ~90 MB e pode ter diferenças de comportamento com
-  `import.meta.dir` (já tratadas no piso embutido) e com a TUI (ink); a onda 3 começa com um
-  teste de fumaça do binário compilado.
+- **Private repo** (product owner): making the repository, or only the releases, public solves
+  `hx init` without a token on any machine; keeping it private requires a token on every machine (P4 only improves
+  the message).
+- **D4 changes the rule of the vanilla profiles:** the command ceiling comes from the project. The defense
+  remains the jail without network and the `auto` mode floor; an ADR amending ADR-0016 is warranted before
+  wave 2.
+- **D7 is a security opt-out:** the default stays closed, but a project can turn off the workers'
+  jail. The flag in the report and in the doctor is the mitigation.
+- **`bun build --compile`** produces ~90 MB binaries and may have behavior differences with
+  `import.meta.dir` (already handled in the embedded floor) and with the TUI (ink); wave 3 starts with a
+  smoke test of the compiled binary.
