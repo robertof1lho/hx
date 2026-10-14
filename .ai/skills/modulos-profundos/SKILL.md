@@ -1,6 +1,6 @@
 ---
 name: modulos-profundos
-description: Deep-module design check for a change inside an hx task: keep a small interface over a lot of behaviour. Use when about to add an export, public function, parameter or new module; when new behaviour has no obvious home; when a test seems to need a module's internals; when one change forces edits to several modules in lockstep.
+description: Deep-module design check for a change inside a task: keep a small interface over a lot of behaviour. Use when about to add an export, public function, parameter or new module; when new behaviour has no obvious home; when a test seems to need a module's internals; when one change forces edits to several modules in lockstep.
 ---
 # Deep modules
 
@@ -54,8 +54,8 @@ For each new export, public function, parameter or option:
 
 ## 4. Place the seam and the tests
 
-1. Accept dependencies instead of creating them; hx has no global state, so budget and log
-   arrive injected.
+1. Accept dependencies instead of creating them; keep no global state, so collaborators such as
+   a budget or a log arrive injected.
 2. Add a seam (an injected interface) only where something really varies across it: two adapters
    make a real seam, as `Operations` (`src/operations/local.ts`) has local, jail, ssh and
    container; one adapter is just indirection.

@@ -67,8 +67,7 @@ export function tamperCheck(changedFiles: readonly string[], diff: string): Tamp
 
 /** Bloco para o juiz (inglês: texto entre agentes). */
 export function tamperBlock(r: TamperReport, diffAvailable: boolean): string {
-  const head =
-    "## Integrity pre-check (computed by the orchestrator from the diff, not by an agent)";
+  const head = "## Integrity pre-check (computed by code from the diff, not by an agent)";
   if (!diffAvailable) {
     return `${head}\nThe diff could not be computed, so this check did not run. Inspect test, oracle, gate-config and CI changes yourself.`;
   }

@@ -4,7 +4,7 @@ description: Diagnose a failure to a named root cause through a reproducible fee
 ---
 # Diagnose a bug
 
-You are an implementing agent inside an hx run (`<run_context>` names the workflow and phase).
+You are an implementing agent on one task (`<run_context>` names the workflow and phase).
 After your phase the gates run and an independent reviewer checks your diff against the task's
 `Criteria`; a fix that hides the symptom fails one of them and returns as a CORRECT phase. This
 skill turns a failure into a root cause at a file:line, a regression test and one fix.
@@ -22,7 +22,7 @@ Write `<REDACTED>` in place of any token or credential before it goes into a not
 
 1. **Read before acting.** `note_read`; read the whole error and stack trace, top frame to
    bottom; read the code at the frames that belong to this project.
-   *Done when:* you can list every fix already tried in this run with why it failed, and
+   *Done when:* you can list every fix already tried in this task with why it failed, and
    you can quote the exact symptom (message, wrong value, timing).
 2. **Build the loop.** One command from the `commands` allowlist that goes red on *this*
    symptom, needs no human, and gives the same verdict every run. Prefer a test at the seam

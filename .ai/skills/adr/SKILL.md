@@ -1,14 +1,15 @@
 ---
 name: adr
-description: Records an architectural decision as an ADR page in the hx wiki (docs/adr, pt-BR). Use when a choice is costly to reverse, surprising without context and a real trade-off (storage, module boundary, public contract, protocol token, structural dependency); when a new decision supersedes or amends an ADR; when a decision already in the code has no ADR; when reviewing an ADR page.
+description: Records an architectural decision as an ADR page in the project wiki (docs/adr, pt-BR). Use when a choice is costly to reverse, surprising without context and a real trade-off (storage, module boundary, public contract, protocol token, structural dependency); when a new decision supersedes or amends an ADR; when a decision already in the code has no ADR; when reviewing an ADR page.
 ---
 # Record an ADR
 
 **Where you are.** `docs/` is the project wiki (ADR-0019, schema in `docs/WIKI.md`). ADRs in
 `docs/adr/` are the authority that specs and `// decisão: ADR-NNNN` code comments argue from, so
-one wrong or vague ADR misleads every later run. Pages are Brazilian Portuguese. Inside a run the
-`wiki-regressao` gate fails what you made worse (broken path or link, unknown ID, supersession
-without its mark); the harness owns `docs/index.md` and `docs/log.md`, you write only pages.
+one wrong or vague ADR misleads every later task. Pages are Brazilian Portuguese. When
+`<run_context>` is present, the `wiki-regressao` gate fails what you made worse (broken path or
+link, unknown ID, supersession without its mark) and `docs/index.md` and `docs/log.md` are
+regenerated for you: you write only pages.
 
 **Tools.** `grep` and `read_file` on `docs/adr/`, `docs/index.md`, code and specs; `run_command`
 for `hx wiki` and `git log` when `<run_context>` allows them; `write_file`/`edit_file` for pages;
@@ -65,8 +66,8 @@ for `hx wiki` and `git log` when `<run_context>` allows them; `write_file`/`edit
    *Done when:* both pages carry the link and no `decisão:` comment cites a superseded ID bare,
    or step 2 found nothing to replace.
 7. **Close.** Cite the ID in the evidence of the criterion it serves and in the spec that depends
-   on it; a module that implements it gets `// decisão: ADR-NNNN (<resumo>)`. Outside a run, run
-   `hx wiki log decision "ADR-NNNN <título>"` and `hx wiki lint`; inside a run, the gate does it.
+   on it; a module that implements it gets `// decisão: ADR-NNNN (<resumo>)`. Without `<run_context>`, run
+   `hx wiki log decision "ADR-NNNN <título>"` and `hx wiki lint`; with it, the gate does it.
    *Done when:* the report gives the ID, path, status, the decision in one line, its main cost and
    the inferred claims; lint shows no error for this page.
 

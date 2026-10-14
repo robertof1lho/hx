@@ -154,7 +154,7 @@ export function designCatalog(c: DesignContract): string {
   if (c.summary) lines.push(`summary: ${c.summary}`);
   if (c.diagnostics.length) lines.push(`diagnostics:\n${diagnosticsText(c)}`);
   lines.push(
-    "This run is not a UI task (hx run --ui), so the full contract is not loaded. Read it with read_file only if the task touches the UI.",
+    "This is not a UI task, so the full contract is not loaded. Read it with read_file only if the task touches the UI.",
   );
   return `<design_available>\n${lines.join("\n")}\n</design_available>`;
 }

@@ -105,7 +105,7 @@ function surveyInstruction(root: string, request: string): string {
     "```markdown",
     skeleton.trimEnd(),
     "```",
-    "4. Put in `gates` the commands that check this project (tests, type check, lint), as the project runs them. The harness runs each one once and configures those that run; set `verified` true only for a command you ran here that exited 0. Done when every check command you found is listed.",
+    "4. Put in `gates` the commands that check this project (tests, type check, lint), as the project runs them. Each one is run once and those that run are configured; set `verified` true only for a command you ran here that exited 0. Done when every check command you found is listed.",
     "5. Write 3 to 7 short questions in plain Brazilian Portuguese about what the person wants to do next (goals, priorities, constraints), each informed by what you found, each with a proposed `default` answer. The first question asks what to do first: its answer becomes the first task. Plain means no jargon (gate, workflow, fallback, spec) unless the same sentence explains it. Done when each question names something concrete from the survey.",
     OUTPUT_RULE,
   ].join("\n");
@@ -153,7 +153,7 @@ function foundationInstruction(root: string, request: string, r: Reserved): stri
     fill(loadTemplate(root, "ADR"), r.adr).trimEnd(),
     "```",
     "3. Fill every `TODO` line in AGENTS.md for the chosen stack (what the project is, commands, planned top-level directories, conventions). Done when AGENTS.md has no line starting with TODO.",
-    "4. Put in `gates` the commands that define done for this stack (tests, types, lint), `verified: false` since nothing exists yet. The harness configures them once the scaffold exists. Done when the scaffold below can make every gate pass.",
+    "4. Put in `gates` the commands that define done for this stack (tests, types, lint), `verified: false` since nothing exists yet. They are configured once the scaffold exists. Done when the scaffold below can make every gate pass.",
     "5. Put in `scaffold_task` a task in the `docs/templates/TAREFA.md` shape, fully in English (`## Goal`, `## Context`, `## Scope`, `## Criteria` with `| # | Criterion | How to verify |`, `## Done when`, `## Report`): create the minimal project skeleton for the chosen stack, with one passing test, so that every gate above passes. Context cites the SPEC and ADR paths. Done when every criterion names a command or a file to check.",
     OUTPUT_RULE,
   ].join("\n");

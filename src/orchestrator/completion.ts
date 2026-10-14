@@ -65,11 +65,11 @@ export function completionRequest(
 ): string {
   const baseLine = base
     ? `Base: ${base}`
-    : "Base: unknown (the run did not start from a git commit); use `git status` and `git diff`.";
+    : "Base: unknown (the work did not start from a git commit); use `git status` and `git diff`.";
   const changes = formatDiff(diff) || "## Current repository diff\n\n(no change since Base)";
   return [
     taskBlock(task),
-    "## Context (from the orchestrator)",
+    "## Context",
     baseLine,
     "Other agents did this work. Their reports and transcripts are withheld on purpose: judge only what you read and run yourself in the workspace.",
     integrity,
@@ -108,8 +108,8 @@ export async function judgeCompletion(
     tools,
     budget,
     position: {
-      now: "the orchestrator's completion phase of an --agentic run: decide whether <task> is done in the workspace as it is now",
-      next: "COMPLETE lets the run end as completed; INCOMPLETE sends `missing` to the manager for another round while rounds remain; otherwise, and on BLOCKED, the run ends as not completed",
+      now: "the completion phase of an agentic task: decide whether <task> is done in the workspace as it is now",
+      next: "COMPLETE lets the task end as completed; INCOMPLETE sends `missing` to the manager for another round while rounds remain; otherwise, and on BLOCKED, the task ends as not completed",
       expects: "only the JSON your output_schema describes, through complete_task",
     },
   });

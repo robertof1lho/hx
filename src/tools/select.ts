@@ -52,10 +52,10 @@ export function selectionRequest(
   );
   return [
     taskBlock(task),
-    "## Context (from the orchestrator)",
+    "## Context",
     `Base: ${base} (the commit every candidate started from)`,
     `Scratch: ${PROBE_DIR}/ inside each candidate directory (for example ${candidates[0]?.dir ?? "C1"}/${PROBE_DIR}/); everything there is deleted after your decision.`,
-    "Candidates: each one already passed the validation gates, run by the orchestrator in its own directory. Candidates carry no author, model or report, and the order of this list carries no meaning.",
+    "Candidates: each one already passed the validation gates, run in its own directory. Candidates carry no author, model or report, and the order of this list carries no meaning.",
     lines.join("\n"),
   ].join("\n\n");
 }

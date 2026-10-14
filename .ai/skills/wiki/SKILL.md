@@ -10,16 +10,16 @@ statuses), this skill the procedure. Pages and your final report are Brazilian P
 ## Your mode
 | Mode | How you know | Create a page | Ingest a source | Index, log, lint |
 |---|---|---|---|---|
-| CLI | `run_command` allows `hx` | `hx wiki new <adr\|spec\|research\|concept> "<título>"` | `hx wiki ingest <file> --url <origin>` | step 3, outside a run |
-| Worker `wiki-curator` (jail) | no `run_command`; writes reach only `docs/` | `write_file` at the path the task gives | `wiki_ingest` (`path` of a project text file; `url` is a label, nothing is fetched) | the harness, after you |
-| Inside any `hx run` | `<run_context>` names a workflow | as your mode | as your mode | the harness owns index and log; the `wiki-regressao` gate fails only what this run made worse |
+| CLI | `run_command` allows `hx` | `hx wiki new <adr\|spec\|research\|concept> "<título>"` | `hx wiki ingest <file> --url <origin>` | step 3, when there is no `<run_context>` |
+| Worker `wiki-curator` (jail) | no `run_command`; writes reach only `docs/` | `write_file` at the path the task gives | `wiki_ingest` (`path` of a project text file; `url` is a label, nothing is fetched) | done for you, after you finish |
+| Any mode with `<run_context>` | `<run_context>` names a workflow | as your mode | as your mode | index and log are regenerated for you; the `wiki-regressao` gate fails only what this task made worse |
 
-`docs/index.md`, `docs/log.md` and `docs/raw/` change only through `hx wiki` or the harness.
+`docs/index.md`, `docs/log.md` and `docs/raw/` change only through `hx wiki`, or are regenerated for you.
 In the jail a write outside `docs/` returns "path not granted": note it in the report, go on.
 
 ## 1. Orient
-Read `<wiki>` (catalog, open proposals) and `<wiki_preload>` (pages the task names); outside a
-run, run `hx wiki orient`. Search `docs/index.md`, then `grep` over `docs/` with the topic's
+Read `<wiki>` (catalog, open proposals) and `<wiki_preload>` (pages the task names); without
+`<run_context>`, run `hx wiki orient`. Search `docs/index.md`, then `grep` over `docs/` with the topic's
 terms, synonyms and pt-BR/English variants.
 
 **Done when:** you named the page you will update, or both searches came back empty.
@@ -69,8 +69,8 @@ updates the closest concept or spec. Progress and handoff go to ai-memory (ADR-0
    line and `<placeholder>` (`spec-completa` fails on any left behind).
 2. **Problema** cites file:line; each **Critérios** row names a test, a command with its
    expected output, or a file:line. A decision expensive to reverse becomes an ADR it cites.
-3. Status stays `proposta` until code exists; the run that implements it (`hx run --spec
-   SPEC-NNNN`) sets `implementada` or `parcial` with the evidence in the status text.
+3. Status stays `proposta` until code exists; the task that implements it sets
+   `implementada` or `parcial` with the evidence in the status text.
 **Done when:** every criterion has a `Como se verifica`, the lint shows no `dominio-coerente` error
 for the page, and the status matches the code.
 
@@ -84,7 +84,7 @@ the reason each lost, consequences. Replacing a page: `- **Supersede:** ID` on t
 **Done when:** no page you found cites a missing path or a claim the code contradicts.
 
 ## 3. Close
-1. CLI outside a run: `hx wiki log <edit|decision|spec|query> "<message>"` for each change
+1. CLI without `<run_context>`: `hx wiki log <edit|decision|spec|query> "<message>"` for each change
    `new` or `ingest` did not log, then `hx wiki index`, then `hx wiki lint`.
 2. A deliberate exception: `<!-- wiki-lint-ignore: <rule> -->` on the page, reason beside it.
 3. Report (pt-BR): criterion → state → evidence for each `Criteria` row; pages created or

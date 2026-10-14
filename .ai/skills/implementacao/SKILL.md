@@ -8,7 +8,7 @@ description: Implement one scoped change end to end - the smallest complete diff
 `delegate`/`spawn_team` assignment (profile `implementer`); `<run_context>` says which. After you
 hand back, the gates run without you, then an independent reviewer reads your diff and checks
 every criterion the way its `How to verify` column says. Leave the change uncommitted: git
-belongs to the orchestrator or the parent. Your profile's Output section is the report shape;
+belongs to the workflow or the parent. Your profile's Output section is the report shape;
 this skill decides what earns a row in it.
 
 ## Procedure

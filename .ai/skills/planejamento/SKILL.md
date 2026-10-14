@@ -12,7 +12,7 @@ code written in the wrong place. Scale the plan to the change: a one-file fix is
 
 | Where you are | What the plan becomes |
 |---|---|
-| `planner`, PLAN phase (`hx run --plan`) | the plan file the instruction names, in the format it gives |
+| `planner`, PLAN phase | the plan file the instruction names, in the format it gives |
 | `manager` or `main`, before delegating | one task per slice, in `docs/templates/TAREFA.md` shape |
 | writing a spec (`spec` workflow, `wiki` skill) | its `## 6. Plano` table, only when the work splits into tasks |
 
