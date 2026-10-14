@@ -10,7 +10,7 @@
 //   3. allowlisted → roda (como no strict, sem evento);
 //   4. o resto → roda (evento `auto_command`).
 import { posix } from "node:path";
-import { allowlistReason, parseCommand, parsePrefixes } from "../tools/shell.ts";
+import { allowlistReason, isNoopRedirection, parseCommand, parsePrefixes } from "../tools/shell.ts";
 import { type CommandCheck, baseDestructive, commandOf, findReason } from "./commands.ts";
 import { GUARDED_TOOLS, protectedPattern, relativeToRoot } from "./paths.ts";
 
@@ -291,7 +291,7 @@ function commandGrant(command: string, grants: readonly Grant[], agent: string):
     return grantFor(grants, agent, (p) => p.trim() === command.trim());
   }
   const risky = parsed.parts
-    .map((p) => p.tokens.filter((t) => t !== "2>&1"))
+    .map((p) => p.tokens.filter((t) => !isNoopRedirection(t)))
     .filter((tokens) =>
       commandOf(tokens).some((f) => ("script" in f ? true : destructive(f) !== null)),
     );

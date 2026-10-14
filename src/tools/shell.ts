@@ -11,9 +11,18 @@ const MAX_OUTPUT = 8_000;
 
 // SPEC-0013 Q04: o comando é tokenizado (aspas simples/duplas respeitadas) e
 // dividido em partes por `&&`, `||`, `;` e `|`. Fora de aspas simples, recusa
-// `` ` ``, `$(`, `>`, `<`, quebra de linha e `&` isolado; `2>&1` é permitido.
+// `` ` ``, `$(`, `>`, `<`, quebra de linha e `&` isolado; `2>&1` e o descarte em `/dev/null` passam.
 // Q53: barras invertidas seguem as regras do bash, para o filtro ver o mesmo comando.
 type Parsed = { parts: { tokens: string[]; afterPipe: boolean }[] } | { error: string };
+
+/** Duplicação de descritor (`2>&1`, `1>&2`, `>&2`) ou descarte em `/dev/null`
+ *  (`2>/dev/null`, `>> /dev/null`, `&>/dev/null`), seguido de fim, espaço ou separador. */
+const NOOP_REDIRECTION = /^(?:[12]?>&[12]|(?:[12]?>>?|&>)\s*\/dev\/null)(?=$|[\s;|&])/;
+
+/** Token que `parseCommand` gerou para um redirecionamento sem efeito: os filtros o ignoram. */
+export function isNoopRedirection(token: string): boolean {
+  return /^(?:[12]?>&[12]|(?:[12]?>>?|&>)\/dev\/null)$/.test(token);
+}
 
 export function parseCommand(cmd: string): Parsed {
   const parts: { tokens: string[]; afterPipe: boolean }[] = [];
@@ -74,11 +83,14 @@ export function parseCommand(cmd: string): Parsed {
       i += 2;
       continue;
     }
-    if (cur === null && cmd.startsWith("2>&1", i)) {
-      const nx = cmd[i + 4];
-      if (nx === undefined || /[\s;|&]/.test(nx)) {
-        tokens.push("2>&1");
-        i += 4;
+    if (cur === null) {
+      // Redirecionamentos que só juntam ou descartam saída não escrevem nada: `2>&1`, `>&2`,
+      // `2>/dev/null`, `> /dev/null`, `&>/dev/null`. Viram um token que os filtros ignoram
+      // (`isNoopRedirection`); redirecionar para arquivo continua recusado.
+      const m = NOOP_REDIRECTION.exec(cmd.slice(i));
+      if (m) {
+        tokens.push(m[0].replace(/\s+/g, ""));
+        i += m[0].length;
         continue;
       }
     }
@@ -210,7 +222,7 @@ export function allowlistReason(
   const parsed = parseCommand(cmd);
   if ("error" in parsed) return parsed.error;
   for (const { tokens: raw, afterPipe } of parsed.parts) {
-    const tokens = withoutEnvPrefix(raw.filter((t) => t !== "2>&1"));
+    const tokens = withoutEnvPrefix(raw.filter((t) => !isNoopRedirection(t)));
     const part = raw.join(" ");
     if (tokens.length === 0) return `empty part in '${cmd}'`;
     if (tokens[0] === "cd") {

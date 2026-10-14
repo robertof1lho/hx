@@ -4,7 +4,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Sandbox } from "../../src/tools/fs.ts";
-import { YOLO_WARNING, assertYolo, shellTools, shellWarnings } from "../../src/tools/shell.ts";
+import {
+  YOLO_WARNING,
+  assertYolo,
+  isNoopRedirection,
+  parseCommand,
+  shellTools,
+  shellWarnings,
+} from "../../src/tools/shell.ts";
 
 const hasShell = !!(Bun.which("bash") ?? Bun.which("sh"));
 
@@ -233,3 +240,40 @@ test.skipIf(!hasShell)(
     expect(files).not.toContain("intocado.txt");
   },
 );
+
+// run 20261014T131652-88b498 (finance-plan): `2>/dev/null` e `> /dev/null` eram recusados como
+// "redirection '>' is not allowed" (no modo auto: "the command cannot be checked") e o agente
+// ficava sem a verificação. Eles só descartam saída; redirecionar para arquivo segue recusado.
+test("redirecionamento para /dev/null e duplicação de descritor passam; para arquivo, não", async () => {
+  const [run] = shellTools(new Sandbox(fakeOps("/proj", [])), [
+    "bun test",
+    "bun run lint",
+    "grep",
+    "echo",
+  ]);
+  for (const c of [
+    "bun test 2>&1 | tail -n 5",
+    'grep -rn "wiki lint" AGENTS.md 2>/dev/null | head -n 20',
+    'bun run lint > /dev/null 2>&1; echo "lint exit=$?"',
+    "bun test >/dev/null",
+    "bun test &>/dev/null",
+    "bun test 2>> /dev/null",
+    "bun test 1>&2",
+  ]) {
+    expect(await run!.fn({ command: c })).toMatch(/^exit=0/);
+  }
+  for (const c of [
+    "bun test > out.txt",
+    "bun test 2>err.log",
+    "bun test >/dev/nullx",
+    "bun test < in.txt",
+  ]) {
+    expect(await run!.fn({ command: c })).toMatch(/redirection/);
+  }
+  const p = parseCommand('bun run lint > /dev/null 2>&1; echo "lint exit=$?"');
+  expect("error" in p).toBe(false);
+  if (!("error" in p))
+    expect(p.parts[0]?.tokens).toEqual(["bun", "run", "lint", ">/dev/null", "2>&1"]);
+  expect(isNoopRedirection("2>/dev/null")).toBe(true);
+  expect(isNoopRedirection("2>err.log")).toBe(false);
+});
