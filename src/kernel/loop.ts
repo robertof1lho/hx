@@ -201,6 +201,22 @@ function explorationNudge(reads: number, stopAt: number, scope: readonly string[
 }
 
 /**
+ * Aviso de exploração no modo `tool_result`: uma linha curta no fim do resultado da leitura que
+ * cruza o limiar — o modelo a vê no mesmo turno, sem mensagem `user` extra.
+ */
+function explorationNudgeLine(
+  reads: number,
+  stopAt: number,
+  scope: readonly string[] | null,
+): string {
+  const ending = stopAt > 0 ? `at ${stopAt} the run stops.` : "keep reading and the run may end.";
+  const action = scope
+    ? `write the plan file (${scope.join(", ") || "nothing"}) now with write_file/edit_file`
+    : 'make the edit now with write_file/edit_file, or answer "already satisfied" with file:line evidence';
+  return `\n\n[exploration] ${reads} reads without a write — ${action}; ${ending}`;
+}
+
+/**
  * Ferramentas que escrevem arquivo (`writesFiles`) e, quando TODAS estão confinadas, a união dos
  * seus escopos. `null` em `writers` = agente sem escrita de arquivo: fora do limite de exploração.
  */
@@ -274,6 +290,13 @@ export class AgentLoop {
   /** Leituras executadas seguidas desde a última escrita (limite de exploração). */
   readStreak = 0;
   private nudged = false;
+  /** Leituras desde que o aviso chegou ao modelo; `null` = sem aviso em aberto (medição). */
+  private readsAfterNudge: number | null = null;
+  /** Modo `tool_result`: o aviso foi entregue no turno em curso (o modelo ainda não o viu). */
+  private nudgedThisTurn = false;
+  /** Do `run()` em curso: o limite de exploração vale (agente escreve arquivo) e o escopo. */
+  private explores = false;
+  private writeScope: readonly string[] | null = null;
   readonly signal?: AbortSignal;
   readonly deadline?: number;
   /** Pausa (`hx pause`) já contada quando o prazo herdado foi dado. */
@@ -358,6 +381,8 @@ export class AgentLoop {
     this.mutated = false;
     this.readStreak = 0;
     this.nudged = false;
+    this.readsAfterNudge = null;
+    this.nudgedThisTurn = false;
     this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
     let truncations = 0;
     /** Respostas seguidas sem ferramenta num perfil que exige complete_task. */
@@ -366,6 +391,8 @@ export class AgentLoop {
     // Agente sem ferramenta que escreve arquivo (reviewer, reader, test-runner) não tem "a edição"
     // a fazer — o limite de exploração não se aplica a ele, mesmo com `run_command` (ADR-0031).
     const { writers: canWrite, scope: writeScope } = fileWriters(tools);
+    this.explores = canWrite;
+    this.writeScope = writeScope;
     let lastInputTokens = 0;
     const schemas: unknown[] = tools.schemas();
     if (requireCompletion && !tools.get(COMPLETE_TASK)) schemas.push(COMPLETE_TASK_SCHEMA);
@@ -674,10 +701,20 @@ export class AgentLoop {
         if (stop.ok) this.log.emit("agent_done", { agent: profile.name, iterations: i });
         return this.settle(profile.name, { ...stop, iterations: i });
       }
+      // Aviso entregue no resultado de uma leitura deste turno: a contagem "depois do aviso"
+      // começa agora, quando o modelo passa a vê-lo.
+      if (this.nudgedThisTurn) {
+        this.nudgedThisTurn = false;
+        if (this.readsAfterNudge !== null) this.readsAfterNudge = 0;
+      }
       // Limite de exploração (emenda ADR-0007). Checado depois do turno fechar
       // (todos os role:"tool" no histórico), então encerrar aqui não deixa órfão.
       if (canWrite) {
-        const { explorationNudgeAfter: nudgeAt, explorationStopAfter: stopAt } = this.compaction;
+        const {
+          explorationNudgeAfter: nudgeAt,
+          explorationStopAfter: stopAt,
+          explorationNudge: mode,
+        } = this.compaction;
         if (stopAt > 0 && this.readStreak >= stopAt) {
           this.log.emit("exploration_limit", { agent: profile.name, reads: this.readStreak });
           const res: AgentResult = {
@@ -688,13 +725,19 @@ export class AgentLoop {
           };
           return this.endAtLimit(profile, messages, res);
         }
-        if (nudgeAt > 0 && this.readStreak >= nudgeAt && !this.nudged) {
+        if (mode === "user_message" && nudgeAt > 0 && this.readStreak >= nudgeAt && !this.nudged) {
           this.nudged = true;
+          this.readsAfterNudge = 0;
           messages.push({
             role: "user",
             content: explorationNudge(this.readStreak, stopAt, writeScope),
           });
-          this.log.emit("exploration_nudge", { agent: profile.name, reads: this.readStreak });
+          this.log.emit("exploration_nudge", {
+            agent: profile.name,
+            mode,
+            reads: this.readStreak,
+            threshold: nudgeAt,
+          });
         }
       }
     }
@@ -778,6 +821,8 @@ export class AgentLoop {
    * Classifica uma chamada que DE FATO executou (bloqueada por portão não conta)
    * pelo seu efeito (SPEC-0013 Q03): `write` marca `mutated`, zera a sequência
    * de leituras e rearma o aviso; `read` conta; `neutral` não faz nada.
+   * Devolve o sufixo do resultado: a linha de aviso no modo `tool_result` quando esta leitura
+   * cruza o limiar, senão `""`.
    * `note_append` é neutro: é anotação de processo, não avanço no código;
    * contar como leitura puniria a disciplina de anotar que o perfil pede, e
    * zerar deixaria o agente driblar o limite anotando entre leituras.
@@ -787,16 +832,53 @@ export class AgentLoop {
     tools: ToolRegistry,
     args: Record<string, unknown>,
     result: string,
-  ): void {
-    if (name === NEUTRAL_TOOL) return;
+    agent: string,
+  ): string {
+    if (name === NEUTRAL_TOOL) return "";
     const effect = effectOf(tools.get(name), args, result);
+    const {
+      explorationNudgeAfter: nudgeAt,
+      explorationStopAfter: stopAt,
+      explorationNudge: mode,
+    } = this.compaction;
     if (effect === "write") {
+      if (this.readsAfterNudge !== null) {
+        // Medição: leituras entre o aviso (visto pelo modelo) e a escrita que o atende.
+        this.log.emit("exploration_nudge_resolved", {
+          agent,
+          mode,
+          readsAfterNudge: this.nudgedThisTurn ? 0 : this.readsAfterNudge,
+        });
+      }
       this.mutated = true;
       this.readStreak = 0;
       this.nudged = false;
-    } else if (effect === "read") {
-      this.readStreak += 1;
+      this.readsAfterNudge = null;
+      this.nudgedThisTurn = false;
+      return "";
     }
+    if (effect !== "read") return "";
+    this.readStreak += 1;
+    if (this.readsAfterNudge !== null) this.readsAfterNudge += 1;
+    const crosses =
+      mode === "tool_result" &&
+      this.explores &&
+      nudgeAt > 0 &&
+      this.readStreak >= nudgeAt &&
+      !this.nudged &&
+      // como no modo `user_message`: a leitura que já atinge o corte não ganha aviso
+      !(stopAt > 0 && this.readStreak >= stopAt);
+    if (!crosses) return "";
+    this.nudged = true;
+    this.nudgedThisTurn = true;
+    this.readsAfterNudge = 0;
+    this.log.emit("exploration_nudge", {
+      agent,
+      mode,
+      reads: this.readStreak,
+      threshold: nudgeAt,
+    });
+    return explorationNudgeLine(this.readStreak, stopAt, this.writeScope);
   }
 
   private async runToolCalls(
@@ -973,7 +1055,7 @@ export class AgentLoop {
         }
       }
       // efeito sobre o resultado cru, antes de filtros que o anotem
-      this.countExecuted(call.name, tools, asArgs(finalArgs), result);
+      const nudge = this.countExecuted(call.name, tools, asArgs(finalArgs), result, agent);
       result = await this.hooks.runFilterAsync(AFTER_TOOL_CALL, result, {
         agent,
         tool: call.name,
@@ -986,7 +1068,7 @@ export class AgentLoop {
         args: trim(call.arguments),
         result: trim(result),
       });
-      pushTool(messages, raw, result + note);
+      pushTool(messages, raw, result + note + nudge);
     }
     if (completed !== null) return { ok: true, reason: "completed", output: completed };
     if (warn) {

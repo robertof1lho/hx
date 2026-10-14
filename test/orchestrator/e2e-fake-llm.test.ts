@@ -213,8 +213,9 @@ test("Orchestrator.create com memória opt-in registra exporter e tools", async 
   );
   const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
   // O registro central de runs (observatório) e o fim da sessão do Claude Code (ADR-0040) assinam
-  // todo log; o exporter de memória é o terceiro; o process.json cooperativo (run sem governo), o quarto.
-  expect(orch.log.subscribers).toHaveLength(4);
+  // todo log; o exporter de memória é o terceiro; o process.json cooperativo (run sem governo), o
+  // quarto; a contagem de avisos de exploração do report (RunRecords), o quinto.
+  expect(orch.log.subscribers).toHaveLength(5);
   expect(orch.memoryExporter).toBeDefined();
   for (const name of ["memory_search", "memory_handoff_create", "memory_handoff_claim"]) {
     expect(orch.registry.names()).toContain(name);
@@ -229,8 +230,9 @@ test("Q49.5 memória ligada sem [memory].project: sem exporter nem tools, com me
     `${readFileSync(join(dir, "config.toml"), "utf8")}\n[memory]\nenabled = true\n`,
   );
   const orch = await Orchestrator.create(await loadConfig(dir), { echo: false });
-  // Só o registro central de runs, o da sessão do Claude Code e o process.json cooperativo: sem exporter de memória.
-  expect(orch.log.subscribers).toHaveLength(3);
+  // Só o registro central de runs, o da sessão do Claude Code, o process.json cooperativo e a
+  // contagem de avisos de exploração (RunRecords): sem exporter de memória.
+  expect(orch.log.subscribers).toHaveLength(4);
   expect(orch.memoryExporter).toBeUndefined();
   expect(orch.registry.names()).not.toContain("memory_search");
   const events = readFileSync(join(orch.runDir, "events.jsonl"), "utf8");
@@ -445,6 +447,20 @@ test("Q06.16: report.json de run no runtime model traz spend.usdEquivalent > 0 i
     spend: Record<string, number>;
   };
   expect(state.spend.usdEquivalent).toBeCloseTo(report.spend.usdEquivalent as number, 9);
+});
+
+test("emenda ADR-0007: todo report.json traz exploration com o modo do run", async () => {
+  const dir = projeto({ gateCmd: "true" });
+  const fake = new FakeLLM([reply({ content: "feito" }), reply({ content: "APROVADO\nok" })]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.run("x");
+  const report = JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"));
+  expect(report.exploration).toEqual({
+    mode: "tool_result",
+    nudges: 0,
+    limitReached: false,
+    readsAfterFirstNudge: null,
+  });
 });
 
 // SPEC-0013 Q54: sem sink, `llm_retry`/`model_fallback`/`cost_unknown` nunca saíam do LLMClient

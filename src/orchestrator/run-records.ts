@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Spend } from "../kernel/budget.ts";
+import type { ExplorationNudgeMode } from "../kernel/compaction.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { ResourceGuard } from "../kernel/resources.ts";
 import { type RunName, readNameOverride } from "../observability/run-name.ts";
@@ -15,6 +16,7 @@ import {
   failureClassOf,
 } from "../workflows/types.ts";
 import type { AgenticIncomplete } from "./agentic-outcome.ts";
+import { type ExplorationReport, ExplorationTally } from "./exploration-report.ts";
 import type { AgenticSummary, FamilyDegradation, RunState, RunSummary } from "./types.ts";
 
 export class RunRecords {
@@ -27,6 +29,9 @@ export class RunRecords {
   readonly familyDegraded: FamilyDegradation[] = [];
   /** Nome do run (derivado na partida; o do modelo quando chega). */
   name?: RunName;
+  /** `[context] exploration_nudge` do run; definido = o report leva `exploration`. */
+  explorationMode?: ExplorationNudgeMode;
+  readonly #exploration = new ExplorationTally();
 
   constructor(
     private readonly runId: string,
@@ -37,7 +42,10 @@ export class RunRecords {
     private readonly warnings: string[],
     private readonly webAccess: WebAccessLedger,
     private readonly resources?: ResourceGuard,
-  ) {}
+  ) {
+    // Vive o run inteiro (um RunRecords por run): sem unsubscribe.
+    log.subscribe((rec) => this.#exploration.observe(rec));
+  }
 
   /**
    * ADR-0030 `prefer`: um `model_family_degraded` do LLMClient. O aviso entra no mesmo array dos
@@ -55,6 +63,11 @@ export class RunRecords {
     this.warnings.push(
       `julgamento sem independência de família: ${entry.agent} julgou com ${entry.model} (${entry.requested} e a outra família sem modelo utilizável)`,
     );
+  }
+
+  /** Emenda ADR-0007: avisos de exploração do run (ausente sem `explorationMode`). */
+  explorationReport(): ExplorationReport | undefined {
+    return this.explorationMode ? this.#exploration.report(this.explorationMode) : undefined;
   }
 
   #familyField(): { familyDegraded?: FamilyDegradation[] } {
@@ -103,6 +116,8 @@ export class RunRecords {
       ...(finalMessage?.trim() ? { finalMessage } : {}),
       ...this.#familyField(),
     };
+    const exploration = this.explorationReport();
+    if (exploration) summary.exploration = exploration;
     this.write(summary);
     this.log.emit("agentic_run_end", { ...summary });
     return summary;
@@ -177,8 +192,10 @@ export class RunRecords {
   writeTraceReport(): void {
     const path = join(this.runDir, "report.json");
     const family = this.familyDegraded.length > 0;
-    if ((!this.spec && !this.baseCommit && !family) || !existsSync(path)) return;
+    const exploration = this.explorationReport();
+    if ((!this.spec && !this.baseCommit && !family && !exploration) || !existsSync(path)) return;
     const report = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    if (exploration) report.exploration = exploration;
     if (this.spec) report.spec = this.spec;
     if (this.baseCommit) report.baseCommit = this.baseCommit;
     // ADR-0030 `prefer`: o report do workflow também marca o juiz sem independência de família.
@@ -271,6 +288,8 @@ export class RunRecords {
     if (this.spec) summary.spec = this.spec;
     if (this.baseCommit) summary.baseCommit = this.baseCommit;
     if (this.familyDegraded.length) summary.familyDegraded = [...this.familyDegraded];
+    const exploration = this.explorationReport();
+    if (exploration) summary.exploration = exploration;
   }
 }
 

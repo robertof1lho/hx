@@ -59,7 +59,7 @@ it goes stale with every merge.
 - **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
-  (`.hx/config.toml`). The exploration cutoff has already fired in real runs (L13, Q62).
+  (`.hx/config.toml`); the cutoff has fired in real runs (L13, Q62). The nudge now ends the result of the read that crosses the threshold (`[context] exploration_nudge = "tool_result"`, default; `"user_message"` is the old separate turn); `report.json` `exploration` holds nudges, limit and reads after the first nudge, to compare modes.
 
 ## Models and proxy
 

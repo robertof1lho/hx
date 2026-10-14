@@ -24,6 +24,15 @@ test("[context] exploration_nudge_after / exploration_stop_after: default 8/20 (
   expect(cfg.explorationStopAfter).toBe(0);
 });
 
+test("[context] exploration_nudge: default tool_result, user_message lido do TOML, inválido falha", async () => {
+  expect((await loadConfig(withToml(""))).compaction.explorationNudge).toBe("tool_result");
+  const cfg = await loadConfig(withToml('[context]\nexploration_nudge = "user_message"\n'));
+  expect(cfg.compaction.explorationNudge).toBe("user_message");
+  await expect(loadConfig(withToml('[context]\nexploration_nudge = "system"\n'))).rejects.toThrow(
+    "exploration_nudge",
+  );
+});
+
 test("[llm] timeout_s: default 300 s e lido do TOML", async () => {
   expect((await loadConfig(withToml(""))).llm.timeoutS).toBe(300);
   expect((await loadConfig(withToml("[llm]\ntimeout_s = 90\n"))).llm.timeoutS).toBe(90);

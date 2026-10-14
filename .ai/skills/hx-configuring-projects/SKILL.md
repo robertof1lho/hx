@@ -64,7 +64,8 @@ counts as working when it shows up in `hx doctor` and in a run's trace, not when
      `manager` or with its `authorize`; audit with `hx authorizations`).
    - `[budget]` and `[budget_agentic]`: hard caps (`max_*`, 0 = off) and soft warnings
      (`warn_usd`, `warn_tokens`); `max_idle_seconds` ends a silent run as `halted_idle`.
-   - `[context] exploration_nudge_after` / `exploration_stop_after`: reads without a write.
+   - `[context] exploration_nudge_after` / `exploration_stop_after`: reads without a write;
+     `exploration_nudge` (`"tool_result"` default, or `"user_message"`) is how the nudge arrives.
 
    Done when doctor reports no failure and the `modelos:` and `tempo:` lines match intent.
 10. **Prove it in a run.** A short `hx run` that should use the new piece, then in
