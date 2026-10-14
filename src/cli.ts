@@ -804,17 +804,21 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const probeMap = new Map(probes.map((p) => [p.model, p]));
   // ADR-0030: juiz só usa reserva de família conhecida e diferente da do main.
   const mainFamily = familyOf(mainModel, cfg.modelFamilies);
+  // ADR-0030 `model` (emenda 2026-10-14): a cadeia na ordem, menos o main; da família dele, marcado.
+  const modoModelo = cfg.familyGuard === "model";
   const conselhos = chainAdvice(
     cadeias.filter((c) => !cadeiasAusentes.includes(c)),
     probeMap,
     (m) => {
       const f = familyOf(m, cfg.modelFamilies);
+      if (modoModelo) return f !== null && mainFamily !== null && m !== mainModel;
       return f !== null && f !== mainFamily;
     },
     // ADR-0030 `prefer`: sem outra família, um modelo da família do main que não é o main.
     cfg.familyGuard === "prefer"
       ? (m) => m !== mainModel && familyOf(m, cfg.modelFamilies) === mainFamily
       : undefined,
+    modoModelo ? (m) => familyOf(m, cfg.modelFamilies) === mainFamily : undefined,
   );
   for (const a of conselhos) if (a.fallback === null) problemas.push(dm.adviceProblem(a));
   // ADR-0030: juiz sem nenhum modelo que a guarda de família aceite morre no REVIEW; o doctor

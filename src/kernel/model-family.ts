@@ -7,10 +7,17 @@
 // silêncio: modelo da mesma família (ou de família desconhecida) fica fora da cadeia e, sem
 // alternativa permitida, a chamada falha fechado (`family_guard = "strict"`). Com `"prefer"`,
 // esgotadas as de outra família, vale um modelo da família do implementador diferente do que o
-// serviu — marcado em `model_family_degraded` e no report.
+// serviu — marcado em `model_family_degraded` e no report. Com `"model"` (emenda 2026-10-14), o
+// juiz segue a cadeia na ordem e só os modelos do implementador ficam fora; juiz da mesma família
+// sai igualmente marcado em `model_family_degraded` (sem independência de família).
 
-/** `[models] family_guard`: `strict` falha fechado; `prefer` degrada só sem outra família. */
-export type FamilyGuardMode = "strict" | "prefer";
+/**
+ * `[models] family_guard`: `strict` falha fechado; `prefer` degrada só sem outra família; `model`
+ * segue a cadeia e recusa só os modelos do implementador (família desconhecida segue recusada).
+ */
+export type FamilyGuardMode = "strict" | "prefer" | "model";
+
+export const FAMILY_GUARD_MODES: readonly FamilyGuardMode[] = ["strict", "prefer", "model"];
 
 /** Prefixo do id → família. Primeiro que casa vence; `[model_families]` vem antes de todos. */
 const BUILTIN_FAMILIES: readonly (readonly [RegExp, string])[] = [
@@ -49,8 +56,13 @@ export const IMPLEMENTER_AGENTS: ReadonlySet<string> = new Set(["main", "impleme
 export interface FamilyVerdict {
   allowed: boolean;
   family: string | null;
-  /** Por que bloqueou: mesma família, família do modelo desconhecida ou a do implementador. */
-  reason?: "same_family" | "unknown_family" | "implementer_family_unknown";
+  /**
+   * Por que bloqueou: mesma família, família do modelo desconhecida, a do implementador
+   * desconhecida ou (modo `model`) o próprio modelo do implementador.
+   */
+  reason?: "same_family" | "unknown_family" | "implementer_family_unknown" | "implementer_model";
+  /** Modo `model`: permitido, mas da família do implementador (julgamento sem independência). */
+  sameFamily?: boolean;
 }
 
 /**
@@ -97,12 +109,26 @@ export class FamilyGuard {
     return new Set([defaultModel, ...this.#servedModels]);
   }
 
-  verdict(model: string, defaultModel: string): FamilyVerdict {
+  /**
+   * Veredito da guarda para um candidato. `strict`/`prefer` (padrão): só família conhecida e
+   * diferente da do implementador. `model`: qualquer família conhecida, menos os modelos do
+   * implementador; o da mesma família sai com `sameFamily`. Família desconhecida (do candidato ou
+   * do implementador) bloqueia em todos os modos: a guarda não prova que não é o mesmo modelo
+   * com outro nome.
+   */
+  verdict(model: string, defaultModel: string, mode: FamilyGuardMode = "strict"): FamilyVerdict {
     const family = this.family(model);
     const impl = this.implementerFamilies(defaultModel);
     if (impl.includes(null))
       return { allowed: false, family, reason: "implementer_family_unknown" };
     if (family === null) return { allowed: false, family, reason: "unknown_family" };
+    if (mode === "model") {
+      if (this.implementerModels(defaultModel).has(model))
+        return { allowed: false, family, reason: "implementer_model" };
+      return impl.includes(family)
+        ? { allowed: true, family, sameFamily: true }
+        : { allowed: true, family };
+    }
     if (impl.includes(family)) return { allowed: false, family, reason: "same_family" };
     return { allowed: true, family };
   }

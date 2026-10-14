@@ -66,7 +66,7 @@ it goes stale with every merge.
 - Everything through the local **CLIProxyAPI** (`127.0.0.1:8317/v1`, ADR-0010). **Default main
   `claude-sonnet-5-5`** since 2026-10-08 (the Codex quota for `gpt-5.5` ran out); `manager`/`planner`
   on `claude-opus-5-5`; reviewer, judges and oracle on `gpt-5.6-terra` (ADR-0013/ADR-0030);
-  `reader`/`researcher` on `gpt-oss-120b-medium`. Default chains: note of 2026-10-08 in ADR-0030.
+  `reader`/`researcher` on `gpt-oss-120b-medium`. Default chains: note of 2026-10-08 in ADR-0030. **This repo** (2026-10-14): `family_guard = "model"`, judges on `claude-opus-5-5` and readers on Haiku via `[models.profiles]`, OpenAI only as fallback (ADR-0030 amendment).
 - **Fallback** in `[fallback_models]`, without cycles; `model_fallback` marks each switch (Q54).
   `hx doctor` probes each model (`ok`, `sem cota até <data>`, `não servido`, `erro`) and states the
   fallback used; `--no-probe` skips it, `--verbose`/`--json` give the technical form of the failures.

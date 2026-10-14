@@ -167,7 +167,9 @@ export interface Config {
   /**
    * ADR-0030 (emenda 2026-10-09): `[models] family_guard`. `strict` = juiz sem modelo de outra
    * família falha fechado; `prefer` (padrão) = esgotada a outra família, usa um modelo diferente
-   * da família do implementador e marca o run (`model_family_degraded`, `familyDegraded`).
+   * da família do implementador e marca o run (`model_family_degraded`, `familyDegraded`);
+   * `model` (emenda 2026-10-14) = a cadeia na ordem, sem os modelos do implementador, e o juiz da
+   * família dele marcado do mesmo jeito.
    */
   familyGuard: FamilyGuardMode;
   /**

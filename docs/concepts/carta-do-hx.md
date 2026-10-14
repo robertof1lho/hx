@@ -72,8 +72,10 @@ never reused: a retired item stays in the history.
 - **C11 — Nothing lands without proof.** A change only reaches `main` with every test, lint and
   typecheck green **and** approval from the judges and reviewers. An inconclusive review does
   not approve (ADR-0031, ADR-0043). (Decision of 2026-10-13 for automatic integration.)
-- **C12 — Independent judges.** A judge never uses the implementer's model and prefers another
-  model family (ADR-0030).
+- **C12 — Independent judges.** A judge never uses the implementer's model. Preferring another
+  model family is the default (`family_guard = "prefer"`); the owner may choose the `model` mode,
+  where the judge's order follows its chain and a same-family judge is marked and gets the panel
+  of another family (ADR-0030, ADR-0043).
 - **C13 — Deterministic safety floor.** Agents do not push to `main`, force push, or touch
   secrets or anything outside the project; protected paths (`docs/adr/**`, config) need
   authority (ADR-0024). New automation goes through the floor, not around it.
@@ -111,6 +113,7 @@ never reused: a retired item stays in the history.
 | 2026-10-14 | Initial draft (C1–C20) | Yardstick for the news radar and for the automatic evolution of hx |
 | 2026-10-14 | C18: wiki in English, only the final answer in Portuguese | Owner's decision |
 | 2026-10-14 | Approved by the owner (C1–C20) | Becomes the yardstick of the news radar |
+| 2026-10-14 | C12: `model` mode (Claude-first judges) | Owner's decision: only the Claude subscription in use |
 
 ## Contradictions
 

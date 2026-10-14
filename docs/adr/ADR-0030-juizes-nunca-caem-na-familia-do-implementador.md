@@ -154,3 +154,58 @@ judge does not go through Sonnet 5.5 because it is the default `main`; in a proj
 This ADR's rule still holds: the Claude models only serve a judge after the whole other family and
 as degraded judgment (`family_guard = "prefer"`), never the `main`'s own model. `gemini-3-flash` stays out of the judges' chain: it would come in
 as the sole judge and turn off the Claude + Gemini panel of ADR-0043, which is more robust.
+
+## Amendment (2026-10-14): `family_guard = "model"` (Claude-first judges)
+
+**Context.** Owner decision: only the Claude subscription is in use. With `prefer`, a judge whose
+chain starts in Claude still tries every other-family model first; with `strict`, it never gets a
+Claude model. Neither lets this repo run every agent on Claude first with OpenAI only as a fallback,
+while still keeping the judge off the implementer's own model.
+
+**Decision.**
+
+1. **Third mode, `[models] family_guard = "model"`.** A guarded judge (`avoid_family: implementer`)
+   follows its fallback chain in its normal order, with no reordering by family. It may use any
+   model except the implementer's models (`FamilyGuard.implementerModels`: the default `main` and
+   every model that actually served `main`/`implementer` in this run). For example, if Sonnet falls
+   back to Opus 5.5 for `main`, the judge goes down to Opus 5. A refused candidate is emitted in
+   `model_family_blocked` with `reason: "implementer_model"`. If no candidate is left, the call fails
+   closed (`model_family_exhausted`, `BLOCKED: …`), as in the other modes.
+2. **Unknown families stay refused**, in this mode as in the other two. This covers both an unknown
+   candidate (`unknown_family`) and an unknown implementer family (`implementer_family_unknown`).
+   The guard compares model ids. It cannot prove that an id it does not recognize is not the
+   implementer's model under another name. `[model_families]` resolves this.
+3. **Marking.** A judge that answers from the implementer's family gets the same mark as a degraded
+   `prefer` judge: `model_family_degraded` with `reason: "family_guard_model"`, `familyDegraded` in
+   the reply and in `report.json`, and the warning `julgamento sem independência de família: <agent>
+   julgou com <model> (family_guard = "model")`. The run is marked only when that model actually
+   answered: a same-family 429 followed by an other-family fallback does not mark the run.
+4. **Panel and integration (ADR-0043, ADR-0044), unchanged.** Because the judge is marked, the review
+   gets the second judge from `panel_reviewer` (another family; this repo keeps the default
+   `gemini-3-flash`), and the change is approved only if both judges approve. Automatic
+   integration keeps its rule: `familyDegraded` without a review panel is refused
+   (`review_degraded`). So a Claude judge does not block integration by itself when the panel ran
+   and approved. With no panel (the panel is unavailable, or an `--agentic` run judged only by a
+   Claude `completion-judge`), the branch waits for the owner. C11 is not weakened.
+5. **`hx doctor`** understands the mode. `blockedJudges` allows any known-family candidate except the
+   `main` (`same_model` otherwise), the `juízes:` line explains it in pt-BR, and the probe's fallback
+   advice follows the chain and marks a same-family reserve as `julgamento sem independência de
+   família`.
+6. **This repo's `.hx/config.toml`** sets `family_guard = "model"`. In `[models.profiles]`, every judge
+   profile (completion-judge, oracle, proposal-arbiter, reviewer, security-reviewer, selection-judge,
+   silent-failure-hunter) maps to `claude-opus-5-5` and reader/researcher map to
+   `claude-haiku-4-5-20251001`. The chains run the Claude ladder first and OpenAI last
+   (`claude-sonnet-5-5`, `claude-opus-5-5` → … → `gpt-5.6-terra`; `claude-haiku-4-5-20251001` →
+   `claude-sonnet-5-5`, `gpt-oss-120b-medium`, `gemini-3-flash`). The product defaults are
+   unchanged: the profiles in `.ai/agents/` (Charter C4), `DEFAULT_FAMILY_GUARD = "prefer"` and the
+   `hx init` template.
+
+**What this means for evals.** Item 3 of the 2026-10-09 amendment pinned `strict` here because evals
+cannot mix families in judgment. That no longer holds by default: runs in this repo are judged by
+Claude and marked `familyDegraded`. An eval that measures judging across families declares its own
+config (`family_guard = "strict"` and an other-family judge), or excludes or marks these runs
+through the field, as before.
+
+**Rejected alternative:** use `prefer` with Claude-first chains. `prefer` defers every same-family
+candidate until the other family is exhausted, so the judge would still start on OpenAI. That is
+the opposite of the owner's decision.

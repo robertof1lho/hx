@@ -1,6 +1,6 @@
 // Modelos na config: papéis e remapeamento por perfil (`[models]`, `[models.profiles]`) e as
 // cadeias de fallback (`[fallback_models]`, com as cadeias padrão dos perfis vanilla).
-import type { FamilyGuardMode } from "../kernel/model-family.ts";
+import { FAMILY_GUARD_MODES, type FamilyGuardMode } from "../kernel/model-family.ts";
 import { DEFAULT_MAIN_MODEL } from "../kernel/models.ts";
 import { stringMap } from "./toml.ts";
 
@@ -70,8 +70,8 @@ export function withDefaultChains(own: Record<string, string[]>): Record<string,
 
 /**
  * ADR-0030 (emenda 2026-10-09): padrão de `[models] family_guard`. `prefer` mantém o run de pé
- * quando a outra família inteira está sem cota (juiz degradado, marcado no report); o repo do hx
- * fixa `strict` no próprio `.hx/config.toml`, porque os evals não podem misturar famílias.
+ * quando a outra família inteira está sem cota (juiz degradado, marcado no report). `model`
+ * (emenda 2026-10-14) é escolha explícita do dono: o repo do hx a fixa no `.hx/config.toml`.
  */
 export const DEFAULT_FAMILY_GUARD: FamilyGuardMode = "prefer";
 
@@ -108,12 +108,12 @@ export function modelsTable(raw: Record<string, unknown> | undefined): {
       continue;
     }
     if (role === "family_guard") {
-      if (value !== "strict" && value !== "prefer") {
+      if (!FAMILY_GUARD_MODES.includes(value as FamilyGuardMode)) {
         throw new Error(
-          `[models] family_guard: esperado "strict" ou "prefer", veio ${JSON.stringify(value)}`,
+          `[models] family_guard: esperado "strict", "prefer" ou "model", veio ${JSON.stringify(value)}`,
         );
       }
-      familyGuard = value;
+      familyGuard = value as FamilyGuardMode;
       continue;
     }
     if (typeof value !== "string") {
