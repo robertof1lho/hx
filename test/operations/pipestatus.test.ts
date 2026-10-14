@@ -31,6 +31,11 @@ async function both(shellPath: string, cmd: string) {
   return { plain, wrapped: { ...raw, stderr }, pipestatus };
 }
 
+/** Linhas de um texto, ordenadas: compara o conteúdo sem depender da ordem de escrita. */
+function lines(text: string): string[] {
+  return text.split("\n").sort();
+}
+
 const CASES: [string, number[] | null, number][] = [
   ["false | true", [1, 0], 0],
   ["true | true", null, 0],
@@ -58,7 +63,11 @@ for (const [name, path] of [
       expect(wrapped.exitCode).toBe(plain.exitCode);
       expect(wrapped.exitCode).toBe(code);
       expect(wrapped.stdout).toBe(plain.stdout);
-      expect(wrapped.stderr).toBe(plain.stderr);
+      // Com `set -x` cada estágio do pipe escreve o próprio rastro, e os estágios rodam ao mesmo
+      // tempo: `+ false` e `+ true` saem em qualquer ordem, mesmo sem o invólucro. Ali vale o
+      // mesmo conjunto de linhas; nos demais casos, os mesmos bytes.
+      if (cmd.includes("set -x")) expect(lines(wrapped.stderr)).toEqual(lines(plain.stderr));
+      else expect(wrapped.stderr).toBe(plain.stderr);
       // `sh` é bash nesta máquina (Arch) ou dash (Ubuntu): no dash não há PIPESTATUS.
       const isBash =
         name === "bash" ||
