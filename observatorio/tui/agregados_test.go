@@ -85,7 +85,7 @@ func agAssertWidths(t *testing.T, name, view string, w int) {
 }
 
 func TestGastosAbreComGEVoltaComEsc(t *testing.T) {
-	m := agModel(t, "testdata/alerts.json", 120, 60)
+	m := agModel(t, "testdata/alerts.json", 120, 200) // alta: a tela de agregados cresceu (métricas da janela) e rola com j/k
 	m, cmd := press1(m, "g")
 	if m.screen != screenGastos {
 		t.Fatalf("g deveria abrir gastos, screen=%v", m.screen)
@@ -93,7 +93,7 @@ func TestGastosAbreComGEVoltaComEsc(t *testing.T) {
 	if _, ok := runCmd(cmd).(tea.BatchMsg); !ok {
 		t.Fatalf("g deveria buscar relatório, resumo e agregados num lote")
 	}
-	// Os agregados de 7 dias ficam na mesma tela, com `t`.
+	// Os agregados dos últimos 10 dias ficam na mesma tela, com `t`.
 	m = apply1(m, runCmd(fetchAggregatesCmd(m.client)))
 	m, _ = press1(m, "t")
 	v := m.View()

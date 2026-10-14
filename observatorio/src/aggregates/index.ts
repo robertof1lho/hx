@@ -11,6 +11,8 @@ export type { Alerta, AlertInput, AlertConta, NivelAlerta } from "./alerts";
 
 const DAY_MS = 86_400_000;
 const KEY_MAX = 60;
+/** Linhas das listas "mais" (ferramentas, skills, motivos de bloqueio, portões). */
+export const TOP_N = 10;
 
 export interface AggregatesOpts {
   dias: number;
@@ -33,7 +35,15 @@ export interface PorModelo {
   modelo: string;
   chamadas: number;
   usd: number;
+  /** inTokens + outTokens. */
   tokens: number;
+  /** Tokens de entrada do `llm_call.inTokens` (o cache lido está DENTRO deste número). */
+  inTokens: number;
+  /** Entrada servida do cache (`llm_call.cachedTokens`), parte de `inTokens`. */
+  cachedTokens: number;
+  /** Tokens de saída (`llm_call.outTokens`). */
+  outTokens: number;
+  /** A parcela de cache: cachedTokens / inTokens (0 sem entrada). */
   cacheHitRate: number;
   duracaoMediaMs: number | null;
   fallbacks: number;
@@ -57,7 +67,117 @@ export interface ErroFrequente {
   exemplo: string;
 }
 
+/** Uma ferramenta na janela, contada pelos eventos `tool_call` (inclusive os bloqueados). */
+export interface PorFerramenta {
+  ferramenta: string;
+  chamadas: number;
+  /** Resultado começando com `ERROR:`. */
+  erros: number;
+  /** Resultado começando com `BLOCKED:` (o `tool_call_blocked` do mesmo veto não conta de novo). */
+  bloqueados: number;
+  /** erros / chamadas. */
+  taxaErro: number;
+  /** chamadas / todas as chamadas de ferramenta da janela (todas as ferramentas, não só o top). */
+  parcela: number;
+}
+
+/** Uma skill na janela. */
+export interface PorSkill {
+  skill: string;
+  /** `skill_open` com sucesso e sem `file` (abrir um arquivo de apoio não conta). */
+  explicitas: number;
+  /** Blocos eager no prompt de sistema (`agent_start.eagerSkills`, um por agente iniciado). */
+  eager: number;
+  /** Runs distintos com ao menos uma carga (de qualquer modo) na janela. */
+  runs: number;
+}
+
+/**
+ * Taxas de erro de um dia (ou da janela inteira, sem `dia`). Cada taxa é null quando o
+ * denominador é 0 (sem dado não é 0%).
+ */
+export interface TaxasErro {
+  /** Eventos `tool_call` no dia. */
+  chamadasFerramenta: number;
+  errosFerramenta: number;
+  bloqueadosFerramenta: number;
+  /** errosFerramenta / chamadasFerramenta (`ERROR:`). */
+  taxaErroFerramenta: number | null;
+  /** bloqueadosFerramenta / chamadasFerramenta (`BLOCKED:`). */
+  taxaBloqueio: number | null;
+  /** Tentativas ao modelo: `llm_call` (resposta) + `llm_error` (falha). */
+  chamadasLlm: number;
+  errosLlm: number;
+  /** errosLlm / chamadasLlm (a falha não gera `llm_call`, por isso entra no denominador). */
+  taxaErroLlm: number | null;
+  /** Runs iniciados no dia e já encerrados (desfecho conhecido ou `run_end`). */
+  runsEncerrados: number;
+  /** Desses, os com desfecho `failed_*` ou `halted_*`, menos `halted_user` (parada do operador). */
+  runsFalhos: number;
+  /** runsFalhos / runsEncerrados. */
+  taxaFalhaRuns: number | null;
+}
+
+export interface TaxasErroDia extends TaxasErro {
+  dia: string;
+}
+
+/** Aprovação de primeira na REVIEW, por dia de início do run. */
+export interface AprovacaoPrimeira {
+  /** Runs encerrados que tiveram ao menos um veredito de REVIEW (`review` ou `review_inconclusive`). */
+  revisados: number;
+  /** Desses, os cujo PRIMEIRO veredito foi `review` aprovado sem rodada de CORRECT antes dele. */
+  dePrimeira: number;
+  /** dePrimeira / revisados (null sem revisados). */
+  taxa: number | null;
+}
+
+export interface AprovacaoPrimeiraDia extends AprovacaoPrimeira {
+  dia: string;
+}
+
+/** Custo por run concluído: o US$ de TODOS os runs iniciados na janela / runs `completed`. */
+export interface CustoPorConcluido {
+  /** Runs iniciados na janela. */
+  runs: number;
+  concluidos: number;
+  /** Soma dos `llm_call.usd` desses runs (inteiros, inclusive os que falharam). */
+  usdTotal: number;
+  /** usdTotal / concluidos; null sem concluídos. Com `custoConhecido` false é um piso. */
+  usdPorConcluido: number | null;
+  /** false quando algum desses runs teve `cost_unknown` (modelo sem preço). */
+  custoConhecido: boolean;
+}
+
+/**
+ * Bloqueios de uma classe de motivo (`classeDeBloqueio`). A unidade é o `tool_call` com resultado
+ * `BLOCKED:`: cobre o veto do loop (que também emite `tool_call_blocked`/`auto_blocked`, não contados
+ * de novo) e o da própria ferramenta (escopo de fase, allowlist), que não emite esses eventos.
+ */
+export interface BloqueioPorMotivo {
+  classe: string;
+  n: number;
+  /** O alvo (comando ou caminho) mais repetido da classe, e quantas vezes. */
+  exemplo: string;
+  exemploN: number;
+}
+
+/** Um portão de validação (itens `nome=ok|FALHOU` do evento `validation`). */
+export interface PorPortao {
+  portao: string;
+  /** Vezes que rodou (skip não conta). */
+  execucoes: number;
+  falhas: number;
+  /** falhas / execucoes. */
+  taxaFalha: number;
+  /** Runs distintos em que rodou, e em que falhou ao menos uma vez. */
+  runs: number;
+  runsComFalha: number;
+}
+
 export interface Aggregates {
+  /** Tamanho da janela, em dias (o último é hoje, UTC). */
+  janelaDias: number;
   porDia: PorDia[];
   porModelo: PorModelo[];
   porPapel: PorPapel[];
@@ -65,6 +185,17 @@ export interface Aggregates {
   desfechos: Record<string, number>;
   classesDeFalha: Record<string, number>;
   errosFrequentes: ErroFrequente[];
+  /** Top N ferramentas por chamadas. */
+  ferramentas: PorFerramenta[];
+  /** Top N skills por cargas (explícitas + eager). */
+  skills: PorSkill[];
+  taxasErro: { porDia: TaxasErroDia[]; total: TaxasErro };
+  aprovacaoPrimeira: { porDia: AprovacaoPrimeiraDia[]; total: AprovacaoPrimeira };
+  custoPorConcluido: CustoPorConcluido;
+  /** Top N classes de motivo por bloqueios. */
+  bloqueiosPorMotivo: BloqueioPorMotivo[];
+  /** Top N portões por falhas. */
+  portoes: PorPortao[];
 }
 
 export interface RunStat {
@@ -155,11 +286,54 @@ function bump(rec: Record<string, number>, key: string): void {
   rec[key] = (rec[key] ?? 0) + 1;
 }
 
+function ratio(n: number, d: number): number | null {
+  return d > 0 ? n / d : null;
+}
+
+function taxasVazias(): TaxasErro {
+  return {
+    chamadasFerramenta: 0,
+    errosFerramenta: 0,
+    bloqueadosFerramenta: 0,
+    taxaErroFerramenta: null,
+    taxaBloqueio: null,
+    chamadasLlm: 0,
+    errosLlm: 0,
+    taxaErroLlm: null,
+    runsEncerrados: 0,
+    runsFalhos: 0,
+    taxaFalhaRuns: null,
+  };
+}
+
+function fechaTaxas(t: TaxasErro): void {
+  t.taxaErroFerramenta = ratio(t.errosFerramenta, t.chamadasFerramenta);
+  t.taxaBloqueio = ratio(t.bloqueadosFerramenta, t.chamadasFerramenta);
+  t.taxaErroLlm = ratio(t.errosLlm, t.chamadasLlm);
+  t.taxaFalhaRuns = ratio(t.runsFalhos, t.runsEncerrados);
+}
+
+function somaTaxas(into: TaxasErro, t: TaxasErro): void {
+  into.chamadasFerramenta += t.chamadasFerramenta;
+  into.errosFerramenta += t.errosFerramenta;
+  into.bloqueadosFerramenta += t.bloqueadosFerramenta;
+  into.chamadasLlm += t.chamadasLlm;
+  into.errosLlm += t.errosLlm;
+  into.runsEncerrados += t.runsEncerrados;
+  into.runsFalhos += t.runsFalhos;
+}
+
+/** Desfecho que conta como falha do run: `failed_*` ou `halted_*`, menos a parada do operador. */
+export function desfechoFalho(outcome: string): boolean {
+  return (outcome.startsWith("halted_") || outcome.startsWith("failed_")) && outcome !== "halted_user";
+}
+
 interface ModelAcc {
   chamadas: number;
   usd: number;
   tokens: number;
   inTokens: number;
+  outTokens: number;
   cached: number;
   durSum: number;
   durN: number;
@@ -169,7 +343,7 @@ interface ModelAcc {
 function modelAcc(map: Map<string, ModelAcc>, modelo: string): ModelAcc {
   let acc = map.get(modelo);
   if (acc === undefined) {
-    acc = { chamadas: 0, usd: 0, tokens: 0, inTokens: 0, cached: 0, durSum: 0, durN: 0, fallbacks: 0 };
+    acc = { chamadas: 0, usd: 0, tokens: 0, inTokens: 0, outTokens: 0, cached: 0, durSum: 0, durN: 0, fallbacks: 0 };
     map.set(modelo, acc);
   }
   return acc;
@@ -186,11 +360,16 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
 
   const porDia: PorDia[] = [];
   const dayIdx = new Map<string, PorDia>();
+  const taxasDia = new Map<string, TaxasErroDia>();
+  const aprovDia = new Map<string, AprovacaoPrimeiraDia>();
   for (let i = 0; i < dias; i++) {
     const row: PorDia = { dia: dayKey(startDay + i * DAY_MS), usd: 0, tokens: 0, runs: 0, concluidos: 0, falhos: 0 };
     porDia.push(row);
     dayIdx.set(row.dia, row);
+    taxasDia.set(row.dia, { dia: row.dia, ...taxasVazias() });
+    aprovDia.set(row.dia, { dia: row.dia, revisados: 0, dePrimeira: 0, taxa: null });
   }
+  const taxaDe = (ms: number): TaxasErroDia | undefined => taxasDia.get(dayKey(ms));
 
   const models = new Map<string, ModelAcc>();
   const roles = new Map<string, PorPapel>();
@@ -198,6 +377,11 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
   const desfechos: Record<string, number> = {};
   const classesDeFalha: Record<string, number> = {};
   const errs = new Map<string, ErroFrequente>();
+  const tools = new Map<string, { chamadas: number; erros: number; bloqueados: number }>();
+  const skills = new Map<string, { explicitas: number; eager: number; runs: Set<string> }>();
+  const bloqueios = new Map<string, { n: number; alvos: Map<string, number> }>();
+  const portoes = new Map<string, { execucoes: number; falhas: number; runs: Set<string>; runsComFalha: Set<string> }>();
+  const custo: CustoPorConcluido = { runs: 0, concluidos: 0, usdTotal: 0, usdPorConcluido: null, custoConhecido: true };
 
   for (const run of runs) {
     const st = run.state;
@@ -214,6 +398,22 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
         bump(desfechos, outcome);
         if (run.failureClass !== null) bump(classesDeFalha, run.failureClass);
         proj.runs++;
+        const taxa = taxasDia.get(row.dia);
+        if (taxa !== undefined && run.ended) {
+          taxa.runsEncerrados++;
+          if (desfechoFalho(outcome)) taxa.runsFalhos++;
+        }
+        const aprov = aprovDia.get(row.dia);
+        const v = st.primeiroVeredito;
+        if (aprov !== undefined && run.ended && v !== null) {
+          aprov.revisados++;
+          if (v.aprovado && !v.depoisDeCorrigir) aprov.dePrimeira++;
+        }
+        custo.runs++;
+        if (outcome === "completed") custo.concluidos++;
+        // O run inteiro: as chamadas que caem fora da janela também entram no custo dele.
+        custo.usdTotal += st.calls.reduce((sum, c) => sum + c.usd, 0);
+        if (st.custoDesconhecido) custo.custoConhecido = false;
       }
     }
 
@@ -226,11 +426,14 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
         row.usd += c.usd;
         row.tokens += tokens;
       }
+      const taxa = taxaDe(ts);
+      if (taxa !== undefined) taxa.chamadasLlm++;
       const m = modelAcc(models, c.model);
       m.chamadas++;
       m.usd += c.usd;
       m.tokens += tokens;
       m.inTokens += c.inTokens;
+      m.outTokens += c.outTokens;
       m.cached += c.cachedTokens;
       if (c.durationMs !== null) {
         m.durSum += c.durationMs;
@@ -248,13 +451,127 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
     }
 
     for (const e of st.errors) {
-      if (!inWindow(e.ts ?? st.firstTs)) continue;
+      const ets = e.ts ?? st.firstTs;
+      if (!inWindow(ets)) continue;
+      if (e.tipo === "llm_error") {
+        const taxa = taxaDe(ets);
+        if (taxa !== undefined) {
+          taxa.chamadasLlm++;
+          taxa.errosLlm++;
+        }
+      }
       const chave = errorKey(e.tipo, e.tool, e.message);
       const hit = errs.get(chave);
       if (hit === undefined) errs.set(chave, { chave, n: 1, exemplo: e.message });
       else hit.n++;
     }
+
+    // Ferramentas: já somadas por dia no cache; só os dias da janela entram.
+    for (const [dia, porTool] of Object.entries(st.toolsPorDia)) {
+      const taxa = taxasDia.get(dia);
+      if (taxa === undefined) continue;
+      for (const [tool, t] of Object.entries(porTool)) {
+        const acc = tools.get(tool) ?? { chamadas: 0, erros: 0, bloqueados: 0 };
+        acc.chamadas += t.n;
+        acc.erros += t.erros;
+        acc.bloqueados += t.bloqueados;
+        tools.set(tool, acc);
+        taxa.chamadasFerramenta += t.n;
+        taxa.errosFerramenta += t.erros;
+        taxa.bloqueadosFerramenta += t.bloqueados;
+      }
+    }
+
+    const runKey = `${run.projeto}/${run.runId}`;
+    for (const sk of st.skills) {
+      if (!inWindow(sk.ts ?? st.firstTs)) continue;
+      const acc = skills.get(sk.nome) ?? { explicitas: 0, eager: 0, runs: new Set<string>() };
+      if (sk.modo === "eager") acc.eager++;
+      else acc.explicitas++;
+      acc.runs.add(runKey);
+      skills.set(sk.nome, acc);
+    }
+
+    for (const b of st.bloqueios) {
+      if (!inWindow(b.ts ?? st.firstTs)) continue;
+      const acc = bloqueios.get(b.classe) ?? { n: 0, alvos: new Map<string, number>() };
+      acc.n++;
+      acc.alvos.set(b.alvo, (acc.alvos.get(b.alvo) ?? 0) + 1);
+      bloqueios.set(b.classe, acc);
+    }
+
+    for (const g of st.portoes) {
+      if (!inWindow(g.ts ?? st.firstTs)) continue;
+      const acc = portoes.get(g.nome) ?? { execucoes: 0, falhas: 0, runs: new Set<string>(), runsComFalha: new Set<string>() };
+      acc.execucoes++;
+      acc.runs.add(runKey);
+      if (g.falhou) {
+        acc.falhas++;
+        acc.runsComFalha.add(runKey);
+      }
+      portoes.set(g.nome, acc);
+    }
   }
+
+  const totalTaxas = taxasVazias();
+  for (const t of taxasDia.values()) {
+    fechaTaxas(t);
+    somaTaxas(totalTaxas, t);
+  }
+  fechaTaxas(totalTaxas);
+  const totalAprov: AprovacaoPrimeira = { revisados: 0, dePrimeira: 0, taxa: null };
+  for (const a of aprovDia.values()) {
+    a.taxa = ratio(a.dePrimeira, a.revisados);
+    totalAprov.revisados += a.revisados;
+    totalAprov.dePrimeira += a.dePrimeira;
+  }
+  totalAprov.taxa = ratio(totalAprov.dePrimeira, totalAprov.revisados);
+  custo.usdPorConcluido = ratio(custo.usdTotal, custo.concluidos);
+
+  const totalChamadas = [...tools.values()].reduce((sum, t) => sum + t.chamadas, 0);
+  const ferramentas: PorFerramenta[] = [...tools.entries()]
+    .map(([ferramenta, t]) => ({
+      ferramenta,
+      chamadas: t.chamadas,
+      erros: t.erros,
+      bloqueados: t.bloqueados,
+      taxaErro: t.chamadas > 0 ? t.erros / t.chamadas : 0,
+      parcela: totalChamadas > 0 ? t.chamadas / totalChamadas : 0,
+    }))
+    .sort((a, b) => b.chamadas - a.chamadas || a.ferramenta.localeCompare(b.ferramenta))
+    .slice(0, TOP_N);
+
+  const porSkill: PorSkill[] = [...skills.entries()]
+    .map(([skill, a]) => ({ skill, explicitas: a.explicitas, eager: a.eager, runs: a.runs.size }))
+    .sort((a, b) => b.explicitas + b.eager - (a.explicitas + a.eager) || a.skill.localeCompare(b.skill))
+    .slice(0, TOP_N);
+
+  const bloqueiosPorMotivo: BloqueioPorMotivo[] = [...bloqueios.entries()]
+    .map(([classe, a]) => {
+      let exemplo = "";
+      let exemploN = 0;
+      for (const [alvo, n] of a.alvos) {
+        if (n > exemploN) {
+          exemplo = alvo;
+          exemploN = n;
+        }
+      }
+      return { classe, n: a.n, exemplo, exemploN };
+    })
+    .sort((a, b) => b.n - a.n || a.classe.localeCompare(b.classe))
+    .slice(0, TOP_N);
+
+  const porPortao: PorPortao[] = [...portoes.entries()]
+    .map(([portao, a]) => ({
+      portao,
+      execucoes: a.execucoes,
+      falhas: a.falhas,
+      taxaFalha: a.execucoes > 0 ? a.falhas / a.execucoes : 0,
+      runs: a.runs.size,
+      runsComFalha: a.runsComFalha.size,
+    }))
+    .sort((a, b) => b.falhas - a.falhas || b.execucoes - a.execucoes || a.portao.localeCompare(b.portao))
+    .slice(0, TOP_N);
 
   const porModelo: PorModelo[] = [...models.entries()]
     .map(([modelo, a]) => ({
@@ -262,6 +579,9 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
       chamadas: a.chamadas,
       usd: a.usd,
       tokens: a.tokens,
+      inTokens: a.inTokens,
+      cachedTokens: a.cached,
+      outTokens: a.outTokens,
       cacheHitRate: a.inTokens > 0 ? Math.min(1, a.cached / a.inTokens) : 0,
       duracaoMediaMs: a.durN > 0 ? a.durSum / a.durN : null,
       fallbacks: a.fallbacks,
@@ -269,6 +589,7 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
     .sort((a, b) => b.usd - a.usd || a.modelo.localeCompare(b.modelo));
 
   return {
+    janelaDias: dias,
     porDia,
     porModelo,
     porPapel: [...roles.values()].sort((a, b) => b.usd - a.usd || a.agente.localeCompare(b.agente)),
@@ -276,5 +597,12 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
     desfechos,
     classesDeFalha,
     errosFrequentes: [...errs.values()].sort((a, b) => b.n - a.n || a.chave.localeCompare(b.chave)),
+    ferramentas,
+    skills: porSkill,
+    taxasErro: { porDia: [...taxasDia.values()], total: totalTaxas },
+    aprovacaoPrimeira: { porDia: [...aprovDia.values()], total: totalAprov },
+    custoPorConcluido: custo,
+    bloqueiosPorMotivo,
+    portoes: porPortao,
   };
 }

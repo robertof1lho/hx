@@ -30,6 +30,7 @@ import { LspHub } from "../lsp/client.ts";
 import { McpHub } from "../mcp/client.ts";
 import { attachCcSession } from "../observability/cc-session.ts";
 import { attachRunIndex } from "../observability/run-index.ts";
+import { deriveRunName, readNameOverride } from "../observability/run-name.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
@@ -93,6 +94,7 @@ import { readMergeInProgress } from "./merge-in-progress.ts";
 import { ProjectContext } from "./project-context.ts";
 import { availableModels, proxyPreflight } from "./proxy.ts";
 import { reviewChange, reviewDiff } from "./review.ts";
+import { modelRunName } from "./run-naming.ts";
 import { RunRecords } from "./run-records.ts";
 import { RunSnapshot } from "./run-snapshot.ts";
 import { buildRunTools } from "./tool-wiring.ts";
@@ -222,6 +224,8 @@ export class Orchestrator {
   private merge: MergeInProgress | null = null;
   /** A run tem wiki ativa (o portão `wiki-regressao` roda). */
   private wikiOn = false;
+  /** Título do modelo em voo (`[naming] model`); resolve sozinho, nunca rejeita. */
+  private naming: Promise<void> = Promise.resolve();
 
   constructor(
     cfg: Config,
@@ -298,6 +302,7 @@ export class Orchestrator {
       this.webAccess,
       this.resources,
     );
+    this.records.explorationMode = cfg.compaction.explorationNudge;
     this.hooks = opts.hooks ?? new HookRegistry();
     this.permissionMode = opts.permissionMode ?? cfg.permissions.mode;
     if (this.permissionMode === "auto") {
@@ -727,6 +732,48 @@ export class Orchestrator {
     if (workersPolicyPath(this.cfg.projectRoot)) await loadWorkerPolicies(this.cfg.projectRoot);
   }
 
+  /**
+   * Nome do run: o derivado da tarefa sai já (`run_named`, sem LLM); com `[naming] model`, o
+   * título do modelo chega em paralelo e o substitui. Falha, prazo ou fim do run antes da resposta
+   * deixam o derivado — o run nunca espera por isso.
+   */
+  private startNaming(task: string): void {
+    const derived = deriveRunName(task);
+    this.records.name = derived;
+    this.log.emit("run_named", { ...derived });
+    const model = this.cfg.naming.model;
+    if (!model) return;
+    const done = new AbortController();
+    const off = this.log.subscribe((rec) => {
+      if (END_RUN_KINDS.has(String(rec.kind))) done.abort();
+    });
+    this.naming = modelRunName(task, {
+      llm: this.llm,
+      log: this.log,
+      spend: this.spend,
+      model,
+      signal: AbortSignal.any([done.signal, this.interruption.signal]),
+    })
+      .then((r) => {
+        if (done.signal.aborted) return;
+        if (!r.ok) {
+          this.log.emit("run_naming_fallback", { reason: r.reason, name: derived.name });
+          return;
+        }
+        // Um nome manual dado no meio tempo vence o do modelo.
+        if (readNameOverride(this.runDir)) return;
+        this.records.name = { name: r.name, source: "llm" };
+        this.log.emit("run_named", { name: r.name, source: "llm" });
+      })
+      .catch(() => {})
+      .finally(off);
+  }
+
+  /** Testes: espera o título do modelo (ou o fallback) ser registrado. */
+  namingSettled(): Promise<void> {
+    return this.naming;
+  }
+
   // ---------- workflows declarativos ----------
   async runWorkflow(name: string, input: Record<string, unknown>): Promise<WorkflowSummary> {
     await this.validateWorkerPolicy();
@@ -744,6 +791,7 @@ export class Orchestrator {
     const disarmIdle = this.armIdle(this.budget.maxIdleSeconds);
     this.noteGatesEmpty(name);
     if (taskText) this.noteTaskAuthority(this.workflows.get(name), taskText);
+    if (taskText) this.startNaming(taskText);
     try {
       return await runWorkflow(this.workflows.get(name), ctx, {
         profiles: this.profiles,
@@ -835,6 +883,7 @@ export class Orchestrator {
       budget: { ...this.budget },
       ...this.imagesField(),
     });
+    this.startNaming(task);
     this.noteGatesEmpty(opts.workflow ?? "implement");
     this.ensureInitialCommit(opts.workflow ?? "implement");
     this.merge = readMergeInProgress(this.cfg.projectRoot);
@@ -900,6 +949,7 @@ export class Orchestrator {
       budget: { ...this.budget },
       resumedFrom: originRunId,
     });
+    this.startNaming(meta.task);
     this.noteGatesEmpty(opts.workflow ?? "implement");
     this.merge = readMergeInProgress(this.cfg.projectRoot);
     const workflow = this.workflows.get(opts.workflow ?? "implement");
@@ -1073,6 +1123,7 @@ export class Orchestrator {
       safetyNet: { ...this.cfg.budgetAgentic },
       ...this.imagesField(),
     });
+    this.startNaming(task);
     this.noteGatesEmpty("agentic");
     this.ensureInitialCommit("agentic");
     if (this.eagerPreflight()) return this.records.finishAgentic("halted_config", 0);

@@ -1,6 +1,7 @@
 // decisão: ADR-0039 (hx pause/continue/runs rm e hx observatorio)
 // decisão: ADR-0041 (TUI do observatório embutida no binário; hx observatorio serve)
-// `hx pause <runId>` · `hx continue <runId>` · `hx runs rm <runId> [--force]` · `hx observatorio`.
+// `hx pause <runId>` · `hx continue <runId>` · `hx runs rm <runId> [--force]` ·
+// `hx runs rename <runId> "<nome>"` · `hx observatorio`.
 // `hx projects rm <raiz> [--runs] [--force]` · `hx projects show <raiz>` (src/observability/project-admin.ts).
 // Pausar/continuar/apagar moram em src/observability/run-admin.ts (o MCP usa o mesmo módulo); aqui
 // só o argv, a pasta do run (`--root` ou o registro central) e o código de saída.
@@ -17,6 +18,7 @@ import {
   isRunId,
   locateRunDir,
   pauseRun,
+  renameRun,
 } from "../observability/run-admin.ts";
 
 export interface RunsAdminIo {
@@ -39,6 +41,9 @@ function firstPositional(args: string[]): string | undefined {
   return args.find((a) => !a.startsWith("--"));
 }
 
+const RUNS_USAGE =
+  'uso: hx runs rm <runId> [--force] [--root <projeto>] · hx runs rename <runId> "<nome>" [--root <projeto>]';
+
 /**
  * `hx pause|continue|runs` — devolve o código de saída. `root` é a raiz do projeto (ou worktree)
  * onde o run mora; sem a pasta ali, o run é procurado no registro central (`$HX_HOME`).
@@ -52,9 +57,11 @@ export async function runsAdminCommand(
 ): Promise<number> {
   if (cmd === "runs") {
     const [sub, ...rest] = args;
-    const id = firstPositional(rest);
-    if (sub !== "rm" || !id) {
-      io.err("uso: hx runs rm <runId> [--force] [--root <projeto>]");
+    const positionals = rest.filter((a) => !a.startsWith("--"));
+    const id = positionals[0];
+    const name = sub === "rename" ? positionals[1] : undefined;
+    if ((sub !== "rm" && sub !== "rename") || !id || (sub === "rename" && !name?.trim())) {
+      io.err(RUNS_USAGE);
       return 2;
     }
     if (!isRunId(id)) {
@@ -62,6 +69,7 @@ export async function runsAdminCommand(
       return 2;
     }
     const dir = locateRunDir(id, root, deps.home);
+    if (sub === "rename") return report(renameRun(dir, name ?? "", deps), io);
     return report(await deleteRun(dir, { force: rest.includes("--force") }, deps), io);
   }
   const id = firstPositional(args);

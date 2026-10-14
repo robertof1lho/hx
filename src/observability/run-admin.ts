@@ -14,6 +14,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -28,7 +29,8 @@ import {
   thawRun,
   writePause,
 } from "../kernel/pause.ts";
-import { appendRunIndexDeleted, readRunIndex } from "./run-index.ts";
+import { appendRunIndexDeleted, appendRunIndexNamed, readRunIndex } from "./run-index.ts";
+import { NAME_OVERRIDE_FILE, clipRunName } from "./run-name.ts";
 
 const END_KINDS = new Set([
   "run_end",
@@ -382,6 +384,39 @@ export function safeRunDir(runDir: string): string | null {
     return real;
   } catch {
     return null;
+  }
+}
+
+/** Acrescenta `name`/`nameSource` a um JSON do run que já existe (report/state); senão nada. */
+function stampName(path: string, name: string): void {
+  if (!existsSync(path)) return;
+  const rec = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  if (!rec || typeof rec !== "object" || Array.isArray(rec)) return;
+  writeFileSync(path, JSON.stringify({ ...rec, name, nameSource: "manual" }, null, 2), "utf8");
+}
+
+/**
+ * `hx runs rename <id> "<nome>"`: nome manual do run. Vai no `name.json` (o run vivo o lê antes de
+ * gravar report/state, então o nome manual não é sobrescrito), no report/state que já existirem,
+ * num `run_named` do events.jsonl (o observatório lê o último) e numa linha `named` do registro.
+ */
+export function renameRun(runDir: string, rawName: string, deps: AdminDeps): AdminResult {
+  const id = basename(runDir);
+  const name = clipRunName(rawName.replace(/[\r\n]+/g, " "));
+  if (!name) return { ok: false, message: "nome vazio" };
+  if (!existsSync(join(runDir, "events.jsonl")) && !existsSync(join(runDir, "report.json")))
+    return { ok: false, message: `run ${id} não encontrado em ${runDir}` };
+  try {
+    const at = new Date((deps.now ?? Date.now)()).toISOString();
+    writeFileSync(join(runDir, NAME_OVERRIDE_FILE), JSON.stringify({ name, at }, null, 2), "utf8");
+    stampName(join(runDir, "report.json"), name);
+    stampName(join(runDir, "state.json"), name);
+    if (existsSync(join(runDir, "events.jsonl")))
+      appendRunEvent(runDir, "run_named", { name, source: "manual" });
+    appendRunIndexNamed(deps.home, { runId: id, name, source: "manual" });
+    return { ok: true, message: `run ${id} renomeado: ${name}` };
+  } catch (e) {
+    return { ok: false, message: `falha ao renomear: ${String(e)}` };
   }
 }
 

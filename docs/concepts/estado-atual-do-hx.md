@@ -59,7 +59,7 @@ it goes stale with every merge.
 - **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
-  (`.hx/config.toml`). The exploration cutoff has already fired in real runs (L13, Q62).
+  (`.hx/config.toml`); the cutoff has fired in real runs (L13, Q62). The nudge now ends the result of the read that crosses the threshold (`[context] exploration_nudge = "tool_result"`, default; `"user_message"` is the old separate turn); `report.json` `exploration` holds nudges, limit and reads after the first nudge, to compare modes.
 
 ## Models and proxy
 
@@ -92,7 +92,7 @@ it goes stale with every merge.
 - **Central run registry** in `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
   the observatório finds runs from projects outside its configuration; the agentic `report.json` keeps the
   manager's `finalMessage`, which `hx_report` returns. ADR-0039: `observatorio/` in the repo, `hx observatorio`, `hx pause|continue|runs rm` (detached run or `hx run`: frozen by scope/SIGSTOP; a run in a host process, like MCP's `hx__<workflow>` and the interactive session: cooperative pause in the agent's loop, `pausing` until `run_pause_ack`, and `rm --force`/`hx_interrupt` via `interrupt.json`, with no signal to the host). [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` link each run to the Claude Code session (`ccSession` in MCP; sessions and Gastos in the observatório).
-
+- **Run names** (2026-10-14, `src/observability/run-name.ts`): every run gets a ≤ 48-char name derived from its task at no cost (task file slug, issue title, `# title`, first `## Goal` sentence, or first line), or a model title with `[naming] model` (agent `namer`, 15 s, falls back silently); `run_named` event, `name` in report/state/index, `hx_runs`/`hx_status`, `hx stats`, the observatório list and detail header; `hx runs rename <runId> "<name>"` sets it by hand.
 - **Observatório**: what changed on 2026-10-12 (pending payload, LLM in flight, alerts, cost per phase,
   API cache) is in [Current state of the observatório and of measurement](estado-atual-do-observatorio-e-da-medicao.md).
 

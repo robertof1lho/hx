@@ -22,11 +22,15 @@ import type { EnvSetup } from "../validation/setup.ts";
 import type { WorkerRunnerDeps } from "../workers/runner.ts";
 import type { FailureClass, PhaseHistoryEntry } from "../workflows/types.ts";
 import type { AgenticIncomplete } from "./agentic-outcome.ts";
+import type { ExplorationReport } from "./exploration-report.ts";
 import type { ProjectContext } from "./project-context.ts";
 import type { RunRecords } from "./run-records.ts";
 
 export interface RunSummary {
   runId: string;
+  /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
+  name?: string;
+  nameSource?: string;
   outcome: string;
   phase: string;
   correctionLoops: number;
@@ -57,6 +61,8 @@ export interface RunSummary {
   baseCommit?: string;
   /** ADR-0030 (emenda 2026-10-09): juízes servidos pela família do implementador (`prefer`). */
   familyDegraded?: FamilyDegradation[];
+  /** Emenda ADR-0007: avisos de exploração do run, para comparar os modos de entrega. */
+  exploration?: ExplorationReport;
   /** Emenda ADR-0024: com `halted_needs_authority`, o que só um agente com autoridade faz. */
   needsAuthority?: { targets: string[]; reason: string };
   /** ADR-0043: com `halted_no_progress` vindo do ledger, os critérios que não saíram e o motivo. */
@@ -99,6 +105,9 @@ export interface DesignRun {
 
 export interface AgenticSummary {
   runId: string;
+  /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
+  name?: string;
+  nameSource?: string;
   outcome: string;
   managerIterations: number;
   spend: Record<string, unknown>;
@@ -116,6 +125,8 @@ export interface AgenticSummary {
   finalMessage?: string;
   /** ADR-0030 (emenda 2026-10-09): juízes servidos pela família do implementador (`prefer`). */
   familyDegraded?: FamilyDegradation[];
+  /** Emenda ADR-0007: avisos de exploração do run, para comparar os modos de entrega. */
+  exploration?: ExplorationReport;
 }
 
 /** Estado do caminho legado (`runLegacy`), gravado em `state.json`. */

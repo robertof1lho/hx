@@ -1,6 +1,9 @@
 {
   "summary": {
     "runId": "20261004T230900-ad4f55",
+    "name": "Tarefa F1: leitor de runs do hx",
+    "nameSource": "text",
+    "nameDerived": true,
     "task": "Tarefa F1: leitor de runs do hx",
     "outcome": "completed",
     "phases": [

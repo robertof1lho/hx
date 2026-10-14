@@ -32,6 +32,7 @@ import {
   type RunInspection,
   inspectRun,
 } from "../observability/run-inspect.ts";
+import { resolveRunName } from "../observability/run-name.ts";
 import { assertRunId } from "../workflows/runner.ts";
 
 /** O que `start` precisa para montar o comando do run. */
@@ -84,6 +85,8 @@ export interface RunStatus {
   pausing: boolean;
   outcome: string | null;
   failureClass: string | null;
+  /** Nome curto do run (src/observability/run-name.ts); derivado da tarefa em run antigo. */
+  name: string;
   task: string;
   startedAt: string | null;
   elapsedS: number;
@@ -245,6 +248,7 @@ export interface RunListItem {
   branch: string | null;
   state: RunStatus["state"];
   outcome: string | null;
+  name: string;
   task: string;
   startedAt: string | null;
   usd: number;
@@ -409,6 +413,7 @@ export class RunControl {
       pausing,
       outcome: str(report?.outcome ?? end?.outcome) || null,
       failureClass: str(report?.failureClass ?? end?.failureClass) || null,
+      name: resolveRunName(events, report).name,
       task: firstLine(str(start?.task)),
       startedAt: t0 ? new Date(t0 * 1000).toISOString() : null,
       elapsedS: t0 ? Math.round(((end ? tLast : now) - t0) * 10) / 10 : 0,
@@ -541,6 +546,7 @@ export class RunControl {
           branch: t.branch,
           state: s.state,
           outcome: s.outcome,
+          name: s.name,
           task: s.task,
           startedAt: s.startedAt,
           usd: s.usd,

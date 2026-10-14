@@ -7,7 +7,12 @@ import {
   type HookEvent,
 } from "../hooks/declarative.ts";
 import { type Budget, defaultBudget } from "../kernel/budget.ts";
-import { type CompactionConfig, DEFAULT_COMPACTION } from "../kernel/compaction.ts";
+import {
+  type CompactionConfig,
+  DEFAULT_COMPACTION,
+  EXPLORATION_NUDGE_MODES,
+  type ExplorationNudgeMode,
+} from "../kernel/compaction.ts";
 import { REASONING_EFFORTS } from "../kernel/llm.ts";
 import type { SystemPlacement } from "../kernel/prompt-cache.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
@@ -232,6 +237,7 @@ const COMPACTION_KEYS: (keyof CompactionConfig)[] = [
   "microPlaceholder",
   "explorationNudgeAfter",
   "explorationStopAfter",
+  "explorationNudge",
 ];
 
 export function compactionFromToml(table: Record<string, unknown>): CompactionConfig {
@@ -239,6 +245,12 @@ export function compactionFromToml(table: Record<string, unknown>): CompactionCo
   const out: CompactionConfig = { ...DEFAULT_COMPACTION };
   for (const key of COMPACTION_KEYS) {
     if (key in camel) (out as unknown as Record<string, unknown>)[key] = camel[key];
+  }
+  const mode: unknown = out.explorationNudge;
+  if (!EXPLORATION_NUDGE_MODES.includes(mode as ExplorationNudgeMode)) {
+    throw new Error(
+      `[context].exploration_nudge ${JSON.stringify(mode)}: esperado ${EXPLORATION_NUDGE_MODES.map((m) => `"${m}"`).join(" ou ")}`,
+    );
   }
   return out;
 }

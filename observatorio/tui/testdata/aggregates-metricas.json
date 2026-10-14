@@ -1,0 +1,487 @@
+{
+ "porDia": [
+  {
+   "dia": "2026-09-29",
+   "usd": 12.4,
+   "tokens": 2100000,
+   "runs": 6,
+   "concluidos": 5,
+   "falhos": 1
+  },
+  {
+   "dia": "2026-09-30",
+   "usd": 18.75,
+   "tokens": 3050000,
+   "runs": 9,
+   "concluidos": 7,
+   "falhos": 2
+  },
+  {
+   "dia": "2026-10-01",
+   "usd": 9.1,
+   "tokens": 1400000,
+   "runs": 4,
+   "concluidos": 4,
+   "falhos": 0
+  },
+  {
+   "dia": "2026-10-02",
+   "usd": 22.3,
+   "tokens": 3900000,
+   "runs": 11,
+   "concluidos": 8,
+   "falhos": 3
+  },
+  {
+   "dia": "2026-10-03",
+   "usd": 3.2,
+   "tokens": 510000,
+   "runs": 2,
+   "concluidos": 2,
+   "falhos": 0
+  },
+  {
+   "dia": "2026-10-04",
+   "usd": 0.0,
+   "tokens": 0,
+   "runs": 0,
+   "concluidos": 0,
+   "falhos": 0
+  },
+  {
+   "dia": "2026-10-05",
+   "usd": 41.2,
+   "tokens": 6800000,
+   "runs": 14,
+   "concluidos": 10,
+   "falhos": 4
+  }
+ ],
+ "porModelo": [
+  {
+   "modelo": "claude-opus-4-1",
+   "chamadas": 120,
+   "usd": 58.9,
+   "tokens": 9100000,
+   "cacheHitRate": 0.82,
+   "duracaoMediaMs": 41250,
+   "fallbacks": 2,
+   "inTokens": 8200000,
+   "cachedTokens": 6724000,
+   "outTokens": 900000
+  },
+  {
+   "modelo": "claude-sonnet-4-5",
+   "chamadas": 410,
+   "usd": 31.4,
+   "tokens": 8800000,
+   "cacheHitRate": 0.18,
+   "duracaoMediaMs": 12800,
+   "fallbacks": 11,
+   "inTokens": 8100000,
+   "cachedTokens": 1458000,
+   "outTokens": 700000
+  },
+  {
+   "modelo": "gpt-5-codex",
+   "chamadas": 64,
+   "usd": 14.2,
+   "tokens": 2300000,
+   "cacheHitRate": 0.5,
+   "duracaoMediaMs": null,
+   "fallbacks": 0,
+   "inTokens": 2000000,
+   "cachedTokens": 1000000,
+   "outTokens": 300000
+  },
+  {
+   "modelo": "claude-haiku-4-5-com-um-nome-extremamente-longo-para-testar-truncamento",
+   "chamadas": 35,
+   "usd": 2.45,
+   "tokens": 560000,
+   "cacheHitRate": 0.9,
+   "duracaoMediaMs": 3100,
+   "fallbacks": 1,
+   "inTokens": 500000,
+   "cachedTokens": 450000,
+   "outTokens": 60000
+  }
+ ],
+ "porPapel": [
+  {
+   "agente": "implementer",
+   "chamadas": 300,
+   "usd": 61.0
+  },
+  {
+   "agente": "reviewer",
+   "chamadas": 150,
+   "usd": 24.3
+  },
+  {
+   "agente": "manager",
+   "chamadas": 120,
+   "usd": 15.7
+  },
+  {
+   "agente": "planner",
+   "chamadas": 59,
+   "usd": 5.95
+  }
+ ],
+ "porProjeto": [
+  {
+   "projeto": "observatorio",
+   "runs": 38,
+   "usd": 92.4
+  },
+  {
+   "projeto": "hx",
+   "runs": 8,
+   "usd": 14.55
+  }
+ ],
+ "desfechos": {
+  "completed": 36,
+  "failed": 8,
+  "empty": 1,
+  "running": 1
+ },
+ "classesDeFalha": {
+  "validacao": 4,
+  "timeout": 2,
+  "rede": 1,
+  "orcamento": 1
+ },
+ "errosFrequentes": [
+  {
+   "chave": "validation_failed",
+   "n": 9,
+   "exemplo": "bun test: 3 failing (test/alerts.test.ts) — expected 2 received 3"
+  },
+  {
+   "chave": "timeout",
+   "n": 4,
+   "exemplo": "LLM call exceeded 600000ms waiting for first token from provider upstream"
+  },
+  {
+   "chave": "ECONNRESET",
+   "n": 2,
+   "exemplo": "read ECONNRESET at TLSWrap.onStreamRead (node:internal/stream_base_commons:217:20)"
+  }
+ ],
+ "janelaDias": 10,
+ "ferramentas": [
+  {
+   "ferramenta": "edit_file",
+   "chamadas": 1400,
+   "erros": 8,
+   "bloqueados": 0,
+   "taxaErro": 0.0057,
+   "parcela": 0.284
+  },
+  {
+   "ferramenta": "read_file",
+   "chamadas": 1295,
+   "erros": 2,
+   "bloqueados": 0,
+   "taxaErro": 0.0015,
+   "parcela": 0.263
+  },
+  {
+   "ferramenta": "run_command",
+   "chamadas": 941,
+   "erros": 0,
+   "bloqueados": 66,
+   "taxaErro": 0,
+   "parcela": 0.191
+  },
+  {
+   "ferramenta": "mcp__servidor_com_nome_muito_longo__ferramenta_com_nome_ainda_mais_longo",
+   "chamadas": 5,
+   "erros": 5,
+   "bloqueados": 0,
+   "taxaErro": 1,
+   "parcela": 0.001
+  }
+ ],
+ "skills": [
+  {
+   "skill": "implementacao",
+   "explicitas": 12,
+   "eager": 30,
+   "runs": 31
+  },
+  {
+   "skill": "diagnostico-de-bugs",
+   "explicitas": 4,
+   "eager": 0,
+   "runs": 3
+  }
+ ],
+ "taxasErro": {
+  "porDia": [
+   {
+    "dia": "2026-09-26",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-09-27",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-09-28",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-09-29",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-09-30",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-10-01",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-10-02",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-10-03",
+    "chamadasFerramenta": 0,
+    "errosFerramenta": 0,
+    "bloqueadosFerramenta": 0,
+    "taxaErroFerramenta": null,
+    "taxaBloqueio": null,
+    "chamadasLlm": 0,
+    "errosLlm": 0,
+    "taxaErroLlm": null,
+    "runsEncerrados": 0,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": null
+   },
+   {
+    "dia": "2026-10-04",
+    "chamadasFerramenta": 1354,
+    "errosFerramenta": 18,
+    "bloqueadosFerramenta": 35,
+    "taxaErroFerramenta": 0.013293943870014771,
+    "taxaBloqueio": 0.0258493353028065,
+    "chamadasLlm": 637,
+    "errosLlm": 3,
+    "taxaErroLlm": 0.004709576138147566,
+    "runsEncerrados": 21,
+    "runsFalhos": 1,
+    "taxaFalhaRuns": 0.047619047619047616
+   },
+   {
+    "dia": "2026-10-05",
+    "chamadasFerramenta": 1392,
+    "errosFerramenta": 3,
+    "bloqueadosFerramenta": 3,
+    "taxaErroFerramenta": 0.0021551724137931034,
+    "taxaBloqueio": 0.0021551724137931034,
+    "chamadasLlm": 732,
+    "errosLlm": 0,
+    "taxaErroLlm": 0.0,
+    "runsEncerrados": 12,
+    "runsFalhos": 0,
+    "taxaFalhaRuns": 0.0
+   }
+  ],
+  "total": {
+   "chamadasFerramenta": 2746,
+   "errosFerramenta": 21,
+   "bloqueadosFerramenta": 38,
+   "taxaErroFerramenta": 0.00764748725418791,
+   "taxaBloqueio": 0.013838310269482883,
+   "chamadasLlm": 1369,
+   "errosLlm": 3,
+   "taxaErroLlm": 0.002191380569758948,
+   "runsEncerrados": 33,
+   "runsFalhos": 1,
+   "taxaFalhaRuns": 0.030303030303030304
+  }
+ },
+ "aprovacaoPrimeira": {
+  "porDia": [
+   {
+    "dia": "2026-09-26",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-09-27",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-09-28",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-09-29",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-09-30",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-10-01",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-10-02",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-10-03",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-10-04",
+    "revisados": 0,
+    "dePrimeira": 0,
+    "taxa": null
+   },
+   {
+    "dia": "2026-10-05",
+    "revisados": 8,
+    "dePrimeira": 5,
+    "taxa": 0.625
+   }
+  ],
+  "total": {
+   "revisados": 50,
+   "dePrimeira": 30,
+   "taxa": 0.6
+  }
+ },
+ "custoPorConcluido": {
+  "runs": 60,
+  "concluidos": 53,
+  "usdTotal": 99.78,
+  "usdPorConcluido": 1.8826,
+  "custoConhecido": false
+ },
+ "bloqueiosPorMotivo": [
+  {
+   "classe": "fora_da_allowlist",
+   "n": 40,
+   "exemplo": "grep -rn link-texto src/web",
+   "exemploN": 3
+  },
+  {
+   "classe": "nao_verificavel",
+   "n": 8,
+   "exemplo": "cat >> /dev/null; tail -5 test/layout.test.ts; sed -n 34,45p test/graficos-js.test.ts; e mais um comando bem comprido para cortar",
+   "exemploN": 1
+  }
+ ],
+ "portoes": [
+  {
+   "portao": "testes",
+   "execucoes": 83,
+   "falhas": 4,
+   "taxaFalha": 0.0482,
+   "runs": 54,
+   "runsComFalha": 4
+  },
+  {
+   "portao": "wiki-regressao",
+   "execucoes": 74,
+   "falhas": 2,
+   "taxaFalha": 0.027,
+   "runs": 50,
+   "runsComFalha": 2
+  }
+ ]
+}

@@ -5,6 +5,7 @@
 // `hx runs rm` acrescenta uma linha `deleted`: quem lê o índice (aqui e no observatório) pula o run.
 // `hx projects rm` acrescenta `project_forgotten` (o projeto e o que está dentro dele somem de quem
 // lista); um `start` mais novo de dentro dele, ou `project_shown` (`hx projects show`), o traz de volta.
+// `run_named` do run (e `hx runs rename`) acrescenta `named`: o último nome de cada run vale.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventLog } from "../kernel/events.ts";
@@ -27,6 +28,9 @@ export interface RunIndexEntry {
   outcome: string | null;
   /** Sessão do Claude Code que começou o run (linha `cc_session`, ADR-0040); só quando houver. */
   ccSessionId?: string;
+  /** Nome curto do run (última linha `named`); ausente em run de antes dos nomes. */
+  name?: string;
+  nameSource?: string;
 }
 
 const END = new Set(["run_end", "agentic_run_end", "workflow_end", "session_end"]);
@@ -96,6 +100,14 @@ export function attachRunIndex(
         task: taskLine(rec.task),
         startedAt: new Date().toISOString(),
       });
+    } else if (started && kind === "run_named" && typeof rec.name === "string") {
+      append({
+        event: "named",
+        runId: log.runId,
+        name: rec.name,
+        source: typeof rec.source === "string" ? rec.source : "text",
+        at: new Date().toISOString(),
+      });
     } else if (started && !ended && END.has(kind)) {
       ended = true;
       append({
@@ -106,6 +118,19 @@ export function attachRunIndex(
       });
     }
   });
+}
+
+/** Nome dado ao run de fora dele (`hx runs rename`), append-only como o resto do registro. */
+export function appendRunIndexNamed(
+  home: string,
+  rec: { runId: string; name: string; source: string },
+): void {
+  mkdirSync(join(home, "runs"), { recursive: true });
+  appendFileSync(
+    runIndexPath(home),
+    `${JSON.stringify({ v: 1, event: "named", ...rec, at: new Date().toISOString() })}\n`,
+    "utf8",
+  );
 }
 
 /** Marca o run como apagado no registro (append-only: uma linha `deleted`, nunca reescrita). */
@@ -173,6 +198,7 @@ export function readRunIndex(
   const runs = new Map<string, RunIndexEntry>();
   const deleted = new Set<string>();
   const cc = new Map<string, string>();
+  const names = new Map<string, { name: string; source: string }>();
   const forgotten = new Set<string>();
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.trim()) continue;
@@ -204,6 +230,8 @@ export function readRunIndex(
       });
     } else if (r.event === "cc_session" && typeof r.sessionId === "string") {
       cc.set(id, r.sessionId);
+    } else if (r.event === "named" && typeof r.name === "string" && r.name.trim()) {
+      names.set(id, { name: r.name, source: typeof r.source === "string" ? r.source : "text" });
     } else if (r.event === "deleted") {
       deleted.add(id);
     } else if (r.event === "end") {
@@ -217,6 +245,13 @@ export function readRunIndex(
   for (const [id, sessionId] of cc) {
     const run = runs.get(id);
     if (run) run.ccSessionId = sessionId;
+  }
+  for (const [id, n] of names) {
+    const run = runs.get(id);
+    if (run) {
+      run.name = n.name;
+      run.nameSource = n.source;
+    }
   }
   const hidden = (r: RunIndexEntry): boolean =>
     !opts.includeForgotten && [...forgotten].some((f) => insideRoot(r.projectRoot, f));

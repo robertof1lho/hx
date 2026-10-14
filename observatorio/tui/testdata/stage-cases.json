@@ -3,6 +3,9 @@
     "name": "fase nova: next do último phase_done e o agente da última chamada",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [
@@ -31,6 +34,9 @@
     "name": "delegação: a etapa fica, o agente é o delegado",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [
@@ -59,6 +65,9 @@
     "name": "fase já começou mas sem chamada ainda: agente do último agent_start",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [
@@ -87,6 +96,9 @@
     "name": "sem phase_done: fase do state.json",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [],
@@ -113,6 +125,9 @@
     "name": "run agêntico (sem fases): o agente vira a etapa e main não aparece",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [],
@@ -139,6 +154,9 @@
     "name": "último phase_done sem next: cai para o state.json (o jq não volta aos anteriores)",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [
@@ -168,6 +186,9 @@
     "name": "nada ainda",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [],
@@ -194,6 +215,9 @@
     "name": "run terminado: sem etapa",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "completed",
       "phases": [],
@@ -217,6 +241,9 @@
     "name": "run congelado por hx pause: sem etapa",
     "summary": {
       "runId": "20261014T000000-abc123",
+      "name": "Goal: x",
+      "nameSource": "text",
+      "nameDerived": true,
       "task": "Goal: x",
       "outcome": "running",
       "phases": [],

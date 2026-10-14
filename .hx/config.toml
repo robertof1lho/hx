@@ -132,6 +132,12 @@ cmd  = "bun test"
 name = "wiki"
 cmd  = "bun src/cli.ts wiki lint"
 
+# Nome do run (src/observability/run-name.ts): sem esta seção o nome é derivado da tarefa, sem
+# custo. Com `model`, uma chamada curta (agente `namer`, sem ferramentas, prazo de 15 s) dá um
+# título de 3 a 7 palavras em paralelo à 1ª fase; erro ou prazo ficam no derivado.
+[naming]
+model = "claude-haiku-4-5-20251001"
+
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
 # input_tokens da última chamada ultrapassa o teto abaixo.
 [context]
@@ -149,6 +155,9 @@ keep_last_turns      = 6
 # escrita (reviewer/researcher) não é afetado. 0 desliga cada limite.
 # exploration_nudge_after = 8   # Q57.4: era 12
 # exploration_stop_after  = 20
+# Entrega do aviso: "tool_result" (padrão) = uma linha no fim do resultado da leitura que
+# cruza o limiar; "user_message" = mensagem user separada após o turno (comportamento anterior).
+# exploration_nudge = "tool_result"
 
 # Hooks interceptivos (ADR-0008). Módulos .ts em .ai/hooks/*.ts. Executam com
 # privilégio total do processo — só ligue para repositórios em que você confia.

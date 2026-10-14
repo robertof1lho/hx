@@ -3,6 +3,7 @@
 // modelo e fase vem dos `llm_call` de `events.jsonl`. Lê só o disco, sem LLM.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { resolveRunName } from "../observability/run-name.ts";
 
 export interface Bucket {
   calls: number;
@@ -36,7 +37,12 @@ export interface RunStats {
   byPhase: Record<string, Bucket>;
   /** Tipos de aviso presentes em ≥ 2 runs, do mais frequente ao menos. */
   recurringWarnings: { kind: string; runs: number }[];
+  /** Cada run com o nome curto (o do run, ou derivado da tarefa em run antigo), mais novo primeiro. */
+  runs: { runId: string; name: string; outcome: string | null }[];
 }
+
+/** Quantos runs a saída em texto lista (o `--json` leva todos). */
+const RECENT_RUNS = 10;
 
 /** Eventos que contam como aviso: sinais de degradação, não de progresso. */
 const WARNING_KIND =
@@ -113,6 +119,7 @@ export function collectStats(runsDir: string): RunStats {
     byModel: {},
     byPhase: {},
     recurringWarnings: [],
+    runs: [],
   };
   if (!existsSync(runsDir)) return s;
   const warnRuns: Record<string, number> = {};
@@ -126,10 +133,17 @@ export function collectStats(runsDir: string): RunStats {
     const hasReport = existsSync(reportPath);
     const hasEvents = existsSync(eventsPath);
     if (!hasReport && !hasEvents) s.withoutArtifacts += 1;
+    const rep = hasReport ? readJson(reportPath) : null;
+    const events = hasEvents ? readEvents(eventsPath) : [];
+    if (hasReport || hasEvents)
+      s.runs.push({
+        runId: d,
+        name: resolveRunName(events, rep).name,
+        outcome: typeof rep?.outcome === "string" ? rep.outcome : null,
+      });
 
     if (hasReport) {
       s.withReport += 1;
-      const rep = readJson(reportPath);
       if (rep) {
         s.totals.runs += 1;
         const spend = (rep.spend ?? {}) as Json;
@@ -153,7 +167,7 @@ export function collectStats(runsDir: string): RunStats {
       // A fase de um llm_call é a do próximo `phase_done`; o que vier depois do
       // último fica em "(sem fase)".
       let pending: Json[] = [];
-      for (const ev of readEvents(eventsPath)) {
+      for (const ev of events) {
         const kind = String(ev.kind ?? "");
         if (WARNING_KIND.test(kind)) warnKinds.add(kind);
         if (kind === "llm_call") {
@@ -175,6 +189,7 @@ export function collectStats(runsDir: string): RunStats {
     .filter(([, n]) => n >= 2)
     .map(([kind, runs]) => ({ kind, runs }))
     .sort((a, b) => b.runs - a.runs || a.kind.localeCompare(b.kind));
+  s.runs.reverse();
   return s;
 }
 
@@ -205,6 +220,14 @@ export function formatStats(s: RunStats): string {
     ...table("por modelo", s.byModel),
     ...table("por fase", s.byPhase),
     `avisos recorrentes (≥ 2 runs): ${s.recurringWarnings.map((w) => `${w.kind} (${w.runs} runs)`).join(", ") || "(nenhum)"}`,
+    ...(s.runs.length
+      ? [
+          `runs recentes (${Math.min(RECENT_RUNS, s.runs.length)} de ${s.runs.length}):`,
+          ...s.runs
+            .slice(0, RECENT_RUNS)
+            .map((r) => `  ${r.runId}  ${r.name}  [${r.outcome ?? "em andamento"}]`),
+        ]
+      : []),
   ].join("\n");
 }
 

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
-import { DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
+import { type CompactionConfig, DEFAULT_COMPACTION } from "../../src/kernel/compaction.ts";
 import { EventLog } from "../../src/kernel/events.ts";
 import { LLMError, type LLMReply, type Message } from "../../src/kernel/llm.ts";
 import {
@@ -12,6 +12,7 @@ import {
   AgentLoop,
   MAX_STALLED_NUDGES,
   blockedResult,
+  eagerSkillsIn,
 } from "../../src/kernel/loop.ts";
 import { setLogPayloads } from "../../src/kernel/redact.ts";
 import type { ToolContext } from "../../src/tools/registry.ts";
@@ -873,7 +874,14 @@ const call = (name: string, id: string) =>
   reply({ toolCalls: [{ id, name, arguments: JSON.stringify({ k: id }) }] });
 const reads = (n: number, prefix = "r") =>
   Array.from({ length: n }, (_, k) => call("read_file", `${prefix}${k}`));
-function explorationLoop(llm: FakeLLM, nudge: number, stop: number) {
+// Os testes legados abaixo cobrem o modo `user_message` (o comportamento anterior, E2); o modo
+// `tool_result` (o padrão) tem os seus próprios logo depois.
+function explorationLoop(
+  llm: FakeLLM,
+  nudge: number,
+  stop: number,
+  mode: CompactionConfig["explorationNudge"] = "user_message",
+) {
   const events: Record<string, unknown>[] = [];
   const loop = new AgentLoop(
     llm,
@@ -885,6 +893,7 @@ function explorationLoop(llm: FakeLLM, nudge: number, stop: number) {
         ...DEFAULT_COMPACTION,
         explorationNudgeAfter: nudge,
         explorationStopAfter: stop,
+        explorationNudge: mode,
       },
     },
   );
@@ -975,6 +984,144 @@ test("E4 — agente sem ferramenta de escrita (reviewer) nunca é afetado", asyn
   expect(r.reason).toBe("completed");
   expect(nudges(loop.messages)).toHaveLength(0);
   expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});
+
+// --- modo `tool_result` (padrão): o aviso vai no fim do resultado da leitura que cruza o limiar ---
+const toolMsgs = (msgs: Message[]) => msgs.filter((m) => m.role === "tool");
+
+test("exploração: o modo padrão é tool_result", () => {
+  expect(DEFAULT_COMPACTION.explorationNudge).toBe("tool_result");
+});
+
+test("tool_result E1 — a leitura que cruza o limiar leva a linha no fim; nenhuma mensagem user extra", async () => {
+  const llm = new FakeLLM([...reads(5), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 3, 20, "tool_result");
+  const r = await loop.run(profile(20), explorationReg(), "faça");
+  expect(r.reason).toBe("completed");
+  expect(nudges(loop.messages)).toHaveLength(0);
+  expect(loop.messages.filter((m) => m.role === "user")).toHaveLength(1); // só a tarefa
+  const results = toolMsgs(loop.messages).map((m) => String(m.content));
+  expect(results.slice(0, 2)).toEqual(["conteúdo", "conteúdo"]);
+  expect(results[2]).toBe(
+    'conteúdo\n\n[exploration] 3 reads without a write — make the edit now with write_file/edit_file, or answer "already satisfied" with file:line evidence; at 20 the run stops.',
+  );
+  // uma vez por sequência, como no modo user_message
+  expect(results.slice(3)).toEqual(["conteúdo", "conteúdo"]);
+  const ev = kinds(events, "exploration_nudge");
+  expect(ev).toHaveLength(1);
+  expect(ev[0]).toMatchObject({ agent: "t", mode: "tool_result", reads: 3, threshold: 3 });
+});
+
+test("tool_result — o aviso só acrescenta no fim: o prefixo já enviado fica idêntico byte a byte", async () => {
+  const llm = new FakeLLM([...reads(4), reply({ content: "fim" })]);
+  const { loop } = explorationLoop(llm, 3, 0, "tool_result");
+  await loop.run(profile(20), explorationReg(), "faça");
+  // a cada chamada, o histórico anterior é prefixo exato do seguinte (cache de prompt intacto)
+  for (let k = 1; k < llm.seen.length; k++) {
+    const prev = llm.seen[k - 1] ?? [];
+    const next = llm.seen[k] ?? [];
+    expect(JSON.stringify(next.slice(0, prev.length))).toBe(JSON.stringify(prev));
+  }
+  // a chamada logo após a 3ª leitura já vê o aviso, como última coisa do histórico
+  const after = llm.seen[3] ?? [];
+  expect(after.at(-1)?.role).toBe("tool");
+  expect(String(after.at(-1)?.content)).toMatch(
+    /^conteúdo\n\n\[exploration\] 3 reads without a write — .*keep reading and the run may end\.$/,
+  );
+  expect(nudges(after)).toHaveLength(0);
+});
+
+test("tool_result — várias leituras no mesmo turno: a linha vai só no resultado da que cruza", async () => {
+  const batch = reply({
+    toolCalls: [0, 1, 2, 3].map((k) => ({
+      id: `b${k}`,
+      name: "read_file",
+      arguments: JSON.stringify({ k }),
+    })),
+  });
+  const llm = new FakeLLM([batch, reply({ content: "fim" })]);
+  const { loop } = explorationLoop(llm, 2, 0, "tool_result");
+  await loop.run(profile(20), explorationReg(), "faça");
+  const results = toolMsgs(loop.messages).map((m) => String(m.content));
+  expect(results.map((r) => r.includes("[exploration]"))).toEqual([false, true, false, false]);
+  expect(results[1]).toContain("[exploration] 2 reads without a write");
+});
+
+test("tool_result — fase confinada (PLAN): a linha pede o arquivo de plano", async () => {
+  const reg = explorationReg(false);
+  reg.add({
+    name: "write_file",
+    description: "d",
+    parameters: { type: "object", properties: {} },
+    mutates: true,
+    writesFiles: true,
+    writeScope: [".ai/runs/x/PLAN.md"],
+    fn: () => "ok: escrito",
+  });
+  const llm = new FakeLLM([...reads(2), reply({ content: "fim" })]);
+  const { loop } = explorationLoop(llm, 2, 0, "tool_result");
+  await loop.run(profile(20), reg, "planeje");
+  const last = String(toolMsgs(loop.messages)[1]?.content);
+  expect(last).toContain("write the plan file (.ai/runs/x/PLAN.md)");
+  expect(last).not.toContain("make the edit");
+});
+
+test("tool_result — agente sem ferramenta de escrita nunca recebe a linha", async () => {
+  const llm = new FakeLLM([...reads(4), reply({ content: "APROVADO" })]);
+  const { loop, events } = explorationLoop(llm, 2, 0, "tool_result");
+  await loop.run(profile(20), explorationReg(false), "revise");
+  const marked = toolMsgs(loop.messages).filter((m) => String(m.content).includes("[exploration]"));
+  expect(marked).toHaveLength(0);
+  expect(events.some((e) => String(e.kind).startsWith("exploration_"))).toBe(false);
+});
+
+test("E3 nos dois modos — exploration_limit encerra no mesmo número de leituras", async () => {
+  for (const mode of ["tool_result", "user_message"] as const) {
+    const llm = new FakeLLM([...reads(10), reply({ content: "fim" })]);
+    const { loop, events } = explorationLoop(llm, 2, 4, mode);
+    const r = await loop.run(profile(20), explorationReg(), "faça");
+    expect(r.reason).toBe("exploration_limit");
+    expect(r.iterations).toBe(4);
+    expect(llm.seen).toHaveLength(4);
+    expect(kinds(events, "exploration_limit")[0]).toMatchObject({ reads: 4 });
+    expect(kinds(events, "exploration_nudge")).toHaveLength(1);
+    expect(kinds(events, "exploration_nudge_resolved")).toHaveLength(0);
+  }
+});
+
+test("exploration_nudge_resolved mede as leituras vistas depois do aviso, nos dois modos", async () => {
+  for (const mode of ["tool_result", "user_message"] as const) {
+    const llm = new FakeLLM([
+      ...reads(5, "a"), // aviso com a 3ª; o modelo ainda lê mais 2
+      call("write_file", "w1"),
+      ...reads(3, "b"), // nova sequência: novo aviso, sem escrita depois
+      reply({ content: "fim" }),
+    ]);
+    const { loop, events } = explorationLoop(llm, 3, 0, mode);
+    await loop.run(profile(20), explorationReg(), "faça");
+    const ev = kinds(events, "exploration_nudge");
+    expect(ev).toHaveLength(2);
+    expect(ev.every((e) => e.mode === mode && e.threshold === 3)).toBe(true);
+    const resolved = kinds(events, "exploration_nudge_resolved");
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({ agent: "t", mode, readsAfterNudge: 2 });
+  }
+});
+
+test("tool_result — escrita no mesmo turno do aviso fecha com readsAfterNudge 0", async () => {
+  const turn = reply({
+    toolCalls: [
+      { id: "r0", name: "read_file", arguments: '{"k":0}' },
+      { id: "r1", name: "read_file", arguments: '{"k":1}' },
+      { id: "r2", name: "read_file", arguments: '{"k":2}' },
+      { id: "w0", name: "write_file", arguments: "{}" },
+    ],
+  });
+  const llm = new FakeLLM([turn, reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 2, 0, "tool_result");
+  await loop.run(profile(20), explorationReg(), "faça");
+  expect(kinds(events, "exploration_nudge")).toHaveLength(1);
+  expect(kinds(events, "exploration_nudge_resolved")[0]).toMatchObject({ readsAfterNudge: 0 });
 });
 
 // --- SPEC-0013 Q03: exploração por efeito ---
@@ -1845,4 +1992,30 @@ test("Q54.4: alias de complete_task encerra com require_completion", async () =>
   const r = await loop.run({ ...profile(), requireCompletion: true }, new ToolRegistry(), "faça");
   expect(r).toMatchObject({ ok: true, output: "feito", reason: "completed" });
   expect(kinds(events, "tool_alias_resolved")[0]).toMatchObject({ tool: "complete_task" });
+});
+
+test("agent_start lista as skills eager que entraram no prompt (blocos <skill name>), sem campo quando não há", async () => {
+  expect(
+    eagerSkillsIn(
+      's\n\n<skill name="wiki">\ncorpo <skill name="x"> no meio\n</skill>\n\n<skill name="tdd">\nb\n</skill>',
+    ),
+  ).toEqual(["wiki", "tdd"]);
+  const seen: Record<string, unknown>[] = [];
+  const log = new EventLog(tmp(), { echo: false, subscribers: [(event) => seen.push(event)] });
+  const withEager = { ...profile(), systemPrompt: 's\n\n<skill name="wiki">\nW\n</skill>' };
+  await new AgentLoop(
+    new FakeLLM([reply({ content: "ok" })]),
+    log,
+    new Spend(),
+    defaultBudget(),
+  ).run(withEager, new ToolRegistry(), "faça");
+  await new AgentLoop(
+    new FakeLLM([reply({ content: "ok" })]),
+    log,
+    new Spend(),
+    defaultBudget(),
+  ).run(profile(), new ToolRegistry(), "faça");
+  const starts = seen.filter((e) => e.kind === "agent_start");
+  expect(starts[0]?.eagerSkills).toEqual(["wiki"]);
+  expect(starts[1]).not.toHaveProperty("eagerSkills");
 });
