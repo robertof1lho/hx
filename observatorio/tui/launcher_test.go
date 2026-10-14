@@ -60,7 +60,7 @@ func TestEnsureAPIDoesNothingWhenAPIAlreadyUp(t *testing.T) {
 
 	c := NewClient(srv.URL)
 	launcher := &fakeLauncher{}
-	stop, err := EnsureAPI(c, launcher, "/repo", true, time.Second)
+	stop, _, err := EnsureAPI(c, launcher, "/repo", true, time.Second, nil)
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestEnsureAPISpawnsServerWithRightCommandAndDir(t *testing.T) {
 
 	c := NewClient("http://127.0.0.1:1") // porta inválida: API "fora do ar" até o spawn
 	launcher := &fakeLauncher{bringUp: bringUp, client: c}
-	stop, err := EnsureAPI(c, launcher, "/repo/pai/da/tui", true, 2*time.Second)
+	stop, _, err := EnsureAPI(c, launcher, "/repo/pai/da/tui", true, 2*time.Second, nil)
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
@@ -97,7 +97,7 @@ func TestEnsureAPISpawnsServerWithRightCommandAndDir(t *testing.T) {
 func TestEnsureAPIWithoutSpawnReturnsSetupMessage(t *testing.T) {
 	c := NewClient("http://127.0.0.1:1") // API fora do ar
 	launcher := &fakeLauncher{}
-	_, err := EnsureAPI(c, launcher, "/repo", false, time.Second)
+	_, _, err := EnsureAPI(c, launcher, "/repo", false, time.Second, nil)
 	if err == nil {
 		t.Fatalf("esperava erro quando a API está fora e --spawn desligado")
 	}

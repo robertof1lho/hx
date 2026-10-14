@@ -6,6 +6,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { type BuildId, checkoutBuild, HX_ROOT_FROM_SOURCE } from "./build-id.ts";
 import { startReceiver } from "./otel/receiver.ts";
 import { DEFAULT_OTEL_PORT, DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
 import { discoverProjects, hiddenListPath, hxRunsIndexPath, parseHidden, type ProjectsView } from "./sources/hx-index.ts";
@@ -126,6 +127,8 @@ export interface ServerDeps {
   env?: Record<string, string | undefined>;
   stateDir?: string;
   journal?: JournalReader;
+  /** Build que serve a API (`GET /api/version`); padrão: o do checkout deste fonte. */
+  build?: BuildId;
 }
 
 // Resposta 200 de status conhecido de forma síncrona; o corpo resolve a coleta assíncrona.
@@ -237,6 +240,12 @@ export function createServer(
   });
 
   const hxCli = deps.hxCli ?? realHxCli(resolveHx(config).root);
+  // Sem `deps.build` (testes que não a passam), calculada na primeira consulta.
+  let build: BuildId | undefined = deps.build;
+  const buildOf = (): BuildId => {
+    build ??= checkoutBuild(HX_ROOT_FROM_SOURCE);
+    return build;
+  };
 
   // --- Gastos (ADR-0040 do hx) ---
   const fetchFn = deps.fetch ?? ((input: string, init?: RequestInit) => fetch(input, init));
@@ -376,6 +385,8 @@ export function createServer(
     const rawPath = req.url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, "").split(/[?#]/)[0] ?? "";
     const segments = rawPath.split("/").filter((s) => s.length > 0);
     if (segments[0] !== "api") return fail(404, "rota não encontrada");
+    // Identidade do build: a TUI troca uma API de outro build que achou na porta (tui/stale.go).
+    if (segments[1] === "version" && segments.length === 2) return json({ ...buildOf(), pid: process.pid });
     // O `Bun.serve` já reduz `/runs/.` a `/runs/` e `/runs/..` a `/<projeto>/` antes do handler.
     // Barra final dentro de um projeto = segmento vazio ou de ponto: tratado como runId inválido.
     if (rawPath.endsWith("/") && segments.length > 2 && segments[0] === "api" && segments[1] === "projects") {
@@ -530,8 +541,9 @@ export function createServer(
   return { fetch: handle };
 }
 
-export function startServer(config: Config): Bun.Server<undefined> {
-  const handler = createServer(config);
+export function startServer(config: Config, deps: ServerDeps = {}): Bun.Server<undefined> {
+  // Identidade fixada ao subir: o código carregado agora, mesmo que o HEAD do checkout ande depois.
+  const handler = createServer(config, undefined, { ...deps, build: deps.build ?? checkoutBuild(HX_ROOT_FROM_SOURCE) });
   // Receptor OTLP do Claude Code (porta própria, só localhost). Porta ocupada não derruba a API.
   let receiver: Bun.Server<undefined> | null = null;
   try {

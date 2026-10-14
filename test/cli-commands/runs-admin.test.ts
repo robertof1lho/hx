@@ -12,6 +12,7 @@ import {
 } from "../../src/cli-commands/runs-admin.ts";
 import { readHidden } from "../../src/observability/project-admin.ts";
 import { readRunIndex, runIndexPath } from "../../src/observability/run-index.ts";
+import { getBuildInfo } from "../../src/version.ts";
 
 const tmp = (p: string): string => mkdtempSync(join(tmpdir(), p));
 const HX_ROOT = resolve(import.meta.dir, "..", "..");
@@ -57,38 +58,41 @@ test("hx runs rm acha o run pelo registro central quando ele não está na raiz 
   expect(readFileSync(runIndexPath(home), "utf8")).toContain('"event":"deleted"');
 });
 
-test("hx observatorio do checkout abre a TUI (bun run tui em observatorio/); sem a pasta, explica", async () => {
-  const calls: { argv: string[]; cwd: string }[] = [];
+test("hx observatorio do checkout abre a TUI (bun run tui em observatorio/) com o build do checkout; sem a pasta, explica", async () => {
+  const calls: { argv: string[]; cwd: string; env?: Record<string, string> }[] = [];
   const quiet = io();
   const code = await observatorioCommand(HX_ROOT, {
     bun: "bun",
     io: quiet.io,
-    portBusy: async () => false,
-    spawn: async (argv, cwd) => {
-      calls.push({ argv, cwd });
+    build: { version: "0.4.2", commit: "abc1234" },
+    spawn: async (argv, cwd, env) => {
+      calls.push({ argv, cwd, ...(env ? { env } : {}) });
       return 0;
     },
   });
   expect(code).toBe(0);
-  expect(calls).toEqual([{ argv: ["bun", "run", "tui"], cwd: join(HX_ROOT, "observatorio") }]);
+  expect(calls).toEqual([
+    {
+      argv: ["bun", "run", "tui"],
+      cwd: join(HX_ROOT, "observatorio"),
+      env: { HX_OBSERVATORIO_BUILD: "0.4.2+abc1234" },
+    },
+  ]);
   expect(quiet.err).toEqual([]);
 
-  // porta ocupada: uma linha de aviso e segue
-  const busy = io();
-  const ports: number[] = [];
-  expect(
-    await observatorioCommand(HX_ROOT, {
-      io: busy.io,
-      portBusy: async (p) => {
-        ports.push(p);
-        return true;
-      },
-      spawn: async () => 0,
-    }),
-  ).toBe(0);
-  expect(ports).toEqual([4317]);
-  expect(busy.err.length).toBe(1);
-  expect(busy.err[0]).toContain("porta 4317 já está em uso");
+  // sem build injetado: versão do package.json da raiz mais o commit
+  const pkg = JSON.parse(readFileSync(join(HX_ROOT, "package.json"), "utf8")) as {
+    version: string;
+  };
+  const real: (Record<string, string> | undefined)[] = [];
+  await observatorioCommand(HX_ROOT, {
+    io: quiet.io,
+    spawn: async (_argv, _cwd, env) => {
+      real.push(env);
+      return 0;
+    },
+  });
+  expect(real[0]?.HX_OBSERVATORIO_BUILD?.startsWith(`${pkg.version}+`)).toBe(true);
 
   const a = io();
   // binário compilado: a raiz embutida (`/$bunfs/...`) não tem observatorio/
@@ -127,12 +131,16 @@ test("hx observatorio no binário extrai a TUI embutida uma vez e a abre apontan
   expect(reads).toBe(1);
   expect(calls[0]?.argv).toEqual([tui]);
   expect(calls[0]?.env?.HX_OBSERVATORIO_EXE).toBe("/usr/local/bin/hx");
+  // o build do binário vai para a TUI, que troca uma API de outro build achada na porta
+  expect(calls[0]?.env?.HX_OBSERVATORIO_BUILD).toBe(
+    `${getBuildInfo().version}+${getBuildInfo().commit}`,
+  );
 });
 
 test("hx observatorio serve sobe a API no processo, com a config do HX_HOME e HX_EXE do binário", async () => {
   const home = tmp("hx-obs-serve-");
   writeFileSync(join(home, "observatorio.toml"), "port = 4999\n");
-  const started: { port: number }[] = [];
+  const started: { port: number; build: { version: string; commit: string } }[] = [];
   const env: Record<string, string | undefined> = {};
   const a = io();
   const code = await observatorioServe([], {
@@ -140,14 +148,15 @@ test("hx observatorio serve sobe a API no processo, com a config do HX_HOME e HX
     exe: "/usr/local/bin/hx",
     env,
     io: a.io,
-    start: (config) => {
-      started.push({ port: config.port });
+    build: { version: "0.4.2", commit: "abc1234" },
+    start: (config, d) => {
+      started.push({ port: config.port, build: d.build });
       return { port: config.port };
     },
     wait: async () => {},
   });
   expect(code).toBe(0);
-  expect(started).toEqual([{ port: 4999 }]);
+  expect(started).toEqual([{ port: 4999, build: { version: "0.4.2", commit: "abc1234" } }]);
   expect(env.HX_EXE).toBe("/usr/local/bin/hx");
   expect(a.out.join()).toContain("http://localhost:4999");
 });
