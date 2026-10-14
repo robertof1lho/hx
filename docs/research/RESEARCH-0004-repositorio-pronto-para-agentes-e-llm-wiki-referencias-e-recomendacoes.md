@@ -1,67 +1,67 @@
-# RESEARCH-0004: Repositório pronto para agentes e LLM-wiki: referências e recomendações
+# RESEARCH-0004: Agent-ready repository and LLM-wiki: references and recommendations
 
-- **Status:** concluída
-- **Data:** 2026-10-06
-- **Pergunta:** que padrão de repositório, de wiki e de escrita de perfis, skills e prompts deixa um projeto iniciado pelo hx mais fácil e confiável para agentes implementarem?
-- **Método:** leitura das fontes primárias abaixo (páginas web em 2026-10-06) e auditoria somente-leitura deste repositório (estrutura, `src/wiki/`, `hx init`, arquivos de instrução). Limites: a página de tags do Akita sobre Codex deu 404; o README do ai-jail e o post original do Karpathy no X não foram abertos (vale o gist e o resumo da busca).
+- **Status:** done
+- **Date:** 2026-10-06
+- **Question:** what repository, wiki and profile/skill/prompt-writing pattern makes a project started by hx easier and more reliable for agents to implement?
+- **Method:** reading the primary sources below (web pages on 2026-10-06) and a read-only audit of this repository (structure, `src/wiki/`, `hx init`, instruction files). Limits: Akita's tags page about Codex returned 404; the ai-jail README and Karpathy's original post on X were not opened (the gist and the search summary stand in for them).
 
-## Achados
+## Findings
 
-**LLM-wiki (Karpathy).** Três camadas: fontes brutas imutáveis, wiki compilada pelo modelo e um
-esquema (CLAUDE.md/AGENTS.md) que disciplina o mantenedor. Navegação por `index.md` (catálogo por
-categoria com **uma linha de resumo por página**) e `log.md` só de acréscimo. Operações: ingest
-(uma fonte atualiza várias páginas), query (boa resposta volta para a wiki como página) e lint
-(contradição, afirmação velha, órfã, lacuna). Até ~100 fontes o índice basta, sem embeddings.
-O Akita aplica a mesma ideia no ai-memory e alerta: memória ruim estraga mais que amnésia — só
-conhecimento durável, com evidência e revisão.
+**LLM-wiki (Karpathy).** Three layers: immutable raw sources, a wiki compiled by the model and a
+schema (CLAUDE.md/AGENTS.md) that disciplines the maintainer. Navigation through `index.md` (catalog by
+category with **one summary line per page**) and an append-only `log.md`. Operations: ingest
+(one source updates several pages), query (a good answer goes back into the wiki as a page) and lint
+(contradiction, stale claim, orphan, gap). Up to ~100 sources the index is enough, without embeddings.
+Akita applies the same idea in ai-memory and warns: bad memory does more damage than amnesia — only
+durable knowledge, with evidence and review.
 
-**Claude Code e Anthropic.** Contexto é o recurso escasso; dê ao agente uma verificação que ele
-consiga rodar. Para cada linha do CLAUDE.md: "removê-la faria o Claude errar?"; nada que o código
-já diga; menos de 200 linhas. O Claude Code lê `AGENTS.md` só quando não há `CLAUDE.md` ou quando
-o `CLAUDE.md` o importa. Skills: `description` diz o que faz **e quando usar**; corpo abaixo de
-500 linhas; referências a um nível; scripts para o determinístico; avaliações antes de escrever.
-Engenharia de contexto: o menor conjunto de tokens de alto sinal, recuperação sob demanda por
-identificadores, notas estruturadas, subagentes que devolvem só o destilado. Ferramentas:
-poucas, sem sobreposição, nomes significativos, truncar com dica do próximo passo, erro que diz
-como corrigir.
+**Claude Code and Anthropic.** Context is the scarce resource; give the agent a check it
+can run. For each line of CLAUDE.md: "would removing it make Claude make mistakes?"; nothing the code
+already says; under 200 lines. Claude Code reads `AGENTS.md` only when there is no `CLAUDE.md` or when
+`CLAUDE.md` imports it. Skills: `description` says what it does **and when to use it**; body under
+500 lines; references one level deep; scripts for the deterministic parts; evaluations before writing.
+Context engineering: the smallest set of high-signal tokens, on-demand retrieval by
+identifiers, structured notes, subagents that return only the distilled result. Tools:
+few, without overlap, meaningful names, truncate with a hint of the next step, an error that says
+how to fix it.
 
-**Matt Pocock (`mattpocock/skills`).** Skills de processo (to-spec, to-tickets com fatias
-verticais, triage, implement) e de modelo (domain-modeling, codebase-design, tdd,
-diagnosing-bugs, code-review em dois eixos, writing-for-agents). Glossário sem implementação,
-criado sob demanda; ADR só para decisão difícil de reverter, surpreendente sem contexto e fruto
-de trade-off real. Escrita para agentes: palavra-gatilho primeiro, um gatilho por ramo,
-referência empurrada para trás de ponteiros, critério de conclusão verificável, cada sentido num
-só lugar.
+**Matt Pocock (`mattpocock/skills`).** Process skills (to-spec, to-tickets with vertical
+slices, triage, implement) and model skills (domain-modeling, codebase-design, tdd,
+diagnosing-bugs, two-axis code-review, writing-for-agents). A glossary without implementation,
+created on demand; an ADR only for a decision that is hard to reverse, surprising without context and the result
+of a real trade-off. Writing for agents: trigger word first, one trigger per branch,
+reference pushed behind pointers, a verifiable completion criterion, each meaning in
+only one place.
 
-**Fabio Akita.** Tirar a fricção de confirmação de dentro do agente, mas cercar no sistema
-operacional (ai-jail). Protótipos descartáveis em `experiments/`; documentação canônica em
-`docs/`; auditoria com dois modelos. Código limpo para agentes: arquivos de 200–300 linhas
-(máximo 500), nomes que o `grep` acha, testes com um comando e sem preparo humano, comentários
-que explicam o porquê, CLAUDE.md abaixo de 100 linhas.
+**Fabio Akita.** Remove the confirmation friction from inside the agent, but fence it in at the operating
+system (ai-jail). Disposable prototypes in `experiments/`; canonical documentation in
+`docs/`; auditing with two models. Clean code for agents: files of 200–300 lines
+(maximum 500), names that `grep` finds, tests with a single command and no human setup, comments
+that explain the why, CLAUDE.md under 100 lines.
 
-**Padrões.** `AGENTS.md` (agents.md, Agentic AI Foundation): visão geral, build e teste,
-estilo, testes, segurança; o mais próximo vence. O Codex concatena da raiz até o cwd com teto de
-32 KiB. spec-kit (constitution → specify → plan → tasks → implement) e Kiro (specs com
-requirements/design/tasks; steering `product.md`, `tech.md`, `structure.md`) convergem no fluxo
-spec → plano → tarefas. llms.txt: título, resumo, listas de links, seção opcional.
+**Standards.** `AGENTS.md` (agents.md, Agentic AI Foundation): overview, build and test,
+style, tests, security; the nearest one wins. Codex concatenates from the root down to the cwd with a cap of
+32 KiB. spec-kit (constitution → specify → plan → tasks → implement) and Kiro (specs with
+requirements/design/tasks; steering `product.md`, `tech.md`, `structure.md`) converge on the
+spec → plan → tasks flow. llms.txt: title, summary, lists of links, optional section.
 
-**Estado do hx antes desta pesquisa** (auditoria). `hx init` só criava `.hx/` e dependia da
-release baixar (repo privado → 404); não montava wiki, `AGENTS.md` nem glossário. Três arquivos
-disputavam o papel de instruções (`CLAUDE.md`, .ai/AGENTS.md, README). O índice da wiki só
-tinha resumo para conceitos. O repo carregava uma cópia de 39 skills de terceiros que o hx não
-lê, planos já executados (~9.900 linhas) e um `RELEASE.md` genérico.
+**State of hx before this research** (audit). `hx init` only created `.hx/` and depended on the
+release download (private repo → 404); it did not set up a wiki, `AGENTS.md` or a glossary. Three files
+competed for the role of instructions (`CLAUDE.md`, .ai/AGENTS.md, README). The wiki index only
+had summaries for concepts. The repo carried a copy of 39 third-party skills that hx does not
+read, already executed plans (~9,900 lines) and a generic `RELEASE.md`.
 
-## Conclusão
+## Conclusion
 
-Confiança alta nas recomendações de estrutura (as fontes convergem); média nas de medição
-(evals por skill ainda não existem no hx). O que foi adotado está no ADR-0026: piso embutido de
-perfis e skills, `AGENTS.md` na raiz como fonte única (o `CLAUDE.md` importa), `hx init` que
-monta o padrão de repositório com wiki própria, e índice com uma linha de resumo por página.
-Ficaram como fila (concept `fila-de-trabalho`): lint de skills e perfis, evals por skill,
-links código→docs (`// decisão: ADR-NNNN` verificado pelo lint), `caminho-quebrado` como erro em
-projetos novos, e mover baselines de eval para fora de `docs/`.
+High confidence in the structure recommendations (the sources converge); medium in the measurement ones
+(per-skill evals do not exist in hx yet). What was adopted is in ADR-0026: an embedded floor of
+profiles and skills, `AGENTS.md` at the root as the single source (`CLAUDE.md` imports it), an `hx init` that
+sets up the repository pattern with its own wiki, and an index with one summary line per page.
+Left as a queue (concept `fila-de-trabalho`): lint of skills and profiles, per-skill evals,
+code→docs links (`// decisão: ADR-NNNN` checked by the lint), `caminho-quebrado` as an error in
+new projects, and moving eval baselines out of `docs/`.
 
-## Fontes
+## Sources
 - https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f
 - https://akitaonrails.com/en/2026/06/16/ai-memory-long-term-memory-karpathy-wiki-self-improvement-hermes-projects/
 - https://code.claude.com/docs/en/best-practices
@@ -76,5 +76,5 @@ projetos novos, e mover baselines de eval para fora de `docs/`.
 - https://github.com/akitaonrails/ai-jail
 - https://agents.md/
 - https://github.com/github/spec-kit
-- https://kiro.dev/docs/specs/ e https://kiro.dev/docs/steering/
+- https://kiro.dev/docs/specs/ and https://kiro.dev/docs/steering/
 - https://llmstxt.org/
