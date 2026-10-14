@@ -288,7 +288,7 @@ func (m model) renderRunsPanel(width int) string {
 		if len(r.Phases) > 0 {
 			lastPhase = r.Phases[len(r.Phases)-1]
 		}
-		// Métricas em colunas fixas; a tarefa vai por último e é a coluna que encolhe.
+		// Métricas em colunas fixas; o nome do run vai por último e é a coluna que encolhe.
 		fixed := fmt.Sprintf("%s %-11s %-9s %7s %8s %6s %4s ",
 			sym,
 			formatLocal(r.StartedAt),
@@ -302,8 +302,7 @@ func (m model) renderRunsPanel(width int) string {
 		if room < 4 {
 			room = 4
 		}
-		// O prefixo "Tarefa " das tarefas no formato TAREFA.md não informa nada numa lista.
-		task := strings.TrimPrefix(r.Task, "Tarefa ")
+		task := runName(r)
 		if r.Paused {
 			task = "[pausado] " + task
 		}

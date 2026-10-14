@@ -243,7 +243,7 @@ func (m model) visibleRuns() []RunSummary {
 		if m.onlyFailures && !isFailureOutcome(r.Outcome) {
 			continue
 		}
-		if !matchesFilter(r.Task, f) {
+		if !matchesFilter(r.Name+" "+r.Task, f) {
 			continue
 		}
 		out = append(out, r)

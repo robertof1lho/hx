@@ -60,7 +60,7 @@ func (m model) detailHeaderBlock() string {
 	return header
 }
 
-// renderDetailHeader: trilha "observatório › <projeto> › <tarefa truncada>" seguida do
+// renderDetailHeader: trilha "observatório › <projeto> › <nome do run truncado>" seguida do
 // desfecho, duração, US$ e tokens do run (contrato F3d-2, item 1); à direita o status de
 // atualização automática, igual à tela principal.
 func (m model) renderDetailHeader() string {
@@ -82,11 +82,15 @@ func (m model) renderDetailHeader() string {
 	if avail < 4 {
 		avail = 4
 	}
-	task := ""
+	task, id := "", ""
 	if hasRun {
-		task = truncate(r.Task, avail)
+		task = truncate(runName(r), avail)
+		// O id do run, secundário, só quando cabe inteiro depois do nome.
+		if rest := avail - lipgloss.Width(task) - 3; rest >= lipgloss.Width(r.RunID) {
+			id = styleDim.Render(" · " + r.RunID)
+		}
 	}
-	left := styleHeader.Render(prefix+task) + metrics
+	left := styleHeader.Render(prefix+task) + id + metrics
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(status)
 	if gap < 1 {
 		gap = 1

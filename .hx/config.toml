@@ -132,6 +132,12 @@ cmd  = "bun test"
 name = "wiki"
 cmd  = "bun src/cli.ts wiki lint"
 
+# Nome do run (src/observability/run-name.ts): sem esta seção o nome é derivado da tarefa, sem
+# custo. Com `model`, uma chamada curta (agente `namer`, sem ferramentas, prazo de 15 s) dá um
+# título de 3 a 7 palavras em paralelo à 1ª fase; erro ou prazo ficam no derivado.
+[naming]
+model = "claude-haiku-4-5-20251001"
+
 # Compactação de contexto (ADR-0007). Gatilho determinístico: dispara quando o
 # input_tokens da última chamada ultrapassa o teto abaixo.
 [context]

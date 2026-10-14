@@ -285,6 +285,11 @@ export interface Config {
    * portões e de novo quando um manifesto muda. Ausente ou sem comandos = nenhum setup.
    */
   setup?: SetupConfig;
+  /**
+   * `[naming] model` — título do run por um modelo (uma chamada curta, sem ferramentas, em
+   * paralelo à 1ª fase). Ausente (padrão) = nome determinístico derivado da tarefa, sem custo.
+   */
+  naming: { model?: string };
 }
 
 interface RawConfig {
@@ -366,6 +371,7 @@ interface RawConfig {
   agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
+  naming?: { model?: unknown };
   context?: {
     enabled?: boolean;
     threshold_tokens?: number;
@@ -589,5 +595,9 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     resources: resourcesFromToml(raw.resources ?? {}),
     workflow: workflowStepsFromToml(raw.workflow, budget.maxCorrectionLoops),
     setup: setupFromToml(raw.setup),
+    naming:
+      typeof raw.naming?.model === "string" && raw.naming.model.trim()
+        ? { model: raw.naming.model.trim() }
+        : {},
   };
 }

@@ -27,6 +27,7 @@ export const USAGE_LINES: ReadonlyArray<readonly [command: string, usage: string
   ["pause", "hx pause <runId>"],
   ["continue", "hx continue <runId>"],
   ["runs", "hx runs rm <runId> [--force]"],
+  ["runs", 'hx runs rename <runId> "<nome>"'],
   ["projects", "hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>"],
   ["check", "hx check"],
   [

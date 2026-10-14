@@ -51,7 +51,7 @@ export const CONTROL_TOOLS = [
   {
     name: "hx_status",
     description:
-      "Report a run's state (running, paused, finished, stopped; `pausing: true` while a cooperative pause is requested but the run has not reached its next boundary yet), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
+      "Report a run's short name and state (running, paused, finished, stopped; `pausing: true` while a cooperative pause is requested but the run has not reached its next boundary yet), outcome, failure class, elapsed time, age of the last event, cost and tokens so far, and its last events in short form (never prompts or model outputs).",
     inputSchema: { type: "object", properties: runRefProps, required: ["run_id", "project_dir"] },
   },
   {
@@ -90,7 +90,7 @@ export const CONTROL_TOOLS = [
   {
     name: "hx_runs",
     description:
-      "List the project's recent runs, including runs in its git worktrees, newest first, with state, outcome, task and cost.",
+      "List the project's recent runs, including runs in its git worktrees, newest first, with a short name, state, outcome, task and cost.",
     inputSchema: {
       type: "object",
       properties: {

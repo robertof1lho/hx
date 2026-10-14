@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Spend } from "../kernel/budget.ts";
 import type { EventLog } from "../kernel/events.ts";
 import type { ResourceGuard } from "../kernel/resources.ts";
+import { type RunName, readNameOverride } from "../observability/run-name.ts";
 import type { WebAccessLedger } from "../tools/web.ts";
 import type { ValidationReport } from "../validation/gates.ts";
 import {
@@ -24,6 +25,8 @@ export class RunRecords {
   baseCommit?: string;
   /** ADR-0030 `prefer`: juízes que julgaram com a família do implementador (um por agente+modelo). */
   readonly familyDegraded: FamilyDegradation[] = [];
+  /** Nome do run (derivado na partida; o do modelo quando chega). */
+  name?: RunName;
 
   constructor(
     private readonly runId: string,
@@ -58,8 +61,19 @@ export class RunRecords {
     return this.familyDegraded.length ? { familyDegraded: [...this.familyDegraded] } : {};
   }
 
-  /** Grava o `report.json` do run. */
+  /** Nome em vigor: o manual (`hx runs rename`, `name.json`) vence o derivado e o do modelo. */
+  currentName(): RunName | undefined {
+    return readNameOverride(this.runDir) ?? this.name;
+  }
+
+  #nameFields(): { name?: string; nameSource?: string } {
+    const n = this.currentName();
+    return n ? { name: n.name, nameSource: n.source } : {};
+  }
+
+  /** Grava o `report.json` do run (com o nome, que também segue no `*_end` e no resumo). */
   write(summary: RunSummary | AgenticSummary): void {
+    Object.assign(summary, this.#nameFields());
     writeFileSync(join(this.runDir, "report.json"), JSON.stringify(summary, null, 2), "utf8");
   }
 
@@ -100,6 +114,7 @@ export class RunRecords {
       JSON.stringify(
         {
           ...st,
+          ...this.#nameFields(),
           ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
           ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
           spend: this.spend.toJSON(),
@@ -216,7 +231,7 @@ export class RunRecords {
   checkpointLegacy(st: RunState): void {
     writeFileSync(
       join(this.runDir, "state.json"),
-      JSON.stringify({ ...st, spend: this.spend.toJSON() }, null, 2),
+      JSON.stringify({ ...st, ...this.#nameFields(), spend: this.spend.toJSON() }, null, 2),
       "utf8",
     );
   }

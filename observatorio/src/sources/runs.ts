@@ -3,9 +3,16 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ccSessionIdOf } from "./cc-sessions.ts";
+import { deriveRunName } from "./run-name.ts";
 
 export interface RunSummary {
   runId: string;
+  /** Nome curto do run: o último `run_named`, o do report, ou derivado da tarefa (run antigo). */
+  name: string;
+  /** De onde veio o nome (`task-file|issue|goal|text|llm|manual`). */
+  nameSource: string;
+  /** Nome calculado aqui a partir da tarefa: o run não gravou nenhum. */
+  nameDerived: boolean;
   task: string;
   outcome: string;
   phases: string[];
@@ -47,6 +54,8 @@ export interface RunEvent {
 }
 
 export interface ReportJson {
+  name?: string;
+  nameSource?: string;
   outcome?: string;
   spend?: RunSpend;
   failureClass?: string | null;
@@ -89,6 +98,8 @@ export interface RunEventsState {
   lastTs: unknown;
   runStart: RunEvent | undefined;
   runEnd: RunEvent | undefined;
+  /** Último `run_named` (o derivado na partida, o do modelo, o manual de `hx runs rename`). */
+  named: { name: string; source: string } | undefined;
   phases: string[];
   calls: number;
   usd: number;
@@ -105,6 +116,7 @@ export function freshEventsState(): RunEventsState {
     lastTs: undefined,
     runStart: undefined,
     runEnd: undefined,
+    named: undefined,
     phases: [],
     calls: 0,
     usd: 0,
@@ -142,6 +154,9 @@ export function applyRunLine(st: RunEventsState, line: string, lineNo: number): 
   }
   if (st.runEnd === undefined && (e.kind === "run_end" || e.kind === "agentic_run_end")) {
     st.runEnd = { kind: e.kind, ts: e.ts, outcome: e.outcome, spend: e.spend, failureClass: e.failureClass };
+  }
+  if (e.kind === "run_named" && typeof e.name === "string" && e.name.trim()) {
+    st.named = { name: e.name, source: typeof e.source === "string" ? e.source : "text" };
   }
   if (e.kind === "phase_done" && typeof e.phase === "string") st.phases.push(e.phase);
   if (e.kind === "llm_call") {
@@ -276,6 +291,12 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
   const runEnd = events.runEnd;
 
   const task = typeof runStart?.task === "string" ? deriveTask(runStart.task) : "";
+  const recorded =
+    events.named ??
+    (typeof report?.name === "string" && report.name.trim()
+      ? { name: report.name, source: typeof report.nameSource === "string" ? report.nameSource : "text" }
+      : undefined);
+  const derived = recorded === undefined ? deriveRunName(typeof runStart?.task === "string" ? runStart.task : "") : undefined;
   const startedAt = toIso(runStart?.ts);
   const endedAt = toIso(runEnd?.ts);
   const lastEventAt = events.count > 0 ? toIso(events.lastTs) : null;
@@ -293,6 +314,9 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
   const ccSessionId = parts.ccSessionId;
   return {
     runId: basename(runDir),
+    name: recorded?.name ?? derived?.name ?? "",
+    nameSource: recorded?.source ?? derived?.source ?? "text",
+    nameDerived: recorded === undefined,
     task,
     outcome,
     phases: [...events.phases],

@@ -38,7 +38,8 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "./operations/ja
 // hx run "<task>" [--ui] [--plan] [--root .] [--budget-usd N] · hx upgrade v1.2.3 · hx version · hx check · hx doctor · hx wiki <cmd> · hx stats
 // hx memory sessions [--json] · hx memory prune [--yes]
 // hx run "<task>" [--permission-mode strict|auto] · hx authorizations [--run <id>] [--json]
-// hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx observatorio [serve]
+// hx pause <runId> · hx continue <runId> · hx runs rm <runId> [--force] · hx runs rename <runId> "<nome>"
+// hx observatorio [serve]
 // hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
