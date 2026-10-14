@@ -15,7 +15,8 @@
     "warnings": [],
     "worktree": "test",
     "branch": null,
-    "paused": false
+    "paused": false,
+    "stage": null
   },
   "timeline": [
     {

@@ -1,0 +1,239 @@
+[
+  {
+    "name": "fase nova: next do último phase_done e o agente da última chamada",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [
+        "implement"
+      ],
+      "usdEquivalent": 0,
+      "tokens": 4,
+      "cacheHitRate": 0,
+      "elapsedS": 5,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:25.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "completion-judge",
+        "agent": "completion-judge"
+      }
+    },
+    "line": "▶ completion-judge (completion-judge)"
+  },
+  {
+    "name": "delegação: a etapa fica, o agente é o delegado",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [
+        "plan"
+      ],
+      "usdEquivalent": 0,
+      "tokens": 4,
+      "cacheHitRate": 0,
+      "elapsedS": 6,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:26.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "implement",
+        "agent": "reader"
+      }
+    },
+    "line": "▶ implement (reader)"
+  },
+  {
+    "name": "fase já começou mas sem chamada ainda: agente do último agent_start",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [
+        "plan"
+      ],
+      "usdEquivalent": 0,
+      "tokens": 2,
+      "cacheHitRate": 0,
+      "elapsedS": 2,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:22.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "implement",
+        "agent": "planner"
+      }
+    },
+    "line": "▶ implement (planner)"
+  },
+  {
+    "name": "sem phase_done: fase do state.json",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [],
+      "usdEquivalent": 0,
+      "tokens": 0,
+      "cacheHitRate": 0,
+      "elapsedS": 0,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:21.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "plan",
+        "agent": "planner"
+      }
+    },
+    "line": "▶ plan (planner)"
+  },
+  {
+    "name": "run agêntico (sem fases): o agente vira a etapa e main não aparece",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [],
+      "usdEquivalent": 0,
+      "tokens": 2,
+      "cacheHitRate": 0,
+      "elapsedS": 2,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:22.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "main",
+        "agent": null
+      }
+    },
+    "line": "▶ main"
+  },
+  {
+    "name": "último phase_done sem next: cai para o state.json (o jq não volta aos anteriores)",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [
+        "plan",
+        "implement"
+      ],
+      "usdEquivalent": 0,
+      "tokens": 0,
+      "cacheHitRate": 0,
+      "elapsedS": 0,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:23.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "review",
+        "agent": "reviewer"
+      }
+    },
+    "line": "▶ review (reviewer)"
+  },
+  {
+    "name": "nada ainda",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [],
+      "usdEquivalent": 0,
+      "tokens": 0,
+      "cacheHitRate": 0,
+      "elapsedS": 0,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:20.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": {
+        "stage": "…",
+        "agent": null
+      }
+    },
+    "line": "▶ …"
+  },
+  {
+    "name": "run terminado: sem etapa",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "completed",
+      "phases": [],
+      "usdEquivalent": 0,
+      "tokens": 2,
+      "cacheHitRate": 0,
+      "elapsedS": 3,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": "2026-10-12T10:13:23.000Z",
+      "lastEventAt": "2026-10-12T10:13:23.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": false,
+      "stage": null
+    },
+    "line": null
+  },
+  {
+    "name": "run congelado por hx pause: sem etapa",
+    "summary": {
+      "runId": "20261014T000000-abc123",
+      "task": "Goal: x",
+      "outcome": "running",
+      "phases": [],
+      "usdEquivalent": 0,
+      "tokens": 2,
+      "cacheHitRate": 0,
+      "elapsedS": 2,
+      "startedAt": "2026-10-12T10:13:20.000Z",
+      "endedAt": null,
+      "lastEventAt": "2026-10-12T10:13:22.000Z",
+      "failureClass": null,
+      "warnings": [],
+      "worktree": "test",
+      "branch": null,
+      "paused": true,
+      "stage": null
+    },
+    "line": null
+  }
+]

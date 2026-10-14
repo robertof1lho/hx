@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ccSessionIdOf } from "./cc-sessions.ts";
+import { deriveStage, type RunStage, statePhaseFromText } from "./stage.ts";
 
 export interface RunSummary {
   runId: string;
@@ -27,6 +28,11 @@ export interface RunSummary {
   paused: boolean;
   /** Sessão do Claude Code que começou o run (`cc-session.json`, ADR-0040 do hx); só quando houver. */
   ccSessionId?: string;
+  /**
+   * Etapa atual (`▶ etapa (agente)` da statusline do Claude Code, ver `stage.ts`); null quando o run
+   * não está em andamento (terminado, vazio ou congelado por `hx pause`).
+   */
+  stage: RunStage | null;
 }
 
 export interface RunSpend {
@@ -95,6 +101,10 @@ export interface RunEventsState {
   inTokens: number;
   outTokens: number;
   cachedTokens: number;
+  /** Entradas da etapa atual (`stage.ts`): `.next` do último phase_done, `.agent` do último agent_start/llm_call. */
+  phaseNext: string | null;
+  agentStart: string | null;
+  llmAgent: string | null;
 }
 
 export function freshEventsState(): RunEventsState {
@@ -111,6 +121,9 @@ export function freshEventsState(): RunEventsState {
     inTokens: 0,
     outTokens: 0,
     cachedTokens: 0,
+    phaseNext: null,
+    agentStart: null,
+    llmAgent: null,
   };
 }
 
@@ -144,13 +157,20 @@ export function applyRunLine(st: RunEventsState, line: string, lineNo: number): 
     st.runEnd = { kind: e.kind, ts: e.ts, outcome: e.outcome, spend: e.spend, failureClass: e.failureClass };
   }
   if (e.kind === "phase_done" && typeof e.phase === "string") st.phases.push(e.phase);
+  if (e.kind === "phase_done") st.phaseNext = textOrNull(e.next);
+  if (e.kind === "agent_start") st.agentStart = textOrNull(e.agent);
   if (e.kind === "llm_call") {
     st.calls++;
     st.usd += num(e.usd);
     st.inTokens += num(e.inTokens);
     st.outTokens += num(e.outTokens);
     st.cachedTokens += num(e.cachedTokens);
+    st.llmAgent = textOrNull(e.agent);
   }
+}
+
+function textOrNull(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
 }
 
 function readEvents(runDir: string): RunEventsState {
@@ -266,6 +286,8 @@ export interface RunParts {
   /** `pause.json` com `paused: true` (só pesa sem fim gravado). */
   paused: boolean;
   ccSessionId: string | null;
+  /** `.phase` do state.json (só pesa na etapa de run em andamento sem phase_done). */
+  statePhase: string | null;
 }
 
 /** Monta o `RunSummary` a partir das partes já lidas. Pura. */
@@ -291,6 +313,8 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
   const failureClass = report?.failureClass ?? runEnd?.failureClass ?? null;
 
   const ccSessionId = parts.ccSessionId;
+  const paused = runEnd === undefined && !hasReport && parts.paused;
+  const live = outcome === "running" && !paused;
   return {
     runId: basename(runDir),
     task,
@@ -308,8 +332,16 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
     // Padrão a partir do caminho `<raiz>/.ai/runs/<runId>`; `listRuns` sobrescreve com o worktree real.
     worktree: basename(dirname(dirname(dirname(resolve(runDir))))),
     branch: null,
-    paused: runEnd === undefined && !hasReport && parts.paused,
+    paused,
     ...(ccSessionId !== null ? { ccSessionId } : {}),
+    stage: live
+      ? deriveStage({
+          phaseNext: events.phaseNext,
+          statePhase: parts.statePhase,
+          agentStart: events.agentStart,
+          llmAgent: events.llmAgent,
+        })
+      : null,
   };
 }
 
@@ -328,7 +360,18 @@ export function readRun(runDir: string): RunSummary {
     reportWarnings,
     paused: isPaused(runDir),
     ccSessionId: ccSessionIdOf(runDir),
+    statePhase: hasReport ? null : readStatePhase(runDir),
   });
+}
+
+function readStatePhase(runDir: string): string | null {
+  const path = join(runDir, "state.json");
+  if (!existsSync(path)) return null;
+  try {
+    return statePhaseFromText(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 export interface Worktree {

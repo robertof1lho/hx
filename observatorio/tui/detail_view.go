@@ -48,6 +48,9 @@ func (m model) renderDetailScreen() string {
 // detailHeaderBlock: cabeçalho mais as faixas "agora" e do Claude Code, tudo acima do corpo.
 func (m model) detailHeaderBlock() string {
 	header := m.renderDetailHeader()
+	if line := m.stageStrip(); len(line) > 0 {
+		header += "\n" + strings.Join(line, "\n")
+	}
 	if line := m.inFlightStrip(); len(line) > 0 {
 		header += "\n" + strings.Join(line, "\n")
 	}
@@ -166,7 +169,7 @@ func (m model) detailRows() int {
 	if rows == 0 {
 		return 0
 	}
-	rows -= len(m.inFlightStrip()) + len(m.nowStrip()) + len(m.ccStrip())
+	rows -= len(m.stageStrip()) + len(m.inFlightStrip()) + len(m.nowStrip()) + len(m.ccStrip())
 	if rows < 3 {
 		rows = 3
 	}
