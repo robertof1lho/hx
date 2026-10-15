@@ -129,12 +129,18 @@ test("hx observatorio no binário extrai a TUI embutida uma vez e a abre apontan
   expect(readFileSync(tui, "utf8")).toBe("#!/bin/sh\n");
   if (process.platform !== "win32") expect(statSync(tui).mode & 0o111).not.toBe(0);
   expect(reads).toBe(1);
-  expect(calls[0]?.argv).toEqual([tui]);
+  // sem observatorio.toml no HX_HOME: a porta padrão
+  expect(calls[0]?.argv).toEqual([tui, "--api", "http://127.0.0.1:4317"]);
   expect(calls[0]?.env?.HX_OBSERVATORIO_EXE).toBe("/usr/local/bin/hx");
   // o build do binário vai para a TUI, que troca uma API de outro build achada na porta
   expect(calls[0]?.env?.HX_OBSERVATORIO_BUILD).toBe(
     `${getBuildInfo().version}+${getBuildInfo().commit}`,
   );
+
+  // `port` do observatorio.toml (o mesmo que o `serve` lê) chega à TUI: antes ela ficava na 4317
+  writeFileSync(join(home, "observatorio.toml"), "port = 4399\n");
+  expect(await observatorioCommand("/$bunfs/root", deps)).toBe(0);
+  expect(calls.at(-1)?.argv).toEqual([tui, "--api", "http://127.0.0.1:4399"]);
 });
 
 test("hx observatorio serve sobe a API no processo, com a config do HX_HOME e HX_EXE do binário", async () => {
