@@ -214,9 +214,13 @@ export async function observatorioCommand(
   }
   const home = deps.home ?? globalConfigDir();
   const path = await materializeTui(home, tui);
+  // A TUI fala com a porta do mesmo observatorio.toml que o `hx observatorio serve` lê; sem o
+  // `--api`, ela usaria sempre a 4317 e uma `port` declarada no arquivo ficaria sem efeito.
+  const { loadConfig } = await import("../../observatorio/src/config.ts");
+  const port = loadConfig(join(home, "observatorio.toml")).port;
   // A TUI compara este build com o da API que achar na porta e troca uma API de outro build (um
   // `hx observatorio serve` antigo, de antes de reinstalar o hx-exe).
-  return spawn([path], process.cwd(), {
+  return spawn([path, "--api", `http://127.0.0.1:${port}`], process.cwd(), {
     HX_OBSERVATORIO_EXE: deps.exe ?? process.execPath,
     HX_OBSERVATORIO_BUILD: buildString(deps.build ?? getBuildInfo()),
   });
