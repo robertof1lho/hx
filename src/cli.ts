@@ -429,6 +429,16 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   // — CLIProxy e shim do operador, no estilo do `stack` (ADR-0045/0046).
   const { proxyCommand, realProxyDeps } = await import("./cli-commands/proxy.ts");
   const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+  // Uma pergunta só, fechando o terminal antes do login (que o herda).
+  const ask = async (p: string): Promise<string> => {
+    const a = stdinAsker();
+    try {
+      return await a.ask(p);
+    } finally {
+      a.close?.();
+    }
+  };
   process.exit(
     await proxyCommand(rest, {
       proxy: realProxyDeps(),
@@ -436,6 +446,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       hx: selfCommand(),
       out: (l) => console.log(l),
       err: (l) => console.error(l),
+      ...(isInteractive() ? { ask } : {}),
     }),
   );
 } else if (cmd === "shim") {

@@ -10,6 +10,32 @@
 //   `{"error":{"type":"usage_limit_reached",…,"resets_at":<epoch s>,"resets_in_seconds":N}}`.
 // O 429 comum de rate limit ("cooling down" sem código) não é cota: segue sem memória (A46).
 
+import { familyOf } from "./model-family.ts";
+
+// Login de assinatura vencido no CLIProxy (ADR-0045): `503 auth_unavailable` (nenhuma credencial do
+// provedor serve o modelo) ou o 401/403 do provedor com o token OAuth vencido, repassado pelo proxy.
+// Esperar não resolve; refazer o login resolve. O 401 de chave errada do proxy ("invalid API key")
+// não casa: esse é de configuração, não de login.
+const LOGIN_EXPIRED =
+  /auth_unavailable|no auth available|oauth token (?:has )?expired|token (?:has )?expired|invalid_grant|refresh[_ ]token/i;
+
+export function loginExpired(status: number, body: string): boolean {
+  return [401, 403, 500, 503].includes(status) && LOGIN_EXPIRED.test(body);
+}
+
+/** Família do modelo → provedor de login no `hx proxy login`. */
+const LOGIN_OF_FAMILY: Record<string, string> = {
+  anthropic: "claude",
+  openai: "openai",
+  google: "gemini",
+};
+
+/** `hx proxy login <provedor>` para o modelo; família sem login OAuth → o comando com menu. */
+export function reloginCommand(model: string): string {
+  const provider = LOGIN_OF_FAMILY[familyOf(model) ?? ""];
+  return provider ? `hx proxy login ${provider}` : "hx proxy login";
+}
+
 const QUOTA_429 =
   /usage_limit_reached|insufficient_quota|quota exceeded|model_cooldown|RESOURCE_EXHAUSTED/i;
 

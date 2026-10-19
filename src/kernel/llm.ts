@@ -1,7 +1,7 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
-import { quotaExhausted, resetSeconds } from "./cooldown.ts";
+import { loginExpired, quotaExhausted, reloginCommand, resetSeconds } from "./cooldown.ts";
 import { DEFAULT_LLM_BASE_URL, endpointName } from "./endpoint.ts";
 import { nextFallback } from "./fallback.ts";
 import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
@@ -281,8 +281,10 @@ function retryAfterMs(h: Headers): number | null {
   return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
-function httpMessage(status: number, detail: string, baseUrl: string): string {
+function httpMessage(status: number, detail: string, baseUrl: string, model: string): string {
   const base = `HTTP ${status} do endpoint de LLM: ${detail}`;
+  if (loginExpired(status, detail))
+    return `${base} — o login da conta que serve ${model} venceu no CLIProxy: rode \`${reloginCommand(model)}\``;
   if (status === 401 || status === 403) {
     return `${base} — ${endpointName(baseUrl)} recusou a chave: confira a variável de [llm].api_key_env`;
   }
@@ -695,7 +697,10 @@ export class LLMClient {
         // O corpo inteiro decide a cota e o reset (o `reset_seconds` vem no fim); a mensagem leva 500.
         const errBody = await resp.text();
         const detail = errBody.slice(0, 500);
-        const retryable = RETRY_STATUSES.has(resp.status) || proxyAliasFailure(resp.status, detail);
+        // Login vencido (ADR-0045): repetir não traz a credencial de volta; vai direto ao fallback.
+        const relogin = loginExpired(resp.status, errBody);
+        const retryable =
+          (RETRY_STATUSES.has(resp.status) && !relogin) || proxyAliasFailure(resp.status, detail);
         if (retryable && attempt < this.retries) {
           const hinted = retryAfterMs(resp.headers);
           const backoff = BACKOFF_BASE_MS * 2 ** (attempt - 1) * (1 + Math.random() * 0.25);
@@ -724,10 +729,10 @@ export class LLMClient {
         // de stream que persiste sem stream também (Q58). Outro 400 (pedido inválido) continua fatal.
         const quota = quotaExhausted(resp.status, errBody);
         const unavailable = modelUnavailable(resp.status, detail) || quota;
-        const transient = resp.status === 429 || retryable || unavailable || semStream;
+        const transient = resp.status === 429 || retryable || unavailable || semStream || relogin;
         const reset = quota ? resetSeconds(errBody, this.#now()) : null;
         throw new LLMError(
-          httpMessage(resp.status, detail, this.baseUrl),
+          httpMessage(resp.status, detail, this.baseUrl, m),
           resp.status,
           transient,
           unavailable,

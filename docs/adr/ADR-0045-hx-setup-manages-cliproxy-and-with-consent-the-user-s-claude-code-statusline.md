@@ -61,8 +61,24 @@ The managed path, in deterministic code (`src/cli-commands/cliproxy.ts`):
    provider's family). The setup offers to connect a second provider, because judges should come
    from a different model family than the implementer (ADR-0030).
 
+**Over SSH** (`SSH_CONNECTION`/`SSH_TTY` set), the browser runs on another machine and cannot
+reach this machine's `localhost`. OpenAI then uses `-codex-device-login` (a code typed in any
+browser, no callback). Claude and Gemini have no device flow, so hx prints the exact
+`ssh -N -L <port>:localhost:<port> user@host` tunnel for the provider's default callback port
+(Claude 54545, Antigravity 51121, Codex 1455, from the CLIProxy source). The port is never
+overridden, because the redirect URI is registered with the provider. While the login runs, the
+setup's terminal reader pauses so the CLIProxy process gets every keystroke.
+
+**An expired login becomes an action.** `loginExpired` in `src/kernel/cooldown.ts` recognizes
+CLIProxy's `503 auth_unavailable` and a provider's expired OAuth token (401/403/500 with
+`token expired`/`invalid_grant`), and not a wrong proxy key. The LLM client then fails at once
+with `rode hx proxy login <provider>`, inferring the provider from the model family: retrying
+with backoff cannot bring a login back. The failure stays fallbackable, so a model from another
+provider can still answer. The `hx doctor` probe reports the model as `sem login` with the same
+command.
+
 `hx proxy` exposes the same operations as everyday commands: `hx proxy login [openai|claude|
-gemini]` (re-auth), `status` (service, health, connected providers), `up`, `down`, `restart`,
+gemini]` (re-auth; without a provider it shows a menu with each account's state), `status` (service, health, connected providers), `up`, `down`, `restart`,
 `logs` and `install`, acting on CLIProxy and the shim together. Service control uses
 `systemctl --user`; on a machine without systemd, hx installs and logs in but tells the operator
 to run the binary and `hx shim serve` themselves.

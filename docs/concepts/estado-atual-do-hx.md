@@ -176,7 +176,9 @@ it goes stale with every merge.
   `cliproxy.service` only when missing, run the OAuth login with `-no-browser` (Gemini goes through `-antigravity-login`) and point hx
   at the shim, which now lives in `src/shim/` and runs as `hx shim serve` (`hx-shim.service`, `$HX_HOME/shim.toml`, `shim.env`).
   Other offers OpenRouter / NVIDIA NIM as shim upstreams or a direct endpoint. `hx proxy login|status|up|down|restart|logs|install`
-  drives both services; `hx cc user-statusline [--remove]` (also offered by the setup) adds active runs to the user's Claude Code
+  drives both services (`login` without a provider shows a menu; over SSH, OpenAI uses the device-code login and Claude/Gemini print
+  the `ssh -L` tunnel for their callback port); an expired subscription login (`503 auth_unavailable`) fails runs at once with
+  `rode hx proxy login <provider>` and shows as `sem login` in `hx doctor`; `hx cc user-statusline [--remove]` (also offered by the setup) adds active runs to the user's Claude Code
   statusline, keeping the original.
 - **Opt-in PLAN phase** (Q36): `hx run --plan` runs the `planner` profile before IMPLEMENT, with
   writes confined to `.ai/runs/<id>/plan.md`; the plan reaches the implementer in `<plan>`.

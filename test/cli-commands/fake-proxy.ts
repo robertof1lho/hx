@@ -66,7 +66,7 @@ export function fakeMachine(over: Partial<Pick<FakeMachine, "systemd">> = {}): F
     interactive: async (cmd) => {
       m.calls.push(cmd);
       const flag = cmd.find((a) => a.endsWith("-login"));
-      const p = PROVIDERS.find((x) => `-${x.login}` === flag);
+      const p = PROVIDERS.find((x) => flag === `-${x.login}` || flag === `-${x.deviceLogin}`);
       if (!p) return 0;
       if (m.loginFails) return 1;
       const dir = join(homeDir, ".cli-proxy-api");

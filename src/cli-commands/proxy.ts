@@ -10,7 +10,9 @@ import { homedir } from "node:os";
 import {
   CLIPROXY_UNIT,
   PROVIDERS,
+  type Provider,
   type ProxyDeps,
+  connectedProviders,
   embeddedCliproxy,
   ensureProxy,
   hasSystemd,
@@ -39,6 +41,26 @@ export interface ProxyCommandDeps {
   hx: readonly string[];
   out: (line: string) => void;
   err: (line: string) => void;
+  /** Terminal para o menu do `hx proxy login` sem provedor; ausente = sem perguntas. */
+  ask?: (prompt: string) => Promise<string>;
+}
+
+/** O menu do `hx proxy login`: cada provedor com o estado da conta; null = nenhuma escolha. */
+export async function askLoginProvider(
+  ask: (prompt: string) => Promise<string>,
+  authDir: string,
+  out: (line: string) => void,
+): Promise<Provider | null> {
+  const count = connectedProviders(authDir);
+  out("Refazer o login de qual conta?");
+  PROVIDERS.forEach((p, i) => {
+    const n = count[p.id];
+    out(
+      `  ${i + 1}. ${p.label.padEnd(20)} ${n ? `✓ ${n} conta${n > 1 ? "s" : ""}` : "— sem login"}`,
+    );
+  });
+  const k = Number((await ask("escolha: ")).trim());
+  return Number.isInteger(k) ? (PROVIDERS[k - 1] ?? null) : null;
 }
 
 export async function proxyCommand(
@@ -60,7 +82,11 @@ export async function proxyCommand(
     ].filter((u): u is string => u !== null);
   switch (sub) {
     case "login": {
-      const provider = providerOf(arg ?? "");
+      const provider = arg
+        ? providerOf(arg)
+        : deps.ask
+          ? await askLoginProvider(deps.ask, paths.authDir, out)
+          : null;
       if (!provider) {
         err(`hx proxy login: diga o provedor (${PROVIDERS.map((p) => p.id).join(", ")})`);
         return 2;

@@ -136,7 +136,14 @@ export async function setupManaged(
             )
           : false;
       if (!connected || redo) {
-        const r = await loginProvider(proxy, paths, provider, { managed: ensured.managed, out });
+        // O login usa o terminal: o asker do setup para de ler até ele acabar.
+        deps.asker?.pause?.();
+        let r: Awaited<ReturnType<typeof loginProvider>>;
+        try {
+          r = await loginProvider(proxy, paths, provider, { managed: ensured.managed, out });
+        } finally {
+          deps.asker?.resume?.();
+        }
         (r.ok ? out : err)(`${r.ok ? "✓" : "✗"} ${r.message}`);
         if (!r.ok) return null;
       } else out(`✓ ${provider.label} já conectado`);

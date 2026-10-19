@@ -85,14 +85,91 @@ export interface Provider {
   login: string;
   /** Prefixo dos arquivos de credencial no auth-dir (`<prefixo>-<email>.json`). */
   auth: string;
+  /**
+   * Porta em `localhost` para onde o navegador volta no fim do OAuth (padrão do CLIProxy, registrada
+   * no provedor: não se troca). Numa sessão SSH, é a que o túnel precisa levar.
+   */
+  callbackPort: number;
+  /** Login sem retorno ao localhost (código de dispositivo), preferido numa sessão SSH. */
+  deviceLogin?: string;
 }
 
 /** Ordem do menu do `hx setup`. Gemini entra pelo Antigravity: o 8.0.17 não tem login do Gemini CLI. */
 export const PROVIDERS: readonly Provider[] = [
-  { id: "openai", label: "OpenAI", login: "codex-login", auth: "codex" },
-  { id: "claude", label: "Claude (Anthropic)", login: "claude-login", auth: "claude" },
-  { id: "gemini", label: "Gemini", login: "antigravity-login", auth: "antigravity" },
+  // Portas de retorno do CLIProxy (sdk/auth/codex.go, sdk/auth/claude.go,
+  // internal/auth/antigravity/constants.go).
+  {
+    id: "openai",
+    label: "OpenAI",
+    login: "codex-login",
+    auth: "codex",
+    callbackPort: 1455,
+    deviceLogin: "codex-device-login",
+  },
+  {
+    id: "claude",
+    label: "Claude (Anthropic)",
+    login: "claude-login",
+    auth: "claude",
+    callbackPort: 54545,
+  },
+  {
+    id: "gemini",
+    label: "Gemini",
+    login: "antigravity-login",
+    auth: "antigravity",
+    callbackPort: 51121,
+  },
 ];
+
+/** Sessão SSH: o navegador está em outra máquina e não alcança o `localhost` desta. */
+export function sshSession(env: Record<string, string | undefined>): {
+  host: string;
+  port: string;
+  user: string;
+} | null {
+  const conn = env.SSH_CONNECTION?.trim().split(/\s+/);
+  if (!conn && !env.SSH_TTY && !env.SSH_CLIENT) return null;
+  return {
+    host: conn?.[2] || "<este-servidor>",
+    port: conn?.[3] || "22",
+    user: env.USER || env.LOGNAME || "<usuário>",
+  };
+}
+
+/** Como fazer o login daqui: o comando do CLIProxy e o que dizer antes dele. */
+export function loginPlan(
+  provider: Provider,
+  env: Record<string, string | undefined>,
+): { flag: string; lines: string[] } {
+  const ssh = sshSession(env);
+  if (!ssh)
+    return {
+      flag: provider.login,
+      lines: [
+        `\n→ Login ${provider.label}: abra no navegador o link que aparecer abaixo e autorize a conta.`,
+      ],
+    };
+  if (provider.deviceLogin)
+    return {
+      flag: provider.deviceLogin,
+      lines: [
+        `\n→ Login ${provider.label} por código (sessão SSH): abra o link que aparecer abaixo em qualquer navegador e digite o código mostrado.`,
+      ],
+    };
+  const p = provider.callbackPort;
+  const portFlag = ssh.port === "22" ? "" : ` -p ${ssh.port}`;
+  return {
+    flag: provider.login,
+    lines: [
+      `\n→ Login ${provider.label} numa sessão SSH: o navegador do seu computador precisa alcançar a porta ${p} desta máquina.`,
+      "  1. No SEU computador, num outro terminal, abra o túnel e deixe-o aberto:",
+      `       ssh -N -L ${p}:localhost:${p}${portFlag} ${ssh.user}@${ssh.host}`,
+      "  2. Abra no navegador desse computador o link que aparecer abaixo e autorize a conta.",
+      "  3. Depois do login, feche o túnel (Ctrl+C).",
+    ],
+  };
+}
 
 const ALIASES: Record<string, ProviderId> = {
   openai: "openai",
@@ -442,14 +519,13 @@ export async function loginProvider(
 ): Promise<StepResult> {
   if (!existsSync(paths.bin))
     return { ok: false, message: `CLIProxy não encontrado em ${paths.bin} (hx proxy install)` };
-  opts.out(
-    `\n→ Login ${provider.label}: abra no navegador o link que aparecer abaixo e autorize a conta.`,
-  );
+  const plan = loginPlan(provider, deps.env);
+  for (const l of plan.lines) opts.out(l);
   if (opts.managed) await systemctl(deps, "stop", CLIPROXY_UNIT);
   let code: number;
   try {
     code = await deps.interactive(
-      [paths.bin, "-config", paths.config, `-${provider.login}`, "-no-browser"],
+      [paths.bin, "-config", paths.config, `-${plan.flag}`, "-no-browser"],
       paths.dir,
     );
   } finally {

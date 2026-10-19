@@ -77,7 +77,8 @@ Primeiros passos:
                           (de preferência de outra família), o sandbox, a statusline do Claude Code
                           (opcional) e o doctor. Sem terminal: hx setup --provider <p> ou
                           --llm-url <url> --llm-key-env <VAR> --model <id> --judge-model <id>.
-                          Refazer o login de uma conta: hx proxy login <provedor>.
+                          Refazer o login de uma conta: hx proxy login (menu) ou hx proxy login <provedor>;
+                          numa sessão SSH ele mostra o túnel ou usa o login por código.
   3. hx doctor            confere chave, endpoint, modelos e juízes
   4. hx run "<tarefa>"    implementa, valida nos portões e revisa
 `;

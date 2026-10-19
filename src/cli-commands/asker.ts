@@ -21,6 +21,12 @@ export interface Asker {
   /** A descrição do projeto novo, quando o arquivo de respostas a traz em `description`. */
   readonly description?: string;
   close?(): void;
+  /**
+   * Para de ler o terminal enquanto um processo filho o usa (o login do CLIProxy pode pedir que se
+   * cole uma URL); `resume` volta a ler.
+   */
+  pause?(): void;
+  resume?(): void;
 }
 
 export interface ParsedAnswers {
@@ -120,6 +126,8 @@ export function stdinAsker(write: (s: string) => void = (s) => process.stdout.wr
       return a === "" ? dflt : (asBool(a) ?? dflt);
     },
     close: () => rl.close(),
+    pause: () => rl.pause(),
+    resume: () => rl.resume(),
   };
 }
 

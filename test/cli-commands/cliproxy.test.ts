@@ -11,9 +11,11 @@ import {
   connectedProviders,
   ensureProxy,
   installCliproxy,
+  loginPlan,
   loginProvider,
   providerOf,
   proxyPaths,
+  sshSession,
 } from "../../src/cli-commands/cliproxy.ts";
 import { proxyCommand } from "../../src/cli-commands/proxy.ts";
 import {
@@ -290,4 +292,70 @@ test("Windows: asset .zip e cli-proxy-api.exe", () => {
 test("chave recém-criada vale mesmo com o proxy ainda fora do ar (sem systemd)", async () => {
   const m = fakeMachine({ systemd: false });
   expect(await findUpstreamKey(m.deps, shimPaths(m.hxHome, m.homeDir), "nova")).toBe("nova");
+});
+
+test("hx proxy login sem provedor: menu com o estado de cada conta", async () => {
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  const dir = join(m.homeDir, ".cli-proxy-api");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "claude-a@b.json"), "{}");
+  const c = cmdDeps(m);
+  const asked: string[] = [];
+  const code = await proxyCommand(["login"], {
+    ...c.deps,
+    ask: async (p) => {
+      asked.push(p);
+      return "2";
+    },
+  });
+  expect(code).toBe(0);
+  expect(c.out.join("\n")).toMatch(/2\. Claude \(Anthropic\)\s+✓ 1 conta/);
+  expect(c.out.join("\n")).toMatch(/1\. OpenAI\s+— sem login/);
+  expect(m.calls.some((x) => x.includes("-claude-login"))).toBe(true);
+});
+
+test("hx proxy login sem provedor e escolha inválida: uso", async () => {
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  const c = cmdDeps(m);
+  expect(await proxyCommand(["login"], { ...c.deps, ask: async () => "9" })).toBe(2);
+});
+
+test("SSH: detecta a sessão e o host/porta do servidor", () => {
+  expect(sshSession({})).toBeNull();
+  expect(sshSession({ SSH_CONNECTION: "10.0.0.5 51234 129.1.2.3 2222", USER: "ubuntu" })).toEqual({
+    host: "129.1.2.3",
+    port: "2222",
+    user: "ubuntu",
+  });
+});
+
+test("SSH: OpenAI usa o login por código; Claude/Gemini, o túnel na porta do provedor", () => {
+  const env = { SSH_CONNECTION: "10.0.0.5 51234 129.1.2.3 22", USER: "ubuntu" };
+  const openai = providerOf("openai");
+  const claude = providerOf("claude");
+  const gemini = providerOf("gemini");
+  if (!openai || !claude || !gemini) throw new Error("provedores");
+  expect(loginPlan(openai, env).flag).toBe("codex-device-login");
+  const c = loginPlan(claude, env);
+  expect(c.flag).toBe("claude-login");
+  expect(c.lines.join("\n")).toContain("ssh -N -L 54545:localhost:54545 ubuntu@129.1.2.3");
+  const g = loginPlan(gemini, { ...env, SSH_CONNECTION: "1 2 3.3.3.3 2200" });
+  expect(g.lines.join("\n")).toContain("ssh -N -L 51121:localhost:51121 -p 2200 ubuntu@3.3.3.3");
+  expect(loginPlan(claude, {}).lines.join("\n")).not.toContain("ssh");
+});
+
+test("SSH: o login roda o -codex-device-login de verdade", async () => {
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  m.deps.env = { SSH_CONNECTION: "10.0.0.5 51234 129.1.2.3 22" };
+  const openai = providerOf("openai");
+  if (!openai) throw new Error("openai");
+  const r = await loginProvider(m.deps, proxyPaths(m.deps), openai, {
+    managed: true,
+    out: () => {},
+  });
+  expect(r.ok).toBe(true);
+  expect(m.calls.some((x) => x.includes("-codex-device-login"))).toBe(true);
 });
