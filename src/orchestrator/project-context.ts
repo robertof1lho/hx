@@ -7,12 +7,14 @@ import { isAbsolute, relative, sep } from "node:path";
 import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config/index.ts";
 import {
   DESIGN_PATH,
+  UI_SKILL,
   designCatalog,
   designContext,
   designReport,
   isApplicable,
   loadDesignContract,
   readAllowed,
+  uiSkillHint,
 } from "../design/contract.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { type Skill, type SkillViewer, catalogBlock } from "../skills/loader.ts";
@@ -218,6 +220,7 @@ export class ProjectContext {
       volatile.push(
         design.applied ? designContext(design.contract) : designCatalog(design.contract),
       );
+      if (design.applied && skills[UI_SKILL]) volatile.push(uiSkillHint());
     }
     return { stable: stable.join("\n\n"), volatile: volatile.join("\n\n") };
   }

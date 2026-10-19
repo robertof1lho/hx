@@ -8,6 +8,8 @@ import { join } from "node:path";
 export const DESIGN_PATH = ".ai/design.md";
 export const MAX_DESIGN_BYTES = 32 * 1024;
 export const MAX_SUMMARY_CHARS = 800;
+/** ADR-0033: skill do piso que a tarefa de UI nomeia, para o agente abri-la de fato. */
+export const UI_SKILL = "frontend-web";
 
 export const DESIGN_SECTIONS = [
   "Produto e público",
@@ -163,6 +165,11 @@ export function designCatalog(c: DesignContract): string {
 export function designContext(c: DesignContract): string {
   const body = DESIGN_SECTIONS.map((s) => `## ${s}\n${c.sections.get(s) ?? ""}`).join("\n\n");
   return `<design_contract path="${c.path}">\n# ${c.title}\n\n${body}\n</design_contract>`;
+}
+
+/** ADR-0033: tarefa de UI com contrato aplicado nomeia a skill de frontend. */
+export function uiSkillHint(): string {
+  return `This is a UI task: before planning, run skill_open("${UI_SKILL}") and follow it; the design contract above overrides its defaults.`;
 }
 
 /** SPEC-0012 §6: instrução adicional do reviewer de uma tarefa de UI. */

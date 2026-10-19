@@ -62,7 +62,8 @@ reviewer checks every criterion against your diff, and your final report is the 
 - `skill_open <name>`: `diagnostico-de-bugs` when a failure survives one fix; `modulos-profundos`
   for a new export or behaviour with no home; `modelo-de-dominio` for a term `CONTEXT.md` lacks;
   `adr` before a choice costly to reverse; `wiki` when `wiki-regressao` flags a page;
-  `navegacao-de-codigo` on the exploration warning; `refatoracao-ampla` for a cross-file rename.
+  `navegacao-de-codigo` on the exploration warning; `refatoracao-ampla` for a cross-file rename;
+  `frontend-web` before creating or changing a web interface.
 - `delegate`: broad read-only exploration to `researcher`, listings and command runs to `reader`.
   The child sees none of your history: give it a self-contained English task in the TAREFA format
   with its own `Criteria`. Writing code stays with you.

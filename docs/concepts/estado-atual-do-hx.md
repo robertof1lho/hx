@@ -152,8 +152,8 @@ it goes stale with every merge.
   `JULGAMENTO.md` per skill): 24 skills in `.ai/skills/`. Development: `implementacao`,
   `tdd` (measured text kept; the consolidated one waits for a k=3 eval), `diagnostico-de-bugs`,
   `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos` and the new
-  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`. Planning and knowledge:
-  `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
+  `navegacao-de-codigo`, `refatoracao-ampla`, `ci-vermelho`, `frontend-web` (UI; named by `--ui`).
+  Planning and knowledge: `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
   `wiki`, `adr`. Operator (`audience: operator`, outside the run's catalog): `hx-orientation`
   (entry point; replaced the `hx` skill), `hx-choosing-flows`, `hx-writing-prompts`,
   `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
