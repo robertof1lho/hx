@@ -37,6 +37,7 @@ receiving agent gets.
 | independent pieces, or research plus code | agentic: `manager` decomposes, delegates, validates, reviews, commits | `hx run --agentic "<task>"` |
 | a project fresh from `hx init` (`AGENTS.md` still has `TODO` lines) | `onboard`: `onboarder` surveys or founds the project, the CLI interviews the operator between runs and configures gates and model, then `spec` (existing); it ends handing the project to Claude Code, which proposes the first task (the backlog's first task, or the scaffold) and drives it through `hx_start` | `hx onboard [--mode existing\|new] [--answers <file>] [--gates] [--handoff]`; `hx init` and plain `hx` lead into it |
 | a direction that is not yet a spec | `spec`: `curator` drafts the page, gates `escopo-docs` and `spec-completa`, review | `hx run --workflow spec "<request>"` |
+| a recurring task with fixed phases the built-ins do not fit | a project workflow in `.ai/workflows/<name>.ts` (`hx-authoring-workflows`) | `hx run --workflow <name> "<task>"` |
 | driven from Claude Code or Codex | detached run that survives the session | `hx_start{project_dir, task or task_file, mode: "workflow" or "agentic", workflow}` |
 | judge an existing diff or PR | independent review only | `hx review --diff <a>..<b>` or `--pr <n> [--comment]` |
 | a red CI on a branch or PR | fix loop | `hx fix-ci --pr <n>` |
