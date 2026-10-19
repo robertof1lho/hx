@@ -53,6 +53,8 @@ Operation history: [log.md](log.md).
 | [ADR-0042](adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md) | Reasoning effort per model: [model_effort] and effort in llm_call | Effort is configured per model in the `[model_effort]` table of `config.toml`, which binds a glob on the model id to a `reasoning_effort` in the OpenAI format… | accepted |
 | [ADR-0043](adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md) | Per-criterion review, rounds by progress and a judge panel | The `implement` review becomes per criterion and evidence-based. | accepted |
 | [ADR-0044](adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md) | Deterministic integration of approved runs and cleanup of finished worktrees | hx itself, in deterministic code (`src/orchestrator/integrate.ts`), integrates a run when `[integrate] enabled = true` or `hx run --integrate` is given. | accepted |
+| [ADR-0045](adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md) | hx setup manages CLIProxy and, with consent, the user's Claude Code statusline | `hx setup` opens with a provider menu: OpenAI, Claude (Anthropic), Gemini and Other provider. | accepted |
+| [ADR-0046](adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md) | The anthropic-shim moves into hx and fronts every model provider | The shim's code lives in hx, under `src/shim/`, moved from `anthropic-shim` at commit `43f9f6a`. | accepted |
 
 ## SPECs
 

@@ -4,7 +4,14 @@
 import { createInterface } from "node:readline";
 
 /** Chaves das confirmações [S/n] que um arquivo de respostas pode responder. */
-export type ConfirmKey = "setup" | "onboard" | "model" | "start" | "claude" | "gates";
+export type ConfirmKey =
+  | "setup"
+  | "onboard"
+  | "model"
+  | "start"
+  | "claude"
+  | "gates"
+  | "statusline";
 
 export interface Asker {
   /** Uma resposta de texto livre (vazia = aceita o padrão). */
@@ -14,6 +21,12 @@ export interface Asker {
   /** A descrição do projeto novo, quando o arquivo de respostas a traz em `description`. */
   readonly description?: string;
   close?(): void;
+  /**
+   * Para de ler o terminal enquanto um processo filho o usa (o login do CLIProxy pode pedir que se
+   * cole uma URL); `resume` volta a ler.
+   */
+  pause?(): void;
+  resume?(): void;
 }
 
 export interface ParsedAnswers {
@@ -50,7 +63,7 @@ export function parseAnswers(text: string): ParsedAnswers {
         const b = asBool(v);
         if (
           b !== undefined &&
-          ["setup", "onboard", "model", "start", "claude", "gates"].includes(k)
+          ["setup", "onboard", "model", "start", "claude", "gates", "statusline"].includes(k)
         )
           confirm[k as ConfirmKey] = b;
       }
@@ -113,6 +126,8 @@ export function stdinAsker(write: (s: string) => void = (s) => process.stdout.wr
       return a === "" ? dflt : (asBool(a) ?? dflt);
     },
     close: () => rl.close(),
+    pause: () => rl.pause(),
+    resume: () => rl.resume(),
   };
 }
 

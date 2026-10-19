@@ -5,10 +5,10 @@
 // de cota e do reset é a do LLMClient (`cooldown.ts`): o que o doctor diz "sem cota até" é o que
 // o run deixa fora da cadeia até lá. Mesma autenticação das
 // chamadas reais (`authHeaders`).
-import { parseResetTime, quotaExhausted, resetSeconds } from "./cooldown.ts";
+import { loginExpired, parseResetTime, quotaExhausted, resetSeconds } from "./cooldown.ts";
 import { authHeaders, modelUnavailable } from "./llm.ts";
 
-export type ProbeStatus = "ok" | "sem cota" | "não servido" | "erro";
+export type ProbeStatus = "ok" | "sem cota" | "sem login" | "não servido" | "erro";
 
 export interface ModelProbe {
   model: string;
@@ -102,6 +102,7 @@ export async function probeModel(opts: ProbeOptions, model: string): Promise<Mod
     const resetAt = resetFrom(text, now());
     return { model, status: "sem cota", detail, ...(resetAt !== undefined ? { resetAt } : {}) };
   }
+  if (loginExpired(status, text)) return { model, status: "sem login", detail };
   if (status === 404 || modelUnavailable(status, text)) {
     return { model, status: "não servido", detail };
   }

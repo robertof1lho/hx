@@ -3,12 +3,17 @@
 // `[llm]`, `[models]` e `[models.profiles]`. No terminal pergunta o que faltou (endpoint, variável
 // da chave, a chave em si para o `.env`, main e juiz a partir do `/models`); sem terminal, só com
 // as flags. `--sandbox` baixa o ai-jail validado (sandbox-install.ts). Termina rodando o doctor.
+// ADR-0045/0046: sem endpoint nas flags, abre o menu de provedores (OpenAI, Claude, Gemini, Outro);
+// os de login configuram CLIProxy e shim e apontam o hx para o shim (setup-providers.ts).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_LLM_BASE_URL } from "../kernel/endpoint.ts";
 import { familyOf } from "../kernel/model-family.ts";
 import { aiJailCommand } from "../operations/ai-jail-bin.ts";
 import type { Asker } from "./asker.ts";
+import { installUserStatusline, savedStatusline } from "./cc-user-statusline.ts";
+import { userStatuslineLines } from "./cc.ts";
+import type { ProxyDeps } from "./cliproxy.ts";
 import { removeKey, setKey } from "./config-edit.ts";
 import {
   type ProviderFlags,
@@ -25,9 +30,10 @@ import {
   installAiJail,
   sandboxSupported,
 } from "./sandbox-install.ts";
+import { type Choice, askChoice, choiceOf, setupManaged } from "./setup-providers.ts";
 
 export const SETUP_USAGE =
-  "uso: hx setup [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>] [--judge-model <id>] [--global] [--sandbox|--no-sandbox] [--yes]";
+  "uso: hx setup [--provider openai|claude|gemini|openrouter|nvidia|other] [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>] [--judge-model <id>] [--global] [--sandbox|--no-sandbox] [--yes]";
 
 /** Variável da chave sugerida num setup novo (o template do init segue com HX_PROXY_KEY). */
 export const DEFAULT_SETUP_KEY_ENV = "HX_LLM_KEY";
@@ -37,6 +43,8 @@ export interface SetupFlags extends ProviderFlags {
   /** true = `--sandbox`, false = `--no-sandbox`, ausente = perguntar no terminal. */
   sandbox?: boolean;
   yes: boolean;
+  /** `--provider`: pula o menu (openai, claude, gemini, openrouter, nvidia, other). */
+  provider?: string;
 }
 
 const VALUE_FLAGS: Record<string, keyof ProviderFlags> = {
@@ -61,7 +69,14 @@ export function parseSetupArgs(args: readonly string[]): SetupFlags | string {
     else if (a === "--sandbox") flags.sandbox = true;
     else if (a === "--no-sandbox") flags.sandbox = false;
     else if (a === "--yes" || a === "-y") flags.yes = true;
-    else return `argumento desconhecido '${a}'`;
+    else if (a === "--provider") {
+      const v = args[i + 1];
+      if (v === undefined || v.startsWith("--")) return "--provider espera um valor";
+      if (!choiceOf(v))
+        return `provedor desconhecido '${v}' (openai, claude, gemini, openrouter, nvidia, other)`;
+      flags.provider = v;
+      i++;
+    } else return `argumento desconhecido '${a}'`;
   }
   if (args.includes("--sandbox") && args.includes("--no-sandbox"))
     return "--sandbox e --no-sandbox juntos";
@@ -89,6 +104,16 @@ export interface SetupDeps {
    * digitada); devolve o código de saída.
    */
   doctor?: (root: string, env: Record<string, string>) => Promise<number>;
+  /**
+   * Caminho gerenciado (ADR-0045/0046): CLIProxy, shim e como chamar este hx. Ausente = sem menu
+   * de provedores (só o fluxo direto de endpoint).
+   */
+  managed?: { proxy: ProxyDeps; hxHome: string; hx: readonly string[] };
+  /**
+   * ADR-0045: oferecer os runs do hx na statusline do Claude Code do usuário. `command` é o
+   * `hx cc statusline` deste hx; ausente = não pergunta.
+   */
+  statusline?: { settingsPath: string; home: string; command: string };
 }
 
 /** Valor atual de uma chave no TOML (texto), ou undefined. */
@@ -189,7 +214,8 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
     flags.llmUrl !== undefined ||
     flags.llmKeyEnv !== undefined ||
     flags.model !== undefined ||
-    flags.sandbox !== undefined;
+    flags.sandbox !== undefined ||
+    flags.provider !== undefined;
   if (!interactive && !anyFlag) {
     err(
       "hx setup: sem terminal, diga o que configurar pelas flags (ao menos --llm-url, --llm-key-env, --model ou --sandbox)",
@@ -205,6 +231,45 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
   const now = current(existing ?? "");
   const chosen: ProviderFlags = { ...flags };
   let typedKey = "";
+  const secret = deps.askSecret ?? ((p: string) => deps.asker?.ask(p) ?? Promise.resolve(""));
+
+  // Menu de provedores: só sem endpoint nas flags (quem passa --llm-url quer o fluxo direto).
+  let choice: Choice | null = flags.provider ? choiceOf(flags.provider) : null;
+  if (
+    !choice &&
+    interactive &&
+    deps.asker &&
+    deps.managed &&
+    flags.llmUrl === undefined &&
+    flags.llmKeyEnv === undefined
+  )
+    choice = await askChoice(deps.asker, out);
+  let families: string[] = [];
+  let managedKey = "";
+  if (choice && choice !== "direct") {
+    if (!deps.managed) {
+      err("hx setup: o caminho gerenciado (CLIProxy + shim) não está disponível aqui");
+      return 1;
+    }
+    const managed = await setupManaged(choice, {
+      ...deps.managed,
+      ...(interactive && deps.asker ? { asker: deps.asker } : {}),
+      askSecret: secret,
+      out,
+      err,
+    });
+    if (!managed) return 1;
+    chosen.llmUrl = managed.llmUrl;
+    chosen.llmKeyEnv = managed.llmKeyEnv;
+    families = managed.families;
+    managedKey = managed.key;
+    if (flags.global)
+      out(
+        `ℹ a chave do hx no shim está em ${deps.managed.hxHome}/shim.env (HX_PROXY_KEY): exporte-a no seu shell ou rode hx setup em cada projeto`,
+      );
+    else typedKey = managed.key;
+  }
+  const managedPath = families.length > 0 || (choice !== null && choice !== "direct");
 
   if (interactive && deps.asker) {
     const asker = deps.asker;
@@ -225,8 +290,7 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
       err(`hx setup: ${v.error}`);
       return 2;
     }
-    if (!flags.global) {
-      const secret = deps.askSecret ?? ((p: string) => asker.ask(p));
+    if (!flags.global && !managedPath) {
       typedKey = (
         await secret(`valor da chave para gravar em .env como $${chosen.llmKeyEnv} (Enter pula): `)
       ).trim();
@@ -234,19 +298,32 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
     if (chosen.model === undefined) {
       const baseUrl = chosen.llmUrl ?? baseDefault;
       const keyEnv = chosen.llmKeyEnv ?? DEFAULT_SETUP_KEY_ENV;
-      const ids = await deps.listModels(baseUrl, typedKey || (deps.env[keyEnv] ?? ""), keyEnv);
+      const ids = await deps.listModels(
+        baseUrl,
+        typedKey || managedKey || (deps.env[keyEnv] ?? ""),
+        keyEnv,
+      );
       if (ids?.length) {
         const shown = ids.slice(0, 40);
         out(`modelos em ${baseUrl}/models:`);
         shown.forEach((id, i) => out(`  ${String(i + 1).padStart(2)}. ${id}`));
         if (ids.length > shown.length) out(`  … mais ${ids.length - shown.length}; digite o id`);
-        const mainDefault = now.main && ids.includes(now.main) ? now.main : (ids[0] ?? "");
+        const ofFamily = (fam: string | undefined) =>
+          fam ? ids.find((id) => familyOf(id) === fam) : undefined;
+        const mainDefault =
+          ofFamily(families[0]) ?? (now.main && ids.includes(now.main) ? now.main : (ids[0] ?? ""));
         chosen.model = pick(
           await asker.ask(`modelo do implementador (número ou id) [${mainDefault}]: `),
           ids,
           mainDefault,
         );
-        const judgeDefault = chosen.judgeModel ?? suggestJudge(ids, chosen.model);
+        const judgeDefault =
+          chosen.judgeModel ??
+          families
+            .slice(1)
+            .map(ofFamily)
+            .find((id) => id !== undefined) ??
+          suggestJudge(ids, chosen.model);
         chosen.judgeModel = pick(
           await asker.ask(
             `modelo dos juízes, de preferência de outra família (número ou id) [${judgeDefault}]: `,
@@ -357,6 +434,18 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
     out(
       `✓ chave gravada em .env como $${chosen.llmKeyEnv ?? DEFAULT_SETUP_KEY_ENV} (.env no .gitignore)`,
     );
+  }
+  if (interactive && deps.asker && deps.statusline && !savedStatusline(deps.statusline.home)) {
+    const sl = deps.statusline;
+    const yes = await deps.asker.confirm(
+      "statusline",
+      `Mostrar os runs do hx na statusline do Claude Code (${sl.settingsPath})? A sua continua aparecendo. [s/N]`,
+      false,
+    );
+    if (yes) {
+      const r = installUserStatusline(sl.settingsPath, sl.home, sl.command);
+      for (const l of userStatuslineLines(r.status, r.path)) out(l);
+    }
   }
   if (!deps.doctor) return 0;
   out("\nhx doctor:");
