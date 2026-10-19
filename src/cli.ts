@@ -245,6 +245,8 @@ const COMMANDS = [
   "review",
   "checkpoints",
   "setup",
+  "proxy",
+  "shim",
   "help",
 ] as const;
 
@@ -394,6 +396,22 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       arch: process.arch,
       which: (bin) => Bun.which(bin),
     },
+    // ADR-0045/0046: menu de provedores — CLIProxy e shim gerenciados por este hx
+    managed: {
+      proxy: (await import("./cli-commands/proxy.ts")).realProxyDeps(),
+      hxHome: globalConfigDir(),
+      hx: selfCommand(),
+    },
+    // ADR-0045: a pergunta da statusline do Claude Code (com o mesmo comando do `hx cc install`)
+    statusline: await (async () => {
+      const cc = await import("./cli-commands/cc.ts");
+      const { currentHxHost, hxCommand } = await import("./cli-commands/onboard-handoff.ts");
+      return {
+        settingsPath: cc.userSettingsPath(),
+        home: globalConfigDir(),
+        command: cc.ccCommandLine(hxCommand(currentHxHost()), "statusline"),
+      };
+    })(),
     // o mesmo `hx doctor` do comando, num processo filho deste hx
     doctor: async (dir, env) => {
       const child = Bun.spawn([...selfCommand(), "doctor", "--root", dir], {
@@ -406,6 +424,38 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   });
   asker?.close?.();
   process.exit(code);
+} else if (cmd === "proxy") {
+  // hx proxy <login [openai|claude|gemini] | status | up | down | restart | logs | install>
+  // — CLIProxy e shim do operador, no estilo do `stack` (ADR-0045/0046).
+  const { proxyCommand, realProxyDeps } = await import("./cli-commands/proxy.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  process.exit(
+    await proxyCommand(rest, {
+      proxy: realProxyDeps(),
+      hxHome: globalConfigDir(),
+      hx: selfCommand(),
+      out: (l) => console.log(l),
+      err: (l) => console.error(l),
+    }),
+  );
+} else if (cmd === "shim") {
+  // hx shim serve — o shim (Anthropic + OpenAI na frente, CLIProxy atrás), ADR-0046. É o que a
+  // unit hx-shim.service roda; config em $HX_HOME/shim.toml, chaves em $HX_HOME/shim.env.
+  if (rest[0] !== "serve") {
+    console.error("uso: hx shim serve");
+    process.exit(2);
+  }
+  const { envFromFile, startShim } = await import("./shim/server.ts");
+  const home = globalConfigDir();
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    ...envFromFile(join(home, "shim.env")),
+  };
+  await startShim({
+    configPath: process.env.SHIM_CONFIG ?? join(home, "shim.toml"),
+    env,
+    stateDir: join(home, "shim"),
+  });
 } else if (cmd === "init") {
   // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
   // [--answers <arquivo>] [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>]

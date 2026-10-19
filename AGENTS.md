@@ -19,7 +19,7 @@ because a bug here multiplies across every run. The profiles in `.ai/agents/`, t
 ## Where things are
 | Path | Holds |
 |---|---|
-| `src/` | the harness: `config/` (`index.ts` loads `Config`; `toml.ts`, `sections.ts`, `models.ts`; `builtin-floor.ts`, the embedded default agents and skills), `kernel/` (loop, LLM, budget, events), `orchestrator/` (`machine.ts` is the `Orchestrator` entry point; project context, tool wiring, workflow ctx, review, interactive session, report/state, snapshot and legacy path each in its own file), `tools/`, `operations/` (jail, local, ssh, container), `workflows/`, `wiki/`, `mcp/`, `tui/`, `workers/`, `permissions/`, `eval/` |
+| `src/` | the harness: `config/` (`index.ts` loads `Config`; `toml.ts`, `sections.ts`, `models.ts`; `builtin-floor.ts`, the embedded default agents and skills), `kernel/` (loop, LLM, budget, events), `orchestrator/` (`machine.ts` is the `Orchestrator` entry point; project context, tool wiring, workflow ctx, review, interactive session, report/state, snapshot and legacy path each in its own file), `tools/`, `operations/` (jail, local, ssh, container), `workflows/`, `wiki/`, `mcp/`, `tui/`, `workers/`, `permissions/`, `eval/`, `shim/` (the Anthropic/OpenAI front door to the model providers, ADR-0046) |
 | `test/` | mirrors `src/`; `bun test` |
 | `.hx/` | this repo's hx config, as in every project created by `hx init`: `config.toml` (models, gates, backend, budget), `workers.toml` (worker policy) |
 | `.ai/` | agents, skills, hooks, `CONTEXT.md` (glossary), `PROMPTING.md`, `runs/` (traces, not versioned) |

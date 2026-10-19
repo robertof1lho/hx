@@ -170,6 +170,14 @@ it goes stale with every merge.
 - **External endpoint** (0.4.0, 2026-10-13): `hx init`/`hx setup --llm-url --llm-key-env --model --judge-model` write `[llm]`, `[models]` (`panel_reviewer = []`) and `[models.profiles]` for every profile with `model:` (judges → `--judge-model`);
   `hx setup` guides in the terminal (`/models`, key in `.env`); `--sandbox` downloads the validated ai-jail to `$HX_HOME/bin` (SHA-256 checked).
   The doctor fails a judge without a model the guard accepts (ADR-0030); the endpoint messages are neutral; `hx help`.
+- **Managed model stack** (2026-10-19, [ADR-0045](../adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md),
+  [ADR-0046](../adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md)): `hx setup` opens a provider menu
+  (OpenAI, Claude, Gemini, Other). The login providers install CLIProxy 8.0.17 (pinned SHA-256) when missing, write its config and
+  `cliproxy.service` only when missing, run the OAuth login with `-no-browser` (Gemini goes through `-antigravity-login`) and point hx
+  at the shim, which now lives in `src/shim/` and runs as `hx shim serve` (`hx-shim.service`, `$HX_HOME/shim.toml`, `shim.env`).
+  Other offers OpenRouter / NVIDIA NIM as shim upstreams or a direct endpoint. `hx proxy login|status|up|down|restart|logs|install`
+  drives both services; `hx cc user-statusline [--remove]` (also offered by the setup) adds active runs to the user's Claude Code
+  statusline, keeping the original.
 - **Opt-in PLAN phase** (Q36): `hx run --plan` runs the `planner` profile before IMPLEMENT, with
   writes confined to `.ai/runs/<id>/plan.md`; the plan reaches the implementer in `<plan>`.
 - **Optional `implement` steps** (ADR-0032), off by default in `[workflow]`:
