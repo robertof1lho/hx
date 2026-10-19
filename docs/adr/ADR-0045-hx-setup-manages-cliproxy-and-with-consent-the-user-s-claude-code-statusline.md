@@ -35,9 +35,14 @@ The managed path, in deterministic code (`src/cli-commands/cliproxy.ts`):
 
 1. **Find or install CLIProxy.** The proxy directory is `$CLIPROXY_DIR`, else
    `~/.local/bin/cliproxy`, the same one the owner's `stack` uses, so both tools drive the same
-   install. Without a binary there, hx downloads the pinned release (`CLIPROXY_VERSION`) and
-   checks it against a SHA-256 **pinned in the source**, not against the `checksums.txt` served
-   next to it. A wrong hash installs nothing.
+   install. Without a binary there, hx writes the one **embedded in its own executable**:
+   `scripts/build.mjs` puts the pinned release (`CLIPROXY_VERSION`) for each build target
+   (linux-x64, linux-arm64, windows-x64) into the binary with `type: "file"`, after checking it
+   against a SHA-256 **pinned in the source**, not against the `checksums.txt` served next to it.
+   The MIT `LICENSE` of CLIProxy is embedded too and written next to the binary as
+   `LICENSE.cliproxy`. A source checkout, a build with `HX_BUILD_NO_CLIPROXY=1` or an embedded
+   copy of another version falls back to downloading that release, checked against the same
+   pinned hashes. A wrong hash installs nothing.
 2. **Write what is missing, never what exists.** Without `config.yaml`, hx writes the minimal v8
    file (bound to `127.0.0.1`, mode 0600) with a fresh random API key. Without the systemd user
    unit `cliproxy.service`, hx writes one and enables it. An existing config or unit is the
@@ -82,8 +87,13 @@ written: hx only reads the user's settings.
 ## Consequences
 - A new user goes from `hx setup` to a working endpoint by picking a provider and opening one
   link. Re-auth is `hx proxy login <provider>`.
-- hx now ships a pinned CLIProxy version and hash; upgrading CLIProxy is a source change
-  (`CLIPROXY_VERSION` plus the hashes), like `VALIDATED_AI_JAIL`.
+- hx now ships CLIProxy inside its executable, pinned by version and hash. Upgrading CLIProxy is
+  a source change (`CLIPROXY_VERSION` plus the hashes), like `VALIDATED_AI_JAIL`, and reaches
+  users with the next hx release. Each hx binary grows by about 66 MB (the linux-x64 build went
+  to 147.6 MB on 2026-10-19). The release build needs network once per CLIProxy version, and
+  `dist/cliproxy/<version>/` caches it.
+- An existing `cli-proxy-api` is never replaced, even an older one; the operator upgrades it by
+  removing it and running `hx proxy install`.
 - Login stops the proxy for as long as the OAuth takes, so model calls from runs in flight fail
   meanwhile (`503`/connection refused, classified as provider errors and resumable).
 - Revisit when CLIProxy adds a Gemini CLI login (switch the Gemini entry), when its config

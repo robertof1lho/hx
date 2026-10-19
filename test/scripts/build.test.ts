@@ -41,6 +41,18 @@ describe("scripts/build.mjs", () => {
     expect(src).toContain('GOFLAGS: "-mod=vendor"');
   });
 
+  it("ADR-0045: embute o CLIProxy do alvo, conferido pelo SHA-256 fixado no runtime", async () => {
+    // @ts-ignore - script JS de build, sem tipos
+    const { CLIPROXY_ASSET_OF } = await import("../../scripts/build.mjs");
+    const { CLIPROXY_SHA256 } = await import("../../src/cli-commands/cliproxy.ts");
+    expect(Object.keys(CLIPROXY_ASSET_OF).sort()).toEqual(Object.keys(TARGETS).sort());
+    for (const suffix of Object.values(CLIPROXY_ASSET_OF) as string[])
+      expect(CLIPROXY_SHA256[suffix]).toMatch(/^[0-9a-f]{64}$/);
+    const src = readFileSync(join(ROOT, "scripts", "build.mjs"), "utf-8");
+    expect(src).toContain("_cliproxy-bin.ts");
+    expect(src).toContain("rmSync(CLIPROXY_FILE");
+  });
+
   it("compila (Bun.build com compile), mantém o stub do devtools e embute o piso", () => {
     const src = readFileSync(join(ROOT, "scripts", "build.mjs"), "utf-8");
     expect(src).toContain("compile: { target: bunTarget");
@@ -57,6 +69,7 @@ describe("scripts/build.mjs", () => {
       "src/_build-info.ts",
       "src/_builtin-assets.ts",
       "src/_observatorio-tui.ts",
+      "src/_cliproxy-bin.ts",
     ]) {
       expect(ignore).toContain(p);
     }

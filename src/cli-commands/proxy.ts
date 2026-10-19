@@ -11,6 +11,7 @@ import {
   CLIPROXY_UNIT,
   PROVIDERS,
   type ProxyDeps,
+  embeddedCliproxy,
   ensureProxy,
   hasSystemd,
   loginProvider,
@@ -174,5 +175,6 @@ export function realProxyDeps(): ProxyDeps {
       }
     },
     sleep: (ms) => Bun.sleep(ms),
+    embedded: embeddedCliproxy,
   };
 }

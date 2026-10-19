@@ -172,7 +172,7 @@ it goes stale with every merge.
   The doctor fails a judge without a model the guard accepts (ADR-0030); the endpoint messages are neutral; `hx help`.
 - **Managed model stack** (2026-10-19, [ADR-0045](../adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md),
   [ADR-0046](../adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md)): `hx setup` opens a provider menu
-  (OpenAI, Claude, Gemini, Other). The login providers install CLIProxy 8.0.17 (pinned SHA-256) when missing, write its config and
+  (OpenAI, Claude, Gemini, Other). The login providers install CLIProxy 8.0.17 from inside the hx binary (embedded per build target by `scripts/build.mjs`, pinned SHA-256; download as fallback) when missing, write its config and
   `cliproxy.service` only when missing, run the OAuth login with `-no-browser` (Gemini goes through `-antigravity-login`) and point hx
   at the shim, which now lives in `src/shim/` and runs as `hx shim serve` (`hx-shim.service`, `$HX_HOME/shim.toml`, `shim.env`).
   Other offers OpenRouter / NVIDIA NIM as shim upstreams or a direct endpoint. `hx proxy login|status|up|down|restart|logs|install`

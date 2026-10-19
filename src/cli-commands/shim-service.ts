@@ -93,7 +93,8 @@ function newKey(): string {
 /**
  * A chave do CLIProxy: a primeira candidata que abre o `/v1/models` dele. Candidatas: a recém-
  * criada pelo setup, a do `shim.env`, `$CLIPROXY_KEY` e `$HX_PROXY_KEY` (quando o hx falava direto
- * com o proxy, era esta). Nenhuma funciona → "" (o setup pergunta).
+ * com o proxy, era esta). Nenhuma funciona: a recém-criada, se houver (é a do config que o hx
+ * acabou de escrever; o proxy só não subiu ainda), senão "" (o setup pergunta).
  */
 export async function findUpstreamKey(
   deps: ProxyDeps,
@@ -107,7 +108,7 @@ export async function findUpstreamKey(
     deps.env.HX_PROXY_KEY ?? "",
   ];
   for (const key of candidates) if (await proxyKeyWorks(deps, key)) return key;
-  return "";
+  return fresh ?? "";
 }
 
 /** A chave que o hx usa no shim: a do `shim.env`, senão uma nova. */

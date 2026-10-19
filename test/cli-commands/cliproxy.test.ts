@@ -40,7 +40,7 @@ test("auth-dir: v8 em oauth:, legado no topo, padrão sem config", () => {
 test("asset: linux/darwin em amd64/aarch64; o resto sem build", () => {
   expect(assetSuffix("linux", "x64")).toBe("linux_amd64");
   expect(assetSuffix("darwin", "arm64")).toBe("darwin_aarch64");
-  expect(assetSuffix("win32", "x64")).toBeNull();
+  expect(assetSuffix("freebsd", "x64")).toBeNull();
 });
 
 async function tarball(): Promise<Uint8Array> {
@@ -248,4 +248,46 @@ test("hx proxy status lista provedores conectados pelo nome do arquivo", async (
   const text = c.out.join("\n");
   expect(text).toMatch(/OpenAI:\s+✓ 1 conta/);
   expect(text).toContain("hx proxy login claude");
+});
+
+test("embutido no hx: instala sem rede e grava o LICENSE junto", async () => {
+  const m = fakeMachine();
+  m.deps.embedded = async () => ({
+    version: "8.0.17",
+    read: async () => new TextEncoder().encode("#!/bin/sh\necho embutido\n"),
+    license: async () => new TextEncoder().encode("MIT License\n"),
+  });
+  const paths = proxyPaths(m.deps);
+  const r = await installCliproxy(m.deps, paths);
+  expect(r).toEqual({
+    ok: true,
+    message: `CLIProxy 8.0.17 (embutido no hx) instalado em ${paths.bin}`,
+  });
+  expect(readFileSync(paths.bin, "utf8")).toContain("embutido");
+  expect(statSync(paths.bin).mode & 0o777).toBe(0o755);
+  expect(readFileSync(join(paths.dir, "LICENSE.cliproxy"), "utf8")).toBe("MIT License\n");
+});
+
+test("embutido de outra versão: ignora e cai no download", async () => {
+  const m = fakeMachine();
+  m.deps.embedded = async () => ({
+    version: "7.0.0",
+    read: async () => new Uint8Array(),
+    license: async () => null,
+  });
+  const r = await installCliproxy(m.deps, proxyPaths(m.deps));
+  expect(r.ok).toBe(false);
+  expect(r.message).toContain("falha ao baixar");
+});
+
+test("Windows: asset .zip e cli-proxy-api.exe", () => {
+  expect(assetSuffix("win32", "x64")).toBe("windows_amd64");
+  expect(proxyPaths({ env: {}, homeDir: "/h", platform: "win32" }).bin).toEndWith(
+    "cli-proxy-api.exe",
+  );
+});
+
+test("chave recém-criada vale mesmo com o proxy ainda fora do ar (sem systemd)", async () => {
+  const m = fakeMachine({ systemd: false });
+  expect(await findUpstreamKey(m.deps, shimPaths(m.hxHome, m.homeDir), "nova")).toBe("nova");
 });
