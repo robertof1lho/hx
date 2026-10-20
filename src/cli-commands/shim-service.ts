@@ -2,7 +2,7 @@
 // O shim como serviço do usuário: `$HX_HOME/shim.toml` (upstream = CLIProxy local), as chaves em
 // `$HX_HOME/shim.env` (0600: `HX_PROXY_KEY` do hx, `CLIPROXY_KEY` do upstream, NVIDIA/OpenRouter
 // quando ligados) e a unit `hx-shim.service`, que roda `hx shim serve`. O hx fala com o shim em
-// `127.0.0.1:8788/openai/v1`; o Claude Code, em `/v1/messages`. Arquivos que já existem só
+// `127.0.0.1:8788/openai/v1` — só o hx usa o shim (ADR-0046: o Claude Code não). Arquivos que já existem só
 // recebem as chaves que faltam; um `shim.toml` editado pelo operador não é reescrito.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

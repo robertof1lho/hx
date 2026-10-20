@@ -69,6 +69,16 @@ browser, no callback). Claude and Gemini have no device flow, so hx prints the e
 overridden, because the redirect URI is registered with the provider. While the login runs, the
 setup's terminal reader pauses so the CLIProxy process gets every keystroke.
 
+**In a terminal, the setup and `hx proxy login` run as a small ink TUI** (`src/tui/setup-ui.tsx`,
+on the ink + react already allowed for the TUI, so no new dependency). It shows arrow-key lists with
+each account's state, a model list you can filter by typing (a custom id is accepted), masked keys,
+a spinner, and the login instructions in a box. It implements the same `Asker` as the line
+prompts, so the flow logic is shared; `HX_PLAIN=1` or a session without a terminal keeps the line
+prompts. Before the login the TUI unmounts, so the CLIProxy process owns the terminal. The
+login's stdout and stderr go through a filter that drops CLIProxy's version banner, its log lines,
+and the "SSH tunnel may be required" block, which it always prints with a guessed user and IP. The
+filter keeps the link, highlighted, and every unknown line.
+
 **An expired login becomes an action.** `loginExpired` in `src/kernel/cooldown.ts` recognizes
 CLIProxy's `503 auth_unavailable` and a provider's expired OAuth token (401/403/500 with
 `token expired`/`invalid_grant`), and not a wrong proxy key. The LLM client then fails at once

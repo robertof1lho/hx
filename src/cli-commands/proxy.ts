@@ -7,6 +7,7 @@
 //   install                       instala/configura CLIProxy e shim sem fazer login
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import type { Asker } from "./asker.ts";
 import {
   CLIPROXY_UNIT,
   PROVIDERS,
@@ -42,24 +43,28 @@ export interface ProxyCommandDeps {
   out: (line: string) => void;
   err: (line: string) => void;
   /** Terminal para o menu do `hx proxy login` sem provedor; ausente = sem perguntas. */
-  ask?: (prompt: string) => Promise<string>;
+  asker?: Asker;
 }
 
 /** O menu do `hx proxy login`: cada provedor com o estado da conta; null = nenhuma escolha. */
 export async function askLoginProvider(
-  ask: (prompt: string) => Promise<string>,
+  asker: Asker,
   authDir: string,
   out: (line: string) => void,
 ): Promise<Provider | null> {
   const count = connectedProviders(authDir);
-  out("Refazer o login de qual conta?");
-  PROVIDERS.forEach((p, i) => {
-    const n = count[p.id];
-    out(
-      `  ${i + 1}. ${p.label.padEnd(20)} ${n ? `✓ ${n} conta${n > 1 ? "s" : ""}` : "— sem login"}`,
+  const title = "Refazer o login de qual conta?";
+  const hint = (n: number) => (n ? `✓ ${n} conta${n > 1 ? "s" : ""}` : "— sem login");
+  if (asker.select) {
+    const a = await asker.select(
+      title,
+      PROVIDERS.map((p) => ({ label: p.label, hint: hint(count[p.id]) })),
     );
-  });
-  const k = Number((await ask("escolha: ")).trim());
+    return "index" in a ? (PROVIDERS[a.index] ?? null) : null;
+  }
+  out(title);
+  PROVIDERS.forEach((p, i) => out(`  ${i + 1}. ${p.label.padEnd(20)} ${hint(count[p.id])}`));
+  const k = Number((await asker.ask("escolha: ")).trim());
   return Number.isInteger(k) ? (PROVIDERS[k - 1] ?? null) : null;
 }
 
@@ -84,14 +89,18 @@ export async function proxyCommand(
     case "login": {
       const provider = arg
         ? providerOf(arg)
-        : deps.ask
-          ? await askLoginProvider(deps.ask, paths.authDir, out)
+        : deps.asker
+          ? await askLoginProvider(deps.asker, paths.authDir, out)
           : null;
       if (!provider) {
         err(`hx proxy login: diga o provedor (${PROVIDERS.map((p) => p.id).join(", ")})`);
         return 2;
       }
+      const a = deps.asker;
       const r = await loginProvider(proxy, paths, provider, {
+        ...(a?.note ? { note: (t: string, l: readonly string[]) => a.note?.(t, l) } : {}),
+        ...(a?.pause ? { pause: () => a.pause?.() } : {}),
+        ...(a?.resume ? { resume: () => a.resume?.() } : {}),
         managed: await hasSystemd(proxy),
         out,
       });
@@ -184,8 +193,29 @@ export function realProxyDeps(): ProxyDeps {
         return { code: 127, stdout: "", stderr: e instanceof Error ? e.message : String(e) };
       }
     },
-    interactive: async (cmd, cwd) => {
-      const p = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+    interactive: async (cmd, cwd, opts) => {
+      const filter = opts?.filter;
+      if (!filter) {
+        const p = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        return p.exited;
+      }
+      const p = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "pipe", stderr: "pipe" });
+      const pump = async (stream: ReadableStream<Uint8Array>) => {
+        const decoder = new TextDecoder();
+        let rest = "";
+        for await (const chunk of stream) {
+          rest += decoder.decode(chunk, { stream: true });
+          const lines = rest.split("\n");
+          rest = lines.pop() ?? "";
+          for (const l of lines) {
+            const shown = filter(l);
+            if (shown !== null) process.stdout.write(`${shown}\n`);
+          }
+        }
+        const shown = rest ? filter(rest) : null;
+        if (shown !== null) process.stdout.write(`${shown}\n`);
+      };
+      await Promise.all([pump(p.stdout), pump(p.stderr)]);
       return p.exited;
     },
     probe: async (url, key) => {

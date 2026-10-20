@@ -3,7 +3,7 @@
 // login OAuth no CLIProxy; OpenRouter e NVIDIA NIM, por chave, como provedores extras do shim.
 // Em todos os casos o hx fala com o shim (`127.0.0.1:8788/openai/v1`, `$HX_PROXY_KEY`). "Outro
 // endpoint OpenAI-compatível" devolve null: o setup segue o fluxo direto de antes (URL, chave).
-import type { Asker } from "./asker.ts";
+import type { Asker, SelectOption } from "./asker.ts";
 import {
   PROVIDERS,
   PROXY_KEY_ENV,
@@ -47,20 +47,68 @@ function pickNumber(answer: string, n: number, dflt: number): number {
   return Number.isInteger(k) && k >= 1 && k <= n ? k : dflt;
 }
 
-/** O menu do `hx setup`, e o submenu de "Outro provedor". */
-export async function askChoice(asker: Asker, out: (l: string) => void): Promise<Choice> {
-  out("Qual provedor de LLM?");
-  PROVIDERS.forEach((p, i) => out(`  ${i + 1}. ${p.label}`));
-  out(`  ${PROVIDERS.length + 1}. Outro provedor`);
-  const k = pickNumber(await asker.ask("escolha [1]: "), PROVIDERS.length + 1, 1);
-  const provider = PROVIDERS[k - 1];
+/**
+ * Uma escolha numa lista: com a TUI, setas (`select`); sem ela, as opções numeradas e o número
+ * digitado. Devolve o índice (0-based); Enter vazio = `dflt`.
+ */
+export async function choose(
+  asker: Asker,
+  out: (l: string) => void,
+  title: string,
+  options: readonly SelectOption[],
+  dflt: number,
+): Promise<number> {
+  if (asker.select) {
+    const a = await asker.select(title, options, { initial: dflt });
+    return "index" in a ? a.index : dflt;
+  }
+  out(title);
+  options.forEach((o, i) => out(`  ${i + 1}. ${o.label}${o.hint ? `   ${o.hint}` : ""}`));
+  return pickNumber(await asker.ask(`escolha [${dflt + 1}]: `), options.length, dflt + 1) - 1;
+}
+
+/** "✓ 1 conta" / "— sem login", ao lado de cada provedor. */
+export function accountHint(n: number | undefined): string | undefined {
+  if (n === undefined) return undefined;
+  return n ? `✓ ${n} conta${n > 1 ? "s" : ""}` : "— sem login";
+}
+
+/**
+ * O menu do `hx setup`, e o submenu de "Outro provedor". `connected`: contas no CLIProxy por
+ * provedor, para mostrar ao lado (ausente = sem dica).
+ */
+export async function askChoice(
+  asker: Asker,
+  out: (l: string) => void,
+  connected?: Record<ProviderId, number>,
+): Promise<Choice> {
+  const k = await choose(
+    asker,
+    out,
+    "Qual provedor de LLM?",
+    [
+      ...PROVIDERS.map((p) => {
+        const hint = accountHint(connected?.[p.id]);
+        return hint ? { label: p.label, hint } : { label: p.label };
+      }),
+      { label: "Outro provedor", hint: "OpenRouter, NVIDIA NIM ou um endpoint OpenAI-compatível" },
+    ],
+    0,
+  );
+  const provider = PROVIDERS[k];
   if (provider) return provider.id;
-  out("Outro provedor:");
-  out("  1. OpenRouter (só modelos :free, pelo shim)");
-  out("  2. NVIDIA NIM (pelo shim)");
-  out("  3. Outro endpoint OpenAI-compatível (direto, sem shim)");
-  const o = pickNumber(await asker.ask("escolha [3]: "), 3, 3);
-  return o === 1 ? "openrouter" : o === 2 ? "nvidia" : "direct";
+  const o = await choose(
+    asker,
+    out,
+    "Outro provedor:",
+    [
+      { label: "OpenRouter", hint: "só modelos :free, pelo shim" },
+      { label: "NVIDIA NIM", hint: "pelo shim" },
+      { label: "Outro endpoint OpenAI-compatível", hint: "direto, sem shim" },
+    ],
+    2,
+  );
+  return o === 0 ? "openrouter" : o === 1 ? "nvidia" : "direct";
 }
 
 export interface ManagedDeps {
@@ -136,14 +184,15 @@ export async function setupManaged(
             )
           : false;
       if (!connected || redo) {
-        // O login usa o terminal: o asker do setup para de ler até ele acabar.
-        deps.asker?.pause?.();
-        let r: Awaited<ReturnType<typeof loginProvider>>;
-        try {
-          r = await loginProvider(proxy, paths, provider, { managed: ensured.managed, out });
-        } finally {
-          deps.asker?.resume?.();
-        }
+        // O login usa o terminal: o asker do setup o solta depois das instruções e o retoma no fim.
+        const a = deps.asker;
+        const r = await loginProvider(proxy, paths, provider, {
+          managed: ensured.managed,
+          out,
+          ...(a?.note ? { note: (t: string, l: readonly string[]) => a.note?.(t, l) } : {}),
+          ...(a?.pause ? { pause: () => a.pause?.() } : {}),
+          ...(a?.resume ? { resume: () => a.resume?.() } : {}),
+        });
         (r.ok ? out : err)(`${r.ok ? "✓" : "✗"} ${r.message}`);
         if (!r.ok) return null;
       } else out(`✓ ${provider.label} já conectado`);
@@ -153,15 +202,17 @@ export async function setupManaged(
       const others = PROVIDERS.filter((p) => p.id !== choice && now[p.id] === 0);
       const anyOther = PROVIDERS.some((p) => p.id !== choice && now[p.id] > 0);
       if (provider.id === choice && !anyOther && others.length && deps.asker) {
-        out("Os juízes revisam melhor com um modelo de outra família. Conectar mais um provedor?");
-        others.forEach((p, i) => out(`  ${i + 1}. ${p.label}`));
-        out(`  ${others.length + 1}. Não, seguir só com ${provider.label}`);
-        const k = pickNumber(
-          await deps.asker.ask("escolha: "),
-          others.length + 1,
-          others.length + 1,
+        const k = await choose(
+          deps.asker,
+          out,
+          "Os juízes revisam melhor com um modelo de outra família. Conectar mais um provedor?",
+          [
+            ...others.map((p) => ({ label: p.label })),
+            { label: `Não, seguir só com ${provider.label}` },
+          ],
+          others.length,
         );
-        const extra = others[k - 1];
+        const extra = others[k];
         if (extra) queue.push(extra);
       }
     }

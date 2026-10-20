@@ -1,6 +1,6 @@
 // decisão: ADR-0046 (o shim do anthropic-shim mora no hx)
 // Shim do hx (antes o repositório anthropic-shim, commit 43f9f6a): Anthropic Messages API na
-// frente (`/v1/messages`, para o Claude Code) e `/openai/v1` (para o próprio hx), dialeto OpenAI
+// frente (`/v1/messages`, a porta Anthropic, que nenhum setup usa) e `/openai/v1` (a do hx), dialeto OpenAI
 // atrás (CLIProxy, NVIDIA NIM, OpenRouter). `startShim` sobe o servidor; `hx shim serve` o chama.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

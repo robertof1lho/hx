@@ -137,36 +137,35 @@ export function sshSession(env: Record<string, string | undefined>): {
   };
 }
 
-/** Como fazer o login daqui: o comando do CLIProxy e o que dizer antes dele. */
+/** Como fazer o login daqui: o comando do CLIProxy e as instruções (título + corpo) antes dele. */
 export function loginPlan(
   provider: Provider,
   env: Record<string, string | undefined>,
-): { flag: string; lines: string[] } {
+): { flag: string; title: string; lines: string[] } {
   const ssh = sshSession(env);
   if (!ssh)
     return {
       flag: provider.login,
-      lines: [
-        `\n→ Login ${provider.label}: abra no navegador o link que aparecer abaixo e autorize a conta.`,
-      ],
+      title: `Login ${provider.label}`,
+      lines: ["Abra no navegador o link que aparecer abaixo e autorize a conta."],
     };
   if (provider.deviceLogin)
     return {
       flag: provider.deviceLogin,
-      lines: [
-        `\n→ Login ${provider.label} por código (sessão SSH): abra o link que aparecer abaixo em qualquer navegador e digite o código mostrado.`,
-      ],
+      title: `Login ${provider.label} por código (sessão SSH)`,
+      lines: ["Abra o link que aparecer abaixo em qualquer navegador e digite o código mostrado."],
     };
   const p = provider.callbackPort;
   const portFlag = ssh.port === "22" ? "" : ` -p ${ssh.port}`;
   return {
     flag: provider.login,
+    title: `Login ${provider.label} numa sessão SSH`,
     lines: [
-      `\n→ Login ${provider.label} numa sessão SSH: o navegador do seu computador precisa alcançar a porta ${p} desta máquina.`,
-      "  1. No SEU computador, num outro terminal, abra o túnel e deixe-o aberto:",
-      `       ssh -N -L ${p}:localhost:${p}${portFlag} ${ssh.user}@${ssh.host}`,
-      "  2. Abra no navegador desse computador o link que aparecer abaixo e autorize a conta.",
-      "  3. Depois do login, feche o túnel (Ctrl+C).",
+      `O navegador do seu computador precisa alcançar a porta ${p} desta máquina.`,
+      "1. No SEU computador, num outro terminal, abra o túnel e deixe-o aberto:",
+      `     ssh -N -L ${p}:localhost:${p}${portFlag} ${ssh.user}@${ssh.host}`,
+      "2. Abra no navegador desse computador o link que aparecer abaixo e autorize a conta.",
+      "3. Depois do login, feche o túnel (Ctrl+C).",
     ],
   };
 }
@@ -197,8 +196,15 @@ export interface ProxyDeps {
   fetch: (url: string) => Promise<Response>;
   /** Comando curto com a saída capturada. */
   run: (cmd: string[]) => Promise<{ code: number; stdout: string; stderr: string }>;
-  /** Comando no terminal da pessoa (o login imprime o link do OAuth); devolve o código de saída. */
-  interactive: (cmd: string[], cwd: string) => Promise<number>;
+  /**
+   * Comando no terminal da pessoa (o login imprime o link do OAuth); devolve o código de saída.
+   * Com `filter`, o stdin segue herdado e cada linha de stdout/stderr passa por ele (null = some).
+   */
+  interactive: (
+    cmd: string[],
+    cwd: string,
+    opts?: { filter?: (line: string) => string | null },
+  ) => Promise<number>;
   /** `GET url` (com `Bearer key` quando dada): status HTTP, ou null sem resposta. */
   probe: (url: string, key?: string) => Promise<number | null>;
   sleep: (ms: number) => Promise<void>;
@@ -515,21 +521,36 @@ export async function loginProvider(
   deps: ProxyDeps,
   paths: ProxyPaths,
   provider: Provider,
-  opts: { managed: boolean; out: (line: string) => void },
+  opts: {
+    managed: boolean;
+    out: (line: string) => void;
+    /** O quadro de instruções da TUI; ausente = linhas comuns. */
+    note?: (title: string, lines: readonly string[]) => void;
+    /** Solta o terminal para o login (depois das instruções) e o retoma no fim. */
+    pause?: () => void | Promise<void>;
+    resume?: () => void;
+  },
 ): Promise<StepResult> {
   if (!existsSync(paths.bin))
     return { ok: false, message: `CLIProxy não encontrado em ${paths.bin} (hx proxy install)` };
   const plan = loginPlan(provider, deps.env);
-  for (const l of plan.lines) opts.out(l);
+  if (opts.note) opts.note(plan.title, plan.lines);
+  else {
+    opts.out(`\n→ ${plan.title}`);
+    for (const l of plan.lines) opts.out(`  ${l}`);
+  }
+  await opts.pause?.();
   if (opts.managed) await systemctl(deps, "stop", CLIPROXY_UNIT);
   let code: number;
   try {
     code = await deps.interactive(
       [paths.bin, "-config", paths.config, `-${plan.flag}`, "-no-browser"],
       paths.dir,
+      { filter: loginOutputFilter() },
     );
   } finally {
     if (opts.managed) await systemctl(deps, "start", CLIPROXY_UNIT);
+    opts.resume?.();
   }
   if (opts.managed && !(await waitUp(deps)))
     return { ok: false, message: `${CLIPROXY_UNIT} não voltou depois do login (hx proxy logs)` };
@@ -541,6 +562,32 @@ export async function loginProvider(
         ok: false,
         message: `o login terminou mas não há credencial ${provider.auth}-*.json em ${paths.authDir}`,
       };
+}
+
+/**
+ * Filtro da saída do `cli-proxy-api -<provedor>-login` (8.0.17, visto em 2026-10-19): some o banner
+ * de versão, as linhas de log e o bloco "SSH tunnel may be required" — que ele imprime sempre, com
+ * usuário e IP chutados; o hx mostra o túnel certo quando há SSH (`loginPlan`). O link vira uma
+ * linha destacada. Linha desconhecida passa como está: um pedido do CLIProxy nunca fica escondido.
+ */
+export function loginOutputFilter(): (line: string) => string | null {
+  let inBlock = false;
+  return (raw) => {
+    const line = raw.replace(/\r$/, "");
+    const t = line.trim();
+    if (/^={10,}$/.test(t)) {
+      inBlock = !inBlock;
+      return null;
+    }
+    if (inBlock) return null;
+    if (!t) return null;
+    if (/^CLIProxyAPI Version:/.test(t)) return null;
+    if (/^\[\d{4}-\d\d-\d\d [\d:]+\]/.test(t)) return null;
+    if (/^To authenticate from a remote machine/i.test(t)) return null;
+    if (/^Visit the following URL/i.test(t)) return null;
+    if (/^https?:\/\//.test(t)) return `  → ${t}\n`;
+    return `  ${t}`;
+  };
 }
 
 /** A chave abre o `/v1/models` do CLIProxy? */

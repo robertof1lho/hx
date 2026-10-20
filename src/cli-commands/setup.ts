@@ -13,7 +13,7 @@ import { aiJailCommand } from "../operations/ai-jail-bin.ts";
 import type { Asker } from "./asker.ts";
 import { installUserStatusline, savedStatusline } from "./cc-user-statusline.ts";
 import { userStatuslineLines } from "./cc.ts";
-import type { ProxyDeps } from "./cliproxy.ts";
+import { type ProxyDeps, connectedProviders, proxyPaths } from "./cliproxy.ts";
 import { removeKey, setKey } from "./config-edit.ts";
 import {
   type ProviderFlags,
@@ -231,7 +231,10 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
   const now = current(existing ?? "");
   const chosen: ProviderFlags = { ...flags };
   let typedKey = "";
-  const secret = deps.askSecret ?? ((p: string) => deps.asker?.ask(p) ?? Promise.resolve(""));
+  const secret =
+    deps.asker?.secret?.bind(deps.asker) ??
+    deps.askSecret ??
+    ((p: string) => deps.asker?.ask(p) ?? Promise.resolve(""));
 
   // Menu de provedores: só sem endpoint nas flags (quem passa --llm-url quer o fluxo direto).
   let choice: Choice | null = flags.provider ? choiceOf(flags.provider) : null;
@@ -243,7 +246,11 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
     flags.llmUrl === undefined &&
     flags.llmKeyEnv === undefined
   )
-    choice = await askChoice(deps.asker, out);
+    choice = await askChoice(
+      deps.asker,
+      out,
+      connectedProviders(proxyPaths(deps.managed.proxy).authDir),
+    );
   let families: string[] = [];
   let managedKey = "";
   if (choice && choice !== "direct") {
@@ -304,19 +311,32 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
         keyEnv,
       );
       if (ids?.length) {
-        const shown = ids.slice(0, 40);
-        out(`modelos em ${baseUrl}/models:`);
-        shown.forEach((id, i) => out(`  ${String(i + 1).padStart(2)}. ${id}`));
-        if (ids.length > shown.length) out(`  … mais ${ids.length - shown.length}; digite o id`);
+        // TUI: a lista inteira com setas e filtro; modo de linhas: as 40 primeiras numeradas.
+        if (!asker.select) {
+          const shown = ids.slice(0, 40);
+          out(`modelos em ${baseUrl}/models:`);
+          shown.forEach((id, i) => out(`  ${String(i + 1).padStart(2)}. ${id}`));
+          if (ids.length > shown.length) out(`  … mais ${ids.length - shown.length}; digite o id`);
+        }
+        const pickModel = async (title: string, dflt: string, fam?: string): Promise<string> => {
+          if (!asker.select)
+            return pick(await asker.ask(`${title} (número ou id) [${dflt}]: `), ids, dflt);
+          const options = ids.map((id) => {
+            const f = familyOf(id);
+            const hint = f ? (fam && f !== fam ? `${f} · outra família` : f) : undefined;
+            return hint ? { label: id, hint } : { label: id };
+          });
+          const a = await asker.select(title, options, {
+            initial: Math.max(ids.indexOf(dflt), 0),
+            allowCustom: true,
+          });
+          return "custom" in a ? a.custom : (ids[a.index] ?? dflt);
+        };
         const ofFamily = (fam: string | undefined) =>
           fam ? ids.find((id) => familyOf(id) === fam) : undefined;
         const mainDefault =
           ofFamily(families[0]) ?? (now.main && ids.includes(now.main) ? now.main : (ids[0] ?? ""));
-        chosen.model = pick(
-          await asker.ask(`modelo do implementador (número ou id) [${mainDefault}]: `),
-          ids,
-          mainDefault,
-        );
+        chosen.model = await pickModel("modelo do implementador", mainDefault);
         const judgeDefault =
           chosen.judgeModel ??
           families
@@ -324,12 +344,10 @@ export async function setupCommand(flags: SetupFlags, deps: SetupDeps): Promise<
             .map(ofFamily)
             .find((id) => id !== undefined) ??
           suggestJudge(ids, chosen.model);
-        chosen.judgeModel = pick(
-          await asker.ask(
-            `modelo dos juízes, de preferência de outra família (número ou id) [${judgeDefault}]: `,
-          ),
-          ids,
+        chosen.judgeModel = await pickModel(
+          "modelo dos juízes, de preferência de outra família",
           judgeDefault,
+          familyOf(chosen.model) ?? undefined,
         );
       } else {
         out(`não consegui listar ${baseUrl}/models: digite os ids`);

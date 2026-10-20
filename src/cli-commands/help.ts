@@ -79,6 +79,7 @@ Primeiros passos:
                           --llm-url <url> --llm-key-env <VAR> --model <id> --judge-model <id>.
                           Refazer o login de uma conta: hx proxy login (menu) ou hx proxy login <provedor>;
                           numa sessão SSH ele mostra o túnel ou usa o login por código.
+                          No terminal o setup é uma TUI (setas, filtro); HX_PLAIN=1 usa perguntas de linha.
   3. hx doctor            confere chave, endpoint, modelos e juízes
   4. hx run "<tarefa>"    implementa, valida nos portões e revisa
 `;
