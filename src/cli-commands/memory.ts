@@ -1,12 +1,123 @@
 // hx memory sessions [--json] · hx memory prune [--yes] — SPEC-0013 Q49.8/Q49.9.
+// hx memory status · hx memory manutencao [--instalar] [--keep N] — ADR-0022 (src/memory/maintenance.ts).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Config, memoryActive } from "../config/index.ts";
 import { type MemoryClient, MemoryHttpClient } from "../memory/client.ts";
 import { SESSION_RECORDS_FILE, readSessionRecords } from "../memory/exporter.ts";
+import {
+  type Runner,
+  checkConfig,
+  memoryBin,
+  memoryDataDir,
+  postToolHooks,
+  readUsage,
+  runMaintenance,
+  statusLines,
+  timerUnits,
+} from "../memory/maintenance.ts";
 
 type Out = (line: string) => void;
 
-const USAGE = "uso: hx memory sessions [--json] | hx memory prune [--yes]";
+const USAGE =
+  "uso: hx memory sessions [--json] | hx memory prune [--yes] | hx memory status | hx memory manutencao [--instalar] [--keep N]";
+
+/** O que `status` e `manutencao` precisam da máquina (injetado nos testes). */
+export interface MemorySystem {
+  env: Record<string, string | undefined>;
+  homeDir: string;
+  /** `$HX_HOME`. */
+  hxHome: string;
+  which: (bin: string) => string | null;
+  run: Runner;
+  /** Como chamar este hx, para a unit do timer. */
+  hx: readonly string[];
+  now?: Date;
+}
+
+function statusCommand(sys: MemorySystem, out: Out): number {
+  const dataDir = memoryDataDir(sys.env, sys.homeDir);
+  const configPath = join(dataDir, "config.toml");
+  const lines = statusLines({
+    dataDir,
+    usage: readUsage(dataDir, (sys.now ?? new Date()).getTime()),
+    checks: checkConfig(existsSync(configPath) ? readFileSync(configPath, "utf8") : null),
+    postToolHooks: postToolHooks([
+      join(sys.homeDir, ".claude", "settings.json"),
+      join(sys.homeDir, ".claude-anthropic", "settings.json"),
+    ]),
+  });
+  for (const l of lines) out(l);
+  return 0;
+}
+
+async function maintenanceCommand(
+  args: string[],
+  sys: MemorySystem,
+  out: Out,
+  err: Out,
+): Promise<number> {
+  if (args.includes("--instalar")) {
+    const dir = join(sys.homeDir, ".config", "systemd", "user");
+    mkdirSync(dir, { recursive: true });
+    const units = timerUnits(sys.hx);
+    writeFileSync(join(dir, "hx-memoria.service"), units.service);
+    writeFileSync(join(dir, "hx-memoria.timer"), units.timer);
+    out(`✓ units escritas em ${dir} (hx-memoria.service, hx-memoria.timer)`);
+    out(
+      "  para ligar o timer diário: systemctl --user daemon-reload && systemctl --user enable --now hx-memoria.timer",
+    );
+    return 0;
+  }
+  const bin = memoryBin(sys.env, sys.which, sys.homeDir);
+  if (bin === null) {
+    err(
+      "hx memory manutencao: ai-memory não encontrado (PATH, $AI_MEMORY_BIN ou ~/.local/bin/ai-memory/ai-memory)",
+    );
+    return 1;
+  }
+  const i = args.indexOf("--keep");
+  const keep = i >= 0 ? Number(args[i + 1]) : undefined;
+  if (keep !== undefined && (!Number.isInteger(keep) || keep < 1)) {
+    err("hx memory manutencao: --keep espera um inteiro ≥ 1");
+    return 2;
+  }
+  const r = await runMaintenance({
+    bin,
+    dataDir: memoryDataDir(sys.env, sys.homeDir),
+    hxHome: sys.hxHome,
+    run: sys.run,
+    ...(sys.now ? { now: sys.now } : {}),
+    ...(keep !== undefined ? { keep } : {}),
+  });
+  for (const l of r.lines) (r.ok ? out : err)(l);
+  return r.ok ? 0 : 1;
+}
+
+/** A máquina de verdade. */
+export function realMemorySystem(hxHome: string, hx: readonly string[]): MemorySystem {
+  return {
+    env: process.env,
+    homeDir: homedir(),
+    hxHome,
+    which: (bin) => Bun.which(bin),
+    hx,
+    run: async (cmd) => {
+      try {
+        const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+        const [stdout, stderr, code] = await Promise.all([
+          new Response(p.stdout).text(),
+          new Response(p.stderr).text(),
+          p.exited,
+        ]);
+        return { code, stdout, stderr };
+      } catch (e) {
+        return { code: 127, stdout: "", stderr: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+}
 
 /** Listas do `memory_forget_sweep` que nomeiam o que sairia (ou saiu). */
 const SWEEP_LISTS = ["expired", "evicted", "compacted", "merged"] as const;
@@ -75,12 +186,19 @@ function sessions(rest: string[], cfg: Config, out: Out): number {
 export async function memoryCommand(
   rest: string[],
   cfg: Config,
-  deps: { client?: MemoryClient; out?: Out; err?: Out } = {},
+  deps: { client?: MemoryClient; out?: Out; err?: Out; system?: MemorySystem } = {},
 ): Promise<number> {
   const out = deps.out ?? ((line) => console.log(line));
   const err = deps.err ?? ((line) => console.error(line));
   const [sub, ...args] = rest;
   if (sub === "sessions") return sessions(args, cfg, out);
+  // status e manutencao não dependem de [memory] ligada: olham o ai-memory da máquina.
+  if ((sub === "status" || sub === "manutencao") && !deps.system) {
+    err(`hx memory ${sub}: sem acesso à máquina`);
+    return 1;
+  }
+  if (sub === "status" && deps.system) return statusCommand(deps.system, out);
+  if (sub === "manutencao" && deps.system) return maintenanceCommand(args, deps.system, out, err);
   if (sub !== "prune") {
     err(USAGE);
     return 2;

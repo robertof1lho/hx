@@ -601,9 +601,15 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const cfg = await loadConfig(root);
   process.exit(statsCommand(rest, cfg));
 } else if (cmd === "memory") {
-  // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento).
-  const { memoryCommand } = await import("./cli-commands/memory.ts");
-  process.exit(await memoryCommand(rest, await loadConfig(root)));
+  // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento);
+  // status | manutencao [--instalar] [--keep N] — ADR-0022 (backup, relatório, compact; não apaga).
+  const { memoryCommand, realMemorySystem } = await import("./cli-commands/memory.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  process.exit(
+    await memoryCommand(rest, await loadConfig(root), {
+      system: realMemorySystem(globalConfigDir(), selfCommand()),
+    }),
+  );
 } else if (cmd === "authorizations") {
   // hx authorizations [--run <id>] [--json] — SPEC-0013 Q55: auditoria do modo auto.
   process.exit(authorizationsCommand(rest, await loadConfig(root)));

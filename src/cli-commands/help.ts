@@ -47,7 +47,10 @@ export const USAGE_LINES: ReadonlyArray<readonly [command: string, usage: string
   ["wiki", "hx wiki <init|orient|new|ingest|index|feature|log|lint>"],
   ["eval", "hx eval <suite> [--repeat k] [--check-oracles] | hx eval --compare A B"],
   ["stats", "hx stats [--json] [--keep-rate [--since 30d]]"],
-  ["memory", "hx memory sessions [--json] | hx memory prune [--yes]"],
+  [
+    "memory",
+    "hx memory sessions [--json] | hx memory prune [--yes] | hx memory status | hx memory manutencao [--instalar] [--keep N]",
+  ],
   ["authorizations", "hx authorizations [--run <id>] [--json]"],
   ["mcp", "hx mcp"],
   [
