@@ -376,6 +376,12 @@ func (m model) renderRunsPanel(width int) string {
 // --- painel de resumo --------------------------------------------------------------------
 
 func (m model) renderSummaryPanel(width int) string {
+	return m.renderSummaryPanelRows(width, m.panelRows(), false)
+}
+
+// renderSummaryPanelRows: o Resumo com `rows` linhas de conteúdo (0 = livre). exact: os eventos
+// cabem nas linhas que sobram (embaixo do dashboard), sem o mínimo de 5.
+func (m model) renderSummaryPanelRows(width, rows int, exact bool) string {
 	var b strings.Builder
 	b.WriteString(styleTitle.Render(truncate("Resumo", width)) + "\n")
 	r, ok := m.currentRun()
@@ -412,9 +418,12 @@ func (m model) renderSummaryPanel(width int) string {
 	}
 	b.WriteString("últimos eventos:\n")
 	n := 5
-	if rows := m.panelRows(); rows > 0 {
+	if rows > 0 {
 		used := strings.Count(b.String(), "\n")
-		if free := rows - used; free > n {
+		free := rows - used
+		if exact {
+			n = max(free, 0)
+		} else if free > n {
 			n = free
 		}
 	}
@@ -483,7 +492,7 @@ func (m model) renderWideBody() string {
 	}
 	left := m.box(m.renderProjectsPanel(projW-2), projW, m.focus == focusProjects)
 	mid := m.box(m.renderRunsPanel(runW-2), runW, m.focus == focusRuns)
-	right := m.box(m.renderSummaryPanel(sumW-2), sumW, false)
+	right := m.renderRightColumn(sumW)
 	body := lipgloss.JoinHorizontal(lipgloss.Top, left, mid, right)
 	if m.width > contentW {
 		body = lipgloss.PlaceHorizontal(m.width, lipgloss.Center, body)
@@ -496,5 +505,5 @@ func (m model) renderWideBody() string {
 func (m model) renderNarrowBody() string {
 	runs := m.renderRunsPanel(m.width)
 	summary := m.renderSummaryPanel(m.width)
-	return runs + "\n\n" + summary
+	return runs + "\n\n" + m.renderRunsDash(m.width, 0) + "\n\n" + summary
 }
