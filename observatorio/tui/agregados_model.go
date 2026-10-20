@@ -187,14 +187,15 @@ func (m model) cicloProjeto() (tea.Model, tea.Cmd) {
 	return m, m.fetchAggregates()
 }
 
-// openAgregados: `A` no painel abre direto o painel de agregados (dentro de Gastos).
+// openAgregados: `A` no painel abre direto o dashboard de agregados (desenhado sobre Gastos, que
+// busca o relatório junto); Esc volta ao painel.
 func (m model) openAgregados() (tea.Model, tea.Cmd) {
 	tm, cmd := m.openGastos()
 	mm := tm.(model)
 	mm.rel.agregados = true
 	mm.gastos.scroll = 0
 	mm.gastos.direto = true
-	return mm, cmd
+	return mm, tea.Batch(cmd, mm.fetchAggregates())
 }
 
 func fetchAlertsCmd(c *Client) tea.Cmd {

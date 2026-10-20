@@ -104,7 +104,9 @@ func TestPainelServicosTabelaFiltroOrdenacaoELog(t *testing.T) {
 		t.Fatalf("↓ deveria mover o cursor, idx=%d", m2.painel.svcIdx)
 	}
 
-	// filtro: f, digitar, Enter
+	// filtro: f, digitar, Enter. Daqui em diante só os serviços das VMs (o `cliproxy` local tem
+	// teste próprio em painel_local_test.go).
+	m.painel.local = nil
 	m = press(m, "f")
 	if !m.painel.svcFiltering {
 		t.Fatalf("f deveria entrar em modo filtro")
@@ -183,7 +185,7 @@ func TestPainelSessoesTotalSparklinesELinhas(t *testing.T) {
 	for _, s := range []string{
 		"3 ativas · ", " tok/min · US$ 0.75 + assinatura ≈US$ 12.72 · CPU 121% · mem 420M/15G",
 		"ativas", "tok/min", "CPU", "mem",
-		"hx", "cc", "obs · Painel btop", "llm19", "assinatura", "$0.75", "14m", "13m",
+		"hx", "cc", "obs · painel btop curto", "llm19", "assinatura", "$0.75", "14m", "13m",
 		"saída/m", "cache/m", "3.0k/300/0",
 	} {
 		if !strings.Contains(v, s) {
@@ -220,7 +222,7 @@ func TestPainelSessoesSemRecursosEMemoriaComTeto(t *testing.T) {
 		if strings.Contains(l, "llm19") {
 			llm = l
 		}
-		if strings.Contains(l, "Painel btop") {
+		if strings.Contains(l, "painel btop curto") {
 			hx = l
 		}
 	}

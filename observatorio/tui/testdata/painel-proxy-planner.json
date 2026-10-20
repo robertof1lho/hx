@@ -6,6 +6,7 @@
   "p95Ms": 1000,
   "erroPct": 0,
   "provedores": [],
+  "shim": null,
   "coletadoEm": "2026-10-05T19:53:00.000Z",
   "janelas": [
     {
@@ -110,5 +111,7 @@
   ],
   "contas": [],
   "modelos": [],
-  "falhasUpstream": []
+  "falhasUpstream": [],
+  "contasArquivos": [],
+  "loginsVencidos": []
 }

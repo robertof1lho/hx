@@ -60,19 +60,73 @@ function firstSentence(text: string): string {
 }
 
 /**
- * Limpa e corta em `max` caracteres (com `…`) numa fronteira de palavra; sem ponto final.
- * Também serve ao nome manual e ao do modelo.
+ * Palavras que não fecham um nome: um corte que termina nelas soa interrompido ("Limite mensal
+ * da"). Tiradas do fim depois do corte.
+ */
+const DANGLING = new Set([
+  "a",
+  "o",
+  "as",
+  "os",
+  "um",
+  "uma",
+  "de",
+  "do",
+  "da",
+  "dos",
+  "das",
+  "em",
+  "no",
+  "na",
+  "nos",
+  "nas",
+  "para",
+  "por",
+  "pelo",
+  "pela",
+  "com",
+  "sem",
+  "e",
+  "ou",
+  "ao",
+  "à",
+  "que",
+  "the",
+  "of",
+  "for",
+  "to",
+  "and",
+  "or",
+  "an",
+  "in",
+  "on",
+  "with",
+  "by",
+  "at",
+  "from",
+]);
+
+/**
+ * Limpa e corta em `max` caracteres numa fronteira de palavra, sem `…` e sem ponto final: o nome
+ * tem de fazer sentido sozinho, então o corte tira também as palavras soltas do fim ("de", "the").
+ * Uma palavra só maior que `max` é cortada nela. Também serve ao nome manual e ao do modelo.
  */
 export function clipRunName(raw: string, max = RUN_NAME_MAX): string {
-  let s = raw
+  const s = raw
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[.\s]+$/, "");
   if ([...s].length <= max) return s;
-  s = [...s].slice(0, max - 1).join("");
-  const sp = s.lastIndexOf(" ");
-  if (sp >= max / 2) s = s.slice(0, sp);
-  return `${s.replace(/[\s,;:.(\-–—]+$/, "")}…`;
+  const words = s.split(" ");
+  const kept: string[] = [];
+  for (const w of words) {
+    const next = kept.length ? `${kept.join(" ")} ${w}` : w;
+    if ([...next].length > max) break;
+    kept.push(w);
+  }
+  if (kept.length === 0) return [...s].slice(0, max).join("");
+  while (kept.length > 1 && DANGLING.has((kept[kept.length - 1] ?? "").toLowerCase())) kept.pop();
+  return kept.join(" ").replace(/[\s,;:.(\-–—]+$/, "");
 }
 
 /** `t73-testes-visuais` → `t73 testes visuais`. */

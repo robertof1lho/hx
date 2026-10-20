@@ -71,6 +71,7 @@ export function createSessionHub(
         worktree: run.worktree,
         branch: run.branch,
         tarefa: run.tarefa,
+        name: run.name,
         modelos: [...run.usage.models].sort(),
         inicio: run.usage.firstMs === null ? null : new Date(run.usage.firstMs).toISOString(),
         ultimaAtividade: run.usage.lastMs === null ? null : new Date(run.usage.lastMs).toISOString(),
@@ -78,6 +79,10 @@ export function createSessionHub(
         tokens: { ...run.usage.tokens },
         tokensPorMin: run.tokensPorMin,
         usd: run.usd,
+        stage: run.stage,
+        phases: run.phases,
+        phaseOk: run.phaseOk,
+        paused: run.paused,
         recursos: rec.recursos,
       };
       if (rec.recursos === null) sessao.recursosMotivo = rec.motivo ?? "sem recursos";

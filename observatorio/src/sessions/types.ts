@@ -1,5 +1,6 @@
 // Tipos e dependências injetáveis da coleta de sessões ativas (F5d).
 // Nada aqui toca /proc, /sys, systemctl, git nem ~/.claude: tudo passa por `SessionDeps`.
+import type { RunStage } from "../sources/stage.ts";
 
 export interface Tokens {
   entrada: number;
@@ -35,7 +36,16 @@ export interface SessaoBase {
 export interface SessaoHx extends SessaoBase {
   tipo: "hx";
   tarefa: string;
+  /** Nome curto do run (`run_named` ou derivado da tarefa); o painel mostra "projeto · nome". */
+  name: string;
   usd: number;
+  /** Etapa atual (`▶ etapa (agente)`, mesma regra do `RunSummary.stage`); null com o run pausado. */
+  stage: RunStage | null;
+  /** Fases concluídas e o `ok` de cada uma (mesma ordem): o mini-trilho do painel. */
+  phases: string[];
+  phaseOk: boolean[];
+  /** Congelado por `hx pause`. */
+  paused: boolean;
 }
 
 export interface SessaoClaude extends SessaoBase {

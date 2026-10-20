@@ -38,6 +38,7 @@ func painelServer(t *testing.T) *httptest.Server {
 	}
 	serve("/api/sessions", "testdata/painel-sessions.json")
 	serve("/api/sessions/series", "testdata/painel-sessions-series.json")
+	serve("/api/local", "testdata/painel-local.json")
 	return httptest.NewServer(mux)
 }
 
@@ -89,6 +90,11 @@ func painelModel(t *testing.T, w, h int) model {
 	}
 	ss, _ := c.SessionsSeries()
 	apply(sessionsMsg{resp: sr, series: ss})
+	ls, err := c.Local()
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(localMsg{snap: ls})
 	return m
 }
 
@@ -402,7 +408,7 @@ func TestPainelServicosESessoesMinimos(t *testing.T) {
 	// a coluna `sessão` é truncada em 160 colunas; o título completo vem de sessView largo.
 	rows, _, _ := m.sessView(170)
 	v += "\n" + strings.Join(rows, "\n")
-	for _, s := range []string{"llm19", "Painel btop", "cont"} {
+	for _, s := range []string{"llm19", "painel btop", "cont"} {
 		if !strings.Contains(v, s) {
 			t.Fatalf("faltou %q:\n%s", s, v)
 		}

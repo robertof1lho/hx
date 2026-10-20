@@ -6,14 +6,14 @@ import (
 	"time"
 )
 
-// agMetricasModel: tela de agregados (`g` e `t`) com testdata/aggregates-metricas.json carregado.
+// agMetricasModel: dashboard de agregados (`g` e `A`) com testdata/aggregates-metricas.json carregado.
 func agMetricasModel(t *testing.T, w, h int) model {
 	t.Helper()
 	srv := agregadosServer(t, "testdata/aggregates-metricas.json", "testdata/alerts.json")
 	m := newPainelModel(NewClient(srv.URL), fixedClock(time.Date(2026, 10, 5, 16, 50, 47, 0, time.UTC)))
 	m.width, m.height = w, h
 	m, _ = press1(m, "g")
-	m, _ = press1(m, "t")
+	m, _ = press1(m, "A")
 	return apply1(m, runCmd(fetchAggregatesCmd(m.client)))
 }
 
@@ -78,9 +78,10 @@ func TestAgregadosRolaComJK(t *testing.T) {
 	if n := len(strings.Split(v, "\n")); n != 30 {
 		t.Errorf("a tela rolada continua com a altura do terminal: %d linhas", n)
 	}
-	m, _ = press1(m, "t") // volta ao relatório e zera a rolagem
+	m, _ = press1(m, "esc") // volta ao relatório; A de novo reabre do topo
+	m, _ = press1(m, "A")
 	if m.gastos.scroll != 0 {
-		t.Errorf("t deveria zerar a rolagem: %d", m.gastos.scroll)
+		t.Errorf("A deveria zerar a rolagem: %d", m.gastos.scroll)
 	}
 	m, _ = press1(m, "k")
 	if m.gastos.scroll != 0 {

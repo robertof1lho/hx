@@ -3,6 +3,7 @@
 // (`email`, `source`, `id`, `name`, `account`, `api_key`, `auth_file`) não saem daqui: a conta
 // vira `<provedor>#<auth_index>` e só uma lista fixa de campos é copiada.
 import { redact } from "../vms/redact.ts";
+import { provedorLogin, textoLoginVencido } from "./nome.ts";
 import type { Account, UsageRecord } from "./types.ts";
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -30,6 +31,8 @@ export function toAccount(raw: unknown): Account | null {
     const o = obj(r);
     return o === null ? [] : [{ janela: s(o.time), success: n(o.success), failed: n(o.failed) }];
   });
+  // O teste usa o texto cru (antes de redigir/cortar): só o booleano sai daqui.
+  const loginVencido = textoLoginVencido(`${s(f.status)} ${s(f.status_message)}`);
   return {
     conta: accountId(provedor, s(f.auth_index)),
     provedor,
@@ -41,6 +44,8 @@ export function toAccount(raw: unknown): Account | null {
     failed: n(f.failed),
     serie,
     ultimaRenovacao: s(f.last_refresh) || null,
+    loginVencido,
+    loginProvedor: provedorLogin(provedor),
   };
 }
 

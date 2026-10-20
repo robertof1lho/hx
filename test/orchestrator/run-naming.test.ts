@@ -83,8 +83,10 @@ function events(runDir: string): Record<string, unknown>[] {
     .map((l) => JSON.parse(l) as Record<string, unknown>);
 }
 
-test("N1: sem config, o run ganha o nome derivado da tarefa, sem chamada de LLM extra", async () => {
-  const orch = await Orchestrator.create(await loadConfig(projeto()), { echo: false });
+test("N1: com [naming] enabled = false, o run ganha o nome derivado da tarefa, sem chamada de LLM extra", async () => {
+  const orch = await Orchestrator.create(await loadConfig(projeto("[naming]\nenabled = false\n")), {
+    echo: false,
+  });
   const fake = fakeLlm(async () => {
     throw new Error("o namer não deveria ser chamado");
   });
@@ -209,7 +211,7 @@ test("modelRunName: resposta vazia é falha; o prompt é inglês e leva a tarefa
   });
   expect(r).toEqual({ ok: false, reason: "empty" });
   const [system, user] = namingMessages(TASK);
-  expect(String(system?.content)).toContain("3 to 7 words");
+  expect(String(system?.content)).toContain("at most 6 words and 40 characters");
   expect(String(system?.content)).toContain("language the task is written in");
   expect(String(user?.content)).toBe(`<task>\n${TASK}\n</task>`);
 });
@@ -244,4 +246,19 @@ test("N3: no workflow, state.json, report.json e run_end levam o nome", async ()
   expect(JSON.parse(readFileSync(join(s.runDir, "state.json"), "utf8"))).toMatchObject(want);
   expect(JSON.parse(readFileSync(join(s.runDir, "report.json"), "utf8"))).toMatchObject(want);
   expect(events(s.runDir).find((e) => e.kind === "run_end")).toMatchObject(want);
+});
+
+test("N1b: [naming] enabled = false desliga mesmo com model", async () => {
+  const cfg = await loadConfig(projeto('[naming]\nmodel = "fake/haiku"\nenabled = false\n'));
+  expect(cfg.naming.model).toBeUndefined();
+});
+
+test("N1c: hx setup/init grava [naming] model com o main, sem trocar um já escolhido", async () => {
+  const { applyProviderToConfig } = await import("../../src/cli-commands/init.ts");
+  const novo = applyProviderToConfig('[models]\nmain = "x"\n', { model: "claude-opus-5-5" });
+  expect(Bun.TOML.parse(novo)).toMatchObject({ naming: { model: "claude-opus-5-5" } });
+  const mantido = applyProviderToConfig('[naming]\nmodel = "claude-haiku-4-5"\n', {
+    model: "gpt-5.5",
+  });
+  expect(Bun.TOML.parse(mantido)).toMatchObject({ naming: { model: "claude-haiku-4-5" } });
 });

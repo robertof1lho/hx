@@ -240,8 +240,14 @@ async function gerarSessoes(out: Saida): Promise<void> {
   const hxEvents = [
     { ts: t0 / 1000 - 700, kind: "agentic_run_start", task: "# Painel btop\n\ncorpo" },
     { ts: t0 / 1000 - 699, kind: "resources_admitted", unit: UNIT, cgroup: true },
+    { ts: t0 / 1000 - 698, kind: "run_named", name: "painel btop curto", source: "model" },
     { ts: t0 / 1000 - 600, kind: "llm_call", model: "claude-opus-5-5", inTokens: 2000, outTokens: 200, usd: 0.25 },
-    { ts: t0 / 1000 - 60, kind: "llm_call", model: "claude-sonnet-5", inTokens: 1000, outTokens: 100, usd: 0.5 },
+    // trilho I✓V✗C✓ e etapa ▶ validate (validator) na caixa de sessões
+    { ts: t0 / 1000 - 500, kind: "phase_done", phase: "implement", ok: true, next: "validate" },
+    { ts: t0 / 1000 - 400, kind: "phase_done", phase: "validate", ok: false, next: "correct" },
+    { ts: t0 / 1000 - 300, kind: "phase_done", phase: "correct", ok: true, next: "validate" },
+    { ts: t0 / 1000 - 200, kind: "agent_start", agent: "validator" },
+    { ts: t0 / 1000 - 60, kind: "llm_call", agent: "validator", model: "claude-sonnet-5", inTokens: 1000, outTokens: 100, usd: 0.5 },
   ]
     .map((e) => JSON.stringify(e))
     .join("\n");
@@ -280,12 +286,60 @@ async function gerarSessoes(out: Saida): Promise<void> {
   out["painel-sessions-series.json"] = await get(app, "/api/sessions/series");
 }
 
+// ---------- Serviços locais ----------
+// `systemctl --user show` na forma real; o shim antigo ativo junto do hx-shim (⚠ legado), o
+// timer de manutenção ausente (não instalado) e o ai-memory com a sonda sem resposta.
+function localShow(n: number): string {
+  const bloco = (id: string, extra: string): string =>
+    `Id=${id}\nLoadState=loaded\nActiveState=active\nSubState=running\nActiveEnterTimestamp=Mon 2026-10-19 16:54:12 UTC\nMainPID=42\nNRestarts=0\n${extra}`;
+  return [
+    bloco("cliproxy.service", `MemoryCurrent=70254592\nCPUUsageNSec=${3_000_000_000 + n * 500_000_000}\n`),
+    bloco("hx-shim.service", `MemoryCurrent=31457280\nCPUUsageNSec=${1_000_000_000 + n * 200_000_000}\n`),
+    bloco("shim.service", "MemoryCurrent=7135232\nCPUUsageNSec=5286480000\n"),
+    bloco("ai-memory.service", `MemoryCurrent=192585728\nCPUUsageNSec=${62_000_000_000 + n * 1_000_000_000}\n`),
+    "Id=hx-memoria.timer\nLoadState=not-found\nActiveState=inactive\nSubState=dead\nActiveEnterTimestamp=\n",
+  ].join("\n");
+}
+
+async function gerarLocal(out: Saida): Promise<void> {
+  let n = 0;
+  let clock = Date.parse("2026-10-19T20:00:00Z");
+  const app = createServer({ port: 0, projects: [] }, undefined, {
+    now: () => clock,
+    fetch: async (url: string) => {
+      if (url.includes("49374")) throw new Error("connection refused");
+      return new Response("", { status: 401 });
+    },
+    local: {
+      exec: async (argv) => {
+        if (argv[0] === "systemctl") return { code: 0, stdout: localShow(n) };
+        const unit = argv[argv.indexOf("-u") + 1] ?? "";
+        return { code: 0, stdout: `2026-10-19T16:54:12-03:00 notebook ${unit}[42]: iniciado\n2026-10-19T16:55:00-03:00 notebook ${unit}[42]: ok\n` };
+      },
+      // Saúde do banco fixa (a leitura real tem teste próprio em test/local.test.ts).
+      memoria: () => ({
+        dbBytes: 187_695_104,
+        walBytes: 74_448_896,
+        observacoes: 111_928,
+        postToolUsePct: 90.2,
+        alerta: true,
+        motivos: ["WAL acima de 50 MB", "post-tool-use acima de 50% do volume"],
+      }),
+    },
+  });
+  await get(app, "/api/local");
+  n = 1;
+  clock += 10_000;
+  out["painel-local.json"] = await get(app, "/api/local");
+}
+
 /** Gera todos os arquivos `painel-*.json` (nome → conteúdo) sem gravar nada. */
 export async function gerarPainel(): Promise<Saida> {
   const out: Saida = {};
   await gerarVms(out);
   await gerarProxies(out);
   await gerarSessoes(out);
+  await gerarLocal(out);
   return out;
 }
 

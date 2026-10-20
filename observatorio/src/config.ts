@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ProxyConfig } from "./proxy/types.ts";
+import { DEFAULT_LOCAL_HEALTH, DEFAULT_LOCAL_UNITS, LOCAL_UNIT_RE, type LocalConfig, type LocalUnitConfig } from "./vms/local.ts";
 import type { VmConfig, VmProjectConfig } from "./vms/types.ts";
 
 export interface ProjectConfig {
@@ -60,6 +61,8 @@ export interface Config {
   proxies?: ProxyConfig[];
   // `[sessions]`; só presente quando a tabela existe no arquivo.
   sessions?: SessionsConfig;
+  // `[local]`: serviços desta máquina (systemd --user); ausente = os padrões (`resolveLocal`).
+  local?: LocalConfig;
   // `[hx] root`: raiz do repositório hx (baselines em `<root>/evals/baselines/`, ou `<root>/docs/evals/` nas versões antigas); só presente quando válido.
   hx?: HxConfig;
   // `[alertas]`; só presente quando a tabela existe no arquivo.
@@ -110,6 +113,7 @@ export function loadConfig(path: string): Config {
   if (table.alertas !== undefined) config.alertas = parseAlertas(table.alertas, warnings);
   if (table.gastos !== undefined) config.gastos = parseGastos(table.gastos, warnings);
   if (table.otel !== undefined) config.otel = parseOtel(table.otel, warnings);
+  if (table.local !== undefined) config.local = parseLocal(table.local, dirname(path), warnings);
   if (vms.length > 0) config.vms = vms;
   if (proxies.length > 0) config.proxies = proxies;
   if (warnings.length > 0) config.warnings = warnings;
@@ -307,6 +311,11 @@ function parseProxies(raw: unknown, warnings: string[]): ProxyConfig[] {
     if (vm !== undefined) proxy.vm = vm;
     const keyEnv = str(entry.key_env);
     if (keyEnv !== undefined) proxy.keyEnv = keyEnv;
+    // Shim do hx e auth-dir: ausentes valem só para o proxy local (padrões no hub).
+    const shimUrl = str(entry.shim_url);
+    if (shimUrl !== undefined) proxy.shimUrl = shimUrl;
+    const authDir = str(entry.auth_dir);
+    if (authDir !== undefined) proxy.authDir = authDir;
     out.push(proxy);
   });
   return out;
@@ -352,4 +361,53 @@ function parseVms(raw: unknown, warnings: string[]): VmConfig[] {
     vms.push({ name, ssh, projects });
   });
   return vms;
+}
+
+/** `[local]` efetivo: sem a tabela valem as unidades e sondas padrão. */
+export function resolveLocal(config: Config): LocalConfig {
+  return config.local ?? parseLocal({}, ".", []);
+}
+
+// `[local]`: `units = ["cliproxy.service", …]`, `[local.health] "x.service" = "http://…"` (sobrepõe
+// as sondas padrão; "" desliga) e `ai_memory_dir`. Entrada malformada vira aviso; o padrão vale.
+function parseLocal(raw: unknown, baseDir: string, warnings: string[]): LocalConfig {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    warnings.push("[local] malformado: esperava uma tabela; padrões aplicados");
+    raw = {};
+  }
+  const t = raw as Record<string, unknown>;
+  let nomes = DEFAULT_LOCAL_UNITS;
+  if (t.units !== undefined) {
+    if (Array.isArray(t.units) && t.units.every((u) => typeof u === "string")) {
+      nomes = (t.units as string[]).filter((u) => {
+        const ok = LOCAL_UNIT_RE.test(u);
+        if (!ok) warnings.push(`local.units: unidade inválida ignorada: ${u}`);
+        return ok;
+      });
+    } else {
+      warnings.push("local.units malformado: padrão aplicado");
+    }
+  }
+  const health: Record<string, string> = { ...DEFAULT_LOCAL_HEALTH };
+  if (t.health !== undefined) {
+    if (typeof t.health === "object" && t.health !== null && !Array.isArray(t.health)) {
+      for (const [k, v] of Object.entries(t.health as Record<string, unknown>)) {
+        if (typeof v === "string") health[k] = v;
+        else warnings.push(`local.health.${k} malformado: ignorado`);
+      }
+    } else {
+      warnings.push("local.health malformado: padrão aplicado");
+    }
+  }
+  const units: LocalUnitConfig[] = nomes.map((unit) => {
+    const h = health[unit];
+    return h === undefined || h.trim() === "" ? { unit } : { unit, health: h };
+  });
+  const out: LocalConfig = { units };
+  if (t.ai_memory_dir !== undefined) {
+    const d = str(t.ai_memory_dir);
+    if (d === undefined) warnings.push("local.ai_memory_dir malformado: padrão aplicado");
+    else out.aiMemoryDir = resolve(baseDir, expandHome(d));
+  }
+  return out;
 }
