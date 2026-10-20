@@ -19,6 +19,7 @@ import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from ".
 import { createMergedCache } from "./sources/branches.ts";
 import { createRunCache } from "./sources/run-cache.ts";
 import { liveRuns } from "./sources/live.ts";
+import { createStepBaselineCache } from "./sources/step-baseline.ts";
 import { inFlightOf } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
@@ -231,6 +232,8 @@ export function createServer(
   const git = deps.sessions?.git ?? realGit;
   // Branch integrada ou não na do checkout principal, por par de shas (a resposta nunca muda).
   const mergedCheck = createMergedCache(git);
+  // Mediana de cada etapa nos runs terminados recentes do projeto (o card marca o que fugiu dela).
+  const baselineCache = createStepBaselineCache({ git, summary: runSummary });
   // Configurados + descobertos pelo registro central (o mesmo `allProjects` da API): um projeto
   // que só aparece no índice também tem sessões ativas.
   const sessionHub = createSessionHub(allProjects, resolveSessions(config), { ...deps.sessions, git }, now);
@@ -553,14 +556,18 @@ export function createServer(
     }
     const summary = withWorktree(runCache.summary(runDir), found.worktree, found.branch);
     const timeline = runCache.timeline(runDir);
+    const baselines = baselineCache.forRun(root, runId);
     return json({
       summary,
       timeline,
       // Aba "etapas" da TUI: um card por fase (ou por delegação, num run agêntico).
-      steps: runCache.steps(runDir, {
-        running: summary.outcome === "running",
-        currentPhase: summary.stage?.stage ?? null,
-      }),
+      // `baseline`: a mediana da etapa nos runs terminados recentes do projeto (sem este); null sem amostra.
+      steps: runCache
+        .steps(runDir, {
+          running: summary.outcome === "running",
+          currentPhase: summary.stage?.stage ?? null,
+        })
+        .map((s) => ({ ...s, baseline: baselines[s.name] ?? null })),
       // Chamada ao modelo em curso (`llm_start` sem resposta): espera longa não parece travamento.
       inFlight: inFlightOf(summary, timeline),
       ccSession: readCcSessionBlock(runDir, ccHome),
