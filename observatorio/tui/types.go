@@ -385,4 +385,14 @@ type RunStep struct {
 	FixedGates []string    `json:"fixedGates"`
 	Review     *StepReview `json:"review"`
 	Correction *int        `json:"correction"`
+	// Baseline: a mediana desta etapa nos runs terminados recentes do projeto; nil sem amostra.
+	Baseline *StepBaseline `json:"baseline"`
+}
+
+// StepBaseline: mediana da duração e do custo da etapa (mesmo nome) nos runs terminados recentes do
+// projeto, sem o run aberto (src/sources/step-baseline.ts); N = ocorrências na amostra.
+type StepBaseline struct {
+	DurationMs *float64 `json:"durationMs"`
+	Usd        *float64 `json:"usd"`
+	N          int      `json:"n"`
 }

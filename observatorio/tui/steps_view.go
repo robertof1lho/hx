@@ -140,6 +140,9 @@ func stepCardBody(s RunStep, compact bool) []string {
 	if len(nums) > 0 && !compact {
 		lines = append(lines, dimS(strings.Join(nums, " · ")))
 	}
+	if b := stepBaselineLine(s, compact); b != "" {
+		lines = append(lines, b)
+	}
 	if len(s.Gates) > 0 {
 		parts := make([]string, 0, len(s.Gates))
 		for _, g := range s.Gates {
