@@ -47,6 +47,11 @@ Every model provider is reached through the shim:
 - The unit `shim.service` from before the move occupies the same port. `hx setup` detects it
   running, does not touch it, and explains the migration instead.
 
+**Only hx is a client of the shim** (operator's decision, 2026-10-19). Claude Code is not pointed at
+it: `hx setup` never sets `ANTHROPIC_BASE_URL` nor touches Claude Code's model settings, and Claude
+Code keeps talking to its own provider. The Anthropic door (`/v1/messages`) moved with the code and
+stays tested, but no managed setup uses it; removing it is a later, separate decision.
+
 `src/shim/` imports nothing from the rest of hx except the version, and nothing else imports it
 except the CLI. It keeps the zero-dependency rule.
 
@@ -56,15 +61,16 @@ except the CLI. It keeps the zero-dependency rule.
 | Copy the shim and keep both repositories alive | Two sources of the same translation code drift; every fix is made twice |
 | Import `../anthropic-shim` at build time | hx stops building on its own (GitHub, CI) outside the owner's `hrnx` checkout |
 | Keep hx calling CLIProxy directly and use the shim only for Claude Code | hx and Claude Code see different catalogs, and the extra providers stay out of hx's reach |
-| Run the shim inside each `hx run` process | The shim is shared infrastructure (Claude Code uses it between runs); a per-run server would come and go with the run |
+| Run the shim inside each `hx run` process | The shim is shared by every run, the MCP server and the observatório; a per-run server would come and go with each run |
+| Point Claude Code at the shim too (`ANTHROPIC_BASE_URL`) | Rejected by the operator: Claude Code keeps its own provider; the shim serves hx only |
 
 ## Consequences
 - One binary gives a new user the whole stack: hx, the shim and a managed CLIProxy.
 - The hx test suite now carries the shim's tests (`test/shim/`), plus an end-to-end test of both
   front doors over a fake upstream.
 - Model calls from hx take one more local hop. The `/openai/v1` path is a pass-through: model
-  mapping, provider resolution and effort normalization, with no context compaction (that stays
-  on the Claude Code door).
+  mapping, provider resolution and effort normalization, with no context compaction (that lives
+  on the Anthropic door, which no managed setup uses).
 - The owner's `stack` script and `shim.service` keep working until the owner migrates: stop and disable
   `shim.service`, then run `hx proxy install`.
 - Revisit if the shim gains a generic upstream list (then "Other provider" can always go through
