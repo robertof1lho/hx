@@ -114,6 +114,8 @@ type model struct {
 
 	// payload: tela de entrada/saída de um llm_call/tool_call aberta do detalhe (F3d-3).
 	payload payloadState
+	// toolCard: payload do tool_call selecionado na aba "tools" (card do painel lateral).
+	toolCard toolCardState
 
 	activity *activityTracker
 
@@ -305,9 +307,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return tm, cmd
 	}
+	_, isTick := msg.(tickMsg)
+	mm, ccmd := mm.ensureToolCard(isTick)
+	cmd = batchTwo(cmd, ccmd)
 	// Só no tick, ao entrar na tela ou quando o escopo muda (Tab, outro projeto): as demais
 	// teclas devolvem o comando delas sozinho.
-	if _, tick := msg.(tickMsg); !tick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
+	if !isTick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
 		return mm, cmd
 	}
 	mm, dcmd := mm.ensureRunsDash()
@@ -318,6 +323,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return mm, dcmd
 	}
 	return mm, tea.Batch(cmd, dcmd)
+}
+
+// batchTwo junta dois comandos sem embrulhar quando um deles é nil.
+func batchTwo(a, b tea.Cmd) tea.Cmd {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return tea.Batch(a, b)
 }
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -336,6 +352,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onRunDetail(msg)
 	case payloadMsg:
 		return m.onPayload(msg)
+	case toolCardMsg:
+		return m.onToolCard(msg)
 	case vmsMsg:
 		return m.onVms(msg)
 	case localMsg:

@@ -276,7 +276,18 @@ func (m model) payloadToolBody(d *EventPayload, w int) []string {
 	case payloadTabOutput:
 		return append([]string{head}, result...)
 	}
-	return append(append([]string{head}, args...), result...)
+	// aba ferramentas: o card (status, duração, argumentos em chave/valor, diff, resultado)
+	card := toolCard{Tool: d.Tool, Agent: d.Event.Agent, Args: d.Args, ArgsTruncated: d.ArgsTruncated,
+		Result: d.Result, Pending: d.Pending, ResultTruncated: d.Truncated}
+	if card.Agent == "" {
+		card.Agent = m.payload.agent
+	}
+	if m.detail != nil {
+		if i := indexOfSeq(m.detail.Timeline, m.payload.seq); i >= 0 {
+			card.DurationMs = toolCallDurationMs(m.detail.Timeline, m.detail.Timeline[i])
+		}
+	}
+	return append([]string{head}, toolCardLines(card, w, m.payload.wrapOn())...)
 }
 
 func idSuffix(id string) string {

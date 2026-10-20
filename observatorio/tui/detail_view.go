@@ -409,6 +409,9 @@ func (m model) renderDetailEventPanel(width, rows int) string {
 	var b strings.Builder
 	b.WriteString(styleTitle.Render(truncate("Evento", width)) + "\n")
 	e, ok := m.currentDetailEvent()
+	if ok && e.Kind == "tool_call" && detailTabs[m.detailTab] == "tools" {
+		return m.renderToolCardPanel(e, width, rows)
+	}
 	if !ok {
 		b.WriteString(styleDim.Render("(nenhum evento selecionado)"))
 		return strings.TrimRight(b.String(), "\n")
