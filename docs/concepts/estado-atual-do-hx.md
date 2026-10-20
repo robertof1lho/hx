@@ -156,7 +156,7 @@ it goes stale with every merge.
   `planejamento`, `orquestracao-de-time`, `modelo-de-dominio`, `pesquisa-com-evidencias`,
   `wiki`, `adr`. Operator (`audience: operator`, outside the run's catalog): `hx-orientation`
   (entry point; replaced the `hx` skill), `hx-choosing-flows`, `hx-writing-prompts`,
-  `hx-creating-agents`, `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
+  `hx-creating-agents`, `hx-authoring-workflows` (project workflows in `.ai/workflows/`, with a tested example), `hx-observing-runs`, `hx-delivering-work`, `hx-recovering-runs`,
   `hx-configuring-projects`, `hx-measuring-changes`.
 - **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task
   (CORRECT names `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci` names

@@ -53,7 +53,7 @@ When this skill and your tool list or `<run_context>` disagree, the tool list an
 | settle a new feature with the operator before any code or run (Claude Code only) | `hx-planning-by-design` |
 | decide how a task runs, or write a task/assignment for another agent | `hx-choosing-flows` |
 | write or edit a skill, a profile body, `AGENTS.md` or a prompt string | `hx-writing-prompts` |
-| add or change an agent profile or a worker | `hx-creating-agents` |
+| add or change an agent profile or a worker; write a custom workflow (`.ai/workflows/`) | `hx-creating-agents`; `hx-authoring-workflows` |
 | see what a run or a child agent actually did | `hx-observing-runs` |
 | integrate a finished run: PR, review, merge, archive the trace, remove the worktree | `hx-delivering-work` |
 | recover a run that halted, failed or changed the wrong files | `hx-recovering-runs` |
