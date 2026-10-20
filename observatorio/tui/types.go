@@ -331,6 +331,49 @@ type RunDetail struct {
 	CcSession *CcSessionBlock `json:"ccSession"`
 	// Steps: uma etapa por fase do workflow (ou por delegação, num run agêntico); aba "etapas".
 	Steps []RunStep `json:"steps"`
+	// Criteria: os critérios da revisão por rodada (hx ADR-0043); nil sem ledger. Aba "critérios".
+	Criteria *RunCriteria `json:"criteria"`
+}
+
+// CriterionJudge: o voto de um juiz do painel num critério ("met", "unmet", "partial"); Status nil
+// = o voto não está nos eventos (notas cortadas).
+type CriterionJudge struct {
+	Judge  string  `json:"judge"`
+	Status *string `json:"status"`
+}
+
+// CriterionRound: o status do critério numa rodada ("met", "unmet", "partial" ou "absent").
+type CriterionRound struct {
+	Round  int              `json:"round"`
+	Status string           `json:"status"`
+	Judges []CriterionJudge `json:"judges"`
+}
+
+// RunCriterion é um item de `criteria.items` (src/sources/criteria.ts).
+type RunCriterion struct {
+	ID          string           `json:"id"`
+	Title       *string          `json:"title"`
+	Rounds      []CriterionRound `json:"rounds"`
+	FinalStatus string           `json:"finalStatus"`
+	// PassedRound: rodada em que passou e seguiu passando; nil se termina falhando.
+	PassedRound     *int `json:"passedRound"`
+	FailingRounds   int  `json:"failingRounds"`
+	JudgesDisagreed bool `json:"judgesDisagreed"`
+}
+
+// CriteriaRound: uma rodada de revisão com ledger.
+type CriteriaRound struct {
+	Round    int         `json:"round"`
+	Approved bool        `json:"approved"`
+	Total    int         `json:"total"`
+	Failing  int         `json:"failing"`
+	Judges   []StepJudge `json:"judges"`
+}
+
+// RunCriteria é o campo `criteria` do detalhe do run.
+type RunCriteria struct {
+	Rounds []CriteriaRound `json:"rounds"`
+	Items  []RunCriterion  `json:"items"`
 }
 
 // StepGate é um portão da validação da etapa (`status`: ok, failed, skip).

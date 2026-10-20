@@ -76,6 +76,11 @@ Um run sem `run_end` está em andamento ou foi morto.
   projeto, nome, ⎇ branch, ⏱ tempo, `▶ etapa (agente)`, o mini-trilho, a chamada em voo ou a última
   ferramenta, o último evento (⏸ mudo há mais de 3 min) e US$; ‖ marca o pausado. 1 coluna abaixo de 100
   colunas, 2 até 159, 3 acima; atualiza a cada 2 s; Enter abre o detalhe do run e Esc volta.
+- Aba **critérios** do detalhe do run (`0`): um item por critério da revisão por critério (ADR-0043 do hx) com
+  o status final (✓/✗/–), a rodada em que passou (ou há quantas rodadas falha), o trilho por rodada e onde os
+  juízes do painel discordaram; sem ledger, a aba explica por quê. Os dados vêm de `criteria` no detalhe do run
+  (`src/sources/criteria.ts`: `review_ledger` + `review_panel` + as tabelas das notas do `review`; `null` sem
+  ledger), guardado no cache junto da linha do tempo.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.

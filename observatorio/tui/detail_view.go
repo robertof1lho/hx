@@ -37,6 +37,8 @@ func (m model) renderDetailScreen() string {
 		body = m.renderStepsBody()
 	case m.detailTab == lanesTab:
 		body = m.renderLanesBody()
+	case m.detailTab == criteriaTab:
+		body = m.renderCriteriaBody()
 	case m.width < narrowWidth:
 		body = m.renderDetailNarrowBody()
 	default:
@@ -112,7 +114,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc · Enter/i E/S · j/k · ctrl+d/u · [/] 1-9 abas (4 fases · 7 modelos · 8 etapas · 9 agentes) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
+	keys := "Esc · j/k · Enter/i · [/] 1-9 0 abas (4 fases · 7 modelos · 8 etapas · 9 agentes · 0 critérios) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}
