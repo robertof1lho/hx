@@ -185,7 +185,7 @@ func TestPainelSessoesTotalSparklinesELinhas(t *testing.T) {
 	for _, s := range []string{
 		"3 ativas · ", " tok/min · US$ 0.75 + assinatura ≈US$ 12.72 · CPU 121% · mem 420M/15G",
 		"ativas", "tok/min", "CPU", "mem",
-		"hx", "cc", "obs · Painel btop", "llm19", "assinatura", "$0.75", "14m", "13m",
+		"hx", "cc", "obs · painel btop curto", "llm19", "assinatura", "$0.75", "14m", "13m",
 		"saída/m", "cache/m", "3.0k/300/0",
 	} {
 		if !strings.Contains(v, s) {
@@ -222,7 +222,7 @@ func TestPainelSessoesSemRecursosEMemoriaComTeto(t *testing.T) {
 		if strings.Contains(l, "llm19") {
 			llm = l
 		}
-		if strings.Contains(l, "Painel btop") {
+		if strings.Contains(l, "painel btop curto") {
 			hx = l
 		}
 	}

@@ -78,6 +78,12 @@ Um run sem `run_end` está em andamento ou foi morto.
   janelas sobrepostas, como os filhos de um `spawn_team`, levam `∥`). Na tela larga, à direita, os eventos da
   etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
   run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
+- Caixa **⁴sessões** do painel: cada run do hx ativo mostra `projeto · nome` (o nome curto do run: último
+  `run_named`, senão o derivado da tarefa), o mini-trilho do fluxo (`I✓V✗C✓V▶`) e a etapa atual (`▶ etapa
+  (agente)`, ou `‖ pausado`); `GET /api/sessions` traz `name`, `stage`, `phases`, `phaseOk` e `paused` em cada
+  sessão hx (mesmas regras do resumo do run). Sessões do Claude Code ficam sem essas colunas. No modo `!` (runs
+  concluídos) entra o trilho final com ✓/✗. Em caixa estreita o trilho é a primeira coluna a sair; a etapa só
+  sai depois de tokens, sparkline e cache.
 - Tela **ao vivo** (`V` no painel e na tela de runs): um card por run em andamento de todos os projetos
   (`GET /api/runs/live`: os runs `running` e os pausados, com `project`, `inFlight` e `lastTool`; fica de
   fora o run mudo há mais de um dia sem pausa, o mesmo corte do alerta `run_abandonado`). O card mostra

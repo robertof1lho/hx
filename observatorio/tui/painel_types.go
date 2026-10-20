@@ -332,10 +332,18 @@ type Sessao struct {
 	TokensPorMin    float64       `json:"tokensPorMin"`
 	Recursos        *SessRecursos `json:"recursos"`
 	RecursosMotivo  string        `json:"recursosMotivo"`
-	Tarefa          string        `json:"tarefa"`         // hx
-	Usd             float64       `json:"usd"`            // hx
-	Titulo          string        `json:"titulo"`         // claude
-	UsdEquivalente  *float64      `json:"usdEquivalente"` // claude (null = modelo sem preço)
+	Tarefa          string        `json:"tarefa"` // hx
+	// Name: nome curto do run (`run_named` ou derivado da tarefa); o painel mostra "projeto · nome".
+	Name string  `json:"name"` // hx
+	Usd  float64 `json:"usd"`  // hx
+	// Stage: etapa atual do run (`▶ etapa (agente)`); nil com o run pausado e nas sessões cc.
+	Stage *RunStage `json:"stage"` // hx
+	// Phases/PhaseOk: fases concluídas e o ok de cada uma (mini-trilho); Paused: `hx pause`.
+	Phases         []string `json:"phases"`         // hx
+	PhaseOk        []bool   `json:"phaseOk"`        // hx
+	Paused         bool     `json:"paused"`         // hx
+	Titulo         string   `json:"titulo"`         // claude
+	UsdEquivalente *float64 `json:"usdEquivalente"` // claude (null = modelo sem preço)
 }
 
 type SessMaquina struct {

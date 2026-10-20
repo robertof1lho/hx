@@ -240,8 +240,14 @@ async function gerarSessoes(out: Saida): Promise<void> {
   const hxEvents = [
     { ts: t0 / 1000 - 700, kind: "agentic_run_start", task: "# Painel btop\n\ncorpo" },
     { ts: t0 / 1000 - 699, kind: "resources_admitted", unit: UNIT, cgroup: true },
+    { ts: t0 / 1000 - 698, kind: "run_named", name: "painel btop curto", source: "model" },
     { ts: t0 / 1000 - 600, kind: "llm_call", model: "claude-opus-5-5", inTokens: 2000, outTokens: 200, usd: 0.25 },
-    { ts: t0 / 1000 - 60, kind: "llm_call", model: "claude-sonnet-5", inTokens: 1000, outTokens: 100, usd: 0.5 },
+    // trilho I✓V✗C✓ e etapa ▶ validate (validator) na caixa de sessões
+    { ts: t0 / 1000 - 500, kind: "phase_done", phase: "implement", ok: true, next: "validate" },
+    { ts: t0 / 1000 - 400, kind: "phase_done", phase: "validate", ok: false, next: "correct" },
+    { ts: t0 / 1000 - 300, kind: "phase_done", phase: "correct", ok: true, next: "validate" },
+    { ts: t0 / 1000 - 200, kind: "agent_start", agent: "validator" },
+    { ts: t0 / 1000 - 60, kind: "llm_call", agent: "validator", model: "claude-sonnet-5", inTokens: 1000, outTokens: 100, usd: 0.5 },
   ]
     .map((e) => JSON.stringify(e))
     .join("\n");

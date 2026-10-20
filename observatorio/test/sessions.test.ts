@@ -495,6 +495,62 @@ describe("recursos de run hx (cgroup)", () => {
     expect(res.sessoes[0]?.branch).toBe("feat/f5a");
     expect(res.sessoes[0]?.projeto).toBe("obs");
   });
+
+  test("etapa e mini-trilho: phase_done com ok/next, agente da última llm_call; pausado sem etapa", async () => {
+    const { fs, deps } = makeEnv();
+    const ev = [
+      { ts: T0 / 1000 - 700, kind: "run_start", task: "# Tarefa Y\n\ncorpo" },
+      { ts: T0 / 1000 - 650, kind: "phase_done", phase: "implement", ok: true, next: "validate" },
+      { ts: T0 / 1000 - 600, kind: "phase_done", phase: "validate", ok: false, next: "fix" },
+      { ts: T0 / 1000 - 500, kind: "agent_start", agent: "fixer" },
+      { ts: T0 / 1000 - 60, kind: "llm_call", agent: "fixer", model: "claude-sonnet-5", inTokens: 10, outTokens: 1, usd: 0.01 },
+    ];
+    fs.set(`${RUNS}/R3/events.jsonl`, `${ev.map((e) => JSON.stringify(e)).join("\n")}\n`, T0);
+    const hub = createSessionHub([{ name: "obs", root: ROOT }], SETTINGS, deps, () => clock);
+    let clock = T0;
+    const a = (await hub.current()).sessoes[0];
+    if (a === undefined || a.tipo !== "hx") throw new Error("esperava sessão hx");
+    expect(a.phases).toEqual(["implement", "validate"]);
+    expect(a.phaseOk).toEqual([true, false]);
+    expect(a.stage).toEqual({ stage: "fix", agent: "fixer" });
+    expect(a.name).toBe("Tarefa Y"); // sem run_named: derivado da tarefa
+    expect(a.paused).toBe(false);
+
+    // pausado: a etapa some (como no RunSummary), o trilho fica
+    fs.set(`${RUNS}/R3/pause.json`, JSON.stringify({ paused: true }), T0);
+    clock = T0 + 11_000;
+    const b = (await hub.current()).sessoes[0];
+    if (b === undefined || b.tipo !== "hx") throw new Error("esperava sessão hx");
+    expect(b.paused).toBe(true);
+    expect(b.stage).toBeNull();
+    expect(b.phases).toEqual(["implement", "validate"]);
+  });
+
+  test("nome curto: o último run_named vence o derivado da tarefa", async () => {
+    const { fs, deps } = makeEnv();
+    const ev = [
+      { ts: T0 / 1000 - 700, kind: "run_start", task: "# Tarefa longa demais\n\ncorpo" },
+      { ts: T0 / 1000 - 690, kind: "run_named", name: "primeiro", source: "text" },
+      { ts: T0 / 1000 - 680, kind: "run_named", name: "nome curto", source: "model" },
+      { ts: T0 / 1000 - 60, kind: "llm_call", model: "claude-sonnet-5", inTokens: 10, outTokens: 1, usd: 0.01 },
+    ];
+    fs.set(`${RUNS}/R4/events.jsonl`, `${ev.map((e) => JSON.stringify(e)).join("\n")}\n`, T0);
+    const s = (await collectAt(deps, T0, [{ name: "obs", root: ROOT }])).sessoes[0];
+    if (s === undefined || s.tipo !== "hx") throw new Error("esperava sessão hx");
+    expect(s.name).toBe("nome curto");
+    expect(s.tarefa).toBe("Tarefa longa demais");
+  });
+
+  test("sem phase_done a etapa vem do state.json; sem nada, do agent_start", async () => {
+    const { fs, deps } = makeEnv();
+    fs.set(`${RUNS}/R1/events.jsonl`, hxEvents({ cgroup: false }), T0);
+    fs.set(`${RUNS}/R1/state.json`, JSON.stringify({ phase: "plan" }), T0);
+    const s = (await collectAt(deps, T0, [{ name: "obs", root: ROOT }])).sessoes[0];
+    if (s === undefined || s.tipo !== "hx") throw new Error("esperava sessão hx");
+    expect(s.stage).toEqual({ stage: "plan", agent: null });
+    expect(s.phases).toEqual([]);
+    expect(s.phaseOk).toEqual([]);
+  });
 });
 
 // ---------- critério 4 ----------
