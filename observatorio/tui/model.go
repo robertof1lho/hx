@@ -90,8 +90,12 @@ type model struct {
 	apiNotice string
 
 	// --- tela de detalhe do run (F3d-2/F3d-2b) ------------------------------------------
-	screen            screenTarget
-	detailTab         int    // índice em detailTabs (tui/detail_logic.go)
+	screen    screenTarget
+	detailTab int // índice em detailTabs (tui/detail_logic.go)
+	// stepSel: card selecionado na aba "etapas"; detailAutoTab: na próxima carga do detalhe,
+	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
+	stepSel           int
+	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
 	detailFilterDraft string
@@ -411,6 +415,9 @@ func (m model) onRunDetail(msg runDetailMsg) (tea.Model, tea.Cmd) {
 	if msg.err == nil {
 		d := msg.detail
 		m.detail = &d
+		if m.screen == screenDetail {
+			m = m.applyAutoTab()
+		}
 	} else {
 		m.detail = nil
 	}
@@ -599,6 +606,8 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
 				m.detailSelectedSeq = 0
+				m.stepSel, m.detailAutoTab = 0, true
+				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()
 			}

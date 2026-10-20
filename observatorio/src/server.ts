@@ -532,6 +532,11 @@ export function createServer(
     return json({
       summary,
       timeline,
+      // Aba "etapas" da TUI: um card por fase (ou por delegação, num run agêntico).
+      steps: runCache.steps(runDir, {
+        running: summary.outcome === "running",
+        currentPhase: summary.stage?.stage ?? null,
+      }),
       // Chamada ao modelo em curso (`llm_start` sem resposta): espera longa não parece travamento.
       inFlight: inFlightOf(summary, timeline),
       ccSession: readCcSessionBlock(runDir, ccHome),

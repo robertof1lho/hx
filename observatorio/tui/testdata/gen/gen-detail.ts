@@ -8,6 +8,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readRun } from "../../../src/sources/runs.ts";
+import { readSteps } from "../../../src/sources/steps.ts";
 import { readTimeline } from "../../../src/sources/timeline.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -21,7 +22,7 @@ const RUNS: Record<string, string> = {
 export function gerarDetalhes(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [nome, dir] of Object.entries(RUNS)) {
-    out[nome] = `${JSON.stringify({ summary: readRun(dir), timeline: readTimeline(dir) }, null, 2)}\n`;
+    out[nome] = `${JSON.stringify({ summary: readRun(dir), timeline: readTimeline(dir), steps: readSteps(dir) }, null, 2)}\n`;
   }
   return out;
 }

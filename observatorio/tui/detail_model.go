@@ -139,6 +139,11 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	if m.detailFiltering {
 		return m.onDetailFilterKey(key)
 	}
+	if m.detailTab == stepsTab && !m.detailFocusErrors {
+		if mm, ok := m.onStepsKey(key); ok {
+			return mm, nil
+		}
+	}
 	switch key {
 	case "enter", "i":
 		if key == "enter" && m.detailFocusErrors {
@@ -178,7 +183,7 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	case "]":
 		m.detailTab = (m.detailTab + 1) % len(detailTabs)
 		return m, nil
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		n := int(key[0] - '1')
 		if n < len(detailTabs) {
 			m.detailTab = n
