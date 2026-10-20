@@ -57,6 +57,12 @@ Um run sem `run_end` está em andamento ou foi morto.
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
   j/k e Enter abrem um run caro, `t` os agregados de 7 dias, `b` troca a referência do delta); `C` abre as sessões do Claude Code; o
   detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
+- Aba **etapas** do detalhe do run (`8`; abre por padrão nos runs de workflow): um card por etapa num trilho
+  vertical — fase do workflow ou, num run agêntico, delegação — com agentes, modelos, chamadas, ferramentas,
+  tokens, custo e erros, e o que a etapa decidiu: portões (✓/✗/–), veredito e juízes da revisão, critérios,
+  laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Na tela larga, à direita, os eventos da
+  etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
+  run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.

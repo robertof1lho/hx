@@ -211,6 +211,10 @@ type RunSummary struct {
 	Paused bool `json:"paused"`
 	// Stage: etapa atual (`▶ etapa (agente)` da statusline); nil fora de run em andamento.
 	Stage *RunStage `json:"stage"`
+	// Worktree: nome da pasta do checkout onde o run está (o principal ou um worktree);
+	// Branch: a branch dele (sem `refs/heads/`), nil com HEAD destacado.
+	Worktree string  `json:"worktree,omitempty"`
+	Branch   *string `json:"branch,omitempty"`
 }
 
 // TimelineEvent é um item de `timeline` em `GET /api/projects/:name/runs/:runId`.
@@ -314,4 +318,59 @@ type RunDetail struct {
 	InFlight *InFlight `json:"inFlight"`
 	// CcSession: a sessão do Claude Code que começou o run (ADR-0040 do hx); nil sem ligação.
 	CcSession *CcSessionBlock `json:"ccSession"`
+	// Steps: uma etapa por fase do workflow (ou por delegação, num run agêntico); aba "etapas".
+	Steps []RunStep `json:"steps"`
+}
+
+// StepGate é um portão da validação da etapa (`status`: ok, failed, skip).
+type StepGate struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// StepJudge é o voto de um juiz do painel da revisão.
+type StepJudge struct {
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+}
+
+// StepCriteria: critérios do ledger da revisão.
+type StepCriteria struct {
+	Total   int `json:"total"`
+	Failing int `json:"failing"`
+}
+
+// StepReview: o veredito da revisão feita na etapa.
+type StepReview struct {
+	Approved bool          `json:"approved"`
+	Judges   []StepJudge   `json:"judges"`
+	Criteria *StepCriteria `json:"criteria"`
+}
+
+// RunStep é um item de `steps` (src/sources/steps.ts): o que a etapa fez e decidiu.
+type RunStep struct {
+	Index int    `json:"index"`
+	Name  string `json:"name"`
+	// Kind: "phase" (fase de workflow) ou "delegate" (delegação num run agêntico).
+	Kind string `json:"kind"`
+	// Status: "ok", "failed" ou "running".
+	Status           string      `json:"status"`
+	Start            string      `json:"start"`
+	End              *string     `json:"end"`
+	DurationMs       *float64    `json:"durationMs"`
+	Next             *string     `json:"next"`
+	LoopBack         bool        `json:"loopBack"`
+	Agents           []string    `json:"agents"`
+	Models           []string    `json:"models"`
+	LlmCalls         int         `json:"llmCalls"`
+	ToolCalls        int         `json:"toolCalls"`
+	Errors           int         `json:"errors"`
+	FirstError       *string     `json:"firstError"`
+	InTokens         int         `json:"inTokens"`
+	OutTokens        int         `json:"outTokens"`
+	Usd              float64     `json:"usd"`
+	Gates            []StepGate  `json:"gates"`
+	ValidationPassed *bool       `json:"validationPassed"`
+	Review           *StepReview `json:"review"`
+	Correction       *int        `json:"correction"`
 }

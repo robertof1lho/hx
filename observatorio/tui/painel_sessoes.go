@@ -495,6 +495,7 @@ func (m model) openRunDetailFor(project, runID string) (tea.Model, tea.Cmd) {
 	m.detailTab = 0
 	m.detailFilter, m.detailFiltering, m.detailFilterDraft = "", false, ""
 	m.detailSelectedSeq = 0
+	m.stepSel, m.detailAutoTab = 0, true
 	m.detailRequestedAt = m.painelNow()
 	m.detail, m.detailFor, m.detailErr = nil, "", nil
 	return m, m.fetchDetailForSelection()

@@ -33,6 +33,8 @@ func (m model) renderDetailScreen() string {
 		body = styleFailed.Render(truncate("erro ao carregar detalhe: "+m.detailErr.Error(), m.width))
 	case m.detail == nil || m.detailFor != m.currentRunID():
 		body = "carregando…"
+	case m.detailTab == stepsTab:
+		body = m.renderStepsBody()
 	case m.width < narrowWidth:
 		body = m.renderDetailNarrowBody()
 	default:
@@ -79,6 +81,12 @@ func (m model) renderDetailHeader() string {
 		metrics = fmt.Sprintf("  %s %s · %s · %s · %s",
 			runSymbol(r, stalled), runLabel(r, stalled),
 			formatDuration(r.ElapsedS), formatUSD(r.UsdEquivalent), formatTokens(r.Tokens))
+		// A branch do checkout do run (o principal ou um worktree), quando a API a manda.
+		if m.detail != nil && m.detailFor == r.RunID {
+			if b := m.detail.Summary.Branch; b != nil && *b != "" {
+				metrics += styleDim.Render(" · ⎇ " + *b)
+			}
+		}
 	}
 	prefix := "observatório › " + p.Name + " › "
 	avail := m.width - lipgloss.Width(prefix) - lipgloss.Width(metrics) - lipgloss.Width(status) - 1
@@ -102,7 +110,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · Tab foco · Enter grupo · n/N erros · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
+	keys := "Esc · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-8 abas (4 fases · 7 modelos · 8 etapas) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}
