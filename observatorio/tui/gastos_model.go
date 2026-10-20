@@ -167,8 +167,9 @@ func (m model) openGastos() (tea.Model, tea.Cmd) {
 	m.screen = screenGastos
 	m.showHelp = false
 	m.rel.historico, m.rel.histOpen, m.rel.nota = false, nil, ""
+	m.gastos.direto = false
 	p := m.rel.periodo()
-	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false), fetchAggregatesCmd(m.client))
+	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false), m.fetchAggregates())
 }
 
 // gerarResumo: `r`, `R` ou clique no botão. Com um pedido no ar, nada (sem clique duplo).
@@ -303,12 +304,21 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 	case "esc", "backspace":
 		if r.agregados {
 			r.agregados = false
+			if m.gastos.direto {
+				// aberto com `A` do painel: Esc volta ao painel
+				m.gastos.direto = false
+				m.screen = screenPainel
+			}
 			return m, nil
 		}
 		m.screen = screenPainel
+	case "p":
+		if r.agregados {
+			return m.cicloProjeto()
+		}
 	case "r":
 		if r.agregados {
-			return m, fetchAggregatesCmd(m.client)
+			return m, m.fetchAggregates()
 		}
 		return m.gerarResumo(false)
 	case "R":
@@ -346,8 +356,9 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 	case "t":
 		r.agregados = !r.agregados
 		m.gastos.scroll = 0
+		m.gastos.direto = false
 		if r.agregados {
-			return m, fetchAggregatesCmd(m.client)
+			return m, m.fetchAggregates()
 		}
 	case "a":
 		return m.openAlertas()
