@@ -417,6 +417,7 @@ func (m model) painelHelpLines() []string {
 		" r            abre a tela de runs; Esc volta ao painel",
 		" g / a        abre a tela de gastos (relatório, resumo do LLM) / a lista de alertas",
 		" C            sessões do Claude Code com os runs do hx que começaram; Esc volta",
+		" V            ao vivo: um card por run em andamento de todos os projetos; Enter abre o run",
 		" ³ f / s      filtra por VM/nome (Enter/Esc sai) · ordena CPU → mem → nome",
 		" ³ Enter / c  detalhe com log (Esc volta) · copia o comando ssh (OSC 52, não executa)",
 		" ⁴ Enter / !  detalhe do run (sessão hx) · alterna sessões/runs concluídos",
