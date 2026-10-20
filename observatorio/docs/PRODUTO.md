@@ -63,6 +63,11 @@ Um run sem `run_end` está em andamento ou foi morto.
   laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Na tela larga, à direita, os eventos da
   etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
   run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
+- Aba **critérios** do detalhe do run (`0`): um item por critério da revisão por critério (ADR-0043 do hx) com
+  o status final (✓/✗/–), a rodada em que passou (ou há quantas rodadas falha), o trilho por rodada e onde os
+  juízes do painel discordaram; sem ledger, a aba explica por quê. Os dados vêm de `criteria` no detalhe do run
+  (`src/sources/criteria.ts`: `review_ledger` + `review_panel` + as tabelas das notas do `review`; `null` sem
+  ledger), guardado no cache junto da linha do tempo.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.

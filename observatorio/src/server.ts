@@ -541,6 +541,8 @@ export function createServer(
         running: summary.outcome === "running",
         currentPhase: summary.stage?.stage ?? null,
       }),
+      // Aba "critérios" da TUI: um item por critério da revisão (hx ADR-0043); null sem ledger.
+      criteria: runCache.criteria(runDir),
       // Chamada ao modelo em curso (`llm_start` sem resposta): espera longa não parece travamento.
       inFlight: inFlightOf(summary, timeline),
       ccSession: readCcSessionBlock(runDir, ccHome),

@@ -35,6 +35,8 @@ func (m model) renderDetailScreen() string {
 		body = "carregando…"
 	case m.detailTab == stepsTab:
 		body = m.renderStepsBody()
+	case m.detailTab == criteriaTab:
+		body = m.renderCriteriaBody()
 	case m.width < narrowWidth:
 		body = m.renderDetailNarrowBody()
 	default:
@@ -110,7 +112,8 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-8 abas (4 fases · 7 modelos · 8 etapas) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
+	// g/G e ctrl+d/u ficam só na ajuda (?): com a aba critérios a linha passava de 200 colunas.
+	keys := "Esc · Enter/i E/S · j/k · [/] 1-8 abas (4 fases · 7 modelos · 8 etapas · 0 critérios) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}

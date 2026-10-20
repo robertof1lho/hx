@@ -6,6 +6,7 @@
 // (report.json, pause.json, cc-session.json) são relidos só quando o carimbo (tamanho:mtime) muda.
 import { fsReader, type FileReader } from "../aggregates/reader.ts";
 import { ccSessionIdFromText } from "./cc-sessions.ts";
+import { applyCriteriaLine, type CriteriaState, finishCriteria, freshCriteriaState, type RunCriteria } from "./criteria.ts";
 import { freshCursor, tailJsonl, type TailCursor } from "./jsonl-tail.ts";
 import {
   applyRunLine,
@@ -32,6 +33,8 @@ export interface RunCache {
   timeline(runDir: string): TimelineEvent[];
   /** Mesmo resultado de `readSteps(runDir, opts)`; anda junto com o cursor da linha do tempo. */
   steps(runDir: string, opts: { running: boolean; currentPhase?: string | null }): RunStep[];
+  /** Mesmo resultado de `readCriteria(runDir)`; anda junto com o cursor da linha do tempo. */
+  criteria(runDir: string): RunCriteria | null;
 }
 
 export interface RunCacheOpts {
@@ -61,6 +64,8 @@ interface TimelineEntry {
   items: { event: TimelineEvent; lineNo: number }[];
   /** As etapas (aba "etapas" da TUI), das mesmas linhas completas. */
   steps: StepsState;
+  /** Os critérios da revisão (aba "critérios" da TUI), das mesmas linhas completas. */
+  criteria: CriteriaState;
 }
 
 const join2 = (dir: string, name: string): string => `${dir.replace(/\/+$/, "")}/${name}`;
@@ -146,7 +151,7 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
   function timeline(runDir: string): TimelineEvent[] {
     let e = timelines.get(runDir);
     if (e === undefined) {
-      e = { cursor: freshCursor(), items: [], steps: freshStepsState() };
+      e = { cursor: freshCursor(), items: [], steps: freshStepsState(), criteria: freshCriteriaState() };
     } else {
       timelines.delete(runDir);
     }
@@ -164,9 +169,11 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
     if (step.reset) {
       e.items = [];
       e.steps = freshStepsState();
+      e.criteria = freshCriteriaState();
     }
     for (const l of step.lines) {
       applyStepLine(e.steps, l.text);
+      applyCriteriaLine(e.criteria, l.text);
       const event = timelineEventOf(l.text, l.lineNo);
       if (event !== null) e.items.push({ event, lineNo: l.lineNo });
     }
@@ -182,5 +189,11 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
     return e === undefined ? [] : finishSteps(e.steps, opts);
   }
 
-  return { summary, timeline, steps };
+  function criteria(runDir: string): RunCriteria | null {
+    timeline(runDir);
+    const e = timelines.get(runDir);
+    return e === undefined ? null : finishCriteria(e.criteria);
+  }
+
+  return { summary, timeline, steps, criteria };
 }

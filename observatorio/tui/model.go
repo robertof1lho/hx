@@ -95,6 +95,7 @@ type model struct {
 	// stepSel: card selecionado na aba "etapas"; detailAutoTab: na próxima carga do detalhe,
 	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
 	stepSel           int
+	critSel           int // critério selecionado na aba "critérios" (tui/criteria_view.go)
 	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
@@ -606,7 +607,7 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
 				m.detailSelectedSeq = 0
-				m.stepSel, m.detailAutoTab = 0, true
+				m.stepSel, m.critSel, m.detailAutoTab = 0, 0, true
 				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -245,7 +244,7 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			t.Fatalf("aba llm só deveria ter llm_call, veio %s", e.Kind)
 		}
 	}
-	m = pressAll(m, "[", "[", "[", "[") // llm → tudo → etapas → modelos → erros
+	m = pressAll(m, "[", "[", "[", "[", "[") // llm → tudo → critérios → etapas → modelos → erros
 	if m.detailTab != 5 || !strings.Contains(m.View(), "Linha do tempo — erros") {
 		t.Fatalf("[ de tudo deveria circular até erros (tab=%d)", m.detailTab)
 	}
@@ -255,13 +254,16 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 		}
 	}
 	for i, name := range detailTabs {
-		m = pressAll(m, fmt.Sprint(i+1))
+		m = pressAll(m, detailTabKey(i))
 		want := "Linha do tempo — " + name
-		if i == stepsTab { // a aba "etapas" mostra os cards, não a linha do tempo
+		switch i {
+		case stepsTab: // a aba "etapas" mostra os cards, não a linha do tempo
 			want = "etapa"
+		case criteriaTab: // a aba "critérios" mostra os critérios da revisão
+			want = " critérios "
 		}
 		if m.detailTab != i || !strings.Contains(m.View(), want) {
-			t.Fatalf("tecla %d deveria abrir a aba %s (tab=%d)", i+1, name, m.detailTab)
+			t.Fatalf("tecla %s deveria abrir a aba %s (tab=%d)", detailTabKey(i), name, m.detailTab)
 		}
 	}
 
