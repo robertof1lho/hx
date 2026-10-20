@@ -47,6 +47,19 @@ the wiki's size limit. Base: the `0.5.0` release (2026-10-20).
     expired login with `hx proxy login <provedor>` and the accounts from the auth-dir file
     names; the services box lists the local units and the ai-memory DB health; the sessions box
     shows stage, mini-trail and short name.
+- **Reading a run** (2026-10-20, run detail):
+  - **Context use per call**: hx records `compactAtTokens` (the compaction threshold) and, when
+    the model is in `[model_catalog]`, `contextWindow` on every `llm_call`. The "llm" tab shows the
+    share of the limit each call used (yellow from 60%, red above 85%; `≈` when an old run has no
+    limit and 200k is assumed) and the header shows the run's peak and the agent that hit it.
+  - **Tool cards**: in the "tools" tab the selected call becomes a card (status, duration since
+    the agent's previous event, arguments as key/value, result with `ERROR:`/`BLOCKED:`
+    highlighted); `edit_file` shows a coloured unified diff, `write_file` only additions.
+  - **"conversa" tab** (`c`): the run told as a dialogue per agent, built by
+    `/api/projects/:p/runs/:id/conversation` from the `llm_call` payloads; model text renders as
+    markdown with glamour ([ADR-0047](../adr/ADR-0047-render-model-markdown-in-the-observatorio-tui-with-glamour.md)).
+  - **"acessos" tab** (`a`): web sources (per domain, with the calling agent) and the
+    authorizations and blocks of the `auto` mode and the permission floor.
 
 ## Measurement
 

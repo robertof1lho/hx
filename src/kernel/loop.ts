@@ -940,7 +940,7 @@ export class AgentLoop {
         });
         continue;
       }
-      const ctx: ToolContext = {};
+      const ctx: ToolContext = { agent };
       if (this.signal) ctx.signal = this.signal;
       const deadline = this.effectiveDeadline();
       if (deadline !== undefined) ctx.deadline = deadline;
