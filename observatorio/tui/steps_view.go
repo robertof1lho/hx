@@ -96,19 +96,15 @@ func stepNextLabel(s RunStep) string {
 	return " " + dimS("→ "+*s.Next) + " "
 }
 
-// stepShareBar: a fatia do tempo do run que a etapa levou (canto inferior esquerdo).
-func stepShareBar(s RunStep, totalMs float64) string {
-	if s.DurationMs == nil || totalMs <= 0 {
-		return ""
+// stepTimeRange: quando a etapa rodou, no relógio local (canto inferior esquerdo):
+// `20:09:00 → 20:11:04`, ou `20:09:30 → agora` na etapa em andamento.
+func stepTimeRange(s RunStep) string {
+	from := eventLocalTime(s.Start)
+	to := "agora"
+	if s.End != nil {
+		to = eventLocalTime(*s.End)
 	}
-	share := *s.DurationMs / totalMs
-	const cells = 10
-	full := int(share*cells + 0.5)
-	if full > cells {
-		full = cells
-	}
-	return " " + dimS(strings.Repeat("█", full)+strings.Repeat("░", cells-full)) +
-		dimS(fmt.Sprintf(" %d%%", int(share*100+0.5))) + " "
+	return " " + dimS(from+" → "+to) + " "
 }
 
 func joinNonEmpty(parts []string, sep string) string {
@@ -187,35 +183,20 @@ func stepCardBody(s RunStep, compact bool) []string {
 }
 
 // stepCard desenha o card de uma etapa com largura `w` (bordas incluídas).
-func stepCard(s RunStep, w int, selected, compact bool, totalMs float64, now time.Time) []string {
+func stepCard(s RunStep, w int, selected, compact bool, now time.Time) []string {
 	body := stepCardBody(s, compact)
 	title := stepTitle(s)
 	if selected { // cor sempre com símbolo: a seleção continua visível com NO_COLOR
 		title = colorS(colFocus, "▸") + title
 	}
 	top := borderLabels{left: title, right: stepStatusLabel(s, now)}
-	bottom := borderLabels{right: stepNextLabel(s)}
-	if !compact {
-		bottom.left = stepShareBar(s, totalMs)
-	}
+	bottom := borderLabels{left: stepTimeRange(s), right: stepNextLabel(s)}
 	return frameBox(w, len(body)+2, top, bottom, body, selected || s.Status == "running")
-}
-
-// stepsTotalMs: soma das durações das etapas concluídas (a base da barra de cada card).
-func stepsTotalMs(steps []RunStep) float64 {
-	var t float64
-	for _, s := range steps {
-		if s.DurationMs != nil {
-			t += *s.DurationMs
-		}
-	}
-	return t
 }
 
 // stepsRail: o trilho de cards (com `│` entre eles) em exatamente `height` linhas, rolado para o
 // card selecionado aparecer inteiro.
 func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time) []string {
-	total := stepsTotalMs(steps)
 	var lines []string
 	selStart, selEnd := 0, 0
 	for i, s := range steps {
@@ -225,7 +206,7 @@ func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time)
 		if i == sel {
 			selStart = len(lines)
 		}
-		lines = append(lines, stepCard(s, w, i == sel, compact, total, now)...)
+		lines = append(lines, stepCard(s, w, i == sel, compact, now)...)
 		if i == sel {
 			selEnd = len(lines)
 		}

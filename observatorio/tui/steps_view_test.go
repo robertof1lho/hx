@@ -39,24 +39,23 @@ func correctionSteps() []RunStep {
 func TestStepCardShowsWhatEachStepDecided(t *testing.T) {
 	steps := correctionSteps()
 	now := stepsNow()
-	total := stepsTotalMs(steps)
-	impl := strings.Join(stepCard(steps[0], 70, false, false, total, now), "\n")
+	impl := strings.Join(stepCard(steps[0], 70, false, false, now), "\n")
 	for _, want := range []string{"① IMPLEMENT", "✓ 6m", "main · claude-opus-5-5", "23 chamadas LLM", "41 ferramentas", "→ VALIDATE", "✗ 1 erro · run_command: BLOCKED"} {
 		if !strings.Contains(impl, want) {
 			t.Fatalf("card IMPLEMENT sem %q:\n%s", want, impl)
 		}
 	}
-	val := strings.Join(stepCard(steps[1], 70, false, false, total, now), "\n")
+	val := strings.Join(stepCard(steps[1], 70, false, false, now), "\n")
 	for _, want := range []string{"② VALIDATE", "✗ 48s", "tipos ✓", "testes ✗", "wiki –", "→ CORRECT"} {
 		if !strings.Contains(val, want) {
 			t.Fatalf("card VALIDATE sem %q:\n%s", want, val)
 		}
 	}
-	cor := strings.Join(stepCard(steps[2], 70, false, false, total, now), "\n")
+	cor := strings.Join(stepCard(steps[2], 70, false, false, now), "\n")
 	if !strings.Contains(cor, "laço 1") || !strings.Contains(cor, "↻ VALIDATE") {
 		t.Fatalf("card CORRECT sem o laço e a volta:\n%s", cor)
 	}
-	rev := strings.Join(stepCard(steps[4], 70, false, false, total, now), "\n")
+	rev := strings.Join(stepCard(steps[4], 70, false, false, now), "\n")
 	for _, want := range []string{"⑤ REVIEW", "▶ há 30s", "✗ reprovado", "painel: gpt-5.5 ✓ · gemini-3-pro ✗", "critérios 6/7"} {
 		if !strings.Contains(rev, want) {
 			t.Fatalf("card REVIEW sem %q:\n%s", want, rev)
@@ -69,7 +68,7 @@ func TestStepCardsNeverExceedWidth(t *testing.T) {
 	for _, w := range []int{40, 56, 72} {
 		for _, compact := range []bool{true, false} {
 			for _, s := range steps {
-				for _, line := range stepCard(s, w, true, compact, stepsTotalMs(steps), stepsNow()) {
+				for _, line := range stepCard(s, w, true, compact, stepsNow()) {
 					if lipgloss.Width(line) != w {
 						t.Fatalf("card %s (w=%d compact=%v) com linha de %d colunas: %q", s.Name, w, compact, lipgloss.Width(line), line)
 					}
@@ -175,9 +174,24 @@ func TestStepsTabWithoutStepsExplains(t *testing.T) {
 
 func TestSelectedStepCardHasMarkerWithoutColor(t *testing.T) {
 	s := correctionSteps()[0]
-	on := strings.Join(stepCard(s, 60, true, false, 1, stepsNow()), "\n")
-	off := strings.Join(stepCard(s, 60, false, false, 1, stepsNow()), "\n")
+	on := strings.Join(stepCard(s, 60, true, false, stepsNow()), "\n")
+	off := strings.Join(stepCard(s, 60, false, false, stepsNow()), "\n")
 	if !strings.Contains(on, "▸") || strings.Contains(off, "▸") {
 		t.Fatalf("só o card selecionado leva ▸:\n%s\n%s", on, off)
+	}
+}
+
+func TestStepCardShowsWhenItRan(t *testing.T) {
+	steps := correctionSteps()
+	done := strings.Join(stepCard(steps[0], 70, false, false, stepsNow()), "\n")
+	if !strings.Contains(done, eventLocalTime(steps[0].Start)+" → "+eventLocalTime(*steps[0].End)) {
+		t.Fatalf("card concluído sem início → fim:\n%s", done)
+	}
+	if strings.Contains(done, "█") || strings.Contains(done, "%") {
+		t.Fatalf("a barra de fatia do tempo saiu do card:\n%s", done)
+	}
+	running := strings.Join(stepCard(steps[4], 70, false, true, stepsNow()), "\n")
+	if !strings.Contains(running, eventLocalTime(steps[4].Start)+" → agora") {
+		t.Fatalf("etapa em andamento sem início → agora:\n%s", running)
 	}
 }
