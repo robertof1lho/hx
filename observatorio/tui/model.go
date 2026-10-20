@@ -130,6 +130,8 @@ type model struct {
 	evals evalsState
 	// gastos: os agregados dos últimos 10 dias (F6), mostrados no dashboard (`A`).
 	gastos gastosState
+	// runsDash: o dashboard da coluna da direita da tela de runs (runs_dash.go).
+	runsDash runsDashState
 	// rel: o relatório da tela de gastos (gastos_model.go, ADR-0040 do hx).
 	rel relState
 	// detailFromGastos: o detalhe do run foi aberto de "mais caros"; Esc volta a Gastos.
@@ -294,8 +296,34 @@ func countOutcomes(runs []RunSummary) outcomeCounts {
 
 // --- Update ----------------------------------------------------------------------------
 
+// Update: depois de cada mensagem, a tela de runs confere se o dashboard precisa de nova busca
+// (escopo mudou ou passou do TTL).
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prevScreen, prevEscopo := m.screen, m.runsDashEscopo()
+	tm, cmd := m.update(msg)
+	mm, ok := tm.(model)
+	if !ok {
+		return tm, cmd
+	}
+	// Só no tick, ao entrar na tela ou quando o escopo muda (Tab, outro projeto): as demais
+	// teclas devolvem o comando delas sozinho.
+	if _, tick := msg.(tickMsg); !tick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
+		return mm, cmd
+	}
+	mm, dcmd := mm.ensureRunsDash()
+	if dcmd == nil {
+		return mm, cmd
+	}
+	if cmd == nil {
+		return mm, dcmd
+	}
+	return mm, tea.Batch(cmd, dcmd)
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case runsDashMsg:
+		return m.onRunsDash(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil

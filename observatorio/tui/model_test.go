@@ -97,13 +97,11 @@ func TestViewShowsThreePanelsWithRealData(t *testing.T) {
 	if !strings.Contains(view, "✓4") || !strings.Contains(view, "✗2") || !strings.Contains(view, "●1") {
 		t.Fatalf("esperava contagens ✓4 ✗2 ●1 para observatorio:\n%s", view)
 	}
-	// A linha do run 20261005T012820-368612 (halted_no_progress) aparece com ✗.
+	// A linha do run 20261005T012820-368612 (halted_no_progress) aparece com ✗ na lista (a tarefa
+	// também aparece no Resumo, embaixo do dashboard, sem símbolo).
 	found := false
 	for _, line := range strings.Split(view, "\n") {
-		if strings.Contains(line, "Tarefa F3c") {
-			if !strings.Contains(line, "✗") {
-				t.Fatalf("run halted_no_progress deveria ter ✗: %q", line)
-			}
+		if strings.Contains(line, "04/10 22:28") && strings.Contains(line, "✗") {
 			found = true
 		}
 	}
