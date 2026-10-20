@@ -92,8 +92,9 @@ func eventLocalTime(ts string) string {
 }
 
 // detailTabs: abas do detalhe do run, na ordem em que aparecem na interface e são
-// selecionadas por índice (`[`/`]`, `1`-`8`). "etapas" (stepsTab) é a dos cards por etapa.
-var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos", "etapas"}
+// selecionadas por índice (`[`/`]`, `1`-`9`). "etapas" (stepsTab) é a dos cards por etapa; "agentes" (lanesTab), a das
+// faixas por agente.
+var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos", "etapas", "agentes"}
 
 // eventInTab diz se o evento `e` pertence à aba `tab` (índice em detailTabs).
 func eventInTab(e TimelineEvent, tab int) bool {
