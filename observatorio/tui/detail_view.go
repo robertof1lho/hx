@@ -90,9 +90,21 @@ func (m model) renderDetailHeader() string {
 			if b := m.detail.Summary.Branch; b != nil && *b != "" {
 				metrics += styleDim.Render(" · ⎇ " + *b)
 			}
+
 		}
 	}
 	prefix := "observatório › " + p.Name + " › "
+	// Pico de uso do contexto entre as chamadas do run, na cor do limiar; só quando cabe sem
+	// espremer o nome do run abaixo de contextPeakMinTask colunas.
+	if hasRun && m.detail != nil && m.detailFor == r.RunID {
+		if pk, ok := contextPeak(m.detail.Timeline); ok {
+			peak := " · " + contextStyle(pk.Pct).Render(contextPeakLabel(pk))
+			room := m.width - lipgloss.Width(prefix) - lipgloss.Width(metrics) - lipgloss.Width(status) - 1
+			if room-lipgloss.Width(peak) >= contextPeakMinTask {
+				metrics += peak
+			}
+		}
+	}
 	avail := m.width - lipgloss.Width(prefix) - lipgloss.Width(metrics) - lipgloss.Width(status) - 1
 	if avail < 4 {
 		avail = 4
@@ -377,6 +389,10 @@ func (m model) renderDetailTimelinePanel(width, rows int) string {
 	for i := start; i < end; i++ {
 		e := events[i]
 		line := formatDetailEventLine(e, width)
+		if m.detailTab == detailTabIndex("llm") {
+			// Aba "llm": coluna de uso do contexto; colorida só fora da seleção e de erro.
+			line = formatLLMEventLine(e, width, i != idx && !isErrorEvent(e))
+		}
 		switch {
 		case i == idx:
 			line = styleSelected.Render(padRight(line, width))

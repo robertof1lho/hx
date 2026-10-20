@@ -236,21 +236,25 @@ type TimelineEvent struct {
 	Agent  string `json:"agent,omitempty"`
 	Detail string `json:"detail"`
 	// Campos estruturados opcionais (src/sources/timeline.ts); ponteiro/"" = ausente.
-	Tool           string   `json:"tool,omitempty"`
-	IsError        *bool    `json:"isError,omitempty"`
-	Phase          string   `json:"phase,omitempty"`
-	Ok             *bool    `json:"ok,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	RequestedModel string   `json:"requestedModel,omitempty"`
-	InTokens       *int     `json:"inTokens,omitempty"`
-	OutTokens      *int     `json:"outTokens,omitempty"`
-	CachedTokens   *int     `json:"cachedTokens,omitempty"`
-	Usd            *float64 `json:"usd,omitempty"`
-	DurationMs     *float64 `json:"durationMs,omitempty"`
-	Target         string   `json:"target,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	FromModel      string   `json:"fromModel,omitempty"`
-	ToModel        string   `json:"toModel,omitempty"`
+	Tool           string `json:"tool,omitempty"`
+	IsError        *bool  `json:"isError,omitempty"`
+	Phase          string `json:"phase,omitempty"`
+	Ok             *bool  `json:"ok,omitempty"`
+	Model          string `json:"model,omitempty"`
+	RequestedModel string `json:"requestedModel,omitempty"`
+	InTokens       *int   `json:"inTokens,omitempty"`
+	OutTokens      *int   `json:"outTokens,omitempty"`
+	CachedTokens   *int   `json:"cachedTokens,omitempty"`
+	// CompactAtTokens: teto da compactação do loop (só com ela ligada); ContextWindow: janela do
+	// modelo (só quando o projeto a declara no catálogo). Ambos ausentes em runs antigos.
+	CompactAtTokens *int     `json:"compactAtTokens,omitempty"`
+	ContextWindow   *int     `json:"contextWindow,omitempty"`
+	Usd             *float64 `json:"usd,omitempty"`
+	DurationMs      *float64 `json:"durationMs,omitempty"`
+	Target          string   `json:"target,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
+	FromModel       string   `json:"fromModel,omitempty"`
+	ToModel         string   `json:"toModel,omitempty"`
 	// Slow: llm_call acima do p95 do run (só com ≥ 10 chamadas); false = normal ou ausente.
 	Slow bool `json:"slow,omitempty"`
 }

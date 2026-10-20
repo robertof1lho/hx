@@ -284,6 +284,8 @@ export class AgentLoop {
   readonly onChunk: ((delta: string) => void) | null;
   readonly steering?: SteeringLike;
   readonly compaction: CompactionConfig;
+  /** Janela de contexto por id de modelo (só os declarados em `[model_catalog]`). */
+  readonly contextWindows: Readonly<Record<string, number>>;
   readonly sessionId?: string;
   messages: Message[] = [];
   mutated = false;
@@ -317,6 +319,8 @@ export class AgentLoop {
       onChunk?: ((delta: string) => void) | null;
       steering?: SteeringLike;
       compaction?: CompactionConfig;
+      /** Janela de contexto por modelo; vai no `llm_call` para o observatório medir o uso. */
+      contextWindows?: Readonly<Record<string, number>>;
       /** Id da sessão interativa — vai no TraceContext de cada chamada. */
       sessionId?: string;
       /** Q20: sinal repassado às tools; default = `cancel` quando ele é um AbortSignal. */
@@ -337,6 +341,7 @@ export class AgentLoop {
     this.onChunk = opts.onChunk ?? null;
     this.steering = opts.steering;
     this.compaction = opts.compaction ?? DEFAULT_COMPACTION;
+    this.contextWindows = opts.contextWindows ?? {};
     this.sessionId = opts.sessionId;
     this.signal = opts.signal ?? (opts.cancel instanceof AbortSignal ? opts.cancel : undefined);
     this.deadline = opts.deadline;
@@ -570,11 +575,13 @@ export class AgentLoop {
           });
         }
       }
+      const served = rep.model ?? model;
+      const contextWindow = served ? this.contextWindows[served] : undefined;
       this.log.emit("llm_call", {
         agent: profile.name,
         iteration: i,
         // O que respondeu de fato: com fallback por 429 difere do pedido.
-        model: rep.model ?? model,
+        model: served,
         // Q54: pedido × servido, duração e cache por chamada (antes só no agregado do run_end).
         requestedModel: rep.requestedModel ?? model,
         ...(rep.durationMs !== undefined ? { durationMs: rep.durationMs } : {}),
@@ -585,6 +592,10 @@ export class AgentLoop {
         ...(rep.usage.cacheCreationInputTokens
           ? { cacheCreationTokens: rep.usage.cacheCreationInputTokens }
           : {}),
+        // Uso do contexto no observatório: o teto da compactação (só com ela ligada) e a
+        // janela do modelo (só quando declarada no catálogo).
+        ...(this.compaction.enabled ? { compactAtTokens: this.compaction.thresholdTokens } : {}),
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
         usd: Math.round(rep.usage.costUsd * 1e6) / 1e6,
         toolCalls: rep.toolCalls.map((c) => c.name),
         toolCallDetails: rep.toolCalls.map((c) => ({
