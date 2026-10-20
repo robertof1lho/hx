@@ -227,3 +227,67 @@ describe("readTimeline: revisão por critério", () => {
     expect(tl[2]).toMatchObject({ detail: "painel: claude-opus-5-5 ✓ · gemini-3-flash ✗", ok: false });
   });
 });
+
+describe("readTimeline: acessos (web e permissões)", () => {
+  const tl = readTimeline(fromFixture("acessos", join(import.meta.dir, "fixtures", "acessos", "events.jsonl")));
+  const bySeq = (seq: number) => tl.find((e) => e.seq === seq);
+
+  test("web_access traz ferramenta, URL ou busca, status, tamanho, desfecho e o worker", () => {
+    expect(bySeq(3)).toMatchObject({
+      kind: "web_access",
+      tool: "web_fetch",
+      access: {
+        url: "https://docs.example.org/api/search",
+        finalUrl: "https://docs.example.org/api/search",
+        status: 200,
+        bytes: 18432,
+        ms: 412,
+        outcome: "ok",
+      },
+    });
+    expect(bySeq(3)?.detail).toBe("web_fetch https://docs.example.org/api/search 200");
+    expect(bySeq(5)).toMatchObject({
+      reason: "HTTP 404 from https://docs.example.org/api/old",
+      access: { url: "https://docs.example.org/api/old", status: 404, bytes: 0, outcome: "error" },
+    });
+    expect(bySeq(7)).toMatchObject({
+      tool: "web_search",
+      phase: "worker",
+      access: { query: "bun spawn timeout", workerId: "w1", profile: "researcher", outcome: "ok" },
+    });
+  });
+
+  test("authorization_granted, auto_command, auto_blocked e tool_call_blocked trazem quem, o quê e por quê", () => {
+    expect(bySeq(8)).toMatchObject({
+      kind: "auto_blocked",
+      agent: "implementer",
+      tool: "run_command",
+      reason: "needs authorization from the manager",
+      access: { command: "rm -rf build", classification: "destructive", floor: false },
+    });
+    expect(bySeq(9)).toMatchObject({
+      kind: "authorization_granted",
+      agent: "implementer",
+      reason: "clean build output before rebuilding",
+      access: { pattern: "rm -rf build", by: "manager", grantId: "g1" },
+    });
+    expect(bySeq(10)).toMatchObject({
+      kind: "auto_command",
+      agent: "implementer",
+      access: { command: "rm -rf build", classification: "destructive", authorizedBy: "manager" },
+    });
+    expect(bySeq(11)).toMatchObject({
+      kind: "tool_call_blocked",
+      agent: "implementer",
+      tool: "write_file",
+      access: { target: "docs/adr/ADR-0029.md" },
+    });
+    // o alvo do bloqueio não vira `target` (que é o agente delegado)
+    expect("target" in (bySeq(11) ?? {})).toBe(false);
+  });
+
+  test("evento sem esses campos não ganha `access`", () => {
+    expect("access" in (bySeq(2) ?? {})).toBe(false);
+    expect("access" in (bySeq(4) ?? {})).toBe(false);
+  });
+});

@@ -257,6 +257,32 @@ type TimelineEvent struct {
 	ToModel         string   `json:"toModel,omitempty"`
 	// Slow: llm_call acima do p95 do run (só com ≥ 10 chamadas); false = normal ou ausente.
 	Slow bool `json:"slow,omitempty"`
+	// Access: campos de web_access, authorization_granted, auto_command, auto_blocked e
+	// tool_call_blocked (aba "acessos"); nil nos demais eventos.
+	Access *AccessInfo `json:"access,omitempty"`
+}
+
+// AccessInfo é o campo `access` de um evento da linha do tempo (src/sources/timeline.ts).
+type AccessInfo struct {
+	URL            string   `json:"url,omitempty"`
+	Query          string   `json:"query,omitempty"`
+	FinalURL       string   `json:"finalUrl,omitempty"`
+	Status         *int     `json:"status,omitempty"`
+	Bytes          *int     `json:"bytes,omitempty"`
+	Ms             *float64 `json:"ms,omitempty"`
+	Outcome        string   `json:"outcome,omitempty"`
+	WorkerID       string   `json:"workerId,omitempty"`
+	Profile        string   `json:"profile,omitempty"`
+	Command        string   `json:"command,omitempty"`
+	Path           string   `json:"path,omitempty"`
+	Classification string   `json:"classification,omitempty"`
+	Floor          bool     `json:"floor,omitempty"`
+	Undone         []string `json:"undone,omitempty"`
+	AuthorizedBy   string   `json:"authorizedBy,omitempty"`
+	Pattern        string   `json:"pattern,omitempty"`
+	By             string   `json:"by,omitempty"`
+	GrantID        string   `json:"grantId,omitempty"`
+	Target         string   `json:"target,omitempty"`
 }
 
 // InFlight é o campo `inFlight` do detalhe: chamada ao modelo em curso (`llm_start` sem resposta).

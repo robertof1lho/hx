@@ -38,7 +38,49 @@ export interface TimelineEvent {
   /** model_fallback: campos brutos `from` / `to`. */
   fromModel?: string;
   toModel?: string;
+  /** web_access, authorization_granted, auto_command, auto_blocked, tool_call_blocked (aba "acessos"). */
+  access?: AccessFields;
 }
+
+/**
+ * Campos dos eventos de acesso, como o hx os grava: `web_access` (src/tools/web.ts),
+ * `authorization_granted`/`auto_command`/`auto_blocked` (src/permissions/auto.ts) e
+ * `tool_call_blocked` (src/kernel/loop.ts). `agent`, `tool` e `reason` ficam no evento.
+ */
+export interface AccessFields {
+  /** web_fetch: URL pedida. */
+  url?: string;
+  /** web_search: termos da busca. */
+  query?: string;
+  /** URL final depois dos redirecionamentos (só em sucesso). */
+  finalUrl?: string;
+  status?: number;
+  bytes?: number;
+  ms?: number;
+  /** `ok`, `blocked` ou `error`. */
+  outcome?: string;
+  /** web_access de worker (src/workers/runner.ts): id e perfil do worker. */
+  workerId?: string;
+  profile?: string;
+  /** auto_command/auto_blocked: o comando ou o caminho pedido. */
+  command?: string;
+  path?: string;
+  classification?: string;
+  /** auto_blocked: piso duro do modo auto (ninguém autoriza). */
+  floor?: boolean;
+  /** auto_blocked do shell: caminhos protegidos restaurados. */
+  undone?: string[];
+  /** auto_command: quem autorizou (`auto` ou o perfil que concedeu). */
+  authorizedBy?: string;
+  /** authorization_granted: o padrão concedido, quem concedeu e o id. */
+  pattern?: string;
+  by?: string;
+  grantId?: string;
+  /** tool_call_blocked: o caminho ou comando bloqueado. */
+  target?: string;
+}
+
+const ACCESS_KINDS = new Set(["web_access", "authorization_granted", "auto_command", "auto_blocked", "tool_call_blocked"]);
 
 export const DETAIL_MAX_LEN = 200;
 
@@ -122,6 +164,17 @@ function buildDetail(e: Raw): string {
       return clip(panelDetail(e));
     case "run_end":
       return clip(`outcome=${str(e.outcome) ?? "?"}`);
+    case "web_access": {
+      const status = num(e.status);
+      return clip(`${str(e.tool) ?? "?"} ${str(e.url) ?? str(e.query) ?? "?"}${status !== null ? ` ${status}` : ""}`);
+    }
+    case "authorization_granted":
+      return clip(`${str(e.pattern) ?? "?"} para ${str(e.agent) ?? "?"} por ${str(e.by) ?? "?"}`);
+    case "auto_command":
+      return clip(`${str(e.command) ?? str(e.path) ?? "?"} por ${str(e.authorizedBy) ?? "auto"}`);
+    case "auto_blocked":
+    case "tool_call_blocked":
+      return clip(`${str(e.command) ?? str(e.path) ?? str(e.target) ?? str(e.tool) ?? "?"}: ${str(e.reason) ?? "?"}`);
     default: {
       const parts: string[] = [];
       for (const key of ["name", "phase", "reason", "outcome", "ok", "passed", "approved", "model"]) {
@@ -137,6 +190,21 @@ function buildDetail(e: Raw): string {
 
 function num(v: unknown): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function accessFields(raw: Raw): AccessFields | null {
+  const out: AccessFields = {};
+  for (const k of ["url", "query", "finalUrl", "outcome", "workerId", "profile", "command", "path", "classification", "authorizedBy", "pattern", "by", "grantId", "target"] as const) {
+    const v = str(raw[k]);
+    if (v !== null) out[k] = v;
+  }
+  for (const k of ["status", "bytes", "ms"] as const) {
+    const v = num(raw[k]);
+    if (v !== null) out[k] = v;
+  }
+  if (typeof raw.floor === "boolean") out.floor = raw.floor;
+  if (Array.isArray(raw.undone)) out.undone = raw.undone.filter((u): u is string => typeof u === "string");
+  return Object.keys(out).length > 0 ? out : null;
 }
 
 function addStructured(event: TimelineEvent, raw: Raw): void {
@@ -181,6 +249,10 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
     if (from !== null) event.fromModel = from;
     const to = str(raw.to);
     if (to !== null) event.toModel = to;
+  }
+  if (ACCESS_KINDS.has(event.kind)) {
+    const access = accessFields(raw);
+    if (access !== null) event.access = access;
   }
 }
 

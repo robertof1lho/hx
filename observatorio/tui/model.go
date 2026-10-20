@@ -100,6 +100,7 @@ type model struct {
 	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
 	stepSel           int
 	critSel           int // critério selecionado na aba "critérios" (tui/criteria_view.go)
+	acessosOff        int // primeira linha visível da aba "acessos" (tui/acessos_view.go)
 	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
@@ -685,7 +686,7 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
 				m.detailSelectedSeq = 0
-				m.stepSel, m.critSel, m.detailAutoTab = 0, 0, true
+				m.stepSel, m.critSel, m.acessosOff, m.detailAutoTab = 0, 0, 0, true
 				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()
