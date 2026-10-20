@@ -117,6 +117,8 @@ type model struct {
 	payload payloadState
 	// toolCard: payload do tool_call selecionado na aba "tools" (card do painel lateral).
 	toolCard toolCardState
+	// conv: aba "conversa" do detalhe (tui/conversa_view.go).
+	conv convState
 
 	activity *activityTracker
 
@@ -355,6 +357,8 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onPayload(msg)
 	case toolCardMsg:
 		return m.onToolCard(msg)
+	case conversationMsg:
+		return m.onConversation(msg)
 	case vmsMsg:
 		return m.onVms(msg)
 	case localMsg:
@@ -510,6 +514,13 @@ func (m model) onTick() (tea.Model, tea.Cmd) {
 					m.detailRequestedAt = now
 					cmds = append(cmds, cmd)
 				}
+				// Aba "conversa" aberta: a conversa cresce com o run, rebusca junto do detalhe.
+				if m.detailTab == conversaTab && !m.payload.open && !m.conv.loading {
+					var cmd tea.Cmd
+					if m, cmd = m.fetchConversation(); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 			}
 		}
 		if cmd := m.payloadRefreshCmd(); cmd != nil {
@@ -529,6 +540,23 @@ func indexOfRunID(runs []RunSummary, runID string) int {
 		}
 	}
 	return 0
+}
+
+// batchCmds junta os comandos não nulos (nil quando nenhum).
+func batchCmds(cmds ...tea.Cmd) tea.Cmd {
+	var out []tea.Cmd
+	for _, c := range cmds {
+		if c != nil {
+			out = append(out, c)
+		}
+	}
+	switch len(out) {
+	case 0:
+		return nil
+	case 1:
+		return out[0]
+	}
+	return tea.Batch(out...)
 }
 
 func clampIdx(idx, n int) int {
@@ -599,7 +627,13 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.screen == screenDetail {
-		return m.onDetailKey(key)
+		tm, cmd := m.onDetailKey(key)
+		mm, ok := tm.(model)
+		if !ok {
+			return tm, cmd
+		}
+		mm, ccmd := mm.ensureConversation() // a aba "conversa" busca os dados ao abrir
+		return mm, batchCmds(cmd, ccmd)
 	}
 	switch key {
 	case "q":

@@ -55,6 +55,7 @@ Operation history: [log.md](log.md).
 | [ADR-0044](adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md) | Deterministic integration of approved runs and cleanup of finished worktrees | hx itself, in deterministic code (`src/orchestrator/integrate.ts`), integrates a run when `[integrate] enabled = true` or `hx run --integrate` is given. | accepted |
 | [ADR-0045](adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md) | hx setup manages CLIProxy and, with consent, the user's Claude Code statusline | `hx setup` opens with a provider menu: OpenAI, Claude (Anthropic), Gemini and Other provider. | accepted |
 | [ADR-0046](adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md) | The anthropic-shim moves into hx and fronts every model provider | The shim's code lives in hx, under `src/shim/`, moved from `anthropic-shim` at commit `43f9f6a`. | accepted |
+| [ADR-0047](adr/ADR-0047-render-model-markdown-in-the-observatorio-tui-with-glamour.md) | Render model markdown in the observatorio TUI with glamour | We will render model text with `github.com/charmbracelet/glamour` (v1.0.0, vendored), the markdown renderer of the same Charm family as bubbletea and lipgloss. | accepted |
 
 ## SPECs
 

@@ -302,11 +302,11 @@ func TestOldFixturesFallBackToDetailParsing(t *testing.T) {
 
 func TestHelpAndFooterMentionNewKeys(t *testing.T) {
 	m := openDetail(t, 200, 40, runFailedBlocked)
-	if f := m.renderDetailFooter(); !strings.Contains(f, "1-9 a 0") || !strings.Contains(f, "8 etapas · 9 agentes · a acessos · 0 critérios") {
+	if f := m.renderDetailFooter(); !strings.Contains(f, "1-9 c a 0") || !strings.Contains(f, "8 etapas · 9 agentes · c conversa · a acessos · 0 critérios") {
 		t.Fatalf("rodapé sem as teclas novas: %q", f)
 	}
 	h := pressAll(m, "?").View()
-	for _, want := range []string{"1-9, a, 0", "a acessos", "4 fases", "3 tools", "7 modelos", "8 etapas", "9 agentes", "0 critérios", "faixa \"agora\""} {
+	for _, want := range []string{"1-9, c, a, 0", "c conversa", "a acessos", "4 fases", "3 tools", "7 modelos", "8 etapas", "9 agentes", "0 critérios", "faixa \"agora\""} {
 		if !strings.Contains(h, want) {
 			t.Fatalf("ajuda sem %q", want)
 		}

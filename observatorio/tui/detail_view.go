@@ -41,6 +41,8 @@ func (m model) renderDetailScreen() string {
 		body = m.renderCriteriaBody()
 	case m.detailTab == acessosTab:
 		body = m.renderAcessosBody()
+	case m.detailTab == conversaTab:
+		body = m.renderConversaBody()
 	case m.width < narrowWidth:
 		body = m.renderDetailNarrowBody()
 	default:
@@ -128,7 +130,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc · j/k · Enter/i · [/] 1-9 a 0 abas (8 etapas · 9 agentes · a acessos · 0 critérios) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
+	keys := "j/k · Enter/i · [/] 1-9 c a 0 abas (8 etapas · 9 agentes · c conversa · a acessos · 0 critérios) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}

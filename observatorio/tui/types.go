@@ -487,3 +487,35 @@ type StepBaseline struct {
 	Usd        *float64 `json:"usd"`
 	N          int      `json:"n"`
 }
+
+// ConversationEntry é um item de um bloco da aba "conversa": `task` (a tarefa, uma vez por
+// conversa), `user` (mensagem do usuário no meio), `assistant` (resposta do modelo, markdown) ou
+// `tool` (ferramenta pedida: nome, argumento principal e ok — nil enquanto sem resultado).
+type ConversationEntry struct {
+	Kind string `json:"kind"`
+	Seq  int    `json:"seq"`
+	Text string `json:"text"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Arg  string `json:"arg"`
+	Ok   *bool  `json:"ok"`
+}
+
+// ConversationTurn é um bloco contínuo de um agente na conversa.
+type ConversationTurn struct {
+	Agent    string              `json:"agent"`
+	Model    *string             `json:"model"`
+	FirstSeq int                 `json:"firstSeq"`
+	LastSeq  int                 `json:"lastSeq"`
+	Entries  []ConversationEntry `json:"entries"`
+}
+
+// Conversation é o corpo de `GET /api/projects/:name/runs/:runId/conversation`
+// (src/sources/conversation.ts); Payload false = nenhuma llm_call gravou entrada/saída.
+type Conversation struct {
+	Payload        bool               `json:"payload"`
+	LlmCalls       int                `json:"llmCalls"`
+	WithoutPayload int                `json:"withoutPayload"`
+	Agents         []string           `json:"agents"`
+	Turns          []ConversationTurn `json:"turns"`
+}
