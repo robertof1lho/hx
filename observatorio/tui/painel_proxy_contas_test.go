@@ -32,7 +32,8 @@ func TestPainelProxyShim(t *testing.T) {
 		}
 		assertFits(t, v, w, 60)
 		m = press(m, "right")
-		if v := m.View(); strings.Contains(v, "shim ") {
+		// A caixa de serviços lista as units locais "shim"/"hx-shim": procura a linha do proxy.
+		if v := m.View(); strings.Contains(v, "shim ● 8788") || strings.Contains(v, "shim ✗ 8788") {
 			t.Fatalf("w=%d: proxy de VM não deveria mostrar shim:\n%s", w, v)
 		}
 	}
