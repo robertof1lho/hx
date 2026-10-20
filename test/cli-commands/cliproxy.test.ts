@@ -11,6 +11,7 @@ import {
   connectedProviders,
   ensureProxy,
   installCliproxy,
+  loginOutputFilter,
   loginPlan,
   loginProvider,
   providerOf,
@@ -304,9 +305,12 @@ test("hx proxy login sem provedor: menu com o estado de cada conta", async () =>
   const asked: string[] = [];
   const code = await proxyCommand(["login"], {
     ...c.deps,
-    ask: async (p) => {
-      asked.push(p);
-      return "2";
+    asker: {
+      ask: async (p) => {
+        asked.push(p);
+        return "2";
+      },
+      confirm: async () => false,
     },
   });
   expect(code).toBe(0);
@@ -319,7 +323,12 @@ test("hx proxy login sem provedor e escolha inválida: uso", async () => {
   const m = fakeMachine();
   existingProxy(m, "k");
   const c = cmdDeps(m);
-  expect(await proxyCommand(["login"], { ...c.deps, ask: async () => "9" })).toBe(2);
+  expect(
+    await proxyCommand(["login"], {
+      ...c.deps,
+      asker: { ask: async () => "9", confirm: async () => false },
+    }),
+  ).toBe(2);
 });
 
 test("SSH: detecta a sessão e o host/porta do servidor", () => {
@@ -358,4 +367,28 @@ test("SSH: o login roda o -codex-device-login de verdade", async () => {
   });
   expect(r.ok).toBe(true);
   expect(m.calls.some((x) => x.includes("-codex-device-login"))).toBe(true);
+});
+
+test("saída do login: some banner, log e o bloco de túnel chutado; o link fica destacado", () => {
+  // Saída real do `cli-proxy-api -claude-login -no-browser` 8.0.17 (2026-10-19), IP trocado.
+  const real = [
+    "CLIProxyAPI Version: 8.0.17, Commit: 57bde351, BuiltAt: 2026-10-07T01:33:08Z",
+    "[2026-10-19 21:16:08] [--------] [info ] [main.go:638] CLIProxyAPI Version: 8.0.17",
+    "To authenticate from a remote machine, an SSH tunnel may be required.",
+    "================================================================================",
+    "  Run one of the following commands on your local machine (NOT the server):",
+    "  ssh -L 54545:127.0.0.1:54545 root@203.0.113.9 -p 22",
+    "================================================================================",
+    "Visit the following URL to continue authentication:",
+    "https://claude.ai/oauth/authorize?client_id=x&state=y",
+    "Waiting for Claude authentication callback...",
+    "Paste the callback URL here:",
+  ];
+  const f = loginOutputFilter();
+  const shown = real.map(f).filter((l): l is string => l !== null);
+  expect(shown).toEqual([
+    "  → https://claude.ai/oauth/authorize?client_id=x&state=y\n",
+    "  Waiting for Claude authentication callback...",
+    "  Paste the callback URL here:",
+  ]);
 });

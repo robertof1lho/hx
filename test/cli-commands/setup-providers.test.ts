@@ -218,3 +218,91 @@ test("statusline: só grava com sim; guarda o original e faz backup", async () =
   const saved = JSON.parse(readFileSync(join(m.hxHome, "cc", "statusline.json"), "utf8"));
   expect(saved.original.command).toBe("~/sl.sh");
 });
+
+/** Asker como o da TUI: `select` por rótulo, `note`, `pause`/`resume` — e a ordem de tudo. */
+function tuiRoteiro(picks: string[]): Asker & { events: string[] } {
+  const events: string[] = [];
+  return {
+    events,
+    ask: async (p) => {
+      events.push(`ask:${p}`);
+      return "";
+    },
+    confirm: async (_k, p, dflt) => {
+      events.push(`confirm:${p}`);
+      return dflt;
+    },
+    select: async (prompt, options, opts) => {
+      events.push(
+        `select:${prompt}|${options.map((o) => `${o.label}${o.hint ? `(${o.hint})` : ""}`).join(",")}|${opts?.initial ?? 0}`,
+      );
+      const want = picks.shift();
+      if (want === undefined) return { index: opts?.initial ?? 0 };
+      const i = options.findIndex((o) => o.label === want);
+      return i >= 0 ? { index: i } : { custom: want };
+    },
+    secret: async (p) => {
+      events.push(`secret:${p}`);
+      return "";
+    },
+    note: (title) => events.push(`note:${title}`),
+    pause: () => {
+      events.push("pause");
+    },
+    resume: () => events.push("resume"),
+  };
+}
+
+test("TUI: menu com o estado das contas, quadro do login antes de soltar o terminal", async () => {
+  const root = await projeto();
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  m.deps.env = { CLIPROXY_KEY: "k" };
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(join(m.homeDir, ".cli-proxy-api"), { recursive: true });
+  writeFileSync(join(m.homeDir, ".cli-proxy-api", "codex-a@b.json"), "{}");
+  const asker = tuiRoteiro(["Claude (Anthropic)", "Não, seguir só com Claude (Anthropic)"]);
+  const { d } = deps(root, m, asker);
+  expect(await setupCommand(FLAGS, d)).toBe(0);
+  const ev = asker.events;
+  const menu = ev.find((e) => e.startsWith("select:Qual provedor de LLM?")) ?? "";
+  expect(menu).toContain("OpenAI(✓ 1 conta)");
+  expect(menu).toContain("Claude (Anthropic)(— sem login)");
+  // instruções → solta o terminal → (login) → retoma
+  const note = ev.indexOf("note:Login Claude (Anthropic)");
+  const pause = ev.indexOf("pause");
+  const resume = ev.indexOf("resume");
+  expect(note).toBeGreaterThanOrEqual(0);
+  expect(pause).toBeGreaterThan(note);
+  expect(resume).toBeGreaterThan(pause);
+  expect(m.calls.some((c) => c.includes("-claude-login"))).toBe(true);
+});
+
+test("TUI: modelos pela lista, com a família e 'outra família' no juiz", async () => {
+  const root = await projeto();
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  m.deps.env = { CLIPROXY_KEY: "k" };
+  const asker = tuiRoteiro(["Claude (Anthropic)", "OpenAI", "claude-sonnet-5-5", "gpt-5.5"]);
+  const { d } = deps(root, m, asker);
+  expect(await setupCommand(FLAGS, d)).toBe(0);
+  const judge = asker.events.find((e) => e.startsWith("select:modelo dos juízes")) ?? "";
+  expect(judge).toContain("gpt-5.5(openai · outra família)");
+  expect(judge).toContain("claude-opus-5-5(anthropic)");
+  const cfg = readFileSync(join(root, ".hx", "config.toml"), "utf8");
+  expect(cfg).toContain('main = "claude-sonnet-5-5"');
+  expect(cfg).toMatch(/reviewer = "gpt-5.5"/);
+  // nada de lista numerada impressa quando há TUI
+  expect(asker.events.some((e) => e.startsWith("ask:"))).toBe(false);
+});
+
+test("TUI: id fora da lista vale como modelo", async () => {
+  const root = await projeto();
+  const m = fakeMachine();
+  existingProxy(m, "k");
+  m.deps.env = { CLIPROXY_KEY: "k" };
+  const asker = tuiRoteiro(["Claude (Anthropic)", "OpenAI", "meu-modelo-x", "gpt-5.5"]);
+  const { d } = deps(root, m, asker);
+  expect(await setupCommand(FLAGS, d)).toBe(0);
+  expect(readFileSync(join(root, ".hx", "config.toml"), "utf8")).toContain('main = "meu-modelo-x"');
+});

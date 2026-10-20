@@ -365,7 +365,13 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const { listModels } = await import("./kernel/preflight.ts");
   const { selfCommand } = await import("./cli-commands/upgrade.ts");
   const tty = isInteractive();
-  const asker = tty ? stdinAsker() : undefined;
+  // Com terminal, a TUI (ink); `HX_PLAIN=1` volta às perguntas de linha.
+  const asker = tty
+    ? process.env.HX_PLAIN === "1"
+      ? stdinAsker()
+      : (await import("./tui/setup-ui.tsx")).inkAsker("hx setup")
+    : undefined;
+  const say = (l: string) => (asker?.out ? asker.out(l) : console.log(l));
   /** Pergunta sem eco no terminal (`stty -echo`); a chave nunca aparece na tela. */
   const askSecret = async (prompt: string): Promise<string> => {
     const stty = (arg: string) =>
@@ -383,8 +389,8 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     home: globalConfigDir(),
     tty,
     ...(asker ? { asker, askSecret } : {}),
-    out: (l) => console.log(l),
-    err: (l) => console.error(l),
+    out: say,
+    err: (l) => (asker?.out ? asker.out(l.startsWith("✗") ? l : `✗ ${l}`) : console.error(l)),
     env: process.env,
     listModels: async (baseUrl, apiKey, apiKeyEnv) => {
       const r = await listModels({ baseUrl, apiKey, apiKeyEnv, timeoutMs: 5_000 });
@@ -414,6 +420,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     })(),
     // o mesmo `hx doctor` do comando, num processo filho deste hx
     doctor: async (dir, env) => {
+      await asker?.pause?.(); // o doctor escreve direto no terminal
       const child = Bun.spawn([...selfCommand(), "doctor", "--root", dir], {
         stdout: "inherit",
         stderr: "inherit",
@@ -422,6 +429,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       return child.exited;
     },
   });
+  await asker?.pause?.();
   asker?.close?.();
   process.exit(code);
 } else if (cmd === "proxy") {
@@ -430,25 +438,24 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const { proxyCommand, realProxyDeps } = await import("./cli-commands/proxy.ts");
   const { selfCommand } = await import("./cli-commands/upgrade.ts");
   const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
-  // Uma pergunta só, fechando o terminal antes do login (que o herda).
-  const ask = async (p: string): Promise<string> => {
-    const a = stdinAsker();
-    try {
-      return await a.ask(p);
-    } finally {
-      a.close?.();
-    }
-  };
-  process.exit(
-    await proxyCommand(rest, {
-      proxy: realProxyDeps(),
-      hxHome: globalConfigDir(),
-      hx: selfCommand(),
-      out: (l) => console.log(l),
-      err: (l) => console.error(l),
-      ...(isInteractive() ? { ask } : {}),
-    }),
-  );
+  // Só o `login` pergunta: com terminal, a TUI (ink); `HX_PLAIN=1`, a pergunta de linha.
+  const asker =
+    rest[0] === "login" && isInteractive()
+      ? process.env.HX_PLAIN === "1"
+        ? stdinAsker()
+        : (await import("./tui/setup-ui.tsx")).inkAsker("hx proxy login")
+      : undefined;
+  const code = await proxyCommand(rest, {
+    proxy: realProxyDeps(),
+    hxHome: globalConfigDir(),
+    hx: selfCommand(),
+    out: (l) => (asker?.out ? asker.out(l) : console.log(l)),
+    err: (l) => (asker?.out ? asker.out(l) : console.error(l)),
+    ...(asker ? { asker } : {}),
+  });
+  await asker?.pause?.();
+  asker?.close?.();
+  process.exit(code);
 } else if (cmd === "shim") {
   // hx shim serve — o shim (Anthropic + OpenAI na frente, CLIProxy atrás), ADR-0046. É o que a
   // unit hx-shim.service roda; config em $HX_HOME/shim.toml, chaves em $HX_HOME/shim.env.

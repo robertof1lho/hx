@@ -25,9 +25,33 @@ export interface Asker {
    * Para de ler o terminal enquanto um processo filho o usa (o login do CLIProxy pode pedir que se
    * cole uma URL); `resume` volta a ler.
    */
-  pause?(): void;
+  pause?(): void | Promise<void>;
   resume?(): void;
+  /**
+   * Escolha numa lista (a TUI do setup: setas, Enter, digitar filtra). Ausente = quem pergunta
+   * numera as opções e usa `ask`. `allowCustom`: o texto digitado sem opção que case vale como
+   * resposta (um id de modelo fora da lista).
+   */
+  select?(
+    prompt: string,
+    options: readonly SelectOption[],
+    opts?: { initial?: number; allowCustom?: boolean },
+  ): Promise<SelectAnswer>;
+  /** Texto sem eco (uma chave). Ausente = quem pergunta usa o seu próprio jeito. */
+  secret?(prompt: string): Promise<string>;
+  /** Um quadro de instruções (o login do CLIProxy, o túnel SSH). Ausente = linhas comuns. */
+  note?(title: string, lines: readonly string[]): void;
+  /** Uma linha de saída na mesma tela dos prompts (a TUI do setup). Ausente = o stdout. */
+  out?(line: string): void;
 }
+
+export interface SelectOption {
+  label: string;
+  /** Texto curto ao lado (o estado da conta, a família do modelo). */
+  hint?: string;
+}
+
+export type SelectAnswer = { index: number } | { custom: string };
 
 export interface ParsedAnswers {
   description?: string;
@@ -126,8 +150,12 @@ export function stdinAsker(write: (s: string) => void = (s) => process.stdout.wr
       return a === "" ? dflt : (asBool(a) ?? dflt);
     },
     close: () => rl.close(),
-    pause: () => rl.pause(),
-    resume: () => rl.resume(),
+    pause: () => {
+      rl.pause();
+    },
+    resume: () => {
+      rl.resume();
+    },
   };
 }
 
