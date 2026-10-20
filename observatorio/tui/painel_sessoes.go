@@ -1,6 +1,8 @@
 // Caixa ⁴ do painel (F5b etapa C): sessões ativas (hx e Claude Code) com saída/min como número
 // principal, cache/min à parte, custo, CPU e memória; `!` alterna para os runs recentes concluídos;
-// Enter numa sessão hx abre o detalhe do run (F3d).
+// Enter numa sessão hx abre o detalhe do run (F3d). Cada sessão hx traz o mini-trilho do fluxo
+// (I✓V✗C✓V▶) e a etapa atual (`▶ etapa (agente)`, ou `‖ pausado`); o modo `!` mostra o trilho final.
+// Em caixa estreita o trilho é a primeira coluna a sair.
 //
 // Escolha dos números por sessão: o `tokensPorMin` da API soma a leitura de cache (~1,9 M/min com
 // 3 sessões) e por isso NÃO é o número principal. A série (/api/sessions/series) só traz esse
@@ -53,6 +55,26 @@ func saidaShare(s Sessao) float64 {
 	}
 	return t.Saida / tot
 }
+
+// sessRun: a sessão hx vista como run vivo, para reaproveitar o phaseTrail da lista de runs (a API
+// manda `stage` nil quando o run está pausado; o trilho então fica sem ▶).
+func sessRun(s Sessao) RunSummary {
+	return RunSummary{Outcome: "running", Phases: s.Phases, PhaseOk: s.PhaseOk, Paused: s.Paused, Stage: s.Stage}
+}
+
+// sessStage: `▶ etapa (agente)`, `‖ pausado` ou "" (sem etapa ou sessão do Claude Code).
+func sessStage(s Sessao) string {
+	if s.Tipo != "hx" {
+		return ""
+	}
+	if s.Paused {
+		return "‖ pausado"
+	}
+	return stageText(s.Stage)
+}
+
+// sessStageW: largura da coluna `etapa` da caixa ⁴ (`▶ validate (valid…`; o resto vai com …).
+const sessStageW = 18
 
 func (m model) sessRows() []sessRow {
 	p := m.painel
@@ -312,19 +334,30 @@ func (m model) sessView(cw int) (lines []string, pinned, sel int) {
 	if len(p.sessions.Sessoes) == 0 {
 		return append(lines, dimS("(nenhuma sessão ativa)")), len(lines), -1
 	}
-	cols := layoutCols([]tcol{
-		{id: 0, w: 2},
-		{id: 1, flex: true},
-		{id: 2, w: 5, right: true, drop: 3},
-		{id: 3, w: 7, right: true},
-		{id: 4, w: 8, drop: 5},
-		{id: 5, w: 8, right: true, drop: 4},
-		{id: 6, w: 18, drop: 6},
-		{id: 7, w: 10, right: true, drop: 2},
-		{id: 8, w: 5, right: true},
-		{id: 9, w: 10, right: true},
-	}, cw-2)
-	hdr := []string{"", "sessão", "dur", "saída/m", "", "cache/m", "tok e/s/c", "custo", "CPU", "mem"}
+	// Trilho e etapa só entram com alguma sessão hx (só cc: as colunas de sempre). Ordem de
+	// descarte em caixa estreita: trilho, tokens, sparkline, cache, etapa, dur, custo (a etapa diz
+	// onde o run está; o trilho é o detalhe que sai primeiro). O nome (coluna flexível) só encolhe
+	// depois de tudo isso.
+	spec := []tcol{{id: 0, w: 2}, {id: 1, flex: true}}
+	temHx := false
+	for _, s := range p.sessions.Sessoes {
+		temHx = temHx || s.Tipo == "hx"
+	}
+	if temHx {
+		spec = append(spec, tcol{id: 10, w: trailWidth, drop: 10}, tcol{id: 11, w: sessStageW, drop: 6})
+	}
+	spec = append(spec,
+		tcol{id: 2, w: 5, right: true, drop: 3},
+		tcol{id: 3, w: 7, right: true},
+		tcol{id: 4, w: 8, drop: 8},
+		tcol{id: 5, w: 8, right: true, drop: 7},
+		tcol{id: 6, w: 18, drop: 9},
+		tcol{id: 7, w: 10, right: true, drop: 2},
+		tcol{id: 8, w: 5, right: true},
+		tcol{id: 9, w: 10, right: true},
+	)
+	cols := layoutCols(spec, cw-2)
+	hdr := []string{"", "sessão", "dur", "saída/m", "", "cache/m", "tok e/s/c", "custo", "CPU", "mem", "trilho", "etapa"}
 	hc := make([]tcell, len(hdr))
 	for i, h := range hdr {
 		hc[i] = tcell{text: h, style: dimS}
@@ -348,7 +381,11 @@ func (m model) sessView(cw int) (lines []string, pinned, sel int) {
 		if base == "" && s.Worktree != nil {
 			base = *s.Worktree
 		}
+		// hx: o nome curto do run (`run_named` ou derivado, como na lista de runs); sem nome, a tarefa.
 		title := s.Tarefa
+		if s.Tipo == "hx" && s.Name != "" {
+			title = s.Name
+		}
 		if s.Tipo != "hx" {
 			title = s.Titulo
 		}
@@ -384,6 +421,15 @@ func (m model) sessView(cw int) (lines []string, pinned, sel int) {
 			{text: compactN(r.cacheMin), style: dimS},
 			{text: compactN(t.Entrada) + "/" + compactN(t.Saida) + "/" + compactN(t.CacheLeitura+t.CacheCriacao), style: dimS},
 			{text: usd, style: dimS}, {text: cpu}, {text: mem},
+			{}, {text: sessStage(s)},
+		}
+		if s.Tipo == "hx" {
+			cells[10] = tcell{text: phaseTrail(sessRun(s), trailWidth)}
+			if s.Paused {
+				cells[11].style = styleFn(colWarn)
+			} else {
+				cells[11].style = styleFn(colRunning)
+			}
 		}
 		if i == idx {
 			mark := " "
@@ -408,16 +454,18 @@ func (m model) recentRunsView(cw int) (lines []string, pinned, sel int) {
 		}
 		return []string{dimS("(nenhum run concluído)")}, 0, -1
 	}
+	// O trilho final (✓/✗ por fase) é o primeiro a sair em caixa estreita.
 	cols := layoutCols([]tcol{
 		{id: 0, w: 2},
 		{id: 1, w: 12, drop: 4},
 		{id: 2, w: 11, drop: 3},
+		{id: 7, w: trailWidth, drop: 5},
 		{id: 3, w: 7, right: true, drop: 2},
 		{id: 4, w: 9, right: true},
 		{id: 5, w: 7, right: true, drop: 1},
 		{id: 6, flex: true},
 	}, cw-2)
-	hdr := []string{"", "projeto", "início", "dur", "custo", "tokens", "tarefa"}
+	hdr := []string{"", "projeto", "início", "dur", "custo", "tokens", "nome", "trilho"}
 	hc := make([]tcell, len(hdr))
 	for i, h := range hdr {
 		hc[i] = tcell{text: h, style: dimS}
@@ -429,7 +477,8 @@ func (m model) recentRunsView(cw int) (lines []string, pinned, sel int) {
 		cells := []tcell{
 			{text: "✓", style: styleFn(colLabel)}, {text: r.project, style: dimS}, {text: formatLocal(r.run.StartedAt)},
 			{text: durCompact(r.run.ElapsedS)}, {text: formatUSD(r.run.UsdEquivalent)}, {text: formatTokens(r.run.Tokens), style: dimS},
-			{text: strings.TrimPrefix(r.run.Task, "Tarefa ")},
+			{text: runName(r.run)},
+			{text: phaseTrail(r.run, trailWidth)},
 		}
 		if i == idx {
 			mark := " "

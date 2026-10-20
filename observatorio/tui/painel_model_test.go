@@ -402,7 +402,7 @@ func TestPainelServicosESessoesMinimos(t *testing.T) {
 	// a coluna `sessão` é truncada em 160 colunas; o título completo vem de sessView largo.
 	rows, _, _ := m.sessView(170)
 	v += "\n" + strings.Join(rows, "\n")
-	for _, s := range []string{"llm19", "Painel btop", "cont"} {
+	for _, s := range []string{"llm19", "painel btop", "cont"} {
 		if !strings.Contains(v, s) {
 			t.Fatalf("faltou %q:\n%s", s, v)
 		}
