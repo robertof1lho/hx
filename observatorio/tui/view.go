@@ -302,15 +302,11 @@ func (m model) renderRunsPanel(width int) string {
 		r := rs[i]
 		stalled := m.runRowStalled(r)
 		sym := runSymbol(r, stalled)
-		lastPhase := ""
-		if len(r.Phases) > 0 {
-			lastPhase = r.Phases[len(r.Phases)-1]
-		}
 		// Métricas em colunas fixas; o nome do run vai por último e é a coluna que encolhe.
-		fixed := fmt.Sprintf("%s %-11s %-9s %7s %8s %6s %4s ",
+		fixed := fmt.Sprintf("%s %-11s %s %7s %8s %6s %4s ",
 			sym,
 			formatLocal(r.StartedAt),
-			truncate(lastPhase, 9),
+			phaseTrail(r, trailWidth),
 			formatDuration(r.ElapsedS),
 			formatUSD(r.UsdEquivalent),
 			formatTokens(r.Tokens),

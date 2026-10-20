@@ -26,7 +26,11 @@ const CORRECAO = [
   ev(11, "tool_call", { agent: "main", tool: "write_file", result: "ok" }),
   ev(12, "tool_call", { agent: "main", tool: "run_command", result: "BLOCKED: rm -rf fora da allowlist" }),
   ev(20, "phase_done", { workflow: "implement", phase: "IMPLEMENT", next: "VALIDATE", ok: true }),
-  ev(25, "validation", { summary: "tipos=ok | testes=FALHOU | wiki=skip", passed: false }),
+  ev(25, "validation", {
+    summary: "tipos=ok | testes=FALHOU | wiki=skip",
+    passed: false,
+    firstFailure: { gate: "testes", excerpt: "(fail) setup > menu\nExpected: 3\nReceived: 2\nmais uma" },
+  }),
   ev(25, "phase_done", { workflow: "implement", phase: "VALIDATE", next: "CORRECT", ok: false }),
   ev(26, "correction_loop", { n: 1 }),
   ev(40, "llm_call", { agent: "main", model: "claude-opus-5-5", inTokens: 500, outTokens: 50, usd: 0.25 }),
@@ -175,4 +179,22 @@ test("cache incremental: as mesmas etapas que a leitura inteira, enquanto o run 
   const depois = cache.steps(dir, { running: false });
   expect(depois).toEqual(readSteps(dir));
   expect(depois.length).toBe(5);
+});
+
+test("VALIDATE leva o trecho da falha; a validação seguinte diz o que o laço consertou", () => {
+  const s = steps(CORRECAO);
+  expect(s[1]?.failure).toEqual({ gate: "testes", excerpt: "(fail) setup > menu\nExpected: 3\nReceived: 2" });
+  expect(s[1]?.fixedGates).toEqual([]);
+  expect(s[3]?.failure).toBeNull();
+  expect(s[3]?.fixedGates).toEqual(["testes"]);
+});
+
+test("resumo do run: phaseOk acompanha phases (mini-trilho da lista)", async () => {
+  const { readRun } = await import("../src/sources/runs.ts");
+  const dir = join(mkdtempSync(join(tmpdir(), "obs-trail-")), "run");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "events.jsonl"), `${CORRECAO.join("\n")}\n`);
+  const r = readRun(dir);
+  expect(r.phases).toEqual(["IMPLEMENT", "VALIDATE", "CORRECT", "VALIDATE", "REVIEW"]);
+  expect(r.phaseOk).toEqual([true, false, true, true, true]);
 });

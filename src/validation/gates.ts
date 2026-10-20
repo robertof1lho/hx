@@ -94,6 +94,24 @@ export class ValidationReport {
     return this.results.find((r) => !r.passed && !r.skipped);
   }
 
+  /**
+   * O que falhou, curto, para o evento `validation` (o card da etapa no observatório): o portão e até
+   * 3 linhas com cara de falha da saída (senão as 3 últimas), no máximo `max` chars. A redação
+   * central do EventLog vale para ele como para qualquer campo.
+   */
+  failureExcerpt(max = 300): { gate: string; excerpt: string } | undefined {
+    const f = this.firstFailure;
+    if (!f) return undefined;
+    const lines = f.output
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "" && l !== FAIL_HEADER.trim() && !l.startsWith("…[truncado]"));
+    const failing = lines.filter((l) => FAILURE_LINE.test(l));
+    const picked = (failing.length ? failing : lines).slice(-3).join("\n");
+    const excerpt = picked.length > max ? `${picked.slice(0, max - 1)}…` : picked;
+    return { gate: f.name, excerpt };
+  }
+
   feedback(): string {
     const f = this.firstFailure;
     if (!f) return "all gates passed";
@@ -168,4 +186,12 @@ export async function runGates(
     if (stopOnFirstFailure && !last.passed) break;
   }
   return new ValidationReport(results);
+}
+
+/** Campos extras do evento `validation`: a primeira falha, quando houve (ver `failureExcerpt`). */
+export function validationFailureFields(report: ValidationReport): {
+  firstFailure?: { gate: string; excerpt: string };
+} {
+  const f = report.failureExcerpt();
+  return f ? { firstFailure: f } : {};
 }

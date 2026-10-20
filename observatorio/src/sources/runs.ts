@@ -17,6 +17,8 @@ export interface RunSummary {
   task: string;
   outcome: string;
   phases: string[];
+  /** `phase_done.ok` de cada fase de `phases` (mesma ordem): o mini-trilho da lista de runs. */
+  phaseOk: boolean[];
   usdEquivalent: number;
   tokens: number;
   cacheHitRate: number;
@@ -107,6 +109,7 @@ export interface RunEventsState {
   /** Último `run_named` (o derivado na partida, o do modelo, o manual de `hx runs rename`). */
   named: { name: string; source: string } | undefined;
   phases: string[];
+  phaseOk: boolean[];
   calls: number;
   usd: number;
   inTokens: number;
@@ -128,6 +131,7 @@ export function freshEventsState(): RunEventsState {
     runEnd: undefined,
     named: undefined,
     phases: [],
+    phaseOk: [],
     calls: 0,
     usd: 0,
     inTokens: 0,
@@ -141,7 +145,7 @@ export function freshEventsState(): RunEventsState {
 
 /** Cópia independente (o cache aplica a linha final provisória numa cópia). */
 export function cloneEventsState(st: RunEventsState): RunEventsState {
-  return { ...st, warnings: [...st.warnings], phases: [...st.phases] };
+  return { ...st, warnings: [...st.warnings], phases: [...st.phases], phaseOk: [...st.phaseOk] };
 }
 
 /** Aplica a linha `lineNo` (1-based) de events.jsonl ao estado. Linha vazia não conta. */
@@ -171,7 +175,10 @@ export function applyRunLine(st: RunEventsState, line: string, lineNo: number): 
   if (e.kind === "run_named" && typeof e.name === "string" && e.name.trim()) {
     st.named = { name: e.name, source: typeof e.source === "string" ? e.source : "text" };
   }
-  if (e.kind === "phase_done" && typeof e.phase === "string") st.phases.push(e.phase);
+  if (e.kind === "phase_done" && typeof e.phase === "string") {
+    st.phases.push(e.phase);
+    st.phaseOk.push(e.ok !== false);
+  }
   if (e.kind === "phase_done") st.phaseNext = textOrNull(e.next);
   if (e.kind === "agent_start") st.agentStart = textOrNull(e.agent);
   if (e.kind === "llm_call") {
@@ -344,6 +351,7 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
     task,
     outcome,
     phases: [...events.phases],
+    phaseOk: [...events.phaseOk],
     usdEquivalent: spend?.usdEquivalent ?? 0,
     tokens: spend?.tokens ?? 0,
     cacheHitRate: spend?.cacheHitRate ?? 0,

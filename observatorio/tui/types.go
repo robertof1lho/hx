@@ -191,18 +191,20 @@ type RunSummary struct {
 	RunID string `json:"runId"`
 	// Name: nome curto do run (o gravado pelo hx, ou derivado da tarefa em run antigo); vazio em
 	// API antiga — runName cai na tarefa.
-	Name          string   `json:"name"`
-	NameSource    string   `json:"nameSource"`
-	NameDerived   bool     `json:"nameDerived"`
-	Task          string   `json:"task"`
-	Outcome       string   `json:"outcome"`
-	Phases        []string `json:"phases"`
-	UsdEquivalent float64  `json:"usdEquivalent"`
-	Tokens        int      `json:"tokens"`
-	CacheHitRate  float64  `json:"cacheHitRate"`
-	ElapsedS      float64  `json:"elapsedS"`
-	StartedAt     *string  `json:"startedAt"`
-	EndedAt       *string  `json:"endedAt"`
+	Name        string   `json:"name"`
+	NameSource  string   `json:"nameSource"`
+	NameDerived bool     `json:"nameDerived"`
+	Task        string   `json:"task"`
+	Outcome     string   `json:"outcome"`
+	Phases      []string `json:"phases"`
+	// PhaseOk: `phase_done.ok` de cada fase de Phases (mini-trilho da lista de runs).
+	PhaseOk       []bool  `json:"phaseOk"`
+	UsdEquivalent float64 `json:"usdEquivalent"`
+	Tokens        int     `json:"tokens"`
+	CacheHitRate  float64 `json:"cacheHitRate"`
+	ElapsedS      float64 `json:"elapsedS"`
+	StartedAt     *string `json:"startedAt"`
+	EndedAt       *string `json:"endedAt"`
 	// LastEventAt: horário (ISO) do último evento do run; base do estado "parado".
 	LastEventAt  *string  `json:"lastEventAt"`
 	FailureClass *string  `json:"failureClass"`
@@ -328,6 +330,12 @@ type StepGate struct {
 	Status string `json:"status"`
 }
 
+// StepFailure: o que falhou na validação da etapa.
+type StepFailure struct {
+	Gate    string `json:"gate"`
+	Excerpt string `json:"excerpt"`
+}
+
 // StepJudge é o voto de um juiz do painel da revisão.
 type StepJudge struct {
 	Name string `json:"name"`
@@ -354,23 +362,27 @@ type RunStep struct {
 	// Kind: "phase" (fase de workflow) ou "delegate" (delegação num run agêntico).
 	Kind string `json:"kind"`
 	// Status: "ok", "failed" ou "running".
-	Status           string      `json:"status"`
-	Start            string      `json:"start"`
-	End              *string     `json:"end"`
-	DurationMs       *float64    `json:"durationMs"`
-	Next             *string     `json:"next"`
-	LoopBack         bool        `json:"loopBack"`
-	Agents           []string    `json:"agents"`
-	Models           []string    `json:"models"`
-	LlmCalls         int         `json:"llmCalls"`
-	ToolCalls        int         `json:"toolCalls"`
-	Errors           int         `json:"errors"`
-	FirstError       *string     `json:"firstError"`
-	InTokens         int         `json:"inTokens"`
-	OutTokens        int         `json:"outTokens"`
-	Usd              float64     `json:"usd"`
-	Gates            []StepGate  `json:"gates"`
-	ValidationPassed *bool       `json:"validationPassed"`
-	Review           *StepReview `json:"review"`
-	Correction       *int        `json:"correction"`
+	Status           string     `json:"status"`
+	Start            string     `json:"start"`
+	End              *string    `json:"end"`
+	DurationMs       *float64   `json:"durationMs"`
+	Next             *string    `json:"next"`
+	LoopBack         bool       `json:"loopBack"`
+	Agents           []string   `json:"agents"`
+	Models           []string   `json:"models"`
+	LlmCalls         int        `json:"llmCalls"`
+	ToolCalls        int        `json:"toolCalls"`
+	Errors           int        `json:"errors"`
+	FirstError       *string    `json:"firstError"`
+	InTokens         int        `json:"inTokens"`
+	OutTokens        int        `json:"outTokens"`
+	Usd              float64    `json:"usd"`
+	Gates            []StepGate `json:"gates"`
+	ValidationPassed *bool      `json:"validationPassed"`
+	// Failure: a primeira falha da validação (portão e trecho curto); nil sem falha ou hx antigo.
+	Failure *StepFailure `json:"failure"`
+	// FixedGates: portões que falharam na validação anterior e passaram nesta.
+	FixedGates []string    `json:"fixedGates"`
+	Review     *StepReview `json:"review"`
+	Correction *int        `json:"correction"`
 }

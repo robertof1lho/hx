@@ -52,6 +52,10 @@ export interface RunStep {
   gates: StepGate[];
   /** `validation.passed` da etapa; null sem validação nela. */
   validationPassed: boolean | null;
+  /** A primeira falha da validação (`validation.firstFailure`, hx ≥ 2026-10-20): portão e trecho. */
+  failure: { gate: string; excerpt: string } | null;
+  /** Portões que falharam na validação anterior e passaram nesta (o que o laço consertou). */
+  fixedGates: string[];
   review: StepReview | null;
   /** `correction_loop.n` emitido na etapa; null sem laço. */
   correction: number | null;
@@ -74,6 +78,7 @@ interface Window {
   usd: number;
   gates: StepGate[];
   validationPassed: boolean | null;
+  failure: { gate: string; excerpt: string } | null;
   review: StepReview | null;
   correction: number | null;
 }
@@ -93,6 +98,8 @@ export interface StepsState {
   pendingPhase: string | null;
   sawPhase: boolean;
   lastTs: string | null;
+  /** Portões que falharam na última validação concluída. */
+  lastFailedGates: Set<string>;
 }
 
 const ERROR_KINDS = new Set(["llm_error", "tool_call_blocked", "workflow_exception"]);
@@ -114,6 +121,7 @@ function freshWindow(name: string, kind: Window["kind"], start: string | null): 
     usd: 0,
     gates: [],
     validationPassed: null,
+    failure: null,
     review: null,
     correction: null,
   };
@@ -129,11 +137,27 @@ export function freshStepsState(): StepsState {
     pendingPhase: null,
     sawPhase: false,
     lastTs: null,
+    lastFailedGates: new Set(),
   };
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+/** O trecho da falha: até 3 linhas, cada uma cortada, sem linhas vazias. */
+const clipLines = (s: string): string =>
+  s
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 3)
+    .map((l) => (l.length > MAX_ERROR ? `${l.slice(0, MAX_ERROR - 1)}…` : l))
+    .join("\n");
+
+/** Portões ok nesta validação que tinham falhado na anterior. */
+function fixedOf(st: StepsState, w: Window): string[] {
+  return w.gates.filter((g) => g.status === "ok" && st.lastFailedGates.has(g.name)).map((g) => g.name);
+}
+
 const clip = (s: string): string => {
   const flat = s.replace(/\s+/g, " ").trim();
   return flat.length > MAX_ERROR ? `${flat.slice(0, MAX_ERROR - 1)}…` : flat;
@@ -176,6 +200,11 @@ function absorb(w: Window, e: Raw, ts: string): void {
   } else if (kind === "validation") {
     w.gates = parseGates(e.summary);
     w.validationPassed = typeof e.passed === "boolean" ? e.passed : null;
+    const f = e.firstFailure;
+    w.failure =
+      typeof f === "object" && f !== null && typeof (f as Raw).gate === "string" && typeof (f as Raw).excerpt === "string"
+        ? { gate: (f as Raw).gate as string, excerpt: clipLines((f as Raw).excerpt as string) }
+        : null;
   } else if (kind === "review") {
     w.review = { judges: [], criteria: null, ...w.review, approved: e.approved === true };
   } else if (kind === "review_panel") {
@@ -229,9 +258,12 @@ function close(
     usd: w.usd,
     gates: w.gates,
     validationPassed: w.validationPassed,
+    failure: w.failure,
+    fixedGates: fixedOf(st, w),
     review: w.review,
     correction: w.correction,
   });
+  if (w.gates.length) st.lastFailedGates = new Set(w.gates.filter((g) => g.status === "failed").map((g) => g.name));
 }
 
 /** Uma linha do events.jsonl. Linha vazia, quebrada ou sem `ts` válido não conta. */
@@ -327,6 +359,8 @@ export function finishSteps(
       usd: w.usd,
       gates: w.gates,
       validationPassed: w.validationPassed,
+      failure: w.failure,
+      fixedGates: fixedOf(st, w),
       review: w.review,
       correction: w.correction,
     };

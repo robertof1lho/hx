@@ -195,3 +195,43 @@ func TestStepCardShowsWhenItRan(t *testing.T) {
 		t.Fatalf("etapa em andamento sem início → agora:\n%s", running)
 	}
 }
+
+func TestValidateCardShowsWhatFailedAndWhatTheLoopFixed(t *testing.T) {
+	steps := correctionSteps()
+	steps[1].Failure = &StepFailure{Gate: "testes", Excerpt: "(fail) setup > menu\nExpected: 3\nReceived: 2"}
+	steps[3].FixedGates = []string{"testes"}
+	val := strings.Join(stepCard(steps[1], 70, false, false, stepsNow()), "\n")
+	for _, want := range []string{"✗ testes: (fail) setup > menu", "Expected: 3", "Received: 2"} {
+		if !strings.Contains(val, want) {
+			t.Fatalf("card VALIDATE sem %q:\n%s", want, val)
+		}
+	}
+	compact := strings.Join(stepCard(steps[1], 50, false, true, stepsNow()), "\n")
+	if strings.Contains(compact, "Expected: 3") {
+		t.Fatalf("card compacto mostra só a 1ª linha da falha:\n%s", compact)
+	}
+	fixed := strings.Join(stepCard(steps[3], 70, false, false, stepsNow()), "\n")
+	if !strings.Contains(fixed, "✓ o laço consertou: testes") {
+		t.Fatalf("card do VALIDATE seguinte sem o que o laço consertou:\n%s", fixed)
+	}
+}
+
+func TestPhaseTrailInRunList(t *testing.T) {
+	stage := &RunStage{Stage: "REVIEW"}
+	r := RunSummary{Phases: []string{"IMPLEMENT", "VALIDATE", "CORRECT", "VALIDATE"}, PhaseOk: []bool{true, false, true, true}, Outcome: "running", Stage: stage}
+	got := phaseTrail(r, 20)
+	if !strings.Contains(got, "I✓V✗C✓V✓R▶") || lipgloss.Width(got) != 20 {
+		t.Fatalf("trilho completo: %q (largura %d)", got, lipgloss.Width(got))
+	}
+	short := phaseTrail(r, 9)
+	if lipgloss.Width(short) != 9 || !strings.HasPrefix(short, "…") || !strings.HasSuffix(strings.TrimRight(short, " "), "R▶") {
+		t.Fatalf("trilho cortado mantém as fases mais recentes com …: %q", short)
+	}
+	r.Paused = true
+	if strings.Contains(phaseTrail(r, 20), "▶") {
+		t.Fatal("run pausado não mostra a etapa viva")
+	}
+	if got := phaseTrail(RunSummary{}, 9); got != strings.Repeat(" ", 9) {
+		t.Fatalf("run sem fases: coluna em branco, veio %q", got)
+	}
+}

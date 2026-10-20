@@ -147,6 +147,22 @@ func stepCardBody(s RunStep, compact bool) []string {
 		}
 		lines = append(lines, strings.Join(parts, "   "))
 	}
+	if f := s.Failure; f != nil {
+		excerpt := strings.Split(f.Excerpt, "\n")
+		if compact && len(excerpt) > 1 {
+			excerpt = excerpt[:1]
+		}
+		for i, l := range excerpt {
+			if i == 0 {
+				lines = append(lines, colorS(colBad, "✗ "+f.Gate+": "+l))
+			} else {
+				lines = append(lines, colorS(colBad, "  "+l))
+			}
+		}
+	}
+	if len(s.FixedGates) > 0 {
+		lines = append(lines, colorS(colOk, "✓ o laço consertou: "+strings.Join(s.FixedGates, ", ")))
+	}
 	if r := s.Review; r != nil {
 		verdict := colorS(colOk, "✓ aprovado")
 		if !r.Approved {
@@ -377,4 +393,58 @@ func (m model) onStepsKey(key string) (model, bool) {
 		return m, true
 	}
 	return m, false
+}
+
+// trailWidth: colunas do mini-trilho na lista de runs.
+const trailWidth = 9 // a largura da antiga coluna "última fase"
+
+// phaseTrail: o fluxo do run numa coluna fixa — inicial de cada fase com ✓/✗ (I✓V✗C✓V✓R✓) e, num
+// run vivo, a etapa atual com ▶. Não cabe: ficam as mais recentes, com … na frente. Sem fases
+// (run agêntico): a coluna fica em branco.
+func phaseTrail(r RunSummary, width int) string {
+	type mark struct{ text, plain string }
+	var marks []mark
+	for i, p := range r.Phases {
+		ok := i >= len(r.PhaseOk) || r.PhaseOk[i]
+		letter := initialOf(p)
+		if ok {
+			marks = append(marks, mark{letter + colorS(colOk, "✓"), letter + "✓"})
+		} else {
+			marks = append(marks, mark{letter + colorS(colBad, "✗"), letter + "✗"})
+		}
+	}
+	if r.Outcome == "running" && !r.Paused && r.Stage != nil && r.Stage.Stage != "" {
+		letter := initialOf(r.Stage.Stage)
+		marks = append(marks, mark{letter + colorS(colRunning, "▶"), letter + "▶"})
+	}
+	// Do fim para o começo, enquanto couber (reservando 1 coluna para o … quando faltar espaço).
+	used, from := 0, len(marks)
+	for from > 0 {
+		w := lipgloss.Width(marks[from-1].plain)
+		limit := width
+		if from-1 > 0 {
+			limit = width - 1
+		}
+		if used+w > limit {
+			break
+		}
+		used += w
+		from--
+	}
+	var b strings.Builder
+	if from > 0 {
+		b.WriteString(dimS("…"))
+		used++
+	}
+	for _, m := range marks[from:] {
+		b.WriteString(m.text)
+	}
+	return b.String() + strings.Repeat(" ", max(0, width-used))
+}
+
+func initialOf(phase string) string {
+	for _, r := range phase {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
 }
