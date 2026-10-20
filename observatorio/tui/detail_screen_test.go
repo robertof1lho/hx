@@ -245,7 +245,7 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			t.Fatalf("aba llm só deveria ter llm_call, veio %s", e.Kind)
 		}
 	}
-	m = pressAll(m, "[", "[", "[", "[") // llm → tudo → etapas → modelos → erros
+	m = pressAll(m, "[", "[", "[", "[", "[") // llm → tudo → agentes → etapas → modelos → erros
 	if m.detailTab != 5 || !strings.Contains(m.View(), "Linha do tempo — erros") {
 		t.Fatalf("[ de tudo deveria circular até erros (tab=%d)", m.detailTab)
 	}
@@ -259,6 +259,9 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 		want := "Linha do tempo — " + name
 		if i == stepsTab { // a aba "etapas" mostra os cards, não a linha do tempo
 			want = "etapa"
+		}
+		if i == lanesTab { // a aba "agentes" mostra as faixas por agente
+			want = "quem trabalhou quando"
 		}
 		if m.detailTab != i || !strings.Contains(m.View(), want) {
 			t.Fatalf("tecla %d deveria abrir a aba %s (tab=%d)", i+1, name, m.detailTab)
@@ -801,7 +804,7 @@ func TestDetailFooterHelpAndQuit(t *testing.T) {
 	}
 	m = pressAll(m, "?")
 	view := m.View()
-	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-8", "8 etapas", "7 modelos", "4 fases", "3 tools", "faixa \"agora\"", "n/N", "Esc cancela"} {
+	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-9", "9 agentes", "8 etapas", "7 modelos", "4 fases", "3 tools", "faixa \"agora\"", "n/N", "Esc cancela"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("ajuda deveria conter %q:\n%s", want, view)
 		}

@@ -183,7 +183,7 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	case "]":
 		m.detailTab = (m.detailTab + 1) % len(detailTabs)
 		return m, nil
-	case "1", "2", "3", "4", "5", "6", "7", "8":
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		n := int(key[0] - '1')
 		if n < len(detailTabs) {
 			m.detailTab = n
