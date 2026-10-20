@@ -16,7 +16,10 @@ import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from "./sources/runs.ts";
+import { createMergedCache } from "./sources/branches.ts";
 import { createRunCache } from "./sources/run-cache.ts";
+import { liveRuns } from "./sources/live.ts";
+import { createStepBaselineCache } from "./sources/step-baseline.ts";
 import { inFlightOf } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
@@ -227,6 +230,10 @@ export function createServer(
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
   const git = deps.sessions?.git ?? realGit;
+  // Branch integrada ou não na do checkout principal, por par de shas (a resposta nunca muda).
+  const mergedCheck = createMergedCache(git);
+  // Mediana de cada etapa nos runs terminados recentes do projeto (o card marca o que fugiu dela).
+  const baselineCache = createStepBaselineCache({ git, summary: runSummary });
   // Configurados + descobertos pelo registro central (o mesmo `allProjects` da API): um projeto
   // que só aparece no índice também tem sessões ativas.
   const sessionHub = createSessionHub(allProjects, resolveSessions(config), { ...deps.sessions, git }, now);
@@ -402,7 +409,11 @@ export function createServer(
       const raw = new URL(req.url).searchParams.get("dias");
       const n = raw !== null && /^[0-9]+$/.test(raw) ? Number(raw) : DEFAULT_DIAS;
       const dias = n >= 1 && n <= 90 ? n : DEFAULT_DIAS;
-      return json(computeAggregates(allProjects(), { dias, now: now(), git, cache: aggCache }));
+      // `?projeto=<nome>`: o painel de um projeto só; ausente = todos (o geral).
+      const projeto = new URL(req.url).searchParams.get("projeto");
+      const escopo = projeto ? allProjects().filter((p) => p.name === projeto) : allProjects();
+      if (projeto && escopo.length === 0) return fail(404, `projeto não encontrado: ${projeto}`);
+      return json(computeAggregates(escopo, { dias, now: now(), git, cache: aggCache }));
     }
     if (parts[0] === "api" && parts[1] === "alerts" && parts.length === 2) {
       return deferredJson(async () => {
@@ -495,6 +506,22 @@ export function createServer(
       const d = ccSessionDetail(ccSources(), id);
       return d === null ? fail(404, `sessão não encontrada: ${id}`) : json(d);
     }
+    if (parts[0] === "api" && parts[1] === "runs" && parts[2] === "live" && parts.length === 3) {
+      // Tela "ao vivo" da TUI (`V`): os runs em andamento de todos os projetos, do cache de runs.
+      const projetos = allProjects();
+      const rootOf = new Map(projetos.map((p) => [p.name, p.root]));
+      return json(
+        liveRuns({
+          projects: projetos,
+          runs: (name) => listRuns(rootOf.get(name) ?? "", git, runSummary),
+          timeline: (name, r) => {
+            const found = findRunDir(rootOf.get(name) ?? "", r.runId, git);
+            return found === null || !isDir(found.runDir) ? null : runCache.timeline(found.runDir);
+          },
+          now: now(),
+        }),
+      );
+    }
     if (parts[0] === "api" && parts[1] === "sessions") {
       const [, , sub, ...more] = parts;
       if (more.length > 0 || (sub !== undefined && sub !== "series")) return fail(404, "rota não encontrada");
@@ -515,7 +542,7 @@ export function createServer(
     if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
     if (runsSeg === undefined) return fail(404, "rota não encontrada");
     if (runsSeg !== "runs") return fail(404, "rota não encontrada");
-    if (runId === undefined) return json(listRuns(root, git, runSummary));
+    if (runId === undefined) return json(listRuns(root, git, runSummary, mergedCheck));
 
     if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
     // O run pode estar na raiz ou em qualquer worktree do projeto.
@@ -529,14 +556,20 @@ export function createServer(
     }
     const summary = withWorktree(runCache.summary(runDir), found.worktree, found.branch);
     const timeline = runCache.timeline(runDir);
+    const baselines = baselineCache.forRun(root, runId);
     return json({
       summary,
       timeline,
       // Aba "etapas" da TUI: um card por fase (ou por delegação, num run agêntico).
-      steps: runCache.steps(runDir, {
-        running: summary.outcome === "running",
-        currentPhase: summary.stage?.stage ?? null,
-      }),
+      // `baseline`: a mediana da etapa nos runs terminados recentes do projeto (sem este); null sem amostra.
+      steps: runCache
+        .steps(runDir, {
+          running: summary.outcome === "running",
+          currentPhase: summary.stage?.stage ?? null,
+        })
+        .map((s) => ({ ...s, baseline: baselines[s.name] ?? null })),
+      // Aba "critérios" da TUI: um item por critério da revisão (hx ADR-0043); null sem ledger.
+      criteria: runCache.criteria(runDir),
       // Chamada ao modelo em curso (`llm_start` sem resposta): espera longa não parece travamento.
       inFlight: inFlightOf(summary, timeline),
       ccSession: readCcSessionBlock(runDir, ccHome),

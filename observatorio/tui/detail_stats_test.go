@@ -302,11 +302,11 @@ func TestOldFixturesFallBackToDetailParsing(t *testing.T) {
 
 func TestHelpAndFooterMentionNewKeys(t *testing.T) {
 	m := openDetail(t, 200, 40, runFailedBlocked)
-	if f := m.renderDetailFooter(); !strings.Contains(f, "1-8") || !strings.Contains(f, "4 fases · 7 modelos · 8 etapas") {
+	if f := m.renderDetailFooter(); !strings.Contains(f, "1-9 0") || !strings.Contains(f, "8 etapas · 9 agentes · 0 critérios") {
 		t.Fatalf("rodapé sem as teclas novas: %q", f)
 	}
 	h := pressAll(m, "?").View()
-	for _, want := range []string{"1-8", "4 fases", "3 tools", "7 modelos", "8 etapas", "faixa \"agora\""} {
+	for _, want := range []string{"1-9, 0", "4 fases", "3 tools", "7 modelos", "8 etapas", "9 agentes", "0 critérios", "faixa \"agora\""} {
 		if !strings.Contains(h, want) {
 			t.Fatalf("ajuda sem %q", want)
 		}
@@ -314,7 +314,7 @@ func TestHelpAndFooterMentionNewKeys(t *testing.T) {
 }
 
 func TestDetailTabsNeverExceedWidth(t *testing.T) {
-	for _, size := range [][2]int{{80, 24}, {200, 50}} {
+	for _, size := range [][2]int{{80, 24}, {120, 40}, {200, 50}} {
 		for _, running := range []bool{false, true} {
 			var m model
 			if running {
@@ -322,7 +322,7 @@ func TestDetailTabsNeverExceedWidth(t *testing.T) {
 			} else {
 				m = openDetail(t, size[0], size[1], runFailedBlocked)
 			}
-			for _, key := range []string{"1", "4", "3", "7"} {
+			for _, key := range []string{"1", "4", "3", "7", "9"} {
 				mm := pressAll(m, key)
 				view := mm.View()
 				if running && !strings.Contains(view, "agora:") {

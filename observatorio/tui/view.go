@@ -36,7 +36,7 @@ func (m model) View() string {
 // painelScreen: as telas desenhadas na altura de painelSize (que desconta a linha do apiNotice).
 func (m model) painelScreen() bool {
 	switch m.screen {
-	case screenPainel, screenEvals, screenGastos, screenAlertas, screenCC:
+	case screenPainel, screenEvals, screenGastos, screenAlertas, screenCC, screenAoVivo:
 		return true
 	}
 	return false
@@ -57,6 +57,9 @@ func (m model) view() string {
 	}
 	if m.screen == screenCC {
 		return m.renderCC()
+	}
+	if m.screen == screenAoVivo {
+		return m.renderAoVivo()
 	}
 	if m.hidden != nil && m.screen == screenMain && m.apiErr == nil {
 		return m.renderHidden()
@@ -138,9 +141,9 @@ func (m model) renderFooter() string {
 	case m.filtering:
 		keys = "digite para filtrar · Enter confirma · Esc cancela"
 	case m.focus == focusProjects:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · r recarregar · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · V ao vivo · r recarregar · espaço congelar tela · ? ajuda · q sair"
 	default:
-		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · B agrupar por branch · Enter detalhe · p pausar/continuar run · d apagar run · V ao vivo · espaço congelar tela · ? ajuda · q sair"
 	}
 	if line := m.actionLine(); line != "" {
 		return line + "\n" + styleDim.Render(truncate(keys, m.width))
@@ -164,12 +167,14 @@ func (m model) renderMainHelp() string {
 		"Tab, h/l, ←/→ troca o painel focado",
 		"/             filtra a lista focada (Esc cancela, Enter confirma)",
 		"!             alterna \"só falhas\" na lista de runs",
+		"B             agrupa a lista de runs por branch/worktree (✓ integrada na principal, ○ em aberto)",
 		"r             recarrega os dados agora",
 		"p             (num run) pausa/continua o run no hx (congela o processo)",
 		"d             (num run) apaga o run: pasta, trace e snapshot (pede y/N)",
 		"d             (num projeto) remove o projeto do observatório; os runs ficam no disco (y/N)",
 		"D             (num projeto) remove e APAGA os runs (só .ai/runs; o código não é tocado; y/N)",
 		"H             lista os projetos ocultos; Enter mostra de novo",
+		"V             ao vivo: um card por run em andamento de todos os projetos (Esc volta)",
 		"espaço        congela/retoma a atualização automática da tela (2s)",
 		"?             abre/fecha esta ajuda",
 		"Enter         (num run) abre o detalhe do run",
@@ -185,8 +190,10 @@ func (m model) renderDetailHelp() string {
 		"j/k, ↑/↓      move a seleção na linha do tempo",
 		"g/G           vai para o 1º/último evento visível",
 		"ctrl+d/ctrl+u meia página para baixo/cima",
-		"[/], 1-8      troca a aba (tudo·llm·tools·fases·review·erros·modelos·etapas)",
+		"[/], 1-9, 0   troca a aba (tudo·llm·tools·fases·review·erros·modelos·etapas·agentes·critérios)",
 		"8 etapas      um card por etapa (portões, revisão, laço, próxima); j/k escolhe, Enter abre na aba tudo",
+		"9 agentes     uma faixa por agente no tempo do run: modelo █, ferramenta ▪, delegação ▒, ocioso ·",
+		"0 critérios   um item por critério da revisão: status, rodada em que passou, onde os juízes discordaram",
 		"4 fases       Gantt das fases/delegações: agente, barra e duração",
 		"3 tools       tabela por ferramenta: chamadas, % erro, p50 (caixa de baixo à direita)",
 		"7 modelos     tabela por modelo: chamadas, tokens in/out/cache, US$, fallbacks",
@@ -266,6 +273,9 @@ func (m model) renderRunsPanel(width int) string {
 	if m.onlyFailures {
 		title += " (só falhas)"
 	}
+	if m.groupByBranch {
+		title += " (por branch)"
+	}
 	if m.focus == focusRuns {
 		title = "▶ " + title
 	}
@@ -286,31 +296,56 @@ func (m model) renderRunsPanel(width int) string {
 		b.WriteString(styleDim.Render("(nenhum run corresponde ao filtro)"))
 		return b.String()
 	}
-	start, end := 0, len(rs)
-	if rows := m.panelRows() - 1; rows > 0 && len(rs) > rows {
+	// Linhas da lista: um run cada; agrupada, com o cabeçalho de cada grupo antes dos runs dele.
+	type runLine struct {
+		header string
+		run    int // índice em rs; -1 = cabeçalho
+	}
+	var lines []runLine
+	sel := m.runIdx
+	if m.groupByBranch {
+		i := 0
+		for _, g := range groupRuns(rs) {
+			lines = append(lines, runLine{header: groupHeader(g, width), run: -1})
+			for range g.runs {
+				if i == m.runIdx {
+					sel = len(lines)
+				}
+				lines = append(lines, runLine{run: i})
+				i++
+			}
+		}
+	} else {
+		for i := range rs {
+			lines = append(lines, runLine{run: i})
+		}
+	}
+	start, end := 0, len(lines)
+	if rows := m.panelRows() - 1; rows > 0 && len(lines) > rows {
 		// Janela visível que mantém o run selecionado na tela.
-		start = m.runIdx - rows/2
+		start = sel - rows/2
 		if start < 0 {
 			start = 0
 		}
-		if start+rows > len(rs) {
-			start = len(rs) - rows
+		if start+rows > len(lines) {
+			start = len(lines) - rows
 		}
 		end = start + rows
 	}
-	for i := start; i < end; i++ {
+	for li := start; li < end; li++ {
+		if lines[li].run < 0 {
+			b.WriteString(lines[li].header + "\n")
+			continue
+		}
+		i := lines[li].run
 		r := rs[i]
 		stalled := m.runRowStalled(r)
 		sym := runSymbol(r, stalled)
-		lastPhase := ""
-		if len(r.Phases) > 0 {
-			lastPhase = r.Phases[len(r.Phases)-1]
-		}
 		// Métricas em colunas fixas; o nome do run vai por último e é a coluna que encolhe.
-		fixed := fmt.Sprintf("%s %-11s %-9s %7s %8s %6s %4s ",
+		fixed := fmt.Sprintf("%s %-11s %s %7s %8s %6s %4s ",
 			sym,
 			formatLocal(r.StartedAt),
-			truncate(lastPhase, 9),
+			phaseTrail(r, trailWidth),
 			formatDuration(r.ElapsedS),
 			formatUSD(r.UsdEquivalent),
 			formatTokens(r.Tokens),

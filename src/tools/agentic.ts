@@ -7,7 +7,7 @@ import type { Config } from "../config/index.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
-import { noGates, runGates } from "../validation/gates.ts";
+import { noGates, runGates, validationFailureFields } from "../validation/gates.ts";
 import type { SetupOutcome } from "../validation/setup.ts";
 import type { Tool } from "./registry.ts";
 
@@ -113,7 +113,11 @@ export function agenticTools(
       ops,
       ...(deps.setup ? { setup: deps.setup } : {}),
     });
-    log.emit("validation", { summary: report.summary(), passed: report.passed });
+    log.emit("validation", {
+      summary: report.summary(),
+      passed: report.passed,
+      ...validationFailureFields(report),
+    });
     if (report.passed) return `ok: ${report.summary()}`;
     return `gates failed: ${report.summary()}\n\n${report.feedback()}`;
   };

@@ -26,7 +26,11 @@ const CORRECAO = [
   ev(11, "tool_call", { agent: "main", tool: "write_file", result: "ok" }),
   ev(12, "tool_call", { agent: "main", tool: "run_command", result: "BLOCKED: rm -rf fora da allowlist" }),
   ev(20, "phase_done", { workflow: "implement", phase: "IMPLEMENT", next: "VALIDATE", ok: true }),
-  ev(25, "validation", { summary: "tipos=ok | testes=FALHOU | wiki=skip", passed: false }),
+  ev(25, "validation", {
+    summary: "tipos=ok | testes=FALHOU | wiki=skip",
+    passed: false,
+    firstFailure: { gate: "testes", excerpt: "(fail) setup > menu\nExpected: 3\nReceived: 2\nmais uma" },
+  }),
   ev(25, "phase_done", { workflow: "implement", phase: "VALIDATE", next: "CORRECT", ok: false }),
   ev(26, "correction_loop", { n: 1 }),
   ev(40, "llm_call", { agent: "main", model: "claude-opus-5-5", inTokens: 500, outTokens: 50, usd: 0.25 }),
@@ -145,6 +149,82 @@ describe("etapas de run agêntico", () => {
   });
 });
 
+describe("árvore de delegações", () => {
+  const tree = (r: ReturnType<typeof steps>) => r.map((x) => `${x.index}:${x.name}:d${x.depth}:p${x.parent}:∥${x.parallel}`);
+
+  test("delegação aninhada (depth 2) aponta para a mãe; saem em pré-ordem", () => {
+    const r = steps([
+      ev(0, "agentic_run_start"),
+      ev(1, "agent_start", { agent: "manager", depth: 0 }),
+      ev(2, "delegate", { parentDepth: 0, agent: "implementer" }),
+      ev(3, "agent_start", { agent: "implementer", depth: 1 }),
+      ev(4, "delegate", { parentDepth: 1, agent: "researcher" }),
+      ev(5, "agent_start", { agent: "researcher", depth: 2 }),
+      ev(6, "llm_call", { agent: "researcher", usd: 0.1 }),
+      ev(7, "delegate_done", { parentDepth: 1, agent: "researcher", ok: true }),
+      ev(8, "llm_call", { agent: "implementer", usd: 0.2 }),
+      ev(9, "delegate_done", { parentDepth: 0, agent: "implementer", ok: true }),
+      ev(10, "delegate", { parentDepth: 0, agent: "reviewer" }),
+      ev(11, "delegate_done", { parentDepth: 0, agent: "reviewer", ok: false }),
+    ]);
+    // O researcher termina antes do implementer, mas vem logo abaixo dele.
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥null", "2:researcher:d2:p1:∥null", "3:reviewer:d1:pnull:∥null"]);
+    expect(r[1]?.usd).toBe(0.1);
+    expect(r[0]?.usd).toBe(0.2);
+    expect(r[2]?.status).toBe("failed");
+  });
+
+  test("delegate sem parentDepth (hx antigo): a profundidade vem do agent_start", () => {
+    const r = steps([
+      ev(1, "delegate", { agent: "implementer" }),
+      ev(2, "agent_start", { agent: "implementer", depth: 1 }),
+      ev(3, "delegate", { agent: "researcher" }),
+      ev(4, "agent_start", { agent: "researcher", depth: 2 }),
+      ev(5, "delegate_done", { agent: "researcher", ok: true }),
+      ev(6, "delegate_done", { agent: "implementer", ok: true }),
+    ]);
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥null", "2:researcher:d2:p1:∥null"]);
+  });
+
+  const TIME = [
+    ev(0, "agentic_run_start"),
+    ev(1, "agent_start", { agent: "manager", depth: 0 }),
+    ev(2, "spawn_team", { n: 2, agents: ["implementer", "tester"] }),
+    ev(2, "child_start", { parentSpanId: "m", spanId: "a", agentPath: "m/implementer#0", agent: "implementer" }),
+    ev(2, "child_start", { parentSpanId: "m", spanId: "b", agentPath: "m/tester#1", agent: "tester" }),
+    ev(3, "agent_start", { agent: "implementer", depth: 1 }),
+    ev(3, "agent_start", { agent: "tester", depth: 1 }),
+    ev(5, "llm_call", { agent: "tester", usd: 0.05 }),
+    ev(8, "llm_call", { agent: "implementer", usd: 0.3 }),
+  ];
+  const FIM_DO_TIME = [
+    ev(9, "child_done", { parentSpanId: "m", spanId: "a", agent: "implementer", ok: true }),
+    ev(9, "child_done", { parentSpanId: "m", spanId: "b", agent: "tester", ok: false }),
+    ev(10, "delegate", { parentDepth: 0, agent: "reviewer" }),
+    ev(12, "delegate_done", { parentDepth: 0, agent: "reviewer", ok: true }),
+  ];
+
+  test("filhos de spawn_team com janelas sobrepostas são paralelos; o seguinte, não", () => {
+    const r = steps([...TIME, ...FIM_DO_TIME]);
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥1", "2:tester:d1:pnull:∥1", "3:reviewer:d1:pnull:∥null"]);
+    expect(r.map((x) => x.status)).toEqual(["ok", "failed", "ok"]);
+    expect(r[1]?.usd).toBe(0.05);
+  });
+
+  test("time em andamento: os filhos abertos já aparecem paralelos", () => {
+    const r = steps(TIME, { running: true });
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥1", "2:tester:d1:pnull:∥1"]);
+    expect(r.every((x) => x.status === "running")).toBe(true);
+  });
+
+  test("delegações em sequência (fixture real) não são paralelas; fases ficam fora da árvore", () => {
+    const ag = readSteps(join(import.meta.dir, "fixtures/runs-reais/agentico"));
+    expect(ag.every((x) => x.depth === 1 && x.parent === null && x.parallel === null)).toBe(true);
+    expect(ag.map((x) => x.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(steps(CORRECAO).every((x) => x.depth === 0 && x.parent === null && x.parallel === null)).toBe(true);
+  });
+});
+
 test("portões: ok, FALHOU, skip; o resto é ignorado", () => {
   expect(parseGates("a=ok | b=FALHOU | c=skip | lixo")).toEqual([
     { name: "a", status: "ok" },
@@ -175,4 +255,22 @@ test("cache incremental: as mesmas etapas que a leitura inteira, enquanto o run 
   const depois = cache.steps(dir, { running: false });
   expect(depois).toEqual(readSteps(dir));
   expect(depois.length).toBe(5);
+});
+
+test("VALIDATE leva o trecho da falha; a validação seguinte diz o que o laço consertou", () => {
+  const s = steps(CORRECAO);
+  expect(s[1]?.failure).toEqual({ gate: "testes", excerpt: "(fail) setup > menu\nExpected: 3\nReceived: 2" });
+  expect(s[1]?.fixedGates).toEqual([]);
+  expect(s[3]?.failure).toBeNull();
+  expect(s[3]?.fixedGates).toEqual(["testes"]);
+});
+
+test("resumo do run: phaseOk acompanha phases (mini-trilho da lista)", async () => {
+  const { readRun } = await import("../src/sources/runs.ts");
+  const dir = join(mkdtempSync(join(tmpdir(), "obs-trail-")), "run");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "events.jsonl"), `${CORRECAO.join("\n")}\n`);
+  const r = readRun(dir);
+  expect(r.phases).toEqual(["IMPLEMENT", "VALIDATE", "CORRECT", "VALIDATE", "REVIEW"]);
+  expect(r.phaseOk).toEqual([true, false, true, true, true]);
 });

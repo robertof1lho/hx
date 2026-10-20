@@ -37,6 +37,21 @@ export interface ToolDiaRec {
 }
 
 /** Uma carga de skill: `skill_open` com sucesso (explícita) ou bloco eager no `agent_start`. */
+/** `agent_start`: um agente (perfil) iniciado no run; `depth` 0 = o principal. */
+export interface AgenteRec {
+  ts: number | null;
+  agente: string;
+  depth: number;
+}
+
+/** `delegate_done`: uma delegação a um agente, com o resultado. */
+export interface DelegacaoRec {
+  ts: number | null;
+  agente: string;
+  ok: boolean;
+  motivo: string | null;
+}
+
 export interface SkillRec {
   ts: number | null;
   nome: string;
@@ -116,6 +131,10 @@ export interface FileState {
   /** Chamadas de ferramenta por dia (UTC, `AAAA-MM-DD`) e por ferramenta. */
   toolsPorDia: Record<string, Record<string, ToolDiaRec>>;
   skills: SkillRec[];
+  agentes: AgenteRec[];
+  delegacoes: DelegacaoRec[];
+  /** Chamadas de ferramenta por agente (o run inteiro), com os erros e bloqueios. */
+  toolsPorAgente: Record<string, ToolDiaRec>;
   bloqueios: BloqueioRec[];
   portoes: PortaoRec[];
   primeiroVeredito: VereditoRec | null;
@@ -167,6 +186,9 @@ function freshState(): FileState {
     ultimaReviewReprovada: false,
     toolsPorDia: {},
     skills: [],
+    agentes: [],
+    delegacoes: [],
+    toolsPorAgente: {},
     bloqueios: [],
     portoes: [],
     primeiroVeredito: null,
@@ -306,6 +328,11 @@ function applyLine(st: FileState, line: string): boolean {
         if (tipo === "ERROR") acc.erros++;
         else if (tipo === "BLOCKED") acc.bloqueados++;
       }
+      const quem = str(o.agent) ?? "?";
+      const porAgente = (st.toolsPorAgente[quem] ??= { n: 0, erros: 0, bloqueados: 0 });
+      porAgente.n++;
+      if (tipo === "ERROR") porAgente.erros++;
+      else if (tipo === "BLOCKED") porAgente.bloqueados++;
       if (tipo === "BLOCKED") st.bloqueios.push({ ts, classe: classeDeBloqueio(result), alvo: alvoDe(tool, o.args) });
       if (tool === "skill_open" && tipo === null) {
         const sk = skillOpened(o.args);
@@ -318,6 +345,14 @@ function applyLine(st: FileState, line: string): boolean {
       // `eagerSkills`: blocos <skill name> do prompt (hx `eagerSkillsIn`, kernel/loop.ts); runs antigos não têm.
       const eager = Array.isArray(o.eagerSkills) ? o.eagerSkills.filter((x): x is string => typeof x === "string") : [];
       for (const nome of eager) st.skills.push({ ts, nome: short(nome), modo: "eager" });
+      const agente = str(o.agent);
+      if (agente !== null) st.agentes.push({ ts, agente: short(agente), depth: num(o.depth) });
+      break;
+    }
+    case "delegate_done": {
+      const agente = str(o.agent);
+      if (agente !== null)
+        st.delegacoes.push({ ts, agente: short(agente), ok: o.ok !== false, motivo: str(o.reason) });
       break;
     }
     case "validation": {

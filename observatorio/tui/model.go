@@ -34,6 +34,8 @@ const (
 	screenAlertas
 	// screenCC: sessões do Claude Code ligadas aos runs do hx (`C` no painel; ADR-0040 do hx).
 	screenCC
+	// screenAoVivo: um card por run em andamento de todos os projetos (`V`; tui/aovivo.go).
+	screenAoVivo
 )
 
 const refreshInterval = 2 * time.Second
@@ -61,6 +63,8 @@ type model struct {
 	runIdx        int
 	runFilter     string
 	onlyFailures  bool
+	// groupByBranch: lista de runs agrupada por branch/worktree (tecla `B`, tui/run_groups.go).
+	groupByBranch bool
 
 	detail    *RunDetail
 	detailFor string // runId do detalhe carregado (para não aplicar um detalhe desatualizado)
@@ -95,6 +99,7 @@ type model struct {
 	// stepSel: card selecionado na aba "etapas"; detailAutoTab: na próxima carga do detalhe,
 	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
 	stepSel           int
+	critSel           int // critério selecionado na aba "critérios" (tui/criteria_view.go)
 	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
@@ -131,6 +136,9 @@ type model struct {
 	detailFromGastos bool
 	// cc: tela das sessões do Claude Code (`C` no painel; cc_sessions.go).
 	cc ccState
+	// live: tela "ao vivo" (tui/aovivo.go); detailFromLive: o detalhe foi aberto dela (Esc volta).
+	live           liveState
+	detailFromLive bool
 
 	// clip: área de transferência (clipboard.go); nil = a padrão (OSC 52 + wl-copy/xclip).
 	clip *clipboard
@@ -255,6 +263,9 @@ func (m model) visibleRuns() []RunSummary {
 		}
 		out = append(out, r)
 	}
+	if m.groupByBranch {
+		return flattenGroups(groupRuns(out))
+	}
 	return out
 }
 
@@ -331,11 +342,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onResumos(msg)
 	case ccSessionsMsg:
 		return m.onCcSessions(msg)
+	case liveMsg:
+		return m.onLive(msg)
 	case copyDoneMsg:
 		return m.onCopyDone(msg)
 	case tea.MouseMsg:
 		return m.onMouse(msg)
 	case tickMsg:
+		if m.screen == screenAoVivo {
+			return m.onLiveTick()
+		}
 		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas || m.screen == screenCC {
 			return m.onPainelTick()
 		}
@@ -504,6 +520,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenCC {
 		return m.onCcKey(key)
 	}
+	if m.screen == screenAoVivo {
+		return m.onLiveKey(key)
+	}
 	if m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
@@ -564,6 +583,8 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "H":
 		mm, cmd, _ := m.onProjectActionKey(key)
 		return mm, cmd
+	case "V":
+		return m.openAoVivo()
 	case "r":
 		var cmds []tea.Cmd
 		cmds = append(cmds, fetchProjectsCmd(m.client))
@@ -589,6 +610,14 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.onlyFailures = !m.onlyFailures
 		m.runIdx = clampIdx(m.runIdx, len(m.visibleRuns()))
 		return m, m.fetchDetailForSelection()
+	case "B":
+		// O run selecionado continua selecionado: só a ordem da lista muda.
+		prev, ok := m.currentRun()
+		m.groupByBranch = !m.groupByBranch
+		if ok {
+			m.runIdx = indexOfRunID(m.visibleRuns(), prev.RunID)
+		}
+		return m, nil
 	case "j", "down":
 		return m.moveCursor(1)
 	case "k", "up":
@@ -606,7 +635,7 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
 				m.detailSelectedSeq = 0
-				m.stepSel, m.detailAutoTab = 0, true
+				m.stepSel, m.critSel, m.detailAutoTab = 0, 0, true
 				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()

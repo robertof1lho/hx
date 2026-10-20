@@ -7,6 +7,7 @@
     "task": "Tarefa F3d-2b: TUI Go — tela de detalhe do run (integração)",
     "outcome": "completed",
     "phases": [],
+    "phaseOk": [],
     "usdEquivalent": 2.44945,
     "tokens": 3316295,
     "cacheHitRate": 0.9153988779330359,
@@ -228,8 +229,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 2,
@@ -254,8 +260,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 3,
@@ -280,8 +291,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 4,
@@ -306,8 +322,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 5,
@@ -332,8 +353,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 6,
@@ -358,8 +384,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 7,
@@ -384,8 +415,13 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 8,
@@ -410,8 +446,14 @@
       "usd": 0,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     }
-  ]
+  ],
+  "criteria": null
 }

@@ -55,14 +55,32 @@ Um run sem `run_end` está em andamento ou foi morto.
   mudança, início do período, ontem 00:00, última vez que abri) e `POST /api/gastos/visita` (a TUI
   grava o total de cada período ao sair, em `$HX_HOME/observatorio/ultima-visita.json`).
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
-  j/k e Enter abrem um run caro, `t` os agregados de 7 dias, `b` troca a referência do delta); `C` abre as sessões do Claude Code; o
-  detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
+  j/k e Enter abrem um run caro, `t` os agregados de 10 dias, `b` troca a referência do delta); `A` no painel abre direto os
+  agregados (por projeto, agentes, ferramentas e skills com taxa de falha; `p` alterna geral → cada projeto
+  → geral, com `GET /api/aggregates?projeto=`); `C` abre as sessões do Claude Code; o
+  detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques). Na lista de
+  runs, `B` agrupa por branch/worktree (cabeçalho com branch, worktree, runs, US$ e `● principal`,
+  `✓ integrada` ou `○ em aberto`); a lista da API traz `mainCheckout` e `branchMerged` (`git merge-base
+  --is-ancestor` da ponta do worktree contra o HEAD do checkout principal, com cache por par de shas).
 - Aba **etapas** do detalhe do run (`8`; abre por padrão nos runs de workflow): um card por etapa num trilho
   vertical — fase do workflow ou, num run agêntico, delegação — com agentes, modelos, chamadas, ferramentas,
   tokens, custo e erros, e o que a etapa decidiu: portões (✓/✗/–), veredito e juízes da revisão, critérios,
-  laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Na tela larga, à direita, os eventos da
+  laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Num run agêntico o trilho é a árvore
+  das delegações (gerente → implementer → reviewer, recuo por profundidade com `├──`/`└──`/`│`; irmãos com
+  janelas sobrepostas, como os filhos de um `spawn_team`, levam `∥`). Na tela larga, à direita, os eventos da
   etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
   run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
+- Tela **ao vivo** (`V` no painel e na tela de runs): um card por run em andamento de todos os projetos
+  (`GET /api/runs/live`: os runs `running` e os pausados, com `project`, `inFlight` e `lastTool`; fica de
+  fora o run mudo há mais de um dia sem pausa, o mesmo corte do alerta `run_abandonado`). O card mostra
+  projeto, nome, ⎇ branch, ⏱ tempo, `▶ etapa (agente)`, o mini-trilho, a chamada em voo ou a última
+  ferramenta, o último evento (⏸ mudo há mais de 3 min) e US$; ‖ marca o pausado. 1 coluna abaixo de 100
+  colunas, 2 até 159, 3 acima; atualiza a cada 2 s; Enter abre o detalhe do run e Esc volta.
+- Aba **critérios** do detalhe do run (`0`): um item por critério da revisão por critério (ADR-0043 do hx) com
+  o status final (✓/✗/–), a rodada em que passou (ou há quantas rodadas falha), o trilho por rodada e onde os
+  juízes do painel discordaram; sem ledger, a aba explica por quê. Os dados vêm de `criteria` no detalhe do run
+  (`src/sources/criteria.ts`: `review_ledger` + `review_panel` + as tabelas das notas do `review`; `null` sem
+  ledger), guardado no cache junto da linha do tempo.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.

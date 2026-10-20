@@ -11,6 +11,7 @@ import {
 import { gateFailureFeedback } from "../orchestrator/handoff.ts";
 import { type CriterionVerdict, isStrayFile, reReviewBlock } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
+import { validationFailureFields } from "../validation/gates.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
 import {
   HALTED_NEEDS_AUTHORITY,
@@ -508,6 +509,7 @@ export const implementWorkflow: Workflow = {
           summary,
           passed: report.passed,
           ...(summary === "" ? { reason: "gates_empty" } : {}),
+          ...validationFailureFields(report),
         });
         // O runner trata "DONE" como terminal e não executa a fase: o fechamento da wiki
         // roda na última fase antes dele (aqui, quando a revisão está desligada).

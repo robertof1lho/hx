@@ -117,6 +117,11 @@ func (m model) jumpToError(dir int) model {
 
 // leaveDetail fecha o detalhe: volta ao painel se foi aberto dele, senão à tela de runs.
 func (m model) leaveDetail() model {
+	if m.detailFromLive {
+		m.detailFromLive = false
+		m.screen = screenAoVivo
+		return m
+	}
 	if m.detailFromGastos {
 		m.detailFromGastos = false
 		m.screen = screenGastos
@@ -141,6 +146,11 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if m.detailTab == stepsTab && !m.detailFocusErrors {
 		if mm, ok := m.onStepsKey(key); ok {
+			return mm, nil
+		}
+	}
+	if m.detailTab == criteriaTab && !m.detailFocusErrors {
+		if mm, ok := m.onCriteriaKey(key); ok {
 			return mm, nil
 		}
 	}
@@ -183,11 +193,14 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 	case "]":
 		m.detailTab = (m.detailTab + 1) % len(detailTabs)
 		return m, nil
-	case "1", "2", "3", "4", "5", "6", "7", "8":
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
 		n := int(key[0] - '1')
 		if n < len(detailTabs) {
 			m.detailTab = n
 		}
+		return m, nil
+	case "0":
+		m.detailTab = criteriaTab
 		return m, nil
 	case "tab", "shift+tab":
 		m.detailFocusErrors = !m.detailFocusErrors

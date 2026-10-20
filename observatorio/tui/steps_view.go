@@ -2,7 +2,8 @@
 // delegação num run agêntico), com o que a etapa fez — agentes, modelos, chamadas, ferramentas,
 // tokens, custo, erros — e o que decidiu: os portões, o veredito e os juízes da revisão, o laço de
 // correção e a próxima fase (→, ou ↻ quando o laço volta a uma fase anterior). Na tela larga, à
-// direita, os eventos da etapa selecionada. Dados de `steps` (src/sources/steps.ts); cor sempre
+// direita, os eventos da etapa selecionada. Num run agêntico o trilho é a árvore das delegações
+// (gerente → implementer → reviewer, filhos recuados com ├─ └─ │ e irmãos paralelos com ∥). Dados de `steps` (src/sources/steps.ts); cor sempre
 // acompanhada de símbolo (NO_COLOR continua legível).
 package main
 
@@ -70,6 +71,9 @@ func stepStatusLabel(s RunStep, now time.Time) string {
 
 func stepTitle(s RunStep) string {
 	t := stepNumber(s.Index) + " " + s.Name
+	if s.Parallel != nil {
+		t = "∥ " + t
+	}
 	if s.Kind == "delegate" {
 		t += dimS(" · delegação")
 	}
@@ -140,12 +144,31 @@ func stepCardBody(s RunStep, compact bool) []string {
 	if len(nums) > 0 && !compact {
 		lines = append(lines, dimS(strings.Join(nums, " · ")))
 	}
+	if b := stepBaselineLine(s, compact); b != "" {
+		lines = append(lines, b)
+	}
 	if len(s.Gates) > 0 {
 		parts := make([]string, 0, len(s.Gates))
 		for _, g := range s.Gates {
 			parts = append(parts, g.Name+" "+gateMark(g.Status))
 		}
 		lines = append(lines, strings.Join(parts, "   "))
+	}
+	if f := s.Failure; f != nil {
+		excerpt := strings.Split(f.Excerpt, "\n")
+		if compact && len(excerpt) > 1 {
+			excerpt = excerpt[:1]
+		}
+		for i, l := range excerpt {
+			if i == 0 {
+				lines = append(lines, colorS(colBad, "✗ "+f.Gate+": "+l))
+			} else {
+				lines = append(lines, colorS(colBad, "  "+l))
+			}
+		}
+	}
+	if len(s.FixedGates) > 0 {
+		lines = append(lines, colorS(colOk, "✓ o laço consertou: "+strings.Join(s.FixedGates, ", ")))
 	}
 	if r := s.Review; r != nil {
 		verdict := colorS(colOk, "✓ aprovado")
@@ -195,20 +218,24 @@ func stepCard(s RunStep, w int, selected, compact bool, now time.Time) []string 
 }
 
 // stepsRail: o trilho de cards (com `│` entre eles) em exatamente `height` linhas, rolado para o
-// card selecionado aparecer inteiro.
+// card selecionado aparecer inteiro. Com delegações, o trilho é a árvore (stepsTreeLines).
 func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time) []string {
 	var lines []string
 	selStart, selEnd := 0, 0
-	for i, s := range steps {
-		if i > 0 {
-			lines = append(lines, padRight(strings.Repeat(" ", w/2)+dimS("│"), w))
-		}
-		if i == sel {
-			selStart = len(lines)
-		}
-		lines = append(lines, stepCard(s, w, i == sel, compact, now)...)
-		if i == sel {
-			selEnd = len(lines)
+	if isDelegationTree(steps) {
+		lines, selStart, selEnd = stepsTreeLines(steps, w, sel, compact, now)
+	} else {
+		for i, s := range steps {
+			if i > 0 {
+				lines = append(lines, padRight(strings.Repeat(" ", w/2)+dimS("│"), w))
+			}
+			if i == sel {
+				selStart = len(lines)
+			}
+			lines = append(lines, stepCard(s, w, i == sel, compact, now)...)
+			if i == sel {
+				selEnd = len(lines)
+			}
 		}
 	}
 	off := 0
@@ -226,6 +253,111 @@ func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time)
 		out = append(out, "")
 	}
 	return out
+}
+
+// isDelegationTree: as etapas são delegações (run agêntico); fases seguem no trilho reto.
+func isDelegationTree(steps []RunStep) bool {
+	for _, s := range steps {
+		if s.Kind != "delegate" {
+			return false
+		}
+	}
+	return len(steps) > 0
+}
+
+// stepsTreeMinCard: largura mínima de um card na árvore; abaixo dela o recuo por nível encolhe.
+const stepsTreeMinCard = 28
+
+// stepsTreeLines desenha a árvore de delegações: a raiz (o gerente) no topo e cada etapa recuada
+// pela profundidade, presa à mãe por ├── (tem irmão abaixo) ou └── (último), com │ seguindo pela
+// lateral enquanto houver irmãos de algum ancestral por vir. Devolve as linhas e onde começa e
+// termina o card selecionado.
+func stepsTreeLines(steps []RunStep, w, sel int, compact bool, now time.Time) ([]string, int, int) {
+	n := len(steps)
+	byIndex := make(map[int]int, n)
+	maxDepth, anyParallel := 1, false
+	for i, s := range steps {
+		byIndex[s.Index] = i
+		maxDepth = max(maxDepth, treeDepth(s))
+		anyParallel = anyParallel || s.Parallel != nil
+	}
+	// last[i]: nenhuma etapa depois dela tem a mesma mãe.
+	last := make([]bool, n)
+	seen := map[int]bool{} // mães (0 = o gerente) que já têm um filho mais abaixo
+	for i := n - 1; i >= 0; i-- {
+		p := parentKey(steps[i])
+		last[i] = !seen[p]
+		seen[p] = true
+	}
+	unit := 3
+	for unit > 1 && w-unit*maxDepth < stepsTreeMinCard {
+		unit--
+	}
+	col := func(open bool) string { // a coluna de um ancestral: │ se ainda vem irmão dele
+		if open {
+			return dimS("│") + strings.Repeat(" ", unit-1)
+		}
+		return strings.Repeat(" ", unit)
+	}
+	// ancestors(i): as colunas dos níveis acima da etapa i (do gerente para baixo, sem ela).
+	ancestors := func(i int) string {
+		var chain []bool
+		for p := steps[i].Parent; p != nil; {
+			j, ok := byIndex[*p]
+			if !ok {
+				break
+			}
+			chain = append(chain, !last[j])
+			p = steps[j].Parent
+		}
+		var b strings.Builder
+		for k := len(chain) - 1; k >= 0; k-- {
+			b.WriteString(col(chain[k]))
+		}
+		return b.String()
+	}
+	root := dimS("● gerente")
+	if anyParallel {
+		root += dimS("   ∥ = em paralelo")
+	}
+	lines := []string{padRight(fit(root, w), w)}
+	selStart, selEnd := 0, 0
+	for i, s := range steps {
+		pre := ancestors(i)
+		lines = append(lines, padRight(pre+dimS("│"), w))
+		branch, rest := "├", dimS("│")+strings.Repeat(" ", unit-1)
+		if last[i] {
+			branch, rest = "└", strings.Repeat(" ", unit)
+		}
+		gutter := lipgloss.Width(pre) + unit
+		card := stepCard(s, max(4, w-gutter), i == sel, compact, now)
+		if i == sel {
+			selStart = len(lines)
+		}
+		for k, c := range card {
+			if k == 0 {
+				lines = append(lines, pre+dimS(branch+strings.Repeat("─", unit-1))+c)
+			} else {
+				lines = append(lines, pre+rest+c)
+			}
+		}
+		if i == sel {
+			selEnd = len(lines)
+		}
+	}
+	return lines, selStart, selEnd
+}
+
+// treeDepth: a profundidade da etapa na árvore (fixtures antigas sem `depth` contam como 1).
+func treeDepth(s RunStep) int {
+	return max(1, s.Depth)
+}
+
+func parentKey(s RunStep) int {
+	if s.Parent == nil {
+		return 0
+	}
+	return *s.Parent
 }
 
 // stepWindow: os eventos da linha do tempo dentro da janela da etapa ([início, fim]; aberta = até agora).
@@ -377,4 +509,58 @@ func (m model) onStepsKey(key string) (model, bool) {
 		return m, true
 	}
 	return m, false
+}
+
+// trailWidth: colunas do mini-trilho na lista de runs.
+const trailWidth = 9 // a largura da antiga coluna "última fase"
+
+// phaseTrail: o fluxo do run numa coluna fixa — inicial de cada fase com ✓/✗ (I✓V✗C✓V✓R✓) e, num
+// run vivo, a etapa atual com ▶. Não cabe: ficam as mais recentes, com … na frente. Sem fases
+// (run agêntico): a coluna fica em branco.
+func phaseTrail(r RunSummary, width int) string {
+	type mark struct{ text, plain string }
+	var marks []mark
+	for i, p := range r.Phases {
+		ok := i >= len(r.PhaseOk) || r.PhaseOk[i]
+		letter := initialOf(p)
+		if ok {
+			marks = append(marks, mark{letter + colorS(colOk, "✓"), letter + "✓"})
+		} else {
+			marks = append(marks, mark{letter + colorS(colBad, "✗"), letter + "✗"})
+		}
+	}
+	if r.Outcome == "running" && !r.Paused && r.Stage != nil && r.Stage.Stage != "" {
+		letter := initialOf(r.Stage.Stage)
+		marks = append(marks, mark{letter + colorS(colRunning, "▶"), letter + "▶"})
+	}
+	// Do fim para o começo, enquanto couber (reservando 1 coluna para o … quando faltar espaço).
+	used, from := 0, len(marks)
+	for from > 0 {
+		w := lipgloss.Width(marks[from-1].plain)
+		limit := width
+		if from-1 > 0 {
+			limit = width - 1
+		}
+		if used+w > limit {
+			break
+		}
+		used += w
+		from--
+	}
+	var b strings.Builder
+	if from > 0 {
+		b.WriteString(dimS("…"))
+		used++
+	}
+	for _, m := range marks[from:] {
+		b.WriteString(m.text)
+	}
+	return b.String() + strings.Repeat(" ", max(0, width-used))
+}
+
+func initialOf(phase string) string {
+	for _, r := range phase {
+		return strings.ToUpper(string(r))
+	}
+	return "?"
 }

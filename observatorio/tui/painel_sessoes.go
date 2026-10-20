@@ -480,7 +480,8 @@ func (m model) openRunDetailFor(project, runID string) (tea.Model, tea.Cmd) {
 	m.projectFilter, m.runFilter, m.onlyFailures = "", "", false
 	m.projectIdx = pi
 	ri := -1
-	for i, r := range m.runsByProject[project] {
+	// Índice na lista visível (com o agrupamento por branch ligado, a ordem não é a da API).
+	for i, r := range m.visibleRuns() {
 		if r.RunID == runID {
 			ri = i
 		}

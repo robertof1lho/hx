@@ -2,6 +2,7 @@
 // Nunca escreve; recebe caminhos por parâmetro (sem caminho fixo da máquina).
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { mergedVia, type MergedCheck } from "./branches.ts";
 import { ccSessionIdOf } from "./cc-sessions.ts";
 import { deriveRunName } from "./run-name.ts";
 import { deriveStage, type RunStage, statePhaseFromText } from "./stage.ts";
@@ -17,6 +18,8 @@ export interface RunSummary {
   task: string;
   outcome: string;
   phases: string[];
+  /** `phase_done.ok` de cada fase de `phases` (mesma ordem): o mini-trilho da lista de runs. */
+  phaseOk: boolean[];
   usdEquivalent: number;
   tokens: number;
   cacheHitRate: number;
@@ -31,6 +34,13 @@ export interface RunSummary {
   worktree: string;
   /** Branch do worktree (`refs/heads/x` → `x`); null se detached/desconhecida. */
   branch: string | null;
+  /** Só na lista (`listRuns`): o run está no checkout principal (a raiz do projeto), não num worktree. */
+  mainCheckout?: boolean;
+  /**
+   * Só na lista (`listRuns`): a ponta da branch do worktree já está na branch do checkout principal
+   * (`git merge-base --is-ancestor`). null no checkout principal, com HEAD destacado ou sem resposta do git.
+   */
+  branchMerged?: boolean | null;
   /** Run congelado por `hx pause` (`pause.json`), sem fim gravado: não é run parado nem abandonado. */
   paused: boolean;
   /** Sessão do Claude Code que começou o run (`cc-session.json`, ADR-0040 do hx); só quando houver. */
@@ -107,6 +117,7 @@ export interface RunEventsState {
   /** Último `run_named` (o derivado na partida, o do modelo, o manual de `hx runs rename`). */
   named: { name: string; source: string } | undefined;
   phases: string[];
+  phaseOk: boolean[];
   calls: number;
   usd: number;
   inTokens: number;
@@ -128,6 +139,7 @@ export function freshEventsState(): RunEventsState {
     runEnd: undefined,
     named: undefined,
     phases: [],
+    phaseOk: [],
     calls: 0,
     usd: 0,
     inTokens: 0,
@@ -141,7 +153,7 @@ export function freshEventsState(): RunEventsState {
 
 /** Cópia independente (o cache aplica a linha final provisória numa cópia). */
 export function cloneEventsState(st: RunEventsState): RunEventsState {
-  return { ...st, warnings: [...st.warnings], phases: [...st.phases] };
+  return { ...st, warnings: [...st.warnings], phases: [...st.phases], phaseOk: [...st.phaseOk] };
 }
 
 /** Aplica a linha `lineNo` (1-based) de events.jsonl ao estado. Linha vazia não conta. */
@@ -171,7 +183,10 @@ export function applyRunLine(st: RunEventsState, line: string, lineNo: number): 
   if (e.kind === "run_named" && typeof e.name === "string" && e.name.trim()) {
     st.named = { name: e.name, source: typeof e.source === "string" ? e.source : "text" };
   }
-  if (e.kind === "phase_done" && typeof e.phase === "string") st.phases.push(e.phase);
+  if (e.kind === "phase_done" && typeof e.phase === "string") {
+    st.phases.push(e.phase);
+    st.phaseOk.push(e.ok !== false);
+  }
   if (e.kind === "phase_done") st.phaseNext = textOrNull(e.next);
   if (e.kind === "agent_start") st.agentStart = textOrNull(e.agent);
   if (e.kind === "llm_call") {
@@ -344,6 +359,7 @@ export function summarizeRun(runDir: string, parts: RunParts): RunSummary {
     task,
     outcome,
     phases: [...events.phases],
+    phaseOk: [...events.phaseOk],
     usdEquivalent: spend?.usdEquivalent ?? 0,
     tokens: spend?.tokens ?? 0,
     cacheHitRate: spend?.cacheHitRate ?? 0,
@@ -401,6 +417,8 @@ function readStatePhase(runDir: string): string | null {
 export interface Worktree {
   path: string;
   branch: string | null;
+  /** Sha do HEAD do worktree (linha `HEAD` do porcelain); ausente quando o git não informou. */
+  head?: string;
 }
 
 /** Executa um comando e devolve o stdout; null em falha. Injetável nos testes. */
@@ -425,11 +443,13 @@ export function parseWorktrees(out: string): Worktree[] {
   for (const block of out.split(/\n\s*\n/)) {
     let path: string | null = null;
     let branch: string | null = null;
+    let head: string | undefined;
     for (const line of block.split("\n")) {
       if (line.startsWith("worktree ")) path = line.slice("worktree ".length).trim();
+      else if (line.startsWith("HEAD ")) head = line.slice("HEAD ".length).trim();
       else if (line.startsWith("branch ")) branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
     }
-    if (path !== null && path !== "") list.push({ path, branch });
+    if (path !== null && path !== "") list.push(head !== undefined && head !== "" ? { path, branch, head } : { path, branch });
   }
   return list;
 }
@@ -457,6 +477,7 @@ export function listWorktrees(projectRoot: string, git: GitRunner = realGit): Wo
   // Raiz que é só uma subpasta de um repositório (não o topo de um worktree): não varre os do repositório.
   if (main === undefined || !samePath(main.path, projectRoot)) return [root];
   root.branch = main.branch;
+  if (main.head !== undefined) root.head = main.head;
   const rest = parsed.slice(1).filter((w) => !samePath(w.path, projectRoot));
   return [root, ...rest];
 }
@@ -500,17 +521,32 @@ export function findRunDir(
 }
 
 // Inclui as `.ai/runs` de todos os worktrees git do projeto (`git` injetável; falha = só a raiz).
-export function listRuns(projectRoot: string, git: GitRunner = realGit, summary: RunSummaryReader = readRun): RunSummary[] {
+// Cada run leva `mainCheckout` e `branchMerged` (a branch do worktree já integrada na do checkout
+// principal); o servidor injeta `merged` com cache (`createMergedCache`).
+export function listRuns(
+  projectRoot: string,
+  git: GitRunner = realGit,
+  summary: RunSummaryReader = readRun,
+  merged: MergedCheck = mergedVia(git),
+): RunSummary[] {
   const summaries: RunSummary[] = [];
   const seen = new Set<string>();
-  for (const wt of listWorktrees(projectRoot, git)) {
-    for (const s of runsOf(wt.path, wt.branch, summary)) {
+  const worktrees = listWorktrees(projectRoot, git);
+  const base = worktrees[0]?.head;
+  worktrees.forEach((wt, i) => {
+    const mainCheckout = i === 0;
+    const branchMerged =
+      mainCheckout || wt.branch === null || wt.head === undefined || base === undefined
+        ? null
+        : merged(projectRoot, wt.head, base);
+    for (const s0 of runsOf(wt.path, wt.branch, summary)) {
+      const s = { ...s0, mainCheckout, branchMerged };
       const key = `${s.worktree}/${s.runId}`;
       if (seen.has(key)) continue;
       seen.add(key);
       summaries.push(s);
     }
-  }
+  });
   const sortKey = (s: RunSummary): string => s.startedAt ?? isoFromRunId(s.runId) ?? "";
   summaries.sort((a, b) => {
     const byStart = sortKey(b).localeCompare(sortKey(a));
