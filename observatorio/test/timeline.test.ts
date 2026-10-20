@@ -80,6 +80,18 @@ describe("readTimeline: campos estruturados", () => {
     expect(Object.keys(b ?? {}).sort()).toEqual(["detail", "kind", "seq", "ts"]);
   });
 
+  test("llm_call com compactAtTokens e contextWindow: campos estruturados; ausentes ou com tipo errado, nada", () => {
+    const ts = "2026-10-04T10:00:00Z";
+    const dir = runDirWith("contexto", [
+      { seq: 1, ts, kind: "llm_call", model: "m", inTokens: 1000, outTokens: 1, usd: 0, compactAtTokens: 150000, contextWindow: 400000 },
+      { seq: 2, ts, kind: "llm_call", model: "m", inTokens: 1000, outTokens: 1, usd: 0, compactAtTokens: "x" },
+    ]);
+    const [a, b] = readTimeline(dir);
+    expect(a).toMatchObject({ compactAtTokens: 150000, contextWindow: 400000 });
+    expect("compactAtTokens" in (b ?? {})).toBe(false);
+    expect("contextWindow" in (b ?? {})).toBe(false);
+  });
+
   test("llm_call com effort (hx ADR-0042): campo estruturado e effort= no detail; sem ele, nada", () => {
     const ts = "2026-10-04T10:00:00Z";
     const dir = runDirWith("effort", [

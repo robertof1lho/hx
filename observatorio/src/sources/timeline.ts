@@ -21,6 +21,10 @@ export interface TimelineEvent {
   inTokens?: number;
   outTokens?: number;
   cachedTokens?: number;
+  /** llm_call: teto da compactação do loop (só com ela ligada). */
+  compactAtTokens?: number;
+  /** llm_call: janela do modelo (só quando o projeto a declara em `[model_catalog]`). */
+  contextWindow?: number;
   usd?: number;
   durationMs?: number;
   /** llm_call: duração acima do p95 do run (só com ≥ `SLOW_MIN_CALLS` chamadas); ausente = normal. */
@@ -159,6 +163,10 @@ function addStructured(event: TimelineEvent, raw: Raw): void {
   if (outTokens !== null) event.outTokens = outTokens;
   const cachedTokens = num(raw.cachedTokens);
   if (cachedTokens !== null) event.cachedTokens = cachedTokens;
+  const compactAtTokens = num(raw.compactAtTokens);
+  if (compactAtTokens !== null) event.compactAtTokens = compactAtTokens;
+  const contextWindow = num(raw.contextWindow);
+  if (contextWindow !== null) event.contextWindow = contextWindow;
   const usd = num(raw.usd);
   if (usd !== null) event.usd = usd;
   const durationMs = num(raw.durationMs);

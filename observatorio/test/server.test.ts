@@ -94,6 +94,28 @@ describe("API", () => {
     expect(text).not.toContain("toolCallDetails");
   });
 
+  test("linha do tempo: llm_call expõe compactAtTokens e contextWindow do hx", async () => {
+    const root = join(tmp, "proj-contexto");
+    const runId = "20261020T100000-c0ffee";
+    const runDir = join(root, ".ai", "runs", runId);
+    mkdirSync(runDir, { recursive: true });
+    const ts = "2026-10-20T10:00:00Z";
+    const lines = [
+      { seq: 1, ts, kind: "run_start", task: "t" },
+      { seq: 2, ts, kind: "llm_call", agent: "main", model: "m", inTokens: 120000, outTokens: 5, usd: 0, compactAtTokens: 200000, contextWindow: 400000 },
+      { seq: 3, ts, kind: "llm_call", agent: "main", model: "m", inTokens: 1000, outTokens: 5, usd: 0 },
+    ];
+    writeFileSync(join(runDir, "events.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const local = createServer({ port: 0, projects: [{ name: "ctx", root }] });
+    const res = await getAsync(`/api/projects/ctx/runs/${runId}`, local);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { timeline: { kind: string; compactAtTokens?: number; contextWindow?: number }[] };
+    const [a, b] = body.timeline.filter((e) => e.kind === "llm_call");
+    expect(a).toMatchObject({ compactAtTokens: 200000, contextWindow: 400000 });
+    expect("compactAtTokens" in (b ?? {})).toBe(false);
+    expect("contextWindow" in (b ?? {})).toBe(false);
+  });
+
   test("inFlight: null no run terminado; chamada aberta no run em andamento", async () => {
     const terminado = (await get(`/api/projects/real/runs/${RUN_ID}`).json()) as { inFlight: unknown };
     expect(terminado.inFlight).toBeNull();

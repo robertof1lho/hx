@@ -19,7 +19,7 @@ import { IDLE_ABORT_REASON, watchIdle } from "../kernel/idle.ts";
 import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
-import { DEFAULT_MAIN_MODEL, selectExecutorModel } from "../kernel/models.ts";
+import { DEFAULT_MAIN_MODEL, contextWindowsOf, selectExecutorModel } from "../kernel/models.ts";
 import { PauseGate } from "../kernel/pause-gate.ts";
 import { mergeProcessInfo, pauseClock, procStartOf } from "../kernel/pause.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
@@ -579,6 +579,7 @@ export class Orchestrator {
       // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
       cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
+      contextWindows: contextWindowsOf(this.cfg.modelCatalog),
       // Q55: o modo auto vale para o agente principal, o gerente, os filhos e os workers.
       ...(this.autoPolicy
         ? { permissions: opts.worker ? this.autoPolicy.withAllowlist([]) : this.autoPolicy }
