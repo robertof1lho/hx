@@ -2,7 +2,8 @@
 // delegação num run agêntico), com o que a etapa fez — agentes, modelos, chamadas, ferramentas,
 // tokens, custo, erros — e o que decidiu: os portões, o veredito e os juízes da revisão, o laço de
 // correção e a próxima fase (→, ou ↻ quando o laço volta a uma fase anterior). Na tela larga, à
-// direita, os eventos da etapa selecionada. Dados de `steps` (src/sources/steps.ts); cor sempre
+// direita, os eventos da etapa selecionada. Num run agêntico o trilho é a árvore das delegações
+// (gerente → implementer → reviewer, filhos recuados com ├─ └─ │ e irmãos paralelos com ∥). Dados de `steps` (src/sources/steps.ts); cor sempre
 // acompanhada de símbolo (NO_COLOR continua legível).
 package main
 
@@ -70,6 +71,9 @@ func stepStatusLabel(s RunStep, now time.Time) string {
 
 func stepTitle(s RunStep) string {
 	t := stepNumber(s.Index) + " " + s.Name
+	if s.Parallel != nil {
+		t = "∥ " + t
+	}
 	if s.Kind == "delegate" {
 		t += dimS(" · delegação")
 	}
@@ -211,20 +215,24 @@ func stepCard(s RunStep, w int, selected, compact bool, now time.Time) []string 
 }
 
 // stepsRail: o trilho de cards (com `│` entre eles) em exatamente `height` linhas, rolado para o
-// card selecionado aparecer inteiro.
+// card selecionado aparecer inteiro. Com delegações, o trilho é a árvore (stepsTreeLines).
 func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time) []string {
 	var lines []string
 	selStart, selEnd := 0, 0
-	for i, s := range steps {
-		if i > 0 {
-			lines = append(lines, padRight(strings.Repeat(" ", w/2)+dimS("│"), w))
-		}
-		if i == sel {
-			selStart = len(lines)
-		}
-		lines = append(lines, stepCard(s, w, i == sel, compact, now)...)
-		if i == sel {
-			selEnd = len(lines)
+	if isDelegationTree(steps) {
+		lines, selStart, selEnd = stepsTreeLines(steps, w, sel, compact, now)
+	} else {
+		for i, s := range steps {
+			if i > 0 {
+				lines = append(lines, padRight(strings.Repeat(" ", w/2)+dimS("│"), w))
+			}
+			if i == sel {
+				selStart = len(lines)
+			}
+			lines = append(lines, stepCard(s, w, i == sel, compact, now)...)
+			if i == sel {
+				selEnd = len(lines)
+			}
 		}
 	}
 	off := 0
@@ -242,6 +250,111 @@ func stepsRail(steps []RunStep, w, height, sel int, compact bool, now time.Time)
 		out = append(out, "")
 	}
 	return out
+}
+
+// isDelegationTree: as etapas são delegações (run agêntico); fases seguem no trilho reto.
+func isDelegationTree(steps []RunStep) bool {
+	for _, s := range steps {
+		if s.Kind != "delegate" {
+			return false
+		}
+	}
+	return len(steps) > 0
+}
+
+// stepsTreeMinCard: largura mínima de um card na árvore; abaixo dela o recuo por nível encolhe.
+const stepsTreeMinCard = 28
+
+// stepsTreeLines desenha a árvore de delegações: a raiz (o gerente) no topo e cada etapa recuada
+// pela profundidade, presa à mãe por ├── (tem irmão abaixo) ou └── (último), com │ seguindo pela
+// lateral enquanto houver irmãos de algum ancestral por vir. Devolve as linhas e onde começa e
+// termina o card selecionado.
+func stepsTreeLines(steps []RunStep, w, sel int, compact bool, now time.Time) ([]string, int, int) {
+	n := len(steps)
+	byIndex := make(map[int]int, n)
+	maxDepth, anyParallel := 1, false
+	for i, s := range steps {
+		byIndex[s.Index] = i
+		maxDepth = max(maxDepth, treeDepth(s))
+		anyParallel = anyParallel || s.Parallel != nil
+	}
+	// last[i]: nenhuma etapa depois dela tem a mesma mãe.
+	last := make([]bool, n)
+	seen := map[int]bool{} // mães (0 = o gerente) que já têm um filho mais abaixo
+	for i := n - 1; i >= 0; i-- {
+		p := parentKey(steps[i])
+		last[i] = !seen[p]
+		seen[p] = true
+	}
+	unit := 3
+	for unit > 1 && w-unit*maxDepth < stepsTreeMinCard {
+		unit--
+	}
+	col := func(open bool) string { // a coluna de um ancestral: │ se ainda vem irmão dele
+		if open {
+			return dimS("│") + strings.Repeat(" ", unit-1)
+		}
+		return strings.Repeat(" ", unit)
+	}
+	// ancestors(i): as colunas dos níveis acima da etapa i (do gerente para baixo, sem ela).
+	ancestors := func(i int) string {
+		var chain []bool
+		for p := steps[i].Parent; p != nil; {
+			j, ok := byIndex[*p]
+			if !ok {
+				break
+			}
+			chain = append(chain, !last[j])
+			p = steps[j].Parent
+		}
+		var b strings.Builder
+		for k := len(chain) - 1; k >= 0; k-- {
+			b.WriteString(col(chain[k]))
+		}
+		return b.String()
+	}
+	root := dimS("● gerente")
+	if anyParallel {
+		root += dimS("   ∥ = em paralelo")
+	}
+	lines := []string{padRight(fit(root, w), w)}
+	selStart, selEnd := 0, 0
+	for i, s := range steps {
+		pre := ancestors(i)
+		lines = append(lines, padRight(pre+dimS("│"), w))
+		branch, rest := "├", dimS("│")+strings.Repeat(" ", unit-1)
+		if last[i] {
+			branch, rest = "└", strings.Repeat(" ", unit)
+		}
+		gutter := lipgloss.Width(pre) + unit
+		card := stepCard(s, max(4, w-gutter), i == sel, compact, now)
+		if i == sel {
+			selStart = len(lines)
+		}
+		for k, c := range card {
+			if k == 0 {
+				lines = append(lines, pre+dimS(branch+strings.Repeat("─", unit-1))+c)
+			} else {
+				lines = append(lines, pre+rest+c)
+			}
+		}
+		if i == sel {
+			selEnd = len(lines)
+		}
+	}
+	return lines, selStart, selEnd
+}
+
+// treeDepth: a profundidade da etapa na árvore (fixtures antigas sem `depth` contam como 1).
+func treeDepth(s RunStep) int {
+	return max(1, s.Depth)
+}
+
+func parentKey(s RunStep) int {
+	if s.Parent == nil {
+		return 0
+	}
+	return *s.Parent
 }
 
 // stepWindow: os eventos da linha do tempo dentro da janela da etapa ([início, fim]; aberta = até agora).

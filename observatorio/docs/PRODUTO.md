@@ -60,7 +60,9 @@ Um run sem `run_end` está em andamento ou foi morto.
 - Aba **etapas** do detalhe do run (`8`; abre por padrão nos runs de workflow): um card por etapa num trilho
   vertical — fase do workflow ou, num run agêntico, delegação — com agentes, modelos, chamadas, ferramentas,
   tokens, custo e erros, e o que a etapa decidiu: portões (✓/✗/–), veredito e juízes da revisão, critérios,
-  laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Na tela larga, à direita, os eventos da
+  laço de correção e a próxima fase (`→`, ou `↻` quando o laço volta). Num run agêntico o trilho é a árvore
+  das delegações (gerente → implementer → reviewer, recuo por profundidade com `├──`/`└──`/`│`; irmãos com
+  janelas sobrepostas, como os filhos de um `spawn_team`, levam `∥`). Na tela larga, à direita, os eventos da
   etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
   run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
 - `src/cli.ts` — os mesmos dados no terminal.

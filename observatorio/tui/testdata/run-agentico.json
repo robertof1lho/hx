@@ -232,7 +232,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 2,
@@ -260,7 +263,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 3,
@@ -288,7 +294,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 4,
@@ -316,7 +325,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 5,
@@ -344,7 +356,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 6,
@@ -372,7 +387,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 7,
@@ -400,7 +418,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 8,
@@ -428,7 +449,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 1,
+      "parent": null,
+      "parallel": null
     }
   ]
 }
