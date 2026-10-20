@@ -376,6 +376,9 @@ export function applyProviderToConfig(text: string, provider: ProviderSetup): st
   if (provider.model) {
     out = setKey(out, "models", "main", tomlString(provider.model));
     out = setKey(out, "models", "panel_reviewer", "[]");
+    // Título curto dos runs: só quando o projeto ainda não escolheu um modelo de nome.
+    if (!/^\[naming\][^[]*^\s*model\s*=/m.test(out))
+      out = setKey(out, "naming", "model", tomlString(provider.model));
     const lines = profileLines(provider);
     if (lines.length) out = replaceTable(out, "models.profiles", lines, "models");
   }
@@ -405,7 +408,12 @@ ${table}
 # Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
 # em ordem; o \`hx doctor\` mostra qual modelo responde agora. Nome com ponto precisa de aspas.
 # [fallback_models]
-# ${tomlString(main)} = ["<outro modelo do provedor>"]`;
+# ${tomlString(main)} = ["<outro modelo do provedor>"]
+
+# Título curto de cada run na lista (uma chamada curta por run, sem ferramentas); um modelo barato
+# basta. Sem esta seção fica só o nome derivado da tarefa.
+[naming]
+model = ${tomlString(main)}`;
 }
 
 /**
