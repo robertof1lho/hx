@@ -133,11 +133,14 @@ type PapelAgg struct {
 	Usd      float64 `json:"usd"`
 }
 
-// ProjetoAgg é um item de `porProjeto`.
+// ProjetoAgg é um item de `porProjeto`; TaxaFalha é nil sem run encerrado.
 type ProjetoAgg struct {
-	Projeto string  `json:"projeto"`
-	Runs    int     `json:"runs"`
-	Usd     float64 `json:"usd"`
+	Projeto        string   `json:"projeto"`
+	Runs           int      `json:"runs"`
+	Usd            float64  `json:"usd"`
+	RunsEncerrados int      `json:"runsEncerrados"`
+	RunsFalhos     int      `json:"runsFalhos"`
+	TaxaFalha      *float64 `json:"taxaFalha"`
 }
 
 // ErroFrequente é um item de `errosFrequentes`.
@@ -147,8 +150,8 @@ type ErroFrequente struct {
 	Exemplo string `json:"exemplo"`
 }
 
-// Aggregates é a resposta de `GET /api/aggregates?dias=N`. Os tipos das métricas de ferramentas,
-// skills, erros, revisão, custo, bloqueios e portões estão em agregados_model.go.
+// Aggregates é a resposta de `GET /api/aggregates?dias=N[&projeto=<nome>]`. Os tipos das métricas de ferramentas,
+// skills, agentes, erros, revisão, custo, bloqueios e portões estão em agregados_model.go.
 type Aggregates struct {
 	JanelaDias      int             `json:"janelaDias"`
 	PorDia          []DiaAgg        `json:"porDia"`
@@ -161,6 +164,7 @@ type Aggregates struct {
 
 	Ferramentas        []FerramentaAgg     `json:"ferramentas"`
 	Skills             []SkillAgg          `json:"skills"`
+	Agentes            []AgenteAgg         `json:"agentes"`
 	TaxasErro          TaxasErroAgg        `json:"taxasErro"`
 	AprovacaoPrimeira  AprovacaoAgg        `json:"aprovacaoPrimeira"`
 	CustoPorConcluido  CustoConcluidoAgg   `json:"custoPorConcluido"`

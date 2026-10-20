@@ -55,7 +55,9 @@ Um run sem `run_end` está em andamento ou foi morto.
   mudança, início do período, ontem 00:00, última vez que abri) e `POST /api/gastos/visita` (a TUI
   grava o total de cada período ao sair, em `$HX_HOME/observatorio/ultima-visita.json`).
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
-  j/k e Enter abrem um run caro, `t` os agregados de 7 dias, `b` troca a referência do delta); `C` abre as sessões do Claude Code; o
+  j/k e Enter abrem um run caro, `t` os agregados de 10 dias, `b` troca a referência do delta); `A` no painel abre direto os
+  agregados (por projeto, agentes, ferramentas e skills com taxa de falha; `p` alterna geral → cada projeto
+  → geral, com `GET /api/aggregates?projeto=`); `C` abre as sessões do Claude Code; o
   detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
 - Aba **etapas** do detalhe do run (`8`; abre por padrão nos runs de workflow): um card por etapa num trilho
   vertical — fase do workflow ou, num run agêntico, delegação — com agentes, modelos, chamadas, ferramentas,

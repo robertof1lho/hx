@@ -446,6 +446,8 @@ func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 		return m.openEvals()
 	case "g":
 		return m.openGastos()
+	case "A":
+		return m.openAgregados()
 	case "a":
 		return m.openAlertas()
 	case "C":

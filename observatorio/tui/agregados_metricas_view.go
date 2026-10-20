@@ -1,6 +1,6 @@
-// Desenho das métricas da janela (últimos 10 dias) na tela de agregados (`t` em gastos):
-// ferramentas, skills, taxas de erro, tokens por modelo, aprovação de primeira, custo por run
-// concluído, bloqueios por motivo e portões. Mesmo estilo das caixas de agregados_view.go.
+// Desenho das métricas da janela (últimos 10 dias) na tela de agregados (`t` em gastos, `A` no
+// painel): por projeto (só no geral), agentes, ferramentas, skills, taxas de erro, tokens por
+// modelo, aprovação de primeira, custo por run concluído, bloqueios por motivo e portões. Mesmo estilo das caixas de agregados_view.go.
 package main
 
 import (
@@ -63,15 +63,20 @@ func (m model) ferramentasBox(a *Aggregates, cw, w int) []string {
 	if len(a.Ferramentas) == 0 {
 		body = append(body, dimS("nenhuma chamada no período"))
 	}
-	return m.agregadosBox("ferramentas mais chamadas", "", body, w)
+	right := ""
+	if n := len(a.Ferramentas); n > 0 {
+		right = fmt.Sprintf("%d no período · j/k rola", n)
+	}
+	return m.agregadosBox("ferramentas mais chamadas", right, body, w)
 }
 
 func (m model) skillsBox(a *Aggregates, cw, w int) []string {
-	fw := flexWidth(cw, []int{9, 6, 5})
-	body := []string{dimS(tableRow(cw, fw, "skill", []string{padLeftW("explícita", 9), padLeftW("eager", 6), padLeftW("runs", 5)}))}
+	fw := flexWidth(cw, []int{9, 6, 5, 8})
+	body := []string{dimS(tableRow(cw, fw, "skill", []string{padLeftW("explícita", 9), padLeftW("eager", 6), padLeftW("runs", 5),
+		padLeftW("% falha", 8)}))}
 	for _, s := range a.Skills {
 		body = append(body, tableRow(cw, fw, s.Skill, []string{cell(fmt.Sprint(s.Explicitas), 9, true),
-			cell(fmt.Sprint(s.Eager), 6, true), cell(fmt.Sprint(s.Runs), 5, true)}))
+			cell(fmt.Sprint(s.Eager), 6, true), cell(fmt.Sprint(s.Runs), 5, true), taxaFalhaCell(s.TaxaFalha, 8)}))
 	}
 	if len(a.Skills) == 0 {
 		body = append(body, dimS("nenhuma skill carregada no período"))
@@ -172,4 +177,63 @@ func (m model) portoesBox(a *Aggregates, cw, w int) []string {
 		body = append(body, dimS("nenhum portão rodou no período"))
 	}
 	return m.agregadosBox("portões que mais falham", "", body, w)
+}
+
+// taxaFalhaCell: taxa de falha de runs em `w` colunas, sempre com símbolo além da cor (NO_COLOR
+// continua legível): nil "—", 0 "✓", abaixo de 25% "▲", a partir de 25% "✗".
+func taxaFalhaCell(v *float64, w int) string {
+	if v == nil {
+		return padLeftW(dimS("—"), w)
+	}
+	sym, col := "✗", colBad
+	switch {
+	case *v == 0:
+		sym, col = "✓", colOk
+	case *v < 0.25:
+		sym, col = "▲", colWarn
+	}
+	return padLeftW(colorS(col, sym)+" "+pct(*v), w)
+}
+
+// comFalhas: "n" ou "n ✗f" (o ✗ em vermelho quando há falha), alinhado à direita em `w` colunas.
+func comFalhas(n, falhas, w int) string {
+	s := fmt.Sprint(n)
+	if falhas > 0 {
+		s += " " + colorS(colBad, fmt.Sprintf("✗%d", falhas))
+	}
+	return padLeftW(s, w)
+}
+
+// agentesBox: um agente (perfil) por linha — inícios, delegações (falhas), chamadas ao modelo,
+// US$, chamadas de ferramenta (falhas), runs e a taxa de falha dos runs em que apareceu.
+func (m model) agentesBox(a *Aggregates, cw, w int) []string {
+	fixed := []int{7, 9, 6, 9, 11, 5, 8}
+	fw := flexWidth(cw, fixed)
+	body := []string{dimS(tableRow(cw, fw, "agente", []string{padLeftW("inícios", 7), padLeftW("deleg.", 9),
+		padLeftW("llm", 6), padLeftW("US$", 9), padLeftW("ferram.", 11), padLeftW("runs", 5), padLeftW("% falha", 8)}))}
+	for _, ag := range a.Agentes {
+		body = append(body, tableRow(cw, fw, ag.Agente, []string{cell(fmt.Sprint(ag.Inicios), 7, true),
+			comFalhas(ag.Delegacoes, ag.DelegacoesFalhas, 9), cell(fmt.Sprint(ag.Chamadas), 6, true),
+			cell(formatUSD(ag.Usd), 9, true), comFalhas(ag.Ferramentas, ag.FerramentasFalhas, 11),
+			cell(fmt.Sprint(ag.Runs), 5, true), taxaFalhaCell(ag.TaxaFalha, 8)}))
+	}
+	if len(a.Agentes) == 0 {
+		body = append(body, dimS("nenhum agente no período"))
+	}
+	return m.agregadosBox("agentes", "✗ = falhas · % falha dos runs em que apareceu", body, w)
+}
+
+// porProjetoBox: só no escopo geral — runs, US$, encerrados e taxa de falha por projeto.
+func (m model) porProjetoBox(a *Aggregates, cw, w int) []string {
+	fw := flexWidth(cw, []int{5, 9, 9, 8})
+	body := []string{dimS(tableRow(cw, fw, "projeto", []string{padLeftW("runs", 5), padLeftW("US$", 9),
+		padLeftW("encerr.", 9), padLeftW("% falha", 8)}))}
+	for _, p := range a.PorProjeto {
+		body = append(body, tableRow(cw, fw, p.Projeto, []string{cell(fmt.Sprint(p.Runs), 5, true),
+			cell(formatUSD(p.Usd), 9, true), comFalhas(p.RunsEncerrados, p.RunsFalhos, 9), taxaFalhaCell(p.TaxaFalha, 8)}))
+	}
+	if len(a.PorProjeto) == 0 {
+		body = append(body, dimS("nenhum run no período"))
+	}
+	return m.agregadosBox("por projeto", "p filtra um projeto", body, w)
 }
