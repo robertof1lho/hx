@@ -13,6 +13,8 @@ evals e se os serviços locais estão de pé.** Uso pessoal, local, só leitura.
 | Resultados de eval | `<raiz-do-hx>/evals/results/*.jsonl` | uma tentativa por linha: `suite`, `case`, `attempt`, `pass`, `outcome`, `failureClass`, `usdEquivalent`, `tokens`, `wall_s`, `oracleFailures?` |
 | Baselines de eval | `<raiz-do-hx>/docs/evals/baseline-*.json` | `{ hx, suite, repeat, ts, summary, attempts[] }` |
 | CLIProxy | `http://127.0.0.1:8317/v1/models` | 200 com `Authorization: Bearer $HX_PROXY_KEY` = autenticado; 401 = chave errada; erro de conexão = parado |
+| Shim do hx (ADR-0046 do hx) | `http://127.0.0.1:8788/openai/v1/models` (`shim_url` em `[[proxies]]`; padrão só no proxy local) | qualquer resposta HTTP (401 sem chave inclusive) = de pé; 404 = outro serviço na porta (o `shim.service` antigo); erro de conexão = fora. Na ²proxy: `shim ● 8788 de pé` / `shim ✗ 8788 fora` |
+| Contas do CLIProxy | gerência `/v0/management/auth-files` (com `key_env`); sem chave, os **nomes** dos arquivos do auth-dir (`auth_dir` em `[[proxies]]`, padrão `~/.cli-proxy-api` só no proxy local) | por provedor do `hx proxy login`: `codex-*` → openai, `claude-*` → claude, `antigravity-*` → gemini; o conteúdo dos arquivos nunca é lido e a ² rotula "arquivos do auth-dir, sem estado nem uso". Login vencido (a regex de `src/kernel/cooldown.ts` do hx na conta ou numa falha upstream dos últimos 15 min) aparece com ✗ e o comando: `login vencido · hx proxy login <provedor>` |
 | Langfuse | `http://localhost:3000/api/public/health` | 200 = de pé |
 | ai-memory | `http://127.0.0.1:49374/healthz` | 200 = de pé |
 | Sessões do Claude Code (ADR-0040 do hx) | `$HX_HOME/cc-sessions/<sessionId>.json` (retrato gravado por `hx cc statusline`/`hx cc hook`), `<runDir>/cc-session.json` (ligação run ↔ sessão, com o retrato antes e depois) e as linhas `cc_session` do registro central | modelo, effort, custo, duração total e de API, tokens, linhas, série de custo; só metadados, nunca conteúdo |
@@ -91,7 +93,8 @@ Um run sem `run_end` está em andamento ou foi morto.
 
 ## Regras
 
-- **Nunca** ler `.env`, `config.yaml` do proxy nem imprimir/servir a chave.
+- **Nunca** ler `.env`, `config.yaml` do proxy nem imprimir/servir a chave. Do auth-dir só os
+  nomes dos arquivos; o auth-dir vem de `auth_dir` no `observatorio.toml`, nunca do `config.yaml`.
 - O resumo de gastos manda ao modelo só números agregados, ids curtos de run, desfechos, nomes de
   projeto e os resumos anteriores: nunca tarefa, prompt, código, caminho ou conteúdo de arquivo.
 - Só leitura: o observatório nunca escreve nas fontes. Pausar, continuar e apagar um run é o hx

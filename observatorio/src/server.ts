@@ -26,7 +26,7 @@ import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } f
 import { resolveGastosLlm, resolveResumoConfig } from "./gastos/llm-config.ts";
 import { ccSessionDetail, hxHome, listCcSessions, readCcSessionBlock } from "./sources/cc-sessions.ts";
 import { realSsh } from "./vms/collect.ts";
-import { createProxyHub, defaultStateDir, realJournal, type JournalReader } from "./proxy/hub.ts";
+import { createProxyHub, defaultStateDir, realJournal, realListDir, type DirLister, type JournalReader } from "./proxy/hub.ts";
 import type { FetchFn } from "./proxy/mgmt.ts";
 import { createVmHub } from "./vms/hub.ts";
 import type { SshRunner } from "./vms/types.ts";
@@ -130,6 +130,9 @@ export interface ServerDeps {
   env?: Record<string, string | undefined>;
   stateDir?: string;
   journal?: JournalReader;
+  /** auth-dir do CLIProxy: lista os nomes dos arquivos (padrão `readdirSync`) e a home que expande `~`. */
+  listDir?: DirLister;
+  home?: string;
   /** Build que serve a API (`GET /api/version`); padrão: o do checkout deste fonte. */
   build?: BuildId;
 }
@@ -244,6 +247,8 @@ export function createServer(
     stateDir: deps.stateDir ?? defaultStateDir(),
     journal: deps.journal ?? realJournal,
     now,
+    listDir: deps.listDir ?? realListDir,
+    home: deps.home ?? homedir(),
   });
 
   const hxCli = deps.hxCli ?? realHxCli(resolveHx(config).root);

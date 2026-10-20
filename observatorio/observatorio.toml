@@ -29,6 +29,8 @@ dir = "~/cliproxy"
 
 # CLIProxyAPI. A chave de gerência vem só da variável de ambiente `key_env` (nunca do arquivo).
 # `usage_queue = true` só se o observatório for o único consumidor da fila (leitura destrutiva).
+# Proxy local em 127.0.0.1: o shim do hx é sondado em `shim_url` (padrão http://127.0.0.1:8788) e,
+# sem chave de gerência, as contas vêm dos NOMES dos arquivos de `auth_dir` (padrão ~/.cli-proxy-api).
 [[proxies]]
 name = "local"
 url = "http://127.0.0.1:8317"

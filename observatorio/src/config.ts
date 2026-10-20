@@ -307,6 +307,11 @@ function parseProxies(raw: unknown, warnings: string[]): ProxyConfig[] {
     if (vm !== undefined) proxy.vm = vm;
     const keyEnv = str(entry.key_env);
     if (keyEnv !== undefined) proxy.keyEnv = keyEnv;
+    // Shim do hx e auth-dir: ausentes valem só para o proxy local (padrões no hub).
+    const shimUrl = str(entry.shim_url);
+    if (shimUrl !== undefined) proxy.shimUrl = shimUrl;
+    const authDir = str(entry.auth_dir);
+    if (authDir !== undefined) proxy.authDir = authDir;
     out.push(proxy);
   });
   return out;

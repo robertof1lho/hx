@@ -176,7 +176,30 @@ type ProxySummary struct {
 	P95Ms      *float64        `json:"p95Ms"`
 	ErroPct    *float64        `json:"erroPct"`
 	Provedores []ProxyProvedor `json:"provedores"`
+	Shim       *ProxyShim      `json:"shim"` // nil: não sondado (proxy de VM sem shim_url)
 	ColetadoEm string          `json:"coletadoEm"`
+}
+
+// ProxyShim é o shim do hx (`hx shim serve`, ADR-0046) ao lado do proxy. Estado: ok | fora.
+type ProxyShim struct {
+	Estado string `json:"estado"`
+	Porta  int    `json:"porta"`
+	Motivo string `json:"motivo"`
+}
+
+// ProxyContasArquivo: contas de um provedor do hx contadas pelos nomes do auth-dir (sem chave
+// de gerência: nem estado nem uso).
+type ProxyContasArquivo struct {
+	Provedor string `json:"provedor"` // openai | claude | gemini (provedor do hx proxy login)
+	Prefixo  string `json:"prefixo"`
+	Contas   int    `json:"contas"`
+}
+
+// ProxyLoginVencido: provedor com login vencido e o comando que resolve.
+type ProxyLoginVencido struct {
+	Provedor string `json:"provedor"`
+	Comando  string `json:"comando"`
+	Origem   string `json:"origem"` // conta | log
 }
 
 type ProxyRota struct {
@@ -221,6 +244,8 @@ type ProxyConta struct {
 	Failed          int               `json:"failed"`
 	Serie           []ProxyContaPonto `json:"serie"`
 	UltimaRenovacao *string           `json:"ultimaRenovacao"`
+	LoginVencido    bool              `json:"loginVencido"`
+	LoginProvedor   string            `json:"loginProvedor"` // provedor do hx proxy login; "" se não houver
 }
 
 type ProxyPercentis struct {
@@ -255,10 +280,12 @@ type ProxyFalha struct {
 // ProxyDetail é `GET /api/proxies/:name`. Janelas: 1, 5 e 60 min.
 type ProxyDetail struct {
 	ProxySummary
-	Janelas        []ProxyJanela `json:"janelas"`
-	Contas         []ProxyConta  `json:"contas"`
-	Modelos        []ProxyModelo `json:"modelos"`
-	FalhasUpstream []ProxyFalha  `json:"falhasUpstream"`
+	Janelas        []ProxyJanela        `json:"janelas"`
+	Contas         []ProxyConta         `json:"contas"`
+	Modelos        []ProxyModelo        `json:"modelos"`
+	FalhasUpstream []ProxyFalha         `json:"falhasUpstream"`
+	ContasArquivos []ProxyContasArquivo `json:"contasArquivos"`
+	LoginsVencidos []ProxyLoginVencido  `json:"loginsVencidos"`
 }
 
 // ProxySeries é `GET /api/proxies/:name/series`: 60 pontos (1 por minuto), vetores de mesmo tamanho.
