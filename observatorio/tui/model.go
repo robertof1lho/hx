@@ -34,6 +34,8 @@ const (
 	screenAlertas
 	// screenCC: sessões do Claude Code ligadas aos runs do hx (`C` no painel; ADR-0040 do hx).
 	screenCC
+	// screenAoVivo: um card por run em andamento de todos os projetos (`V`; tui/aovivo.go).
+	screenAoVivo
 )
 
 const refreshInterval = 2 * time.Second
@@ -133,6 +135,9 @@ type model struct {
 	detailFromGastos bool
 	// cc: tela das sessões do Claude Code (`C` no painel; cc_sessions.go).
 	cc ccState
+	// live: tela "ao vivo" (tui/aovivo.go); detailFromLive: o detalhe foi aberto dela (Esc volta).
+	live           liveState
+	detailFromLive bool
 
 	// clip: área de transferência (clipboard.go); nil = a padrão (OSC 52 + wl-copy/xclip).
 	clip *clipboard
@@ -336,11 +341,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onResumos(msg)
 	case ccSessionsMsg:
 		return m.onCcSessions(msg)
+	case liveMsg:
+		return m.onLive(msg)
 	case copyDoneMsg:
 		return m.onCopyDone(msg)
 	case tea.MouseMsg:
 		return m.onMouse(msg)
 	case tickMsg:
+		if m.screen == screenAoVivo {
+			return m.onLiveTick()
+		}
 		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas || m.screen == screenCC {
 			return m.onPainelTick()
 		}
@@ -509,6 +519,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenCC {
 		return m.onCcKey(key)
 	}
+	if m.screen == screenAoVivo {
+		return m.onLiveKey(key)
+	}
 	if m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
@@ -569,6 +582,8 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "H":
 		mm, cmd, _ := m.onProjectActionKey(key)
 		return mm, cmd
+	case "V":
+		return m.openAoVivo()
 	case "r":
 		var cmds []tea.Cmd
 		cmds = append(cmds, fetchProjectsCmd(m.client))

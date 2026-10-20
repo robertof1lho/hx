@@ -36,7 +36,7 @@ func (m model) View() string {
 // painelScreen: as telas desenhadas na altura de painelSize (que desconta a linha do apiNotice).
 func (m model) painelScreen() bool {
 	switch m.screen {
-	case screenPainel, screenEvals, screenGastos, screenAlertas, screenCC:
+	case screenPainel, screenEvals, screenGastos, screenAlertas, screenCC, screenAoVivo:
 		return true
 	}
 	return false
@@ -57,6 +57,9 @@ func (m model) view() string {
 	}
 	if m.screen == screenCC {
 		return m.renderCC()
+	}
+	if m.screen == screenAoVivo {
+		return m.renderAoVivo()
 	}
 	if m.hidden != nil && m.screen == screenMain && m.apiErr == nil {
 		return m.renderHidden()
@@ -138,9 +141,9 @@ func (m model) renderFooter() string {
 	case m.filtering:
 		keys = "digite para filtrar · Enter confirma · Esc cancela"
 	case m.focus == focusProjects:
-		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · r recarregar · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · V ao vivo · r recarregar · espaço congelar tela · ? ajuda · q sair"
 	default:
-		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · B agrupar por branch · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · B agrupar por branch · Enter detalhe · p pausar/continuar run · d apagar run · V ao vivo · espaço congelar tela · ? ajuda · q sair"
 	}
 	if line := m.actionLine(); line != "" {
 		return line + "\n" + styleDim.Render(truncate(keys, m.width))
@@ -171,6 +174,7 @@ func (m model) renderMainHelp() string {
 		"d             (num projeto) remove o projeto do observatório; os runs ficam no disco (y/N)",
 		"D             (num projeto) remove e APAGA os runs (só .ai/runs; o código não é tocado; y/N)",
 		"H             lista os projetos ocultos; Enter mostra de novo",
+		"V             ao vivo: um card por run em andamento de todos os projetos (Esc volta)",
 		"espaço        congela/retoma a atualização automática da tela (2s)",
 		"?             abre/fecha esta ajuda",
 		"Enter         (num run) abre o detalhe do run",

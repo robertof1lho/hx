@@ -117,6 +117,11 @@ func (m model) jumpToError(dir int) model {
 
 // leaveDetail fecha o detalhe: volta ao painel se foi aberto dele, senão à tela de runs.
 func (m model) leaveDetail() model {
+	if m.detailFromLive {
+		m.detailFromLive = false
+		m.screen = screenAoVivo
+		return m
+	}
 	if m.detailFromGastos {
 		m.detailFromGastos = false
 		m.screen = screenGastos

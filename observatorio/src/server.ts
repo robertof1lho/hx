@@ -18,6 +18,7 @@ import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { createMergedCache } from "./sources/branches.ts";
 import { createRunCache } from "./sources/run-cache.ts";
+import { liveRuns } from "./sources/live.ts";
 import { inFlightOf } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
 import { gerarResumo, memoriaDe, readHistorico, resumosDe, type ResumoResult } from "./gastos/resumo.ts";
@@ -501,6 +502,22 @@ export function createServer(
       if (id === undefined) return json(listCcSessions(ccSources()));
       const d = ccSessionDetail(ccSources(), id);
       return d === null ? fail(404, `sessão não encontrada: ${id}`) : json(d);
+    }
+    if (parts[0] === "api" && parts[1] === "runs" && parts[2] === "live" && parts.length === 3) {
+      // Tela "ao vivo" da TUI (`V`): os runs em andamento de todos os projetos, do cache de runs.
+      const projetos = allProjects();
+      const rootOf = new Map(projetos.map((p) => [p.name, p.root]));
+      return json(
+        liveRuns({
+          projects: projetos,
+          runs: (name) => listRuns(rootOf.get(name) ?? "", git, runSummary),
+          timeline: (name, r) => {
+            const found = findRunDir(rootOf.get(name) ?? "", r.runId, git);
+            return found === null || !isDir(found.runDir) ? null : runCache.timeline(found.runDir);
+          },
+          now: now(),
+        }),
+      );
     }
     if (parts[0] === "api" && parts[1] === "sessions") {
       const [, , sub, ...more] = parts;

@@ -70,6 +70,12 @@ Um run sem `run_end` está em andamento ou foi morto.
   janelas sobrepostas, como os filhos de um `spawn_team`, levam `∥`). Na tela larga, à direita, os eventos da
   etapa selecionada; `j/k` escolhe, `Enter` abre a etapa na aba "tudo". Os dados vêm de `steps` no detalhe do
   run (`src/sources/steps.ts`, montado dos eventos brutos e guardado no cache junto da linha do tempo).
+- Tela **ao vivo** (`V` no painel e na tela de runs): um card por run em andamento de todos os projetos
+  (`GET /api/runs/live`: os runs `running` e os pausados, com `project`, `inFlight` e `lastTool`; fica de
+  fora o run mudo há mais de um dia sem pausa, o mesmo corte do alerta `run_abandonado`). O card mostra
+  projeto, nome, ⎇ branch, ⏱ tempo, `▶ etapa (agente)`, o mini-trilho, a chamada em voo ou a última
+  ferramenta, o último evento (⏸ mudo há mais de 3 min) e US$; ‖ marca o pausado. 1 coluna abaixo de 100
+  colunas, 2 até 159, 3 acima; atualiza a cada 2 s; Enter abre o detalhe do run e Esc volta.
 - `src/cli.ts` — os mesmos dados no terminal.
 - Configuração em `observatorio.toml` (raízes de projetos, raiz do hx, porta); a chave do
   proxy só por variável de ambiente `HX_PROXY_KEY`.
