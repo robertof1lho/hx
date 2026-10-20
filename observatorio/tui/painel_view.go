@@ -661,6 +661,9 @@ func (m model) proxyLines(cw int) []string {
 	if px.Motivo != "" {
 		out = append(out, wrapLines("  ", px.Motivo, cw, dimS)...)
 	}
+	if px.Shim != nil {
+		out = append(out, shimLine(*px.Shim, cw))
+	}
 	d, has := p.proxyDetail[px.Name]
 	ser := p.proxySeries[px.Name]
 	sw := clamp(cw-28, 8, 40)
@@ -692,12 +695,22 @@ func (m model) proxyLines(cw int) []string {
 		}
 		return out
 	}
-	if px.Estado == "sem chave" {
+	if len(d.ContasArquivos) > 0 {
+		out = append(out, contasArquivoLines(d.ContasArquivos, cw)...)
+	} else if px.Estado == "sem chave" {
 		out = append(out, "  "+dimS("só o log é lido (sem contas nem modelos)"))
 	}
 	if len(d.Contas) > 0 {
 		out = append(out, "", dimS("contas"))
 		for _, ct := range d.Contas {
+			if ct.LoginVencido {
+				// O comando é o que importa: o nome não ocupa a coluna inteira das outras contas.
+				nome := nomeConta(ct.Conta, d.Contas)
+				nw := min(clamp(cw-34, 8, 26), max(lipgloss.Width(nome), 8))
+				out = append(out, "  "+colorS(colBad, "✗")+" "+padRight(truncate(nome, nw), nw)+" "+
+					colorS(colBad, truncate(loginVencidoTexto(ct.LoginProvedor), max(cw-nw-5, 8))))
+				continue
+			}
 			mark, mc := "✓", colLabel
 			if ct.Indisponivel || ct.Desativada {
 				mark, mc = "✗", colBad
@@ -710,6 +723,12 @@ func (m model) proxyLines(cw int) []string {
 			name := truncate(nomeConta(ct.Conta, d.Contas), clamp(cw-34, 8, 26))
 			out = append(out, "  "+colorS(mc, mark)+" "+padRight(name, clamp(cw-34, 8, 26))+" "+
 				padRight(truncate(ct.Status, 10), 10)+fmt.Sprintf(" ✓%-5d ✗%-4d ", ct.Success, ct.Failed)+spark)
+		}
+	}
+	// Login vencido visto só no log (a conta não veio da gerência): uma linha por provedor.
+	for _, lv := range d.LoginsVencidos {
+		if lv.Origem == "log" {
+			out = append(out, "  "+colorS(colBad, "✗")+" "+colorS(colBad, truncate(loginVencidoTexto(lv.Provedor)+" (visto no log)", max(cw-4, 8))))
 		}
 	}
 	if len(d.Modelos) > 0 {
@@ -737,6 +756,60 @@ func (m model) proxyLines(cw int) []string {
 		falhas += fmt.Sprintf(" (%s/%s: %s)", f.Provider, f.Model, f.Erro)
 	}
 	out = append(out, "", colorS(map[bool]lipgloss.Color{true: colWarn, false: colDim}[n > 0], falhas))
+	return out
+}
+
+// shimLine: o shim do hx (ADR-0046) na porta dele; `●`/`✗` acompanham a cor (NO_COLOR legível).
+func shimLine(sh ProxyShim, cw int) string {
+	porta := fmt.Sprintf("%d", sh.Porta)
+	if sh.Estado == "ok" {
+		return "  " + dimS("shim") + " " + colorS(colLabel, "●") + " " + porta + " de pé"
+	}
+	l := "  " + dimS("shim") + " " + colorS(colBad, "✗") + " " + porta + " fora"
+	if sh.Motivo != "" {
+		if room := cw - lipgloss.Width(l) - 3; room >= 8 {
+			l += dimS(" · " + truncate(sh.Motivo, room))
+		}
+	}
+	return l
+}
+
+func loginVencidoTexto(provedor string) string {
+	if provedor == "" {
+		return "login vencido"
+	}
+	return "login vencido · hx proxy login " + provedor
+}
+
+// rótulo do provedor do `hx proxy login` (mesmos rótulos do `hx proxy status`).
+func rotuloProvedorLogin(p string) string {
+	switch p {
+	case "openai":
+		return "OpenAI"
+	case "claude":
+		return "Claude"
+	case "gemini":
+		return "Gemini"
+	}
+	return p
+}
+
+// contasArquivoLines: sem chave de gerência, as contas por provedor vêm dos NOMES do auth-dir;
+// sem estado nem uso, e o rótulo diz isso.
+func contasArquivoLines(cs []ProxyContasArquivo, cw int) []string {
+	out := []string{"", dimS(truncate("contas (arquivos do auth-dir, sem estado nem uso)", max(cw, 8)))}
+	for _, c := range cs {
+		nome := padRight(rotuloProvedorLogin(c.Provedor), 8)
+		if c.Contas > 0 {
+			txt := fmt.Sprintf("%d conta", c.Contas)
+			if c.Contas > 1 {
+				txt += "s"
+			}
+			out = append(out, "  "+colorS(colLabel, "✓")+" "+nome+" "+txt)
+			continue
+		}
+		out = append(out, "  "+dimS("—")+" "+nome+" "+dimS(truncate("sem login · hx proxy login "+c.Provedor, max(cw-13, 8))))
+	}
 	return out
 }
 

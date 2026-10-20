@@ -17,6 +17,11 @@
       "indisponiveis": 1
     }
   ],
+  "shim": {
+    "estado": "ok",
+    "porta": 8788,
+    "motivo": ""
+  },
   "coletadoEm": "2026-10-05T19:53:00.000Z",
   "janelas": [
     {
@@ -204,7 +209,9 @@
           "failed": 0
         }
       ],
-      "ultimaRenovacao": "2026-10-05T19:37:58Z"
+      "ultimaRenovacao": "2026-10-05T19:37:58Z",
+      "loginVencido": false,
+      "loginProvedor": "claude"
     },
     {
       "conta": "codex#0f9e8d7c6b5a4321",
@@ -227,7 +234,9 @@
           "failed": 4
         }
       ],
-      "ultimaRenovacao": "2026-10-05T18:00:00Z"
+      "ultimaRenovacao": "2026-10-05T18:00:00Z",
+      "loginVencido": false,
+      "loginProvedor": "openai"
     }
   ],
   "modelos": [
@@ -301,5 +310,7 @@
       "durationMs": 121437,
       "erro": "Post \"https://api.anthropic.com/v1/messages?beta=true\": EOF"
     }
-  ]
+  ],
+  "contasArquivos": [],
+  "loginsVencidos": []
 }
