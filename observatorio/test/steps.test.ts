@@ -149,6 +149,82 @@ describe("etapas de run agêntico", () => {
   });
 });
 
+describe("árvore de delegações", () => {
+  const tree = (r: ReturnType<typeof steps>) => r.map((x) => `${x.index}:${x.name}:d${x.depth}:p${x.parent}:∥${x.parallel}`);
+
+  test("delegação aninhada (depth 2) aponta para a mãe; saem em pré-ordem", () => {
+    const r = steps([
+      ev(0, "agentic_run_start"),
+      ev(1, "agent_start", { agent: "manager", depth: 0 }),
+      ev(2, "delegate", { parentDepth: 0, agent: "implementer" }),
+      ev(3, "agent_start", { agent: "implementer", depth: 1 }),
+      ev(4, "delegate", { parentDepth: 1, agent: "researcher" }),
+      ev(5, "agent_start", { agent: "researcher", depth: 2 }),
+      ev(6, "llm_call", { agent: "researcher", usd: 0.1 }),
+      ev(7, "delegate_done", { parentDepth: 1, agent: "researcher", ok: true }),
+      ev(8, "llm_call", { agent: "implementer", usd: 0.2 }),
+      ev(9, "delegate_done", { parentDepth: 0, agent: "implementer", ok: true }),
+      ev(10, "delegate", { parentDepth: 0, agent: "reviewer" }),
+      ev(11, "delegate_done", { parentDepth: 0, agent: "reviewer", ok: false }),
+    ]);
+    // O researcher termina antes do implementer, mas vem logo abaixo dele.
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥null", "2:researcher:d2:p1:∥null", "3:reviewer:d1:pnull:∥null"]);
+    expect(r[1]?.usd).toBe(0.1);
+    expect(r[0]?.usd).toBe(0.2);
+    expect(r[2]?.status).toBe("failed");
+  });
+
+  test("delegate sem parentDepth (hx antigo): a profundidade vem do agent_start", () => {
+    const r = steps([
+      ev(1, "delegate", { agent: "implementer" }),
+      ev(2, "agent_start", { agent: "implementer", depth: 1 }),
+      ev(3, "delegate", { agent: "researcher" }),
+      ev(4, "agent_start", { agent: "researcher", depth: 2 }),
+      ev(5, "delegate_done", { agent: "researcher", ok: true }),
+      ev(6, "delegate_done", { agent: "implementer", ok: true }),
+    ]);
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥null", "2:researcher:d2:p1:∥null"]);
+  });
+
+  const TIME = [
+    ev(0, "agentic_run_start"),
+    ev(1, "agent_start", { agent: "manager", depth: 0 }),
+    ev(2, "spawn_team", { n: 2, agents: ["implementer", "tester"] }),
+    ev(2, "child_start", { parentSpanId: "m", spanId: "a", agentPath: "m/implementer#0", agent: "implementer" }),
+    ev(2, "child_start", { parentSpanId: "m", spanId: "b", agentPath: "m/tester#1", agent: "tester" }),
+    ev(3, "agent_start", { agent: "implementer", depth: 1 }),
+    ev(3, "agent_start", { agent: "tester", depth: 1 }),
+    ev(5, "llm_call", { agent: "tester", usd: 0.05 }),
+    ev(8, "llm_call", { agent: "implementer", usd: 0.3 }),
+  ];
+  const FIM_DO_TIME = [
+    ev(9, "child_done", { parentSpanId: "m", spanId: "a", agent: "implementer", ok: true }),
+    ev(9, "child_done", { parentSpanId: "m", spanId: "b", agent: "tester", ok: false }),
+    ev(10, "delegate", { parentDepth: 0, agent: "reviewer" }),
+    ev(12, "delegate_done", { parentDepth: 0, agent: "reviewer", ok: true }),
+  ];
+
+  test("filhos de spawn_team com janelas sobrepostas são paralelos; o seguinte, não", () => {
+    const r = steps([...TIME, ...FIM_DO_TIME]);
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥1", "2:tester:d1:pnull:∥1", "3:reviewer:d1:pnull:∥null"]);
+    expect(r.map((x) => x.status)).toEqual(["ok", "failed", "ok"]);
+    expect(r[1]?.usd).toBe(0.05);
+  });
+
+  test("time em andamento: os filhos abertos já aparecem paralelos", () => {
+    const r = steps(TIME, { running: true });
+    expect(tree(r)).toEqual(["1:implementer:d1:pnull:∥1", "2:tester:d1:pnull:∥1"]);
+    expect(r.every((x) => x.status === "running")).toBe(true);
+  });
+
+  test("delegações em sequência (fixture real) não são paralelas; fases ficam fora da árvore", () => {
+    const ag = readSteps(join(import.meta.dir, "fixtures/runs-reais/agentico"));
+    expect(ag.every((x) => x.depth === 1 && x.parent === null && x.parallel === null)).toBe(true);
+    expect(ag.map((x) => x.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(steps(CORRECAO).every((x) => x.depth === 0 && x.parent === null && x.parallel === null)).toBe(true);
+  });
+});
+
 test("portões: ok, FALHOU, skip; o resto é ignorado", () => {
   expect(parseGates("a=ok | b=FALHOU | c=skip | lixo")).toEqual([
     { name: "a", status: "ok" },

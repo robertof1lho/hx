@@ -394,4 +394,11 @@ type RunStep struct {
 	FixedGates []string    `json:"fixedGates"`
 	Review     *StepReview `json:"review"`
 	Correction *int        `json:"correction"`
+	// Depth: profundidade da delegação (1 = filho do gerente); 0 numa fase.
+	Depth int `json:"depth"`
+	// Parent: Index da delegação-mãe; nil numa fase ou num filho direto do gerente.
+	Parent *int `json:"parent"`
+	// Parallel: Index do primeiro irmão do grupo que rodou em paralelo (janelas sobrepostas); nil
+	// quando a etapa rodou sozinha.
+	Parallel *int `json:"parallel"`
 }

@@ -616,7 +616,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 2,
@@ -651,7 +654,10 @@
       "failure": null,
       "fixedGates": [],
       "review": null,
-      "correction": null
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
     },
     {
       "index": 3,
@@ -685,7 +691,10 @@
         "criteria": null,
         "approved": true
       },
-      "correction": null
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
     }
   ]
 }
