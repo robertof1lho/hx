@@ -17,7 +17,7 @@ const TASK_CHARS = 4000;
 
 const SYSTEM = [
   "You title coding tasks for a list of runs, so a person can tell the runs apart at a glance.",
-  "Reply with one title of 3 to 7 words that names what this task changes. Write it in the language the task is written in.",
+  "Reply with one title of at most 6 words and 40 characters that says what this task does: an action and its object, a complete phrase that makes sense on its own (never a cut-off fragment, no ellipsis, no ticket ids alone). Write it in the language the task is written in.",
   "Output only the title: no quotes, no markdown, no trailing period, no preamble.",
 ].join("\n");
 

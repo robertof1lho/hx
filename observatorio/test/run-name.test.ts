@@ -57,7 +57,7 @@ describe("nome do run", () => {
 
   test("run antigo sem nome: derivado da tarefa pela regra do hx, marcado como derivado", () => {
     expect(readRun(join(root, ".ai", "runs", ANTIGO))).toMatchObject({
-      name: "T64: Patrimônio card notes are cut, and the…",
+      name: "T64: Patrimônio card notes are cut, and the page",
       nameSource: "text",
       nameDerived: true,
     });
@@ -69,7 +69,7 @@ describe("nome do run", () => {
     const lista = (await get("/api/projects/p/runs").json()) as { runId: string; name: string }[];
     expect(Object.fromEntries(lista.map((r) => [r.runId, r.name]))).toEqual({
       [NOVO]: "Testes visuais do app",
-      [ANTIGO]: "T64: Patrimônio card notes are cut, and the…",
+      [ANTIGO]: "T64: Patrimônio card notes are cut, and the page",
       [SO_REPORT]: "Parser de TOML",
     });
     const detalhe = (await get(`/api/projects/p/runs/${NOVO}`).json()) as { summary: { name: string } };

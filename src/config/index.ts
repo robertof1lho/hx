@@ -292,8 +292,9 @@ export interface Config {
   /** ADR-0044: `[integrate]` — integração determinística do run aprovado (desligada por padrão). */
   integrate: IntegrateConfig;
   /**
-   * `[naming] model` — título do run por um modelo (uma chamada curta, sem ferramentas, em
-   * paralelo à 1ª fase). Ausente (padrão) = nome determinístico derivado da tarefa, sem custo.
+   * `[naming] model` — título curto do run por um modelo (uma chamada curta, sem ferramentas, em
+   * paralelo à 1ª fase). O `hx init` e o `hx setup` o gravam com o modelo principal; ausente ou
+   * `enabled = false` = só o nome derivado da tarefa, sem custo nem chamada extra.
    */
   naming: { model?: string };
 }
@@ -378,7 +379,7 @@ interface RawConfig {
   agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
-  naming?: { model?: unknown };
+  naming?: { model?: unknown; enabled?: unknown };
   context?: {
     enabled?: boolean;
     threshold_tokens?: number;
@@ -605,8 +606,10 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     setup: setupFromToml(raw.setup),
     integrate: integrateFromToml(raw.integrate),
     naming:
-      typeof raw.naming?.model === "string" && raw.naming.model.trim()
-        ? { model: raw.naming.model.trim() }
-        : {},
+      raw.naming?.enabled === false
+        ? {}
+        : typeof raw.naming?.model === "string" && raw.naming.model.trim()
+          ? { model: raw.naming.model.trim() }
+          : {},
   };
 }
