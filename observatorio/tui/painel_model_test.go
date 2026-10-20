@@ -38,6 +38,7 @@ func painelServer(t *testing.T) *httptest.Server {
 	}
 	serve("/api/sessions", "testdata/painel-sessions.json")
 	serve("/api/sessions/series", "testdata/painel-sessions-series.json")
+	serve("/api/local", "testdata/painel-local.json")
 	return httptest.NewServer(mux)
 }
 
@@ -89,6 +90,11 @@ func painelModel(t *testing.T, w, h int) model {
 	}
 	ss, _ := c.SessionsSeries()
 	apply(sessionsMsg{resp: sr, series: ss})
+	ls, err := c.Local()
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(localMsg{snap: ls})
 	return m
 }
 

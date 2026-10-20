@@ -47,14 +47,95 @@ type svcItem struct {
 	ports     string
 	log       []string
 	spark     []float64
-	cmd       string // comando copiado com `c`
+	cmd       string   // comando copiado com `c`
+	extra     []string // linhas a mais no detalhe (motivo, saúde do banco do ai-memory)
 }
 
 func (it svcItem) ref() svcRef { return svcRef{vm: it.vm, name: it.name, kind: it.kind} }
 
-// svcItems junta, na ordem das VMs, os projetos (serviços) e os contêineres dos snapshots.
-func (m model) svcItems() []svcItem {
+// localVM: rótulo da coluna VM para os serviços desta máquina (GET /api/local).
+const localVM = "local"
+
+// localItems: unidades systemd --user desta máquina; ausente = "não instalado", shim antigo ativo
+// junto do hx-shim = "⚠ legado".
+func (m model) localItems() []svcItem {
+	l := m.painel.local
+	if l == nil {
+		return nil
+	}
 	var out []svcItem
+	for _, u := range l.Units {
+		it := svcItem{vm: localVM, name: strings.TrimSuffix(u.Name, ".service"), kind: svcService, log: u.Log,
+			saude: "—", ports: "—", cpu: u.CPUPct, cmd: "journalctl --user -u " + u.Name + " -f"}
+		switch {
+		case u.Estado == "desconhecido":
+			it.estado, it.estadoCol = "? desconhecido", colWarn
+		case !u.Instalado || u.Service == nil:
+			it.estado, it.estadoCol = "○ não instalado", colDim
+		case u.Legado != nil && u.Service.Active == "active":
+			it.estado, it.estadoCol = "⚠ legado", colWarn
+		case u.Service.Active == "active":
+			it.estado, it.estadoCol = "● ativo", colLabel
+		case u.Service.Active == "failed":
+			it.estado, it.estadoCol = "✗ falhou", colBad
+		default:
+			it.estado, it.estadoCol = "○ "+shortUnitState(u.Service.Active), colWarn
+		}
+		if u.Service != nil {
+			it.mem = u.Service.MemoryBytes
+		}
+		if u.Health != nil {
+			it.saude = fmt.Sprintf("HTTP %d", *u.Health)
+			if *u.Health == 0 {
+				it.saude = "sem resposta"
+			}
+			it.saudeBad = *u.Health == 0 || *u.Health >= 500
+		}
+		if u.Estado != "ok" {
+			it.extra = append(it.extra, "motivo: "+u.Motivo)
+		}
+		if u.Name == "ai-memory.service" && l.Memoria != nil {
+			it.extra = append(it.extra, memoriaLine(*l.Memoria))
+			for _, mo := range l.Memoria.Motivos {
+				it.extra = append(it.extra, "⚠ "+mo)
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// memoriaLine: "ai-memory · banco 179 MB + WAL 71 MB · 112 mil obs (post-tool-use 90%)".
+func memoriaLine(s MemoriaSaude) string {
+	mb := func(b float64) string { return fmt.Sprintf("%.0f MB", b/(1<<20)) }
+	obs := fmt.Sprintf("%d obs", s.Observacoes)
+	if s.Observacoes >= 1000 {
+		obs = fmt.Sprintf("%d mil obs", (s.Observacoes+500)/1000)
+	}
+	if s.PostToolUsePct != nil {
+		obs += fmt.Sprintf(" (post-tool-use %.0f%%)", *s.PostToolUsePct)
+	}
+	return "ai-memory · banco " + mb(s.DbBytes) + " + WAL " + mb(s.WalBytes) + " · " + obs
+}
+
+// svcMemoriaLine: linha fixa da caixa ³ com a saúde do banco do ai-memory (⚠ quando o ADR-0022
+// pede ação: WAL > 50 MB ou post-tool-use > 50% do volume). "" = sem dado.
+func (m model) svcMemoriaLine(cw int) string {
+	l := m.painel.local
+	if l == nil || l.Memoria == nil {
+		return ""
+	}
+	text := memoriaLine(*l.Memoria)
+	if l.Memoria.Alerta {
+		return "  " + colorS(colWarn, truncate("⚠ "+text, max0(cw-2)))
+	}
+	return "  " + dimS(truncate(text, max0(cw-2)))
+}
+
+// svcItems junta os serviços desta máquina e, na ordem das VMs, os projetos (serviços) e os
+// contêineres dos snapshots.
+func (m model) svcItems() []svcItem {
+	out := m.localItems()
 	for _, v := range m.painel.vms {
 		d, ok := m.painel.vmDetail[v.Name]
 		if !ok || d.Snapshot == nil {
@@ -201,8 +282,8 @@ type tcell struct {
 
 const minFlexW = 10
 
-// estadoW: largura da coluna `estado` da ³; cabe `▲ degradado` e `○ activating` sem truncar.
-const estadoW = 12
+// estadoW: largura da coluna `estado` da ³; cabe `○ não instalado` e `○ activating` sem truncar.
+const estadoW = 15
 
 // layoutCols descarta colunas (por `drop`) até a coluna flexível ter minFlexW; ela recebe o resto.
 func layoutCols(cols []tcol, cw int) []tcol {
@@ -302,7 +383,7 @@ func (m model) svcView(cw int) (lines []string, pinned, sel int) {
 	items := m.svcVisible()
 	if len(items) == 0 {
 		switch {
-		case !p.vmsLoaded:
+		case !p.vmsLoaded && p.local == nil:
 			return []string{dimS("carregando…")}, 0, -1
 		case p.svcFilter != "":
 			return []string{dimS("(nenhum item corresponde ao filtro)")}, 0, -1
@@ -332,7 +413,11 @@ func (m model) svcView(cw int) (lines []string, pinned, sel int) {
 	for i, h := range hdr {
 		hc[i] = tcell{text: h, style: dimS}
 	}
+	if ml := m.svcMemoriaLine(cw); ml != "" {
+		lines = append(lines, ml)
+	}
 	lines = append(lines, "  "+renderRow(cols, hc, false))
+	pinned = len(lines)
 	idx := clampIdx(p.svcIdx, len(items))
 	for i, it := range items {
 		cpu, mem := "—", "—"
@@ -366,7 +451,7 @@ func (m model) svcView(cw int) (lines []string, pinned, sel int) {
 			lines = append(lines, "  "+renderRow(cols, cells, false))
 		}
 	}
-	return lines, 1, sel
+	return lines, pinned, sel
 }
 
 func (m model) servicosLines(cw int) []string {
@@ -421,8 +506,15 @@ func (m model) renderSvcDetail(w, h int) string {
 	head := []string{
 		" " + dimS("estado ") + colorS(it.estadoCol, it.estado) + dimS("  saúde ") + it.saude + dimS("  CPU ") + cpu + dimS("  mem ") + mem + dimS("  portas ") + it.ports,
 		" " + dimS("comando: ") + it.cmd,
-		"",
 	}
+	for _, e := range it.extra {
+		st := dimS
+		if strings.HasPrefix(e, "⚠") {
+			st = styleFn(colWarn)
+		}
+		head = append(head, " "+st(e))
+	}
+	head = append(head, "")
 	var logs []string
 	if len(it.log) == 0 {
 		if it.kind == svcContainer {

@@ -310,6 +310,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onPayload(msg)
 	case vmsMsg:
 		return m.onVms(msg)
+	case localMsg:
+		return m.onLocal(msg)
 	case vmDetailMsg:
 		return m.onVmDetail(msg)
 	case proxiesMsg:

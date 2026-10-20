@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { type BuildId, checkoutBuild, HX_ROOT_FROM_SOURCE } from "./build-id.ts";
 import { startReceiver } from "./otel/receiver.ts";
-import { DEFAULT_OTEL_PORT, DEFAULT_USD_DIA, loadConfig, resolveHx, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
+import { DEFAULT_OTEL_PORT, DEFAULT_USD_DIA, loadConfig, resolveHx, resolveLocal, resolveSessions, type Config, type ProjectConfig } from "./config.ts";
 import { discoverProjects, hiddenListPath, hxRunsIndexPath, parseHidden, type ProjectsView } from "./sources/hx-index.ts";
 import { baselineDetail, compareBaselines, findBaseline, listBaselines, readBaselines } from "./sources/evals.ts";
 import { computeAggregates, computeAlerts, createAggCache, listRunStats, type AlertConta } from "./aggregates/index.ts";
@@ -29,6 +29,8 @@ import { realSsh } from "./vms/collect.ts";
 import { createProxyHub, defaultStateDir, realJournal, realListDir, type DirLister, type JournalReader } from "./proxy/hub.ts";
 import type { FetchFn } from "./proxy/mgmt.ts";
 import { createVmHub } from "./vms/hub.ts";
+import { createLocalHub, type LocalExec, realLocalExec } from "./vms/local.ts";
+import { createMemoriaReader, type MemoriaReader, memoriaDataDir } from "./vms/memoria.ts";
 import type { SshRunner } from "./vms/types.ts";
 
 // Janela padrão de /api/aggregates: era 7; alinhada aos 10 dias das métricas de ferramentas,
@@ -135,6 +137,8 @@ export interface ServerDeps {
   home?: string;
   /** Build que serve a API (`GET /api/version`); padrão: o do checkout deste fonte. */
   build?: BuildId;
+  /** Serviços locais (`/api/local`): systemctl/journalctl e o leitor do banco do ai-memory. */
+  local?: { exec?: LocalExec; memoria?: MemoriaReader };
 }
 
 // Resposta 200 de status conhecido de forma síncrona; o corpo resolve a coleta assíncrona.
@@ -249,6 +253,14 @@ export function createServer(
     now,
     listDir: deps.listDir ?? realListDir,
     home: deps.home ?? homedir(),
+  });
+
+  const localCfg = resolveLocal(config);
+  const localHub = createLocalHub(localCfg, {
+    exec: deps.local?.exec ?? realLocalExec,
+    fetch: deps.fetch ?? ((input, init) => fetch(input, init)),
+    now,
+    memoria: deps.local?.memoria ?? createMemoriaReader(localCfg.aiMemoryDir ?? memoriaDataDir(env), now),
   });
 
   const hxCli = deps.hxCli ?? realHxCli(resolveHx(config).root);
@@ -457,6 +469,10 @@ export function createServer(
       if (vmName === undefined) return deferredJson(() => hub.list());
       if (!hub.has(vmName)) return fail(404, `vm não encontrada: ${vmName}`);
       return sub === "series" ? deferredJson(() => hub.series(vmName)) : deferredJson(() => hub.detail(vmName));
+    }
+    if (parts[0] === "api" && parts[1] === "local" && parts.length === 2) {
+      // Serviços desta máquina (systemd --user) e a saúde do banco do ai-memory.
+      return deferredJson(() => localHub.snapshot());
     }
     if (parts[0] === "api" && parts[1] === "proxies") {
       const [, , proxyName, sub, ...more] = parts;

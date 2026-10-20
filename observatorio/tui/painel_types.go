@@ -386,3 +386,33 @@ type SessPonto struct {
 type SessionsSeries struct {
 	Pontos []SessPonto `json:"pontos"`
 }
+
+// --- GET /api/local: serviços desta máquina (systemd --user) e o banco do ai-memory ---------
+
+type LocalUnit struct {
+	Name      string     `json:"name"`
+	Instalado bool       `json:"instalado"`
+	Service   *VmService `json:"service"`
+	CPUPct    *float64   `json:"cpuPct"`
+	Health    *int       `json:"health"`
+	Legado    *string    `json:"legado"`
+	Estado    string     `json:"estado"`
+	Motivo    string     `json:"motivo"`
+	Log       []string   `json:"log"`
+}
+
+type MemoriaSaude struct {
+	DbBytes        float64  `json:"dbBytes"`
+	WalBytes       float64  `json:"walBytes"`
+	Observacoes    int      `json:"observacoes"`
+	PostToolUsePct *float64 `json:"postToolUsePct"`
+	Alerta         bool     `json:"alerta"`
+	Motivos        []string `json:"motivos"`
+}
+
+type LocalSnapshot struct {
+	ColetadoEm string        `json:"coletadoEm"`
+	Erro       *string       `json:"erro"`
+	Units      []LocalUnit   `json:"units"`
+	Memoria    *MemoriaSaude `json:"memoria"`
+}

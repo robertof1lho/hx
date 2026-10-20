@@ -104,7 +104,9 @@ func TestPainelServicosTabelaFiltroOrdenacaoELog(t *testing.T) {
 		t.Fatalf("↓ deveria mover o cursor, idx=%d", m2.painel.svcIdx)
 	}
 
-	// filtro: f, digitar, Enter
+	// filtro: f, digitar, Enter. Daqui em diante só os serviços das VMs (o `cliproxy` local tem
+	// teste próprio em painel_local_test.go).
+	m.painel.local = nil
 	m = press(m, "f")
 	if !m.painel.svcFiltering {
 		t.Fatalf("f deveria entrar em modo filtro")
