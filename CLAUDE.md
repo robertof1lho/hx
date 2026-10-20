@@ -18,6 +18,14 @@ O `main` só recebe merge, nunca commit direto de trabalho em andamento.
 - **Sem worktree:** edição de um único doc/config, hotfix de uma linha, ou quando
   o operador disser explicitamente "trabalhe no lugar" nesta sessão.
 
+## Planejamento por design antes de algo novo
+
+Antes de implementar algo novo (funcionalidade, comando, tela, workflow, regra de negócio),
+ofereça ao operador o planejamento por design (skill `hx-planning-by-design`): rodadas socráticas
+de perguntas que fecham escopo, decisões e critérios e terminam no brief do run do hx. Sem oferta
+para bug com reprodução clara, ajuste de uma linha ou de um único doc/config, ou tarefa que já
+tem spec.
+
 ## Antes de commitar
 
 `bun run check` (`bun test && tsc --noEmit && biome check src test .ai/hooks && hx wiki lint`, mais
