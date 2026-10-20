@@ -74,3 +74,12 @@ func (c *Client) SessionsSeries() (SessionsSeries, error) {
 	}
 	return out, nil
 }
+
+// Local lê `GET /api/local` (serviços desta máquina e a saúde do banco do ai-memory).
+func (c *Client) Local() (LocalSnapshot, error) {
+	var out LocalSnapshot
+	if err := c.get("/api/local", &out); err != nil {
+		return LocalSnapshot{}, err
+	}
+	return out, nil
+}

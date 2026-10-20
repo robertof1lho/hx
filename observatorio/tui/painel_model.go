@@ -42,6 +42,9 @@ type painelState struct {
 	vmSeries  map[string]VmSeries
 	vmErr     map[string]error
 
+	// serviços desta máquina (GET /api/local); nil = ainda não chegou ou falhou.
+	local *LocalSnapshot
+
 	proxies       []ProxySummary
 	proxiesLoaded bool
 	proxiesErr    error
@@ -107,6 +110,11 @@ type vmDetailMsg struct {
 	detail VmDetail
 	series VmSeries
 	err    error
+}
+
+type localMsg struct {
+	snap LocalSnapshot
+	err  error
 }
 
 type proxiesMsg struct {
@@ -182,6 +190,13 @@ func fetchVmCmd(c *Client, name string) tea.Cmd {
 	}
 }
 
+func fetchLocalCmd(c *Client) tea.Cmd {
+	return func() tea.Msg {
+		s, err := c.Local()
+		return localMsg{snap: s, err: err}
+	}
+}
+
 func fetchProxiesCmd(c *Client) tea.Cmd {
 	return func() tea.Msg {
 		ps, err := c.Proxies()
@@ -223,7 +238,7 @@ func (m model) painelNow() time.Time {
 
 func (m model) painelInitCmds() []tea.Cmd {
 	return []tea.Cmd{
-		fetchVmsCmd(m.client), fetchProxiesCmd(m.client), fetchSessionsCmd(m.client),
+		fetchVmsCmd(m.client), fetchLocalCmd(m.client), fetchProxiesCmd(m.client), fetchSessionsCmd(m.client),
 		fetchProjectsCmd(m.client), fetchAlertsCmd(m.client), tickEvery(m.painel.interval),
 	}
 }
@@ -246,6 +261,15 @@ func (m model) onVms(msg vmsMsg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, fetchVmCmd(m.client, v.Name))
 	}
 	return m, tea.Batch(cmds...)
+}
+
+// onLocal: falha mantém o último snapshot (a caixa ³ não pisca a cada erro passageiro).
+func (m model) onLocal(msg localMsg) (tea.Model, tea.Cmd) {
+	if msg.err == nil {
+		s := msg.snap
+		m.painel.local = &s
+	}
+	return m, nil
 }
 
 func (m model) onVmDetail(msg vmDetailMsg) (tea.Model, tea.Cmd) {
@@ -313,7 +337,7 @@ func (m model) onPainelTick() (tea.Model, tea.Cmd) {
 	}
 	if m.painel.lastSlowFetch.IsZero() || now.Sub(m.painel.lastSlowFetch) >= gap {
 		m.painel.lastSlowFetch = now
-		cmds = append(cmds, fetchVmsCmd(m.client), fetchProxiesCmd(m.client))
+		cmds = append(cmds, fetchVmsCmd(m.client), fetchLocalCmd(m.client), fetchProxiesCmd(m.client))
 	}
 	return m, tea.Batch(cmds...)
 }

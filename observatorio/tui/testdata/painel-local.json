@@ -1,0 +1,132 @@
+{
+  "coletadoEm": "2026-10-19T20:00:10.000Z",
+  "erro": null,
+  "units": [
+    {
+      "name": "cliproxy.service",
+      "instalado": true,
+      "service": {
+        "name": "cliproxy.service",
+        "loadState": "loaded",
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-19T16:54:12Z",
+        "restarts": 0,
+        "memoryBytes": 70254592,
+        "cpuNs": 3500000000,
+        "cpuSeconds": 3.5,
+        "dir": null,
+        "mainPid": 42
+      },
+      "cpuPct": 5,
+      "health": 401,
+      "legado": null,
+      "log": [
+        "2026-10-19T16:54:12-03:00 notebook cliproxy.service[42]: iniciado",
+        "2026-10-19T16:55:00-03:00 notebook cliproxy.service[42]: ok"
+      ],
+      "estado": "ok",
+      "motivo": "tudo em ordem"
+    },
+    {
+      "name": "hx-shim.service",
+      "instalado": true,
+      "service": {
+        "name": "hx-shim.service",
+        "loadState": "loaded",
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-19T16:54:12Z",
+        "restarts": 0,
+        "memoryBytes": 31457280,
+        "cpuNs": 1200000000,
+        "cpuSeconds": 1.2,
+        "dir": null,
+        "mainPid": 42
+      },
+      "cpuPct": 2,
+      "health": 401,
+      "legado": null,
+      "log": [
+        "2026-10-19T16:54:12-03:00 notebook hx-shim.service[42]: iniciado",
+        "2026-10-19T16:55:00-03:00 notebook hx-shim.service[42]: ok"
+      ],
+      "estado": "ok",
+      "motivo": "tudo em ordem"
+    },
+    {
+      "name": "shim.service",
+      "instalado": true,
+      "service": {
+        "name": "shim.service",
+        "loadState": "loaded",
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-19T16:54:12Z",
+        "restarts": 0,
+        "memoryBytes": 7135232,
+        "cpuNs": 5286480000,
+        "cpuSeconds": 5.28648,
+        "dir": null,
+        "mainPid": 42
+      },
+      "cpuPct": 0,
+      "health": 401,
+      "legado": "hx-shim.service",
+      "log": [
+        "2026-10-19T16:54:12-03:00 notebook shim.service[42]: iniciado",
+        "2026-10-19T16:55:00-03:00 notebook shim.service[42]: ok"
+      ],
+      "estado": "degradada",
+      "motivo": "legado: ativo junto de hx-shim.service"
+    },
+    {
+      "name": "ai-memory.service",
+      "instalado": true,
+      "service": {
+        "name": "ai-memory.service",
+        "loadState": "loaded",
+        "active": "active",
+        "sub": "running",
+        "since": "2026-10-19T16:54:12Z",
+        "restarts": 0,
+        "memoryBytes": 192585728,
+        "cpuNs": 63000000000,
+        "cpuSeconds": 63,
+        "dir": null,
+        "mainPid": 42
+      },
+      "cpuPct": 10,
+      "health": 0,
+      "legado": null,
+      "log": [
+        "2026-10-19T16:54:12-03:00 notebook ai-memory.service[42]: iniciado",
+        "2026-10-19T16:55:00-03:00 notebook ai-memory.service[42]: ok"
+      ],
+      "estado": "degradada",
+      "motivo": "sonda sem resposta"
+    },
+    {
+      "name": "hx-memoria.timer",
+      "instalado": false,
+      "service": null,
+      "cpuPct": null,
+      "health": null,
+      "legado": null,
+      "log": [],
+      "estado": "não instalado",
+      "motivo": "unidade não instalada"
+    }
+  ],
+  "memoria": {
+    "dbBytes": 187695104,
+    "walBytes": 74448896,
+    "observacoes": 111928,
+    "postToolUsePct": 90.2,
+    "alerta": true,
+    "motivos": [
+      "WAL acima de 50 MB",
+      "post-tool-use acima de 50% do volume"
+    ]
+  }
+}

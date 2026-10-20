@@ -41,6 +41,19 @@ name = "vitrine"
 vm = "vitrine"                     # log e gerenciamento lidos pelo ssh da F5a
 journal = "system:cliproxy"
 
+# Serviços desta máquina (systemd --user) na caixa ³ do painel, VM `local`. Sem a seção valem os
+# padrões abaixo. `[local.health]` sobrepõe a sonda de uma unidade ("" desliga); HTTP < 500 = de pé.
+# `ai_memory_dir`: pasta de dados do ai-memory (padrão $AI_MEMORY_DATA_DIR ou ~/.local/share/ai-memory),
+# lida só em modo somente leitura para a linha de saúde do banco.
+# [local]
+# units = ["cliproxy.service", "hx-shim.service", "shim.service", "ai-memory.service", "hx-memoria.timer"]
+# ai_memory_dir = "~/.local/share/ai-memory"
+# [local.health]
+# "cliproxy.service" = "http://127.0.0.1:8317/v1/models"
+# "hx-shim.service" = "http://127.0.0.1:8788/openai/v1/models"
+# "shim.service" = "http://127.0.0.1:8788/openai/v1/models"
+# "ai-memory.service" = "http://127.0.0.1:49374/healthz"
+
 # Receptor OTLP/HTTP-JSON do Claude Code (tokens e custo por modelo; só localhost). `hx cc install
 # --otel` aponta o Claude Code do projeto para esta porta.
 # [otel]
