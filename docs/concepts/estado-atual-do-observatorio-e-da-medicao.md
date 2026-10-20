@@ -2,16 +2,16 @@
 title: Current state of the observatório and of measurement
 type: concept
 status: current
-updated: 2026-10-13
+updated: 2026-10-20
 confidence: high
-summary: What hx's observatório and measurement do today (main @ 88ef982): observatório changes on 2026-10-12, eval suites, baselines and measured open items.
+summary: What hx's observatório and measurement do today (release 0.5.0): observatório changes of 2026-10-12 and of 0.5.0, eval suites, baselines and measured open items.
 sources: docs/concepts/estado-atual-do-hx.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, observatorio/src/sources/run-cache.ts
 ---
 
 # Current state of the observatório and of measurement
 
 Subpage of [Current state of hx](estado-atual-do-hx.md), split off so the main page fits within
-the wiki's size limit. Base: `main` @ `88ef982`, checked on 2026-10-12.
+the wiki's size limit. Base: the `0.5.0` release (2026-10-20).
 
 ## Observatório
 
@@ -31,6 +31,22 @@ the wiki's size limit. Base: `main` @ `88ef982`, checked on 2026-10-12.
     cached (`observatorio/src/sources/run-cache.ts`). An unchanged file is not reread, and a file
     that grows reads only the new bytes. Measured on finance-plan (175 MB of runs) under 2 s
     polling: each endpoint dropped from 3–7 s to 20–60 ms.
+
+- **Observatório, changes in 0.5.0** (2026-10-15…20, `observatorio/tui/`):
+  - **Run detail**: an "etapas" tab with one card per stage (start → end time, what failed and
+    what the loop fixed, a mark when the stage ran above the project's median), the delegation
+    tree of agentic runs, an "agentes" tab (one lane per agent over the run's time, key 9) and a
+    "critérios" tab (per-criterion review, key 0).
+  - **Runs list**: a mini-trail of the flow per run, grouping by branch/worktree (`B`) and, in
+    the right column, a dashboard (tools, agents, skills and failure rates of the last 10 days)
+    above the run summary: global with the focus on Projetos, per project on the runs list.
+  - **Live screen** (`V`): one card per running run across every project.
+  - **Aggregates dashboard** (`A`): per agent, failure rate per skill and project, `p` cycles
+    the scope; Gastos lost the `t` toggle and reaches the aggregates only through `A`.
+  - **btop panel**: 7-day failure summary on the border; the proxy box shows the hx shim, an
+    expired login with `hx proxy login <provedor>` and the accounts from the auth-dir file
+    names; the services box lists the local units and the ai-memory DB health; the sessions box
+    shows stage, mini-trail and short name.
 
 ## Measurement
 
