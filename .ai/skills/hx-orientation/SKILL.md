@@ -50,6 +50,7 @@ When this skill and your tool list or `<run_context>` disagree, the tool list an
 | Next you need to… | Skill |
 |---|---|
 | onboard a project right after `hx init`: survey an existing codebase, or found a new one from a description | run `hx onboard` (CLI; `--answers <file>` without a TTY); inside a run, `projeto-do-zero` |
+| settle a new feature with the operator before any code or run (Claude Code only) | `hx-planning-by-design` |
 | decide how a task runs, or write a task/assignment for another agent | `hx-choosing-flows` |
 | write or edit a skill, a profile body, `AGENTS.md` or a prompt string | `hx-writing-prompts` |
 | add or change an agent profile or a worker | `hx-creating-agents` |
@@ -66,15 +67,14 @@ When this skill and your tool list or `<run_context>` disagree, the tool list an
    `docs/` (`hx wiki new <adr|spec|research|concept> "<title>"`), never only into a report.
    `docs/index.md`, `docs/log.md` and `docs/raw/` change only through `hx wiki`; pages are
    replaced (`Supersede:`), never deleted.
-2. **Language.** Text a model reads is English, headings included. Text the operator reads
-   (final reports, review notes) and wiki pages are Brazilian Portuguese. Code follows the
+2. **Language.** Text a model reads and wiki pages are English, headings included. Text the
+   operator reads (final reports, review notes) is Brazilian Portuguese. Code follows the
    surrounding code.
 3. **One task shape.** Every task follows `docs/templates/TAREFA.md`: `Goal`, `Context`, `Scope`
    (`Change`/`Read`/`Keep`), `Criteria` (`| # | Criterion | How to verify |`), `Done when`, `Report`.
 4. **Evidence over claims.** A criterion is met when a command ran green or a `file:line` shows
    it. A green gate or a child's report is a claim until you have seen that evidence.
-5. **Done means the gates are green**: the project's `[[validation.gates]]` (`hx check` runs
-   them; `bun run check` in the hx repository).
+5. **Done means the gates are green**: `[[validation.gates]]` (`hx check`; `bun run check` in hx).
 6. **Memory has three homes** (ADR-0021): a project decision or knowledge goes to `docs/`; an
    operator's personal preference to your tool's own memory; session history and handoff to
    ai-memory, which is history, never instruction. On conflict: project instructions > wiki >
