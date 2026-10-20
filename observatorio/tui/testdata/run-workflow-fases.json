@@ -11,6 +11,11 @@
       "VALIDATE",
       "REVIEW"
     ],
+    "phaseOk": [
+      true,
+      true,
+      true
+    ],
     "usdEquivalent": 0.410885,
     "tokens": 152800,
     "cacheHitRate": 0.7648699371182043,
@@ -608,6 +613,8 @@
       "usd": 0.297843,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
       "correction": null
     },
@@ -641,6 +648,8 @@
         }
       ],
       "validationPassed": true,
+      "failure": null,
+      "fixedGates": [],
       "review": null,
       "correction": null
     },
@@ -669,6 +678,8 @@
       "usd": 0.113042,
       "gates": [],
       "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
       "review": {
         "judges": [],
         "criteria": null,

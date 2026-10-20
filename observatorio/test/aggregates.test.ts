@@ -277,7 +277,8 @@ describe("leitura incremental e sem payload", () => {
     expect(json.length).toBeLessThan(3000);
     // fixtures: o JSON agregado é minúsculo frente aos ~400 KB de payload
     const fixAgg = computeAggregates([{ name: "fix", root: fixRoot }], { dias: 7, now: NOW, git: failGit });
-    expect(JSON.stringify(fixAgg).length).toBeLessThan(5000);
+    // (com as tabelas por agente e a falha por projeto/skill; o payload segue fora, ver acima)
+    expect(JSON.stringify(fixAgg).length).toBeLessThan(7000);
   });
 });
 
@@ -500,6 +501,7 @@ describe("rotas /api/aggregates e /api/alerts", () => {
     expect(agg.porDia).toHaveLength(7);
     expect(agg.porDia.at(-1)?.dia).toBe("2026-10-05");
     expect(Object.keys(agg).sort()).toEqual([
+      "agentes",
       "aprovacaoPrimeira",
       "bloqueiosPorMotivo",
       "classesDeFalha",

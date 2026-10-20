@@ -402,7 +402,11 @@ export function createServer(
       const raw = new URL(req.url).searchParams.get("dias");
       const n = raw !== null && /^[0-9]+$/.test(raw) ? Number(raw) : DEFAULT_DIAS;
       const dias = n >= 1 && n <= 90 ? n : DEFAULT_DIAS;
-      return json(computeAggregates(allProjects(), { dias, now: now(), git, cache: aggCache }));
+      // `?projeto=<nome>`: o painel de um projeto só; ausente = todos (o geral).
+      const projeto = new URL(req.url).searchParams.get("projeto");
+      const escopo = projeto ? allProjects().filter((p) => p.name === projeto) : allProjects();
+      if (projeto && escopo.length === 0) return fail(404, `projeto não encontrado: ${projeto}`);
+      return json(computeAggregates(escopo, { dias, now: now(), git, cache: aggCache }));
     }
     if (parts[0] === "api" && parts[1] === "alerts" && parts.length === 2) {
       return deferredJson(async () => {

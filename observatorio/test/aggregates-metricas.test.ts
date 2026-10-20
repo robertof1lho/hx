@@ -133,7 +133,7 @@ describe("métricas da janela de 10 dias", () => {
   });
 
   test("skills: explícitas (skill_open ok, sem file) e eager (agent_start) separadas, com runs", () => {
-    expect(agg().skills).toEqual([
+    expect(agg().skills.map(({ skill, explicitas, eager, runs }) => ({ skill, explicitas, eager, runs }))).toEqual([
       { skill: "tdd", explicitas: 1, eager: 1, runs: 2 },
       { skill: "wiki", explicitas: 0, eager: 2, runs: 2 },
     ]);
