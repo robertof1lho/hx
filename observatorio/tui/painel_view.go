@@ -252,6 +252,13 @@ func (m model) renderBox(i, w, h int) []string {
 		bottomRight = append(bottomRight, colorS(colLabel, "- "+fmt.Sprintf("%dms", p.interval.Milliseconds())+" +"))
 	}
 	bottom.right = strings.Join(bottomRight, dimS("─"))
+	if i == m.firstVisible() {
+		mid, comDica := taxasResumo(p.taxas, w-2, lipgloss.Width(fit(bottom.left, w-2)), lipgloss.Width(bottom.right))
+		bottom.mid = mid
+		if mid != "" && !comDica {
+			bottom.left = "" // o resumo vale mais que a dica de teclas (que está na ajuda, `?`)
+		}
+	}
 
 	if i == boxServicos || i == boxSessoes {
 		lines = windowTable(lines, pinned, sel, rows)
@@ -416,7 +423,7 @@ func (m model) painelHelpLines() []string {
 		" p            pausa/retoma a atualização",
 		" r            abre a tela de runs; Esc volta ao painel",
 		" g / a        abre a tela de gastos (relatório, resumo do LLM) / a lista de alertas",
-		" A            agregados: ferramentas, skills, agentes e falhas (p troca o projeto)",
+		" A            dashboard: ferramentas, skills, agentes e falhas (p troca o projeto)",
 		" C            sessões do Claude Code com os runs do hx que começaram; Esc volta",
 		" V            ao vivo: um card por run em andamento de todos os projetos; Enter abre o run",
 		" ³ f / s      filtra por VM/nome (Enter/Esc sai) · ordena CPU → mem → nome",
@@ -763,4 +770,70 @@ func (m model) clampScroll(box, v int) int {
 		v = 0
 	}
 	return v
+}
+
+// --- resumo de falhas (7 dias) na borda de baixo da primeira caixa ---------------------------
+
+// pctBR: a fração como porcentagem com vírgula decimal ("2,1%"); casas = 0 dá "12%".
+func pctBR(frac float64, casas int) string {
+	return strings.Replace(fmt.Sprintf("%.*f%%", casas, frac*100), ".", ",", 1)
+}
+
+// taxaItem: "nome ✗ 2,1%" (vermelho com falha, verde em 0) ou "nome –" sem denominador.
+func taxaItem(nome string, frac *float64, casas int, extra string) string {
+	if frac == nil {
+		return dimS(nome + " –")
+	}
+	sym, col := "✗", colBad
+	if *frac == 0 {
+		sym, col = "✓", colGood
+	}
+	return dimS(nome+" ") + colorS(col, sym+" "+pctBR(*frac, casas)) + dimS(extra)
+}
+
+// taxasResumo: "7d: runs ✗ 12% (3/25) · ferramentas ✗ 2,1% · LLM ✗ 0,4%" na maior forma que cabe
+// no centro da borda (inner colunas, com esquerda lw e direita rw ocupadas, como em borderRow).
+// Cada forma tenta primeiro ao lado da esquerda e depois sem ela (comDica=false: o chamador apaga a
+// esquerda). "" sem dados ou se nem a forma mínima cabe.
+func taxasResumo(t *TaxasErro, inner, lw, rw int) (resumo string, comDica bool) {
+	if t == nil {
+		return "", false
+	}
+	runs := taxaItem("runs", t.TaxaFalhaRuns, 0, "")
+	runsN := runs
+	if t.TaxaFalhaRuns != nil {
+		runsN = taxaItem("runs", t.TaxaFalhaRuns, 0, fmt.Sprintf(" (%d/%d)", t.RunsFalhos, t.RunsEncerrados))
+	}
+	sep := dimS(" · ")
+	pre := dimS(fmt.Sprintf("%dd: ", painelTaxasDias))
+	formas := []string{
+		pre + runsN + sep + taxaItem("ferramentas", t.TaxaErroFerramenta, 1, "") + sep + taxaItem("LLM", t.TaxaErroLlm, 1, ""),
+		pre + runs + sep + taxaItem("ferr", t.TaxaErroFerramenta, 1, "") + sep + taxaItem("LLM", t.TaxaErroLlm, 1, ""),
+		pre + runs,
+	}
+	for _, f := range formas {
+		// com um espaço de folga de cada lado quando cabe; senão colado nos traços
+		for _, g := range []string{" " + f + " ", f} {
+			gw := lipgloss.Width(g)
+			if midCabe(inner, lw, rw, gw) {
+				return g, true
+			}
+			if lw > 0 && midCabe(inner, 0, rw, gw) {
+				return g, false
+			}
+		}
+	}
+	return "", false
+}
+
+// midCabe: o rótulo do centro (mw colunas) sobrevive em borderRow com esquerda lw e direita rw?
+// Mesma conta de borderRow: um traço de cada lado no mínimo.
+func midCabe(inner, lw, rw, mw int) bool {
+	tail := 0
+	if rw > 0 {
+		tail = 1
+	}
+	avail := inner - lw - rw - tail
+	fill1 := max((inner-mw)/2-lw, 1)
+	return avail-fill1-mw >= 1
 }

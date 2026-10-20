@@ -1,4 +1,4 @@
-// Desenho das métricas da janela (últimos 10 dias) na tela de agregados (`t` em gastos, `A` no
+// Desenho das métricas da janela (últimos 10 dias) na tela de agregados (`A` em gastos e no
 // painel): por projeto (só no geral), agentes, ferramentas, skills, taxas de erro, tokens por
 // modelo, aprovação de primeira, custo por run concluído, bloqueios por motivo e portões. Mesmo estilo das caixas de agregados_view.go.
 package main

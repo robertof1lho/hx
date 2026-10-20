@@ -1,7 +1,7 @@
 // Estado, mensagens, teclas e mouse da tela "Gastos" (`g` no painel; ADR-0040 do hx): relatório
 // por período (←/→), resumo do LLM (`r` ou clique no botão; `R` força), mais caros (j/k, Enter
-// abre o run), histórico dos resumos (`h`) e os agregados dos últimos 10 dias (`t`). O desenho
-// está em gastos_view.go.
+// abre o run) e histórico dos resumos (`h`). Os agregados ficam no dashboard (`A`, aqui ou no
+// painel); aberto daqui, Esc volta a Gastos. O desenho está em gastos_view.go.
 package main
 
 import (
@@ -58,7 +58,8 @@ type relState struct {
 	gerando bool
 
 	topIdx int
-	// agregados: `t` mostra os agregados dos últimos 10 dias (ferramentas, skills, erros, …).
+	// agregados: o dashboard (`A`) está aberto sobre Gastos; com gastos.direto (aberto do painel),
+	// Esc volta ao painel, senão volta ao relatório.
 	agregados bool
 
 	// histórico (`h`): lista, seleção e o resumo aberto com Enter.
@@ -169,7 +170,7 @@ func (m model) openGastos() (tea.Model, tea.Cmd) {
 	m.rel.historico, m.rel.histOpen, m.rel.nota = false, nil, ""
 	m.gastos.direto = false
 	p := m.rel.periodo()
-	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false), m.fetchAggregates())
+	return m, tea.Batch(fetchGastosCmd(m.client, p, m.rel.since()), fetchResumoCmd(m.client, p, m.rel.since(), false, false))
 }
 
 // gerarResumo: `r`, `R` ou clique no botão. Com um pedido no ar, nada (sem clique duplo).
@@ -353,11 +354,11 @@ func (m model) onGastosKey(key string) (tea.Model, tea.Cmd) {
 	case "h":
 		r.historico, r.histOpen = true, nil
 		return m, fetchResumosCmd(m.client, r.periodo())
-	case "t":
-		r.agregados = !r.agregados
-		m.gastos.scroll = 0
-		m.gastos.direto = false
-		if r.agregados {
+	case "A":
+		if !r.agregados {
+			r.agregados = true
+			m.gastos.scroll = 0
+			m.gastos.direto = false
 			return m, m.fetchAggregates()
 		}
 	case "a":

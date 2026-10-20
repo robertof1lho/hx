@@ -55,9 +55,13 @@ Um run sem `run_end` está em andamento ou foi morto.
   mudança, início do período, ontem 00:00, última vez que abri) e `POST /api/gastos/visita` (a TUI
   grava o total de cada período ao sair, em `$HX_HOME/observatorio/ultima-visita.json`).
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
-  j/k e Enter abrem um run caro, `t` os agregados de 10 dias, `b` troca a referência do delta); `A` no painel abre direto os
-  agregados (por projeto, agentes, ferramentas e skills com taxa de falha; `p` alterna geral → cada projeto
-  → geral, com `GET /api/aggregates?projeto=`); `C` abre as sessões do Claude Code; o
+  j/k e Enter abrem um run caro, `b` troca a referência do delta, `A` abre o dashboard); `A` no painel ou em
+  Gastos abre o dashboard de agregados dos últimos 10 dias (por projeto, agentes, ferramentas e skills com taxa
+  de falha; `p` alterna geral → cada projeto → geral, com `GET /api/aggregates?projeto=`), e Esc volta a quem o
+  abriu (painel ou Gastos); os agregados só aparecem ali. A borda de baixo da primeira caixa visível do painel
+  resume as falhas de 7 dias (`GET /api/aggregates?dias=7`, pedido ao abrir e no máximo a cada 60 s): `7d: runs ✗
+  12% (3/25) · ferramentas ✗ 2,1% · LLM ✗ 0,4%` (✓ em 0, – sem denominador), encurtado até caber (tira a dica de
+  teclas se preciso) e ausente enquanto carrega ou no erro; `C` abre as sessões do Claude Code; o
   detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques). Na lista de
   runs, `B` agrupa por branch/worktree (cabeçalho com branch, worktree, runs, US$ e `● principal`,
   `✓ integrada` ou `○ em aberto`); a lista da API traz `mainCheckout` e `branchMerged` (`git merge-base
