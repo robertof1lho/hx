@@ -154,6 +154,11 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 			return mm, nil
 		}
 	}
+	if m.detailTab == acessosTab && !m.detailFocusErrors {
+		if mm, ok := m.onAcessosKey(key); ok {
+			return mm, nil
+		}
+	}
 	switch key {
 	case "enter", "i":
 		if key == "enter" && m.detailFocusErrors {
@@ -201,6 +206,9 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "0":
 		m.detailTab = criteriaTab
+		return m, nil
+	case "a":
+		m.detailTab = acessosTab
 		return m, nil
 	case "tab", "shift+tab":
 		m.detailFocusErrors = !m.detailFocusErrors
