@@ -244,7 +244,7 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			t.Fatalf("aba llm só deveria ter llm_call, veio %s", e.Kind)
 		}
 	}
-	m = pressAll(m, "[", "[", "[", "[", "[", "[") // llm → tudo → critérios → agentes → etapas → modelos → erros
+	m = pressAll(m, "[", "[", "[", "[", "[", "[", "[") // llm → tudo → critérios → conversa → agentes → etapas → modelos → erros
 	if m.detailTab != 5 || !strings.Contains(m.View(), "Linha do tempo — erros") {
 		t.Fatalf("[ de tudo deveria circular até erros (tab=%d)", m.detailTab)
 	}
@@ -261,6 +261,8 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			want = "etapa"
 		case criteriaTab: // a aba "critérios" mostra os critérios da revisão
 			want = " critérios "
+		case conversaTab: // a aba "conversa" mostra o diálogo por agente (busca à parte)
+			want = " conversa "
 		}
 		if i == lanesTab { // a aba "agentes" mostra as faixas por agente
 			want = "quem trabalhou quando"

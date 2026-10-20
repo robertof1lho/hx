@@ -113,6 +113,16 @@ func (c *Client) EventPayload(project, runID string, seq int, full bool) (EventP
 	return out, nil
 }
 
+// Conversation lê `GET /api/projects/:name/runs/:runId/conversation` (aba "conversa").
+func (c *Client) Conversation(project, runID string) (Conversation, error) {
+	var out Conversation
+	path := "/api/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(runID) + "/conversation"
+	if err := c.get(path, &out); err != nil {
+		return Conversation{}, err
+	}
+	return out, nil
+}
+
 // Evals lê `GET /api/evals` (mais novo primeiro).
 func (c *Client) Evals() ([]EvalListItem, error) {
 	var out []EvalListItem
