@@ -236,3 +236,66 @@ func TestDashboardSemCorTemSimbolo(t *testing.T) {
 		}
 	}
 }
+
+// Gastos não tem mais o `t`: o rodapé aponta o dashboard (`A`), que abre de Gastos e volta a ele.
+func TestGastosSemTEComADashboard(t *testing.T) {
+	prev := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.Ascii)
+	t.Cleanup(func() { lipgloss.SetColorProfile(prev) })
+	srv, queries := dashServer(t)
+	m := newPainelModel(NewClient(srv.URL), fixedClock(time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)))
+	m.width, m.height = 120, 60
+	m, _ = press1(m, "g")
+	v := m.View()
+	if !strings.Contains(v, "A dashboard") || strings.Contains(v, "t últimos") {
+		t.Errorf("rodapé de Gastos deveria apontar A dashboard, sem t:\n%s", v)
+	}
+	if len(queries()) != 0 {
+		t.Errorf("Gastos sozinho não busca agregados: %v", queries())
+	}
+	m, cmd := press1(m, "t")
+	if m.rel.agregados || cmd != nil {
+		t.Fatalf("t não faz mais nada em Gastos")
+	}
+	m, cmd = press1(m, "A")
+	if m.screen != screenGastos || !m.rel.agregados || m.gastos.direto || cmd == nil {
+		t.Fatalf("A em Gastos abre o dashboard: screen=%v agregados=%v direto=%v", m.screen, m.rel.agregados, m.gastos.direto)
+	}
+	m = apply1(m, runCmd(cmd))
+	if !strings.Contains(m.View(), "agentes") {
+		t.Errorf("dashboard sem agentes:\n%s", m.View())
+	}
+	if strings.Contains(m.View(), " t ") {
+		t.Errorf("rodapé do dashboard ainda cita t:\n%s", m.View())
+	}
+	m, _ = press1(m, "esc")
+	if m.screen != screenGastos || m.rel.agregados {
+		t.Fatalf("Esc no dashboard aberto de Gastos volta a Gastos: screen=%v agregados=%v", m.screen, m.rel.agregados)
+	}
+	m, _ = press1(m, "esc")
+	if m.screen != screenPainel {
+		t.Fatalf("Esc em Gastos volta ao painel: screen=%v", m.screen)
+	}
+	// do painel: A abre e Esc volta direto ao painel
+	m, _ = press1(m, "A")
+	if !m.rel.agregados || !m.gastos.direto {
+		t.Fatalf("A no painel abre o dashboard direto")
+	}
+	m, _ = press1(m, "esc")
+	if m.screen != screenPainel || m.rel.agregados {
+		t.Fatalf("Esc no dashboard aberto do painel volta ao painel: screen=%v", m.screen)
+	}
+}
+
+func TestGastosRodapeLarguras(t *testing.T) {
+	srv, _ := dashServer(t)
+	for _, w := range []int{80, 120, 200} {
+		m := newPainelModel(NewClient(srv.URL), fixedClock(time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)))
+		m.width, m.height = w, 40
+		m, _ = press1(m, "g")
+		agAssertWidths(t, "gastos", m.View(), w)
+		m, cmd := press1(m, "A")
+		m = apply1(m, runCmd(cmd))
+		agAssertWidths(t, "dashboard-de-gastos", m.View(), w)
+	}
+}

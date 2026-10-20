@@ -128,7 +128,7 @@ type model struct {
 
 	// evals: estado da tela de evals (tui/evals_model.go).
 	evals evalsState
-	// gastos: os agregados dos últimos 10 dias (F6), mostrados na tela de gastos com `t`.
+	// gastos: os agregados dos últimos 10 dias (F6), mostrados no dashboard (`A`).
 	gastos gastosState
 	// rel: o relatório da tela de gastos (gastos_model.go, ADR-0040 do hx).
 	rel relState
@@ -328,6 +328,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAggregates(msg)
 	case alertsMsg:
 		return m.onAlerts(msg)
+	case painelTaxasMsg:
+		return m.onPainelTaxas(msg)
 	case runActionMsg:
 		return m.onRunAction(msg)
 	case projectActionMsg:
