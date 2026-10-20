@@ -217,6 +217,11 @@ type RunSummary struct {
 	// Branch: a branch dele (sem `refs/heads/`), nil com HEAD destacado.
 	Worktree string  `json:"worktree,omitempty"`
 	Branch   *string `json:"branch,omitempty"`
+	// MainCheckout: o run está no checkout principal (a raiz do projeto); só na lista.
+	MainCheckout bool `json:"mainCheckout,omitempty"`
+	// BranchMerged: a branch do worktree já está integrada na do checkout principal; nil no
+	// principal, com HEAD destacado ou sem resposta do git. Só na lista.
+	BranchMerged *bool `json:"branchMerged,omitempty"`
 }
 
 // TimelineEvent é um item de `timeline` em `GET /api/projects/:name/runs/:runId`.

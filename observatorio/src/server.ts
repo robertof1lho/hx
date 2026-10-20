@@ -16,6 +16,7 @@ import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
 import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from "./sources/runs.ts";
+import { createMergedCache } from "./sources/branches.ts";
 import { createRunCache } from "./sources/run-cache.ts";
 import { inFlightOf } from "./sources/timeline.ts";
 import { gastosReport, isPeriodo, isSinceRef, saveVisitas, type Periodo, type SinceRef, PERIODOS } from "./gastos/report.ts";
@@ -227,6 +228,8 @@ export function createServer(
   const now = deps.now ?? Date.now;
   const hub = createVmHub(config.vms ?? [], deps.ssh ?? realSsh, now);
   const git = deps.sessions?.git ?? realGit;
+  // Branch integrada ou não na do checkout principal, por par de shas (a resposta nunca muda).
+  const mergedCheck = createMergedCache(git);
   // Configurados + descobertos pelo registro central (o mesmo `allProjects` da API): um projeto
   // que só aparece no índice também tem sessões ativas.
   const sessionHub = createSessionHub(allProjects, resolveSessions(config), { ...deps.sessions, git }, now);
@@ -519,7 +522,7 @@ export function createServer(
     if (root === undefined) return fail(404, `projeto não encontrado: ${name}`);
     if (runsSeg === undefined) return fail(404, "rota não encontrada");
     if (runsSeg !== "runs") return fail(404, "rota não encontrada");
-    if (runId === undefined) return json(listRuns(root, git, runSummary));
+    if (runId === undefined) return json(listRuns(root, git, runSummary, mergedCheck));
 
     if (runId === "." || runId === ".." || !RUN_ID_RE.test(runId)) return fail(400, "runId inválido");
     // O run pode estar na raiz ou em qualquer worktree do projeto.

@@ -61,6 +61,8 @@ type model struct {
 	runIdx        int
 	runFilter     string
 	onlyFailures  bool
+	// groupByBranch: lista de runs agrupada por branch/worktree (tecla `B`, tui/run_groups.go).
+	groupByBranch bool
 
 	detail    *RunDetail
 	detailFor string // runId do detalhe carregado (para não aplicar um detalhe desatualizado)
@@ -254,6 +256,9 @@ func (m model) visibleRuns() []RunSummary {
 			continue
 		}
 		out = append(out, r)
+	}
+	if m.groupByBranch {
+		return flattenGroups(groupRuns(out))
 	}
 	return out
 }
@@ -589,6 +594,14 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.onlyFailures = !m.onlyFailures
 		m.runIdx = clampIdx(m.runIdx, len(m.visibleRuns()))
 		return m, m.fetchDetailForSelection()
+	case "B":
+		// O run selecionado continua selecionado: só a ordem da lista muda.
+		prev, ok := m.currentRun()
+		m.groupByBranch = !m.groupByBranch
+		if ok {
+			m.runIdx = indexOfRunID(m.visibleRuns(), prev.RunID)
+		}
+		return m, nil
 	case "j", "down":
 		return m.moveCursor(1)
 	case "k", "up":

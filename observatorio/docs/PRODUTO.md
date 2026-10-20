@@ -56,7 +56,10 @@ Um run sem `run_end` está em andamento ou foi morto.
   grava o total de cada período ao sair, em `$HX_HOME/observatorio/ultima-visita.json`).
 - TUI: `g` abre Gastos (←/→ período, `r`/clique no botão gera o resumo, `R` força, `h` histórico,
   j/k e Enter abrem um run caro, `t` os agregados de 7 dias, `b` troca a referência do delta); `C` abre as sessões do Claude Code; o
-  detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques).
+  detalhe do run tem a caixa "Sessão do Claude Code". O mouse fica ligado (só cliques). Na lista de
+  runs, `B` agrupa por branch/worktree (cabeçalho com branch, worktree, runs, US$ e `● principal`,
+  `✓ integrada` ou `○ em aberto`); a lista da API traz `mainCheckout` e `branchMerged` (`git merge-base
+  --is-ancestor` da ponta do worktree contra o HEAD do checkout principal, com cache por par de shas).
 - Aba **etapas** do detalhe do run (`8`; abre por padrão nos runs de workflow): um card por etapa num trilho
   vertical — fase do workflow ou, num run agêntico, delegação — com agentes, modelos, chamadas, ferramentas,
   tokens, custo e erros, e o que a etapa decidiu: portões (✓/✗/–), veredito e juízes da revisão, critérios,

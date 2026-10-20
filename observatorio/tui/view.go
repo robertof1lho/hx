@@ -140,7 +140,7 @@ func (m model) renderFooter() string {
 	case m.focus == focusProjects:
 		keys = "j/k ↑/↓ mover · g/G início/fim · Tab/l trocar painel · / filtrar · d remover projeto · D remover e apagar runs · H ocultos · r recarregar · espaço congelar tela · ? ajuda · q sair"
 	default:
-		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
+		keys = "j/k ↑/↓ mover · Tab/h trocar painel · / filtrar · ! só falhas · B agrupar por branch · Enter detalhe · p pausar/continuar run · d apagar run · espaço congelar tela · ? ajuda · q sair"
 	}
 	if line := m.actionLine(); line != "" {
 		return line + "\n" + styleDim.Render(truncate(keys, m.width))
@@ -164,6 +164,7 @@ func (m model) renderMainHelp() string {
 		"Tab, h/l, ←/→ troca o painel focado",
 		"/             filtra a lista focada (Esc cancela, Enter confirma)",
 		"!             alterna \"só falhas\" na lista de runs",
+		"B             agrupa a lista de runs por branch/worktree (✓ integrada na principal, ○ em aberto)",
 		"r             recarrega os dados agora",
 		"p             (num run) pausa/continua o run no hx (congela o processo)",
 		"d             (num run) apaga o run: pasta, trace e snapshot (pede y/N)",
@@ -266,6 +267,9 @@ func (m model) renderRunsPanel(width int) string {
 	if m.onlyFailures {
 		title += " (só falhas)"
 	}
+	if m.groupByBranch {
+		title += " (por branch)"
+	}
 	if m.focus == focusRuns {
 		title = "▶ " + title
 	}
@@ -286,19 +290,48 @@ func (m model) renderRunsPanel(width int) string {
 		b.WriteString(styleDim.Render("(nenhum run corresponde ao filtro)"))
 		return b.String()
 	}
-	start, end := 0, len(rs)
-	if rows := m.panelRows() - 1; rows > 0 && len(rs) > rows {
+	// Linhas da lista: um run cada; agrupada, com o cabeçalho de cada grupo antes dos runs dele.
+	type runLine struct {
+		header string
+		run    int // índice em rs; -1 = cabeçalho
+	}
+	var lines []runLine
+	sel := m.runIdx
+	if m.groupByBranch {
+		i := 0
+		for _, g := range groupRuns(rs) {
+			lines = append(lines, runLine{header: groupHeader(g, width), run: -1})
+			for range g.runs {
+				if i == m.runIdx {
+					sel = len(lines)
+				}
+				lines = append(lines, runLine{run: i})
+				i++
+			}
+		}
+	} else {
+		for i := range rs {
+			lines = append(lines, runLine{run: i})
+		}
+	}
+	start, end := 0, len(lines)
+	if rows := m.panelRows() - 1; rows > 0 && len(lines) > rows {
 		// Janela visível que mantém o run selecionado na tela.
-		start = m.runIdx - rows/2
+		start = sel - rows/2
 		if start < 0 {
 			start = 0
 		}
-		if start+rows > len(rs) {
-			start = len(rs) - rows
+		if start+rows > len(lines) {
+			start = len(lines) - rows
 		}
 		end = start + rows
 	}
-	for i := start; i < end; i++ {
+	for li := start; li < end; li++ {
+		if lines[li].run < 0 {
+			b.WriteString(lines[li].header + "\n")
+			continue
+		}
+		i := lines[li].run
 		r := rs[i]
 		stalled := m.runRowStalled(r)
 		sym := runSymbol(r, stalled)
