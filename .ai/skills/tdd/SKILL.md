@@ -15,8 +15,8 @@ them; `write_file` and `edit_file` write tests and code inside the task's `Chang
 `run_command` runs the project's test command from the gates in `<run_context>` (also in the
 `commands` allowlist), narrowed to one file or test name when its runner supports that;
 `note_append` keeps the seam map across compaction and into
-a later CORRECT phase. Names in tests and code use the domain vocabulary of the project
-context already in your prompt.
+a later CORRECT phase. Names in tests and code use the project's domain vocabulary:
+`<project_context>` when it is in your prompt, else the glossary the project instructions name.
 
 ## Procedure
 

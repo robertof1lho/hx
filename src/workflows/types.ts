@@ -93,6 +93,11 @@ export interface Ctx {
        * um turno a mais para escrever (IMPLEMENT/CORRECT). Ausente = encerra no limite.
        */
       explorationLastCall?: boolean;
+      /**
+       * `false` tira o catálogo `<wiki>` do contexto: agente que não escreve nem cita páginas
+       * (passes de revisão, REPRODUCE, SIMPLIFY). Ausente = com catálogo, quando há wiki.
+       */
+      wiki?: boolean;
     },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */

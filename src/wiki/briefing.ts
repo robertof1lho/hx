@@ -69,10 +69,6 @@ function words(text: string): Set<string> {
   );
 }
 
-function label(d: WikiDoc): string {
-  return d.id ?? d.meta.title ?? d.path;
-}
-
 function shortTitle(d: WikiDoc): string {
   return (d.title ?? d.meta.title ?? d.path).replace(
     /^(?:ADR|SPEC|RESEARCH)-\d{4}\s*[:—–-]\s*/,
@@ -148,7 +144,9 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
   if (open.length > 0) lines.push(`Open proposals: ${open.map((d) => d.id).join(", ")}`);
   lines.push("Catalog:");
   for (const d of catalogable) {
-    lines.push(`- ${label(d)} [${d.statusKey ?? "?"}] ${shortTitle(d)} → ${d.path}`);
+    // Página sem ID: o título é o rótulo, sem repetir.
+    const head = d.id ? `${d.id} [${d.statusKey ?? "?"}] ` : `[${d.statusKey ?? "?"}] `;
+    lines.push(`- ${head}${shortTitle(d)} → ${d.path}`);
   }
   if (cut > 0) lines.push(`(+${cut} more page(s) in docs/index.md)`);
   if (omitted > 0) lines.push(`(${omitted} superseded/obsolete page(s) left out of the catalog)`);
@@ -164,4 +162,21 @@ export function buildBriefing(root: string, opts: BriefingOptions): Briefing | n
       : {}),
     preloaded: preloaded.map((d) => d.path),
   };
+}
+
+const WIKI_CATALOG_RE = /(^|\n)<wiki>\n[\s\S]*?\n<\/wiki>(?=\n|$)/;
+
+/**
+ * Tira o bloco `<wiki>` (catálogo e instruções de escrita) de um contexto já montado, junto com o
+ * separador; `<wiki_preload>` fica. Para os agentes que só leem o diff e devolvem JSON
+ * (passes de revisão, REPRODUCE, SIMPLIFY): nunca escrevem página, e o catálogo custava ~2,4k
+ * tokens por chamada.
+ */
+export function withoutWikiCatalog(context: string): string {
+  const m = WIKI_CATALOG_RE.exec(context);
+  if (!m) return context;
+  const start = m.index + (m[1] ?? "").length;
+  const before = context.slice(0, start).replace(/\n+$/, "");
+  const after = context.slice(m.index + m[0].length).replace(/^\n+/, "");
+  return before && after ? `${before}\n\n${after}` : before + after;
 }

@@ -52,8 +52,7 @@ directory; your JSON decides which one is kept and the others are discarded. You
   candidate directory in the path argument.
 - `write_file`: probe files under `Scratch:` only; candidate source files stay as they are.
 - `read_file`, `grep`, `find_files`, `list_dir`: read diffs and the code each one touches.
-- `lsp_definition`, `lsp_hover` (only when a language server is declared): resolve a symbol a
-  candidate changes.
+- `lsp_definition`, `lsp_hover`: resolve a symbol a candidate changes.
 - `note_append`: the step 1 prediction and the running probe tally.
 
 ## Output
