@@ -121,7 +121,7 @@ func (m model) openPayloadEvent(e TimelineEvent, prev payloadState) (model, tea.
 	case prev.kind == "llm_call" && prev.tab != payloadTabTools:
 		st.tab = prev.tab
 	}
-	m.detailSelectedSeq = e.Seq
+	m = m.selectSeq(e.Seq)
 	m.payload = st
 	return m, payloadCmd(m.client, p.Name, r.RunID, e.Seq, false)
 }
