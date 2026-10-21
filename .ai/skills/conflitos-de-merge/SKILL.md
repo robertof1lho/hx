@@ -57,12 +57,15 @@ way (`<merge_in_progress>`, the task `Context`) and name the gap in the report.
    a file can merge with no conflict and still break a constraint one side wrote. Example: ours
    says migration 2 is applied; theirs edited migration 2; git takes theirs' edit cleanly, and
    the applied migration is now changed. So for each item, open every file it covers in the
-   merged tree, conflicted or not. A frozen file (applied, released, a record) must match the
-   side that froze it: `git diff <that side> -- <file>` is empty. If not, restore it
+   merged tree, conflicted or not, before you commit. A frozen file (applied, released, a
+   record) must match the side that froze it byte for byte: run
+   `git diff <that side's sha> -- <file>` and it prints nothing. A frozen file that now holds
+   both sides' changes is broken, not merged. If the diff prints anything, restore it
    (`git checkout <that side> -- <file>`, or write back `git show <that side>:<file>`), carry
    the other side's change into a new file after it (the next migration number), and update
    whatever lists those files. Keep history: no rebase, reset or amend unless the task asks.
-   *Done when:* every check-list item is marked kept, with the command that showed it.
+   *Done when:* every check-list item is marked kept, each frozen file with its `git diff`
+   command and its empty output.
 6. **Prove both intents.** Each test from both sides is still present:
    `git diff --diff-filter=D --name-only HEAD` and the same against `MERGE_HEAD` list no test
    you removed. A test that calls an old name is updated, not deleted. Run the gates; a failing

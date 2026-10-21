@@ -92,6 +92,11 @@ gpt-oss-120b-medium = ["gemini-3-flash", "claude-sonnet-5-5", "claude-sonnet-5",
 "claude-*" = "claude"
 "gemini-*" = "gemini"
 
+# Esforço de raciocínio por modelo (ADR-0042). O low do Sonnet 5.5 veio do hx eval observatorio
+# --agentic (k=3, 2026-10-21): 12/18 com low contra 10/17 no padrão.
+[model_effort]
+"claude-sonnet-5-5" = "low"
+
 # Família de cada modelo (ADR-0030), para a guarda `avoid_family: implementer` dos juízes. Sem
 # entrada, vem do prefixo do id: claude-* anthropic; gpt-*/codex-*/o<N>* openai; gemini-* google.
 # Glob no id → família, primeiro que casa vence. Família desconhecida é bloqueada para os juízes.
