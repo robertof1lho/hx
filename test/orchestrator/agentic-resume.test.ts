@@ -72,7 +72,6 @@ const readState = (runDir: string) =>
 test("O2: state.json do agentic no início e a cada commit/delegação", async () => {
   const dir = projeto();
   const seen: Record<string, unknown>[] = [];
-  let orch: Orchestrator | undefined;
   const runDir = () => join(dir, ".ai", "runs", orch?.runId ?? "");
   const fake = new FakeLLM([
     () => {
@@ -89,7 +88,7 @@ test("O2: state.json do agentic no início e a cada commit/delegação", async (
       return reply({ content: "entreguei" });
     },
   ]);
-  orch = await orchWith(dir, fake);
+  const orch = await orchWith(dir, fake);
   const base = git(dir, "rev-parse", "HEAD");
   const s = await orch.runAgentic("faça a.txt");
   expect(s.outcome).toBe("completed");
@@ -125,7 +124,6 @@ test("O2: state.json do agentic no início e a cada commit/delegação", async (
 
 test("O3: resume de run agêntico morto relança o gerente na mesma árvore com handoff", async () => {
   const dir = projeto();
-  let orch1: Orchestrator | undefined;
   const first = new FakeLLM([
     () => {
       writeFileSync(join(dir, "a.txt"), "a\n");
@@ -140,7 +138,7 @@ test("O3: resume de run agêntico morto relança o gerente na mesma árvore com 
       throw new LLMError("simula a morte depois do commit");
     },
   ]);
-  orch1 = await orchWith(dir, first);
+  const orch1 = await orchWith(dir, first);
   const base = git(dir, "rev-parse", "HEAD");
   const s1 = await orch1.runAgentic("entregue a.txt e b.txt");
   const sha1 = git(dir, "rev-parse", "HEAD");
