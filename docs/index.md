@@ -56,6 +56,7 @@ Operation history: [log.md](log.md).
 | [ADR-0045](adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md) | hx setup manages CLIProxy and, with consent, the user's Claude Code statusline | `hx setup` opens with a provider menu: OpenAI, Claude (Anthropic), Gemini and Other provider. | accepted |
 | [ADR-0046](adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md) | The anthropic-shim moves into hx and fronts every model provider | The shim's code lives in hx, under `src/shim/`, moved from `anthropic-shim` at commit `43f9f6a`. | accepted |
 | [ADR-0047](adr/ADR-0047-render-model-markdown-in-the-observatorio-tui-with-glamour.md) | Render model markdown in the observatorio TUI with glamour | We will render model text with `github.com/charmbracelet/glamour` (v1.0.0, vendored), the markdown renderer of the same Charm family as bubbletea and lipgloss. | accepted |
+| [ADR-0048](adr/ADR-0048-model-prices-and-context-windows-refresh-weekly-from-the-litellm-catalog.md) | Model prices and context windows refresh weekly from the LiteLLM catalog | `hx prices update` downloads the LiteLLM JSON, normalizes it to hx's `ModelPrice` units (USD per 1M tokens, so per-token × 10^6) and writes `$HX_HOME/pricing.j… | accepted |
 
 ## SPECs
 

@@ -51,6 +51,7 @@ export const USAGE_LINES: ReadonlyArray<readonly [command: string, usage: string
     "memory",
     "hx memory sessions [--json] | hx memory prune [--yes] | hx memory status | hx memory manutencao [--instalar] [--keep N]",
   ],
+  ["prices", "hx prices update [--instalar] | hx prices status [--json]"],
   ["authorizations", "hx authorizations [--run <id>] [--json]"],
   ["mcp", "hx mcp"],
   [
