@@ -72,6 +72,10 @@ test("os 18 perfis carregam; juízes, papéis opcionais e o onboarder trazem out
   expect(p["pr-writer"]?.tools.sort()).toEqual(["grep", "read_file"]);
   expect(p["pr-writer"]?.eagerSkills).toEqual(["escrita-de-pr"]);
   expect(p.manager?.eagerSkills).toContain("escrita-de-pr");
+  // tdd eager em quem escreve código de produção (decisão do operador, 2026-10-21): no hx eval
+  // skills tdd k=3, Haiku 18/18 com × 16/18 sem (+11 pp); Sonnet 5.5 18/18 nos dois lados.
+  expect(p.main?.eagerSkills).toContain("tdd");
+  expect(p.implementer?.eagerSkills).toContain("tdd");
   // o onboarder devolve perguntas, portões, ADRs e a tarefa do esqueleto num JSON (ADR-0037)
   expect(p.onboarder?.outputSchema?.required).toEqual([
     "questions",
