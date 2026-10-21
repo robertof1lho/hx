@@ -429,3 +429,28 @@ test.skipIf(!hasGit)(
   },
   30_000,
 );
+
+test.skipIf(!hasGit)(
+  "R4 (auditoria p1): o revisor recebe AGENTS.md e CONTEXT.md antes do <run_context> e do diff",
+  async () => {
+    const dir = projeto();
+    writeFileSync(join(dir, "AGENTS.md"), "# Regras\nREGRA-DO-PROJETO-XYZ\n");
+    writeFileSync(join(dir, ".ai", "CONTEXT.md"), "# Glossário\nTERMO-DO-DOMINIO-XYZ\n");
+    const llm = new PorAgente({ "*": [ledger([])] });
+    const { o } = await orch(dir, llm);
+    const s = await o.run("Implemente feito.txt.");
+    expect(s.outcome).toBe("completed");
+    const text = userText(llm.reviewerCalls[0]?.messages ?? []);
+    const inst = text.indexOf("<project_instructions>");
+    const ctx = text.indexOf("<project_context>");
+    const run = text.indexOf("<run_context>");
+    const diff = text.indexOf("## Current repository diff");
+    expect(text).toContain("REGRA-DO-PROJETO-XYZ");
+    expect(text).toContain("TERMO-DO-DOMINIO-XYZ");
+    expect(inst).toBeGreaterThanOrEqual(0);
+    expect(ctx).toBeGreaterThan(inst);
+    expect(run).toBeGreaterThan(ctx);
+    expect(diff).toBeGreaterThan(run);
+  },
+  30_000,
+);

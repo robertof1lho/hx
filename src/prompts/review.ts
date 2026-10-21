@@ -28,14 +28,14 @@ export function parseVerdict(output: string): boolean | null {
 export const LEDGER_FORMAT = [
   "End your answer with the criteria ledger: a fenced block opened with ```criteria and closed with ```, holding one JSON object per line and nothing else:",
   '{"id": "<criterion #>", "verdict": "met" | "unmet" | "partial", "evidence": "<file:line and what it shows>"}',
-  "Write one line per criterion of <task> (when <task> has no Criteria table, number the items of your step 1 list C1, C2, …) and one line with id S1, S2, … per blocking finding of step 3. Each unmet or partial line names in `evidence` the file:line of what is missing or wrong: an unmet or partial line without a file:line is discarded, and that point then does not block the change. The first line is REJECTED exactly when a ledger line is unmet or partial.",
+  "Write one line per criterion of <task> (when <task> has no Criteria table, number the items of your step 1 list C1, C2, …) and one line with id S1, S2, … per blocking finding outside the criteria. Each unmet or partial line names in `evidence` the file:line of what is missing or wrong: an unmet or partial line without a file:line is discarded, and that point then does not block the change. The first line is REJECTED exactly when a ledger line is unmet or partial.",
 ].join("\n");
 
 const STEPS = [
   "Review steps:",
   "1. Read <task> and list what it asks for (its `Criteria` table, when it has one). Done when every requested item is on your list.",
   "2. Check each item against the diff above (it already includes new files), and read the files and tests its `How to verify` names. Done when each item is met (file:line evidence) or not met; an item with no file:line evidence is not met.",
-  "3. Look for what the gates in <run_context> would not catch: behaviour removed, changes beyond the task, unhandled error paths, a criterion marked done without evidence. The gates already passed; do not rerun them. Done when each finding has a file:line.",
+  "3. Look for what the gates in <run_context> would not catch: behaviour removed, changes beyond the task, unhandled error paths, a criterion marked done without evidence. Done when each finding has a file:line.",
   "",
   "Answer format: the first line is exactly APPROVED or REJECTED, with nothing else on it. Below it, the justification in Brazilian Portuguese (the operator reads it). On REJECTED, list each problem with file:line and what must change: these notes go verbatim to the implementing agent.",
   "",

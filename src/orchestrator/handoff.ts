@@ -125,8 +125,61 @@ export function formatDiff(d: RepoDiff, maxChars = DIFF_MAX_CHARS): string {
   if (!d.stat && !d.diff) return "";
   const parts = [HEADING];
   if (d.stat) parts.push(`### git diff --stat\n${d.stat}`);
-  if (d.diff) parts.push(`### git diff\n\`\`\`diff\n${capText(d.diff, maxChars)}\n\`\`\``);
+  if (!d.diff) return parts.join("\n\n");
+  const fit = fitDiff(d.diff, maxChars);
+  parts.push(`### git diff\n\`\`\`diff\n${fit.text}\n\`\`\``);
+  if (fit.cut.length) {
+    parts.push(
+      [
+        "### Files cut from this diff",
+        `The diff is over ${maxChars} chars, so each file got a share of that budget and these files are shown only in part:`,
+        ...fit.cut.map((f) => `- ${f}`),
+        "`git diff -- <file>` shows a cut file whole (`read_file` for a new file).",
+      ].join("\n"),
+    );
+  }
   return parts.join("\n\n");
+}
+
+/** Um arquivo do diff unificado: o caminho (lado `b/`) e o trecho inteiro, cabeçalho incluído. */
+function diffSections(diff: string): { path: string; body: string }[] {
+  const starts = [...diff.matchAll(/^diff --git /gm)].map((m) => m.index ?? 0);
+  if (starts.length === 0 || starts[0] !== 0) starts.unshift(0);
+  return starts.map((at, i) => {
+    const body = diff.slice(at, starts[i + 1] ?? diff.length).replace(/\n$/, "");
+    const header = body.split("\n", 1)[0] ?? "";
+    const path = /^diff --git "?a\/.*?"? "?b\/(.*?)"?$/.exec(header)?.[1] ?? header;
+    return { path, body };
+  });
+}
+
+/**
+ * Auditoria p1 (R6): diff acima do teto não é mais cortado às cegas no meio. Cada arquivo recebe
+ * uma fatia do teto — os menores primeiro e inteiros, a sobra redistribuída aos maiores — e os
+ * cortados saem nomeados, para o revisor pedir só esses ao git. Abaixo do teto, o diff passa igual.
+ */
+export function fitDiff(diff: string, maxChars: number): { text: string; cut: string[] } {
+  if (diff.length <= maxChars) return { text: diff, cut: [] };
+  const files = diffSections(diff);
+  const room = new Map<number, number>();
+  let left = maxChars;
+  const bySize = files.map((f, i) => ({ i, size: f.body.length })).sort((a, b) => a.size - b.size);
+  bySize.forEach(({ i, size }, k) => {
+    const share = Math.max(0, Math.floor(left / (bySize.length - k)));
+    const take = Math.min(size, share);
+    room.set(i, take);
+    left -= take;
+  });
+  const cut: string[] = [];
+  const text = files
+    .map((f, i) => {
+      const take = room.get(i) ?? 0;
+      if (take >= f.body.length) return f.body;
+      cut.push(f.path);
+      return `${f.body.slice(0, take).replace(/\n[^\n]*$/, "")}\n…[truncated: ${f.body.length - take} chars omitted]…`;
+    })
+    .join("\n");
+  return { text, cut };
 }
 
 /** `--stat` + diff (com teto), arquivos novos incluídos. Vazio só sem mudança; git com falha → aviso. */
