@@ -109,6 +109,13 @@ type model struct {
 	// troca de aba, ao filtro e à recarga automática (critérios 4 e 7). 0 = nenhum ainda
 	// escolhido (resolveDetailSelection cai no último evento visível).
 	detailSelectedSeq int
+	// detailSelSep: grupo (índice+1) cujo separador recolhido está selecionado; 0 = a seleção é
+	// o evento de detailSelectedSeq (tui/detail_phases.go).
+	detailSelSep int
+	// detailCollapsed: grupos (fases/delegações) recolhidos na linha do tempo do run
+	// detailCollapsedFor; ficam recolhidos enquanto o detalhe desse run estiver aberto.
+	detailCollapsed    map[int]bool
+	detailCollapsedFor string
 	// detailRequestedAt: horário (m.clock) da última busca do detalhe feita pela tela de
 	// detalhe; o tick só recarrega quando passaram ≥ refreshInterval desde então.
 	detailRequestedAt time.Time
@@ -719,7 +726,7 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFilter = ""
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
-				m.detailSelectedSeq = 0
+				m.detailSelectedSeq, m.detailSelSep, m.detailCollapsed = 0, 0, nil
 				m.stepSel, m.critSel, m.acessosOff, m.detailAutoTab = 0, 0, 0, true
 				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()

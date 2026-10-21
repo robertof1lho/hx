@@ -368,30 +368,50 @@ func (m model) renderDetailTimelinePanel(width, rows int) string {
 			b.WriteString(l + "\n")
 		}
 	}
-	events := m.currentDetailEvents()
-	if len(events) == 0 {
+	list := m.currentDetailRows()
+	if len(list) == 0 {
 		b.WriteString(styleDim.Render("(nenhum evento nesta aba/filtro)"))
 		return strings.TrimRight(b.String(), "\n")
 	}
-	idx := m.detailSelectedIndex(events)
+	idx := m.detailSelectedIndex(list)
 	used := strings.Count(b.String(), "\n")
 	visible := rows - used
 	if visible < 1 {
 		visible = 1
 	}
-	start, end := 0, len(events)
-	if len(events) > visible {
+	start, end := 0, len(list)
+	if len(list) > visible {
 		start = idx - visible/2
 		if start < 0 {
 			start = 0
 		}
-		if start+visible > len(events) {
-			start = len(events) - visible
+		if start+visible > len(list) {
+			start = len(list) - visible
 		}
 		end = start + visible
 	}
+	var grouping timelineGrouping
+	collapsed := m.collapsedGroups()
 	for i := start; i < end; i++ {
-		e := events[i]
+		r := list[i]
+		if r.Sep {
+			if grouping.Groups == nil {
+				grouping = m.detailGrouping()
+			}
+			g := grouping.Groups[r.Group]
+			line := separatorText(g, grouping.Total, r.Count, collapsed[r.Group], width)
+			switch {
+			case i == idx:
+				line = styleSelected.Render(padRight(line, width))
+			case g.Status == "failed":
+				line = styleFailed.Render(line)
+			default:
+				line = styleDim.Render(line)
+			}
+			b.WriteString(line + "\n")
+			continue
+		}
+		e := r.Event
 		line := formatDetailEventLine(e, width)
 		if m.detailTab == detailTabIndex("llm") {
 			// Aba "llm": coluna de uso do contexto; colorida só fora da seleção e de erro.
@@ -431,6 +451,12 @@ func (m model) renderDetailEventPanel(width, rows int) string {
 	e, ok := m.currentDetailEvent()
 	if ok && e.Kind == "tool_call" && detailTabs[m.detailTab] == "tools" {
 		return m.renderToolCardPanel(e, width, rows)
+	}
+	if r, isRow := m.currentDetailRow(); !ok && isRow && r.Sep {
+		g := m.detailGrouping()
+		b.WriteString(truncate(groupLabel(g.Groups[r.Group], g.Total), width) + "\n")
+		b.WriteString(styleDim.Render(truncate(plural(r.Count, "evento recolhido", "eventos recolhidos")+" · z ou Enter expande", width)))
+		return strings.TrimRight(b.String(), "\n")
 	}
 	if !ok {
 		b.WriteString(styleDim.Render("(nenhum evento selecionado)"))

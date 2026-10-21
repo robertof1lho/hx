@@ -190,6 +190,8 @@ func (m model) renderDetailHelp() string {
 		"j/k, ↑/↓      move a seleção na linha do tempo",
 		"g/G           vai para o 1º/último evento visível",
 		"ctrl+d/ctrl+u meia página para baixo/cima",
+		"{ } fase      salta para a fase anterior/seguinte (no run agêntico: turno do gerente ou delegação)",
+		"z recolher    recolhe/expande a fase da seleção (só o separador com a contagem); Enter no separador expande",
 		"[/], 1-9, c, a, 0 troca a aba (tudo·llm·tools·fases·review·erros·modelos·etapas·agentes·conversa·acessos·critérios)",
 		"8 etapas      um card por etapa (portões, revisão, laço, próxima); j/k escolhe, Enter abre na aba tudo",
 		"9 agentes     uma faixa por agente no tempo do run: modelo █, ferramenta ▪, delegação ▒, ocioso ·",
