@@ -104,11 +104,16 @@ export function agentResultFrom(summary: HxSummary | null, eventsJsonl: string):
 }
 
 /** Runner real: `bun <hx>/src/cli.ts run [--ui] <tarefa> --root <workdir>`. */
-export function hxAgent(hxCli: string, opts: { budgetUsd?: string } = {}): AgentRunner {
+/** `agentic`: cada caso roda `hx run --agentic` (manager), para medir o que só o modo agêntico exercita. */
+export function hxAgent(
+  hxCli: string,
+  opts: { budgetUsd?: string; agentic?: boolean } = {},
+): AgentRunner {
   return async (task, workdir, { ui, env }) => {
     const args = ["bun", hxCli, "run", task, "--root", workdir];
     if (ui) args.push("--ui");
     if (opts.budgetUsd) args.push("--budget-usd", opts.budgetUsd);
+    if (opts.agentic) args.push("--agentic");
     // Q59/A70: `env` explícito. O `hx eval` governado grava HX_RUN_TOKEN no process.env (Q48) e o
     // Bun.spawn sem `env` não vê essa mutação: o filho tentava a trava da máquina e era recusado.
     const proc = Bun.spawn(args, {
