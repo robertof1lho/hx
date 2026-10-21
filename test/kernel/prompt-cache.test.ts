@@ -84,7 +84,8 @@ test("Q41.3 Claude: 1ª mensagem vira [estável com cache_control, resto], texto
   expect(sent).toHaveLength(2);
   expect(sent[0]?.cache_control).toEqual({ type: "ephemeral" });
   expect(sent[0]?.text.endsWith("</run_context>")).toBe(true);
-  expect(sent[1]?.cache_control).toBeUndefined();
+  // I4: a cauda volátil leva o 2º breakpoint (escrita no cache já na 1ª chamada)
+  expect(sent[1]?.cache_control).toEqual({ type: "ephemeral" });
   expect(sent[1]?.text.startsWith("\n\n<wiki>")).toBe(true);
   expect(sent.map((p) => p.text).join("")).toBe(text);
   // system e o resto do corpo não mudam
@@ -163,7 +164,48 @@ test("Q41.3 com imagens (partes): a 1ª parte de texto é partida, as imagens se
   expect(parts).toHaveLength(3);
   expect(parts[0]?.cache_control).toEqual({ type: "ephemeral" });
   expect(`${parts[0]?.text}${parts[1]?.text}`).toBe(text);
-  expect(parts[2]).toEqual(img);
+  expect(parts[2]).toEqual(img); // a imagem segue sem marca
+  expect(parts[1]?.cache_control).toEqual({ type: "ephemeral" }); // I4: última parte de texto
+});
+
+// I4 (auditoria de 2026-10-21): a 2ª chamada lia 18–53% do cache contra 88–95% depois, porque a
+// cauda volátil da 1ª mensagem (tarefa, wiki, diff) não era escrita no cache na 1ª chamada.
+test("I4: o 1º pedido leva 2 breakpoints na 1ª mensagem de usuário; o resto do corpo sem marca", async () => {
+  const cap = capture();
+  const c = new LLMClient({
+    transport: cap.transport,
+    defaultModel: "claude-sonnet-5-5",
+    systemInFirstMessage: false,
+  });
+  const text = firstUser("- página A");
+  await c.complete(messagesWith(text));
+  const raw = cap.raw[0] ?? "";
+  expect(raw.split('"cache_control"').length - 1).toBe(2);
+  const parts = cap.bodies[0]?.messages[1]?.content as Part[];
+  expect(parts.map((p) => p.cache_control ?? null)).toEqual([
+    { type: "ephemeral" },
+    { type: "ephemeral" },
+  ]);
+  expect(parts.at(-1)?.text.endsWith("implemente X")).toBe(true);
+  // a 2ª chamada mantém a 1ª mensagem idêntica: o prefixo escrito na 1ª é lido inteiro
+  await c.complete([
+    ...messagesWith(text),
+    { role: "assistant", content: "vou ler" },
+    { role: "user", content: "conteúdo" },
+  ]);
+  expect(JSON.stringify(cap.bodies[1]?.messages[1])).toBe(
+    JSON.stringify(cap.bodies[0]?.messages[1]),
+  );
+  expect(cap.bodies[1]?.messages[3]?.content).toBe("conteúdo");
+});
+
+test("I4: sem fronteira estável, ou modelo não-Claude, nenhum breakpoint", async () => {
+  const plain = messagesWith("só a tarefa");
+  expect(withCacheBreakpoint(plain)).toBe(plain);
+  const cap = capture();
+  const c = new LLMClient({ transport: cap.transport, defaultModel: "gpt-5.5" });
+  await c.complete(messagesWith(firstUser("- A")));
+  expect(cap.raw[0]).not.toContain("cache_control");
 });
 
 test("Q41.3 acceptsCacheControl: só modelos Claude", () => {
@@ -222,7 +264,8 @@ test("sistema na 1ª mensagem: no endpoint padrão, Claude recebe [sistema, est�
   expect(parts[0]).toEqual({ type: "text", text: "sistema\n\n" });
   expect(parts[1]?.cache_control).toEqual({ type: "ephemeral" });
   expect(parts[1]?.text.endsWith("</run_context>")).toBe(true);
-  expect(parts[2]?.cache_control).toBeUndefined();
+  expect(parts[2]?.cache_control).toEqual({ type: "ephemeral" }); // I4
+  expect(parts[0]?.cache_control).toBeUndefined();
   expect(parts.map((p) => p.text).join("")).toBe(`sistema\n\n${text}`);
 });
 

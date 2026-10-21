@@ -8,6 +8,7 @@ import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
 import { runGates } from "../validation/gates.ts";
+import { withoutWikiCatalog } from "../wiki/briefing.ts";
 import { runWorker } from "../workers/runner.ts";
 import type { Ctx, Workflow, RunState as WorkflowRunState } from "../workflows/types.ts";
 import { type DesignRun, type OrchestratorWiring, joinBlocks } from "./types.ts";
@@ -92,6 +93,7 @@ export function workflowCtx(
         correctionLoops: state.correctionLoops,
         ...(opts.handoff ? { handoff: opts.handoff } : {}),
       });
+      const tail = state.data.contextTail as string | undefined;
       // SPEC-0013 Q34: perfil com `output_schema` é validado aqui também (mesmo nudge e falha
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
       return runStructured(runner, profile, tools, instruction, w.log, {
@@ -104,10 +106,11 @@ export function workflowCtx(
             profile,
           ),
           runContext,
-          state.data.contextTail as string | undefined,
+          tail && opts.wiki === false ? withoutWikiCatalog(tail) : tail,
         ),
         // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
         ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
+        ...(opts.explorationLastCall ? { explorationLastCall: true } : {}),
       });
     },
     worker: async (name, task, opts = {}) => {

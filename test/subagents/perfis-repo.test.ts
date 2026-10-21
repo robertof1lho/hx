@@ -178,3 +178,31 @@ test("todo perfil menos o main aparece no catálogo do delegate, sem código nov
       .sort(),
   );
 });
+
+test("K2-K4/K9: cortes medidos nos perfis (delegate, skill_open, grep/find_files, notas de LSP)", () => {
+  const p = loadProfiles(AGENTS);
+  // K2: o main delegou em 1 de 89 instâncias; o schema do delegate custava ~2,5k tokens
+  expect(p.main?.tools).not.toContain("delegate");
+  expect(p.main?.systemPrompt).not.toContain("delegate");
+  // K3: main e manager nunca abriram skill: sem skill_open, sem catálogo (ADR-0033)
+  for (const n of ["main", "manager"]) {
+    expect(p[n]?.tools, n).not.toContain("skill_open");
+    expect(p[n]?.systemPrompt, n).not.toContain("skill_open");
+    expect(p[n]?.systemPrompt, n).not.toContain("<available_skills>");
+  }
+  for (const n of ["planner", "researcher", "curator"])
+    expect(p[n]?.tools, n).toContain("skill_open");
+  expect(p.researcher?.systemPrompt).not.toContain("another catalog skill");
+  // K4: o reader só usa run_command e read_file
+  expect(p.reader?.tools).not.toContain("grep");
+  expect(p.reader?.tools).not.toContain("find_files");
+  expect(p.reader?.systemPrompt).not.toContain("60 hits");
+  // K9: lsp_* fora do schema quando não há servidor; fallback de skill que já é eager; desfechos internos
+  for (const n of ["main", "implementer", "reader", "proposal-arbiter", "selection-judge"]) {
+    expect(p[n]?.systemPrompt, n).not.toMatch(
+      /only when (a language server|listed|the project has)/,
+    );
+  }
+  expect(p.implementer?.systemPrompt).not.toContain("skill_open tdd");
+  expect(p.manager?.systemPrompt).not.toContain("halted_");
+});

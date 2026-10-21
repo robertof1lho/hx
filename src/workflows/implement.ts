@@ -135,15 +135,47 @@ export function correctionInstruction(original: string, scope = ""): string {
 }
 
 /**
- * SPEC-0013 Q57.1 (A61): IMPLEMENT que para no limite de iterações/exploração com mudanças
- * no working tree não descarta o trabalho — os portões decidem (verde → REVIEW, vermelho →
+ * SPEC-0013 Q57.1 (A61): IMPLEMENT (e CORRECT, D4) que para no limite de iterações/exploração
+ * com mudanças desde o início da fase não descarta o trabalho — os portões decidem (verde → REVIEW, vermelho →
  * CORRECT). Sem mudança nova, ou com o diff indisponível, segue `halted_no_progress`.
  */
 const SALVAGEABLE = new Set(["max_iterations", "exploration_limit"]);
 
-async function diffText(ctx: Ctx): Promise<string | null> {
-  const d = await repoDiff(ctx.sh);
+/**
+ * Auditoria de desfechos D4 (run `085c7a`): o HEAD no início da fase. O resgate compara contra
+ * ele, não contra o HEAD do fim — o agente que commita (ou faz merge) dentro da fase deixava o
+ * diff vazio e o trabalho perdido. `undefined` sem git ou sem commit (diff contra o HEAD).
+ */
+async function phaseBase(ctx: Ctx): Promise<string | undefined> {
+  try {
+    const r = await ctx.sh("git rev-parse --verify -q 'HEAD^{commit}'");
+    const sha = r.stdout.trim().toLowerCase();
+    return r.exitCode === 0 && /^[0-9a-f]{40,64}$/.test(sha) ? sha : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function diffText(ctx: Ctx, base?: string): Promise<string | null> {
+  const d = await repoDiff(ctx.sh, base);
   return d.error ? null : d.diff;
+}
+
+/**
+ * Q57.1 + D4: o agente parou no limite (`SALVAGEABLE`) e o diff desde a base da fase mudou —
+ * commits feitos na fase contam. `before` null = diff indisponível no início: não resgata.
+ */
+async function salvageable(
+  ctx: Ctx,
+  result: AgentResult,
+  base: string | undefined,
+  before: string | null,
+  /** O diff do fim, quando quem chama já o tem. */
+  known?: string | null,
+): Promise<boolean> {
+  if (result.ok || !SALVAGEABLE.has(result.reason) || before === null) return false;
+  const after = known !== undefined ? known : await diffText(ctx, base);
+  return after !== null && after !== "" && after !== before;
 }
 
 /** Q57.3: aviso `stray_file_suspect` para cada arquivo novo com nome de rascunho (uma vez). */
@@ -476,17 +508,19 @@ export const implementWorkflow: Workflow = {
         const instruction =
           (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
         // Q57.1: diff de antes, para não confundir sujeira prévia do working tree com progresso.
-        const before = await diffText(ctx);
+        // D4: os dois diffs contra o HEAD do início da fase, para o commit do agente contar.
+        const base = await phaseBase(ctx);
+        const before = await diffText(ctx, base);
         const { result, blocked } = await collectBlocked(ctx.log, () =>
-          ctx.agent("main", instruction, { extraContext: implementContext(ctx) }),
+          ctx.agent("main", instruction, {
+            extraContext: implementContext(ctx),
+            explorationLastCall: true,
+          }),
         );
         recordRound(ctx.state, "IMPLEMENT", blocked, null);
-        if (!result.ok && SALVAGEABLE.has(result.reason) && before !== null) {
-          const after = await diffText(ctx);
-          if (after !== null && after !== "" && after !== before) {
-            ctx.log.emit("implement_limit_salvaged", { reason: result.reason });
-            return { ok: true, reason: "salvaged", output: result.output };
-          }
+        if (await salvageable(ctx, result, base, before)) {
+          ctx.log.emit("implement_limit_salvaged", { reason: result.reason, phase: "IMPLEMENT" });
+          return { ok: true, reason: "salvaged", output: result.output };
         }
         return agentOutcome(result);
       },
@@ -605,17 +639,26 @@ export const implementWorkflow: Workflow = {
         });
         ctx.state.data.reviewNotes = undefined;
         // Emenda ADR-0024: bloqueios da rodada e se o diff mudou (`null` = diff indisponível) —
-        // o CORRECT_CHECK seguinte decide com isso se ainda há progresso possível.
-        const before = await diffText(ctx);
+        // o CORRECT_CHECK seguinte decide com isso se ainda há progresso possível. D4: diffs
+        // contra o HEAD do início da fase (um commit do agente é mudança, não diff vazio).
+        const base = await phaseBase(ctx);
+        const before = await diffText(ctx, base);
         const { result, blocked } = await collectBlocked(ctx.log, () =>
           ctx.agent("main", correctionInstruction(task(ctx)), {
             extraContext: implementContext(ctx),
             model: (ctx.state.data.model as string | null | undefined) ?? null,
             handoff,
+            explorationLastCall: true,
           }),
         );
-        const after = before === null ? null : await diffText(ctx);
+        const after = before === null ? null : await diffText(ctx, base);
         recordRound(ctx.state, "CORRECT", blocked, after === null ? null : after !== before);
+        // Q57.1 + D4: CORRECT que para no limite com mudança desde a base da fase vai aos
+        // portões em vez de descartar a rodada.
+        if (await salvageable(ctx, result, base, before, after)) {
+          ctx.log.emit("implement_limit_salvaged", { reason: result.reason, phase: "CORRECT" });
+          return { ok: true, reason: "salvaged", output: result.output };
+        }
         return agentOutcome(result);
       },
       next(result) {

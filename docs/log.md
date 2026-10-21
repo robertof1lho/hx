@@ -58,3 +58,4 @@ Escreva com `hx wiki log <operação> "<mensagem>"`; não edite entradas antigas
 ## [2026-10-19] edit | created docs/adr/ADR-0045-hx-setup-manages-cliproxy-and-with-consent-the-user-s-claude-code-statusline.md
 ## [2026-10-19] edit | created docs/adr/ADR-0046-the-anthropic-shim-moves-into-hx-and-fronts-every-model-provider.md
 ## [2026-10-20] edit | created docs/adr/ADR-0047-render-model-markdown-in-the-observatorio-tui-with-glamour.md
+## [2026-10-21] edit | created docs/adr/ADR-0048-model-prices-and-context-windows-refresh-weekly-from-the-litellm-catalog.md

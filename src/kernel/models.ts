@@ -167,8 +167,8 @@ export interface ModelPrice {
 /**
  * Data em que os preços do catálogo foram conferidos. Custo = equivalente de
  * API (ADR-0011, emenda 2026-10-03): mesmo em assinatura, o hx mede quanto a
- * chamada custaria pela API pública. Tabela desatualizada → `[prices]` do
- * config sobrescreve por modelo.
+ * chamada custaria pela API pública. É o último recurso (ADR-0048): `[prices]` do config >
+ * `$HX_HOME/pricing.json` (`hx prices update`, semanal) > esta tabela.
  */
 export const PRICE_CATALOG_DATE = "2026-10-08";
 
@@ -205,7 +205,11 @@ export const PRICE_CATALOG: Readonly<Record<string, ModelPrice>> = {
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
 };
 
-/** Preço do modelo: `[prices]` do config vence o catálogo; `undefined` = desconhecido. */
+/**
+ * Preço do modelo: `overrides` vence o catálogo embutido; `undefined` = desconhecido. O
+ * orquestrador passa em `overrides` o `[prices]` mais os preços do `pricing.json` dos modelos
+ * em uso (`effectivePrices`, ADR-0048).
+ */
 export function priceFor(
   model: string,
   overrides: Readonly<Record<string, ModelPrice>>,

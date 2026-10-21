@@ -1,7 +1,14 @@
 // paridade: reference/harness/kernel/llm.py
 import { createHash } from "node:crypto";
 import type { Usage } from "./budget.ts";
-import { loginExpired, quotaExhausted, reloginCommand, resetSeconds } from "./cooldown.ts";
+import {
+  exhaustedProviderOf,
+  loginExpired,
+  providerQuotaExhausted,
+  quotaExhausted,
+  reloginCommand,
+  resetSeconds,
+} from "./cooldown.ts";
 import { DEFAULT_LLM_BASE_URL, endpointName } from "./endpoint.ts";
 import { nextFallback } from "./fallback.ts";
 import { FamilyGuard, type FamilyGuardMode } from "./model-family.ts";
@@ -32,6 +39,11 @@ export class LLMError extends Error {
     readonly unavailable = false,
     /** Cota esgotada com o reset dito pelo proxy (`reset_seconds`, `Resets in …`), em ms. */
     readonly resetMs: number | null = null,
+    /**
+     * 429 de cota da conta no provedor (reset dito ou provedor nomeado, `providerQuotaExhausted`):
+     * esfria todos os modelos do mesmo provedor. `proxyProvider` é o nome que o proxy deu, se deu.
+     */
+    readonly providerExhausted: { proxyProvider: string | null } | null = null,
   ) {
     super(message);
     this.name = "LLMError";
@@ -328,6 +340,16 @@ export class LLMClient {
   readonly #unavailableUntil = new Map<string, number>();
   /** Modelos lembrados cujo pulo já saiu em `model_cooldown_skip` nesta janela. */
   readonly #skipNoticed = new Set<string>();
+  /** Provedor (`[quota]`) → instante até o qual nenhum modelo dele é pedido (429 de cota, I2). */
+  readonly #providerUntil = new Map<string, number>();
+  /**
+   * I3 (auditoria de 2026-10-21): `model_family_blocked`/`model_family_degraded` saíam a cada
+   * chamada (até 171 num run). Saem uma vez por (evento, agente, modelo) por cliente (run), como o
+   * `cost_unknown`; guarda a última iteração vista da chave, e uma iteração que não avança (o loop
+   * do agente recomeçou, como numa nova rodada de revisão) reabre o aviso — a revisão
+   * (`runJudge`) lê o `model_family_degraded` de cada rodada.
+   */
+  readonly #familyNoticed = new Map<string, number>();
   /** Modelos cujo caminho no proxy recusou streaming (400 stream_options): vão sem stream daqui em diante. */
   readonly #noStream = new Set<string>();
   /** ADR-0030: guarda de diversidade de família dos juízes. */
@@ -403,14 +425,15 @@ export class LLMClient {
             attempted.add(c);
             blocked.push(c);
             if (prefer && v.reason === "same_family") deferred.push(c);
-            this.onEvent?.("model_family_blocked", {
-              agent,
-              requested,
-              model: c,
-              family: v.family,
-              implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
-              reason: v.reason,
-            });
+            if (this.#firstFamilyNotice("model_family_blocked", agent, c, trace))
+              this.onEvent?.("model_family_blocked", {
+                agent,
+                requested,
+                model: c,
+                family: v.family,
+                implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
+                reason: v.reason,
+              });
             continue;
           }
         }
@@ -463,15 +486,16 @@ export class LLMClient {
       tried.add(m);
       if (degraded && announced !== m) {
         announced = m;
-        this.onEvent?.("model_family_degraded", {
-          agent,
-          requested,
-          model: m,
-          family: this.#family.family(m),
-          implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
-          reason: "no_other_family_available",
-          unusable: [...tried].filter((x) => x !== m),
-        });
+        if (this.#firstFamilyNotice("model_family_degraded", agent, m, trace))
+          this.onEvent?.("model_family_degraded", {
+            agent,
+            requested,
+            model: m,
+            family: this.#family.family(m),
+            implementerFamilies: this.#family.implementerFamilies(this.defaultModel),
+            reason: "no_other_family_available",
+            unusable: [...tried].filter((x) => x !== m),
+          });
       }
       if (this.#cooling(m, agent)) {
         cooling.push(m);
@@ -484,7 +508,7 @@ export class LLMClient {
         // respondeu (um 429 dele, seguido de reserva de outra família, não marca o run).
         const sameFamily =
           modelMode && this.#family.verdict(m, this.defaultModel, "model").sameFamily === true;
-        if (sameFamily) {
+        if (sameFamily && this.#firstFamilyNotice("model_family_degraded", agent, m, trace)) {
           this.onEvent?.("model_family_degraded", {
             agent,
             requested,
@@ -508,6 +532,7 @@ export class LLMClient {
         if (!(e instanceof LLMError) || !e.fallbackable || signal?.aborted) throw e;
         lastError = e;
         if (e.unavailable) this.#remember(m, e.resetMs);
+        if (e.providerExhausted) this.#coolProvider(m, e, agent);
         const next = advance(m) ?? degrade();
         if (next !== undefined) {
           this.onEvent?.("model_fallback", {
@@ -533,16 +558,55 @@ export class LLMClient {
   }
 
   /**
-   * Modelo lembrado como sem cota/não servido e ainda dentro da janela. O primeiro pulo de cada
-   * janela sai em `model_cooldown_skip` (um evento por modelo lembrado, não um por chamada).
+   * I2: 429 de cota da conta no provedor — todos os modelos do provedor de `model` (pelo `[quota]`)
+   * ficam fora da cadeia até o reset (mesmo teto de 6 h do modelo), com um `provider_cooldown`.
+   * Modelo sem provedor no `[quota]`: só ele fica lembrado (`#remember`).
+   */
+  #coolProvider(model: string, e: LLMError, agent: string | undefined): void {
+    const provider = providerFor(model, this.quotaMap);
+    if (provider === null) return;
+    const ttl = e.resetMs === null ? UNAVAILABLE_TTL_MS : Math.min(e.resetMs, QUOTA_TTL_CAP_MS);
+    const until = this.#now() + ttl;
+    this.#providerUntil.set(provider, until);
+    // os modelos do provedor pulados nesta janela avisam de novo (`model_cooldown_skip`)
+    for (const m of this.#skipNoticed) {
+      if (providerFor(m, this.quotaMap) === provider) this.#skipNoticed.delete(m);
+    }
+    this.onEvent?.("provider_cooldown", {
+      provider,
+      model,
+      until: new Date(until).toISOString(),
+      status: e.status,
+      ...(e.providerExhausted?.proxyProvider
+        ? { proxyProvider: e.providerExhausted.proxyProvider }
+        : {}),
+      ...(agent !== undefined ? { agent } : {}),
+    });
+  }
+
+  /** Fim da janela fora da cadeia de `model` (o maior entre o do modelo e o do provedor); senão undefined. */
+  #untilOf(model: string): number | undefined {
+    const now = this.#now();
+    let until = this.#unavailableUntil.get(model);
+    if (until !== undefined && until <= now) {
+      this.#unavailableUntil.delete(model);
+      until = undefined;
+    }
+    const provider = this.#providerUntil.size ? providerFor(model, this.quotaMap) : null;
+    const p = provider === null ? undefined : this.#providerUntil.get(provider);
+    if (provider !== null && p !== undefined && p <= now) this.#providerUntil.delete(provider);
+    else if (p !== undefined && (until === undefined || p > until)) until = p;
+    return until;
+  }
+
+  /**
+   * Modelo lembrado como sem cota/não servido (ou do provedor sem cota) e ainda dentro da janela.
+   * O primeiro pulo de cada janela sai em `model_cooldown_skip` (um evento por modelo lembrado,
+   * não um por chamada).
    */
   #cooling(model: string, agent: string | undefined): boolean {
-    const until = this.#unavailableUntil.get(model);
+    const until = this.#untilOf(model);
     if (until === undefined) return false;
-    if (until <= this.#now()) {
-      this.#unavailableUntil.delete(model);
-      return false;
-    }
     if (!this.#skipNoticed.has(model)) {
       this.#skipNoticed.add(model);
       this.onEvent?.("model_cooldown_skip", {
@@ -554,10 +618,24 @@ export class LLMClient {
     return true;
   }
 
+  /** I3: primeira vez de (evento, agente, modelo) neste cliente, ou o loop do agente recomeçou. */
+  #firstFamilyNotice(
+    type: string,
+    agent: string | undefined,
+    model: string,
+    trace: TraceContext | undefined,
+  ): boolean {
+    const key = `${type}\u0000${agent ?? ""}\u0000${model}`;
+    const iteration = trace?.iteration ?? Number.POSITIVE_INFINITY;
+    const last = this.#familyNoticed.get(key);
+    this.#familyNoticed.set(key, iteration);
+    return last === undefined || (Number.isFinite(iteration) && iteration <= last);
+  }
+
   /** Cadeia inteira lembrada sem cota: falha sem chamar o proxy, com o 429 que a pôs ali. */
   #coolingError(models: readonly string[]): LLMError {
     const list = models
-      .map((m) => `${m} até ${new Date(this.#unavailableUntil.get(m) ?? 0).toISOString()}`)
+      .map((m) => `${m} até ${new Date(this.#untilOf(m) ?? 0).toISOString()}`)
       .join(", ");
     return new LLMError(
       `HTTP 429 (lembrado): sem cota ou não servido, sem chamar o proxy: ${list}`,
@@ -572,8 +650,7 @@ export class LLMClient {
    * pula esse candidato sem chamar o proxy. Só consulta: não emite `model_cooldown_skip`.
    */
   unavailable(model: string): boolean {
-    const until = this.#unavailableUntil.get(model);
-    return until !== undefined && until > this.#now();
+    return this.#untilOf(model) !== undefined;
   }
 
   /** Troca os agentes que evitam a família do implementador (perfis com `avoid_family`). */
@@ -731,12 +808,16 @@ export class LLMClient {
         const unavailable = modelUnavailable(resp.status, detail) || quota;
         const transient = resp.status === 429 || retryable || unavailable || semStream || relogin;
         const reset = quota ? resetSeconds(errBody, this.#now()) : null;
+        const ofProvider = providerQuotaExhausted(resp.status, errBody)
+          ? { proxyProvider: exhaustedProviderOf(errBody) }
+          : null;
         throw new LLMError(
           httpMessage(resp.status, detail, this.baseUrl, m),
           resp.status,
           transient,
           unavailable,
           reset === null ? null : reset * 1000,
+          ofProvider,
         );
       }
       try {

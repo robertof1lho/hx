@@ -381,7 +381,15 @@ export function describePosition(p: PositionInput): RunPosition {
         now: "write the implementation plan for <task> to the plan file the instruction names; the code stays untouched in this phase",
         next: "IMPLEMENT runs next: the implementing agent receives your plan verbatim in its context and carries it out; then the gates and the review run.",
         expects:
-          "the plan in the plan file; your final message (no tool calls) ends your turn: in Brazilian Portuguese, a two-line summary of the plan and any open question",
+          "the plan in the plan file; your final message (no tool calls) ends your turn: its first line is the status token alone (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED); below it, in Brazilian Portuguese, a two-line summary of the plan and any open question",
+      };
+    // SPEC-0016 L4: DOCUMENT escreve as seções da página da feature, que é wiki (inglês).
+    case "implement:DOCUMENT":
+      return {
+        now: "write the three sections of the feature page for the change that <task> asked for; it already passed the gates and the review",
+        next: "your sections are written into the feature page for you; then ARCHIVE marks the spec implemented and the run ends.",
+        expects:
+          "your final message (no tool calls) is exactly the three sections the instruction names, in English, because the page is part of the wiki",
       };
     case "implement:CORRECT":
       return {

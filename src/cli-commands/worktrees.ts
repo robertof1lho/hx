@@ -1,8 +1,9 @@
 // decisão: ADR-0044
 // `hx worktrees clean [--dry-run]`: remove os worktrees cuja branch já entrou no alvo de
 // `[integrate]` (`target`, medido em `<remote>/<target>` ou, sem ele, na branch local), limpos,
-// sem trava, fora do checkout principal e sem run vivo; lista os que ficaram e por quê. Sem
-// `--dry-run`, também tira os `wt-*` órfãos de runs mortos. Não busca o remoto (só refs locais).
+// sem trava, fora do checkout principal e sem run vivo, arquivando antes os `.ai/runs/*` deles no
+// checkout principal; lista os que ficaram e por quê. Sem `--dry-run`, também tira os `wt-*`
+// órfãos de runs mortos. Não busca o remoto (só refs locais).
 import type { Config } from "../config/index.ts";
 import { cleanMergedWorktrees } from "../operations/worktree-clean.ts";
 import { git, sweepOrphanWorktrees } from "../operations/worktree.ts";
@@ -20,6 +21,7 @@ const REASONS: Record<string, string> = {
   unmerged: "branch não integrada no alvo",
   dirty: "mudanças não commitadas",
   in_use: "run do hx em andamento",
+  archive_failed: "cópia dos runs para o checkout principal falhou",
   remove_failed: "git worktree remove recusou",
 };
 
@@ -77,6 +79,17 @@ export async function worktreesCommand(
     for (const r of result.removed) out(`  ${r.path} (${r.branch})`);
   } else out(dryRun ? "nada seria removido" : "nada removido");
   for (const o of orphans) out(`  ${o} (wt-* órfão)`);
+  if (result.archived.length) {
+    out(
+      dryRun
+        ? "runs que seriam arquivados no checkout principal:"
+        : "runs arquivados no checkout principal:",
+    );
+    for (const a of result.archived) {
+      const kept = a.existing.length ? `; já existiam, mantidos: ${a.existing.join(", ")}` : "";
+      out(`  ${a.path}: ${a.runs.join(", ") || "nenhum novo"}${kept}`);
+    }
+  }
   if (result.skipped.length) {
     out("mantidos:");
     for (const s of result.skipped) {

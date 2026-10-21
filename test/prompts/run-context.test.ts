@@ -186,6 +186,18 @@ test("posição: CORRECT, REVIEW, revisão desligada e fase desconhecida", () =>
   );
 });
 
+test("auditoria p1 R7/R8: DOCUMENT pede inglês; PLAN nomeia o token de status", () => {
+  const base = { workflow: "implement", role: "main", reviewEnabled: true, maxCorrectionLoops: 3 };
+  const doc = describePosition({ ...base, phase: "DOCUMENT" });
+  expect(doc.expects).toContain("in English");
+  expect(doc.expects).not.toContain("Portuguese");
+  const plan = describePosition({ ...base, phase: "PLAN", role: "planner" });
+  for (const token of ["DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED"]) {
+    expect(plan.expects).toContain(token);
+  }
+  expect(plan.expects).toContain("first line is the status token");
+});
+
 test("ADR-0032: posição dos passos opcionais pede o JSON do output_schema", () => {
   const base = { workflow: "implement", reviewEnabled: true, maxCorrectionLoops: 3 };
   const cases = [

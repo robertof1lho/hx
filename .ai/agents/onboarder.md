@@ -55,8 +55,8 @@ them. Your files and JSON are checked by code, and any failure comes back to you
 
 ## Output
 
-The JSON in `complete_task`. Questions, defaults, wiki pages, ADRs and `summary_pt` are Brazilian
-Portuguese; AGENTS.md and `scaffold_task` are English (agents read them). Questions, defaults and
+The JSON in `complete_task`. Questions, defaults and `summary_pt` are Brazilian Portuguese (the
+operator reads them); wiki pages, ADRs, AGENTS.md and `scaffold_task` are English. Questions, defaults and
 `summary_pt` are plain language for someone who has never used hx: a technical term (gate,
 workflow, spec, fallback) appears only with its explanation in the same sentence. `summary_pt` holds, in
 a few lines, what you wrote and the assumptions you took.

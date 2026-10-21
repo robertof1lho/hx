@@ -2019,3 +2019,68 @@ test("agent_start lista as skills eager que entraram no prompt (blocos <skill na
   expect(starts[0]?.eagerSkills).toEqual(["wiki"]);
   expect(starts[1]).not.toHaveProperty("eagerSkills");
 });
+
+// --- D1 (auditoria de desfechos): última chamada no limite de exploração sem escrita ---
+const lastCalls = (msgs: Message[]) =>
+  msgs.filter((m) => m.role === "user" && String(m.content).startsWith("[exploration] Last call"));
+
+test("D1 — no limite sem escrita, uma última chamada; a escrita nela salva o run", async () => {
+  const llm = new FakeLLM([...reads(4), call("write_file", "w1"), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 0, 4, "tool_result");
+  const r = await loop.run(profile(20), explorationReg(), "faça", { explorationLastCall: true });
+  expect(r.ok).toBe(true);
+  expect(r.reason).toBe("completed");
+  expect(kinds(events, "exploration_last_call")).toEqual([
+    expect.objectContaining({ agent: "t", reads: 4, iteration: 4 }),
+  ]);
+  expect(kinds(events, "exploration_limit")).toHaveLength(0);
+  // a 5ª chamada ao modelo já vê o pedido, com as ferramentas de sempre
+  expect(lastCalls(llm.seen[4] ?? [])).toHaveLength(1);
+  const text = String(lastCalls(loop.messages)[0]?.content);
+  expect(text).toContain("write_file/edit_file");
+  expect(text).toContain("state what blocks it");
+});
+
+test("D1 — última chamada que só lê encerra com exploration_limit, como antes", async () => {
+  const llm = new FakeLLM([...reads(6), reply({ content: "fim" })]);
+  const { loop, events } = explorationLoop(llm, 0, 4, "tool_result");
+  const r = await loop.run(profile(20), explorationReg(), "faça", { explorationLastCall: true });
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("exploration_limit");
+  expect(r.iterations).toBe(5);
+  expect(llm.seen).toHaveLength(5);
+  expect(kinds(events, "exploration_last_call")).toHaveLength(1);
+  expect(kinds(events, "exploration_limit")).toHaveLength(1);
+  expect(loop.messages.at(-1)?.role).toBe("tool");
+});
+
+test("D1 — última chamada respondida só com texto encerra com exploration_limit e o motivo", async () => {
+  const llm = new FakeLLM([...reads(4), reply({ content: "BLOCKED-BY src/x.ts:3 is read-only" })]);
+  const { loop, events } = explorationLoop(llm, 0, 4, "tool_result");
+  const r = await loop.run(profile(20), explorationReg(), "faça", { explorationLastCall: true });
+  expect(r.ok).toBe(false);
+  expect(r.reason).toBe("exploration_limit");
+  expect(r.output).toContain("BLOCKED-BY src/x.ts:3 is read-only");
+  expect(kinds(events, "exploration_limit")).toEqual([expect.objectContaining({ lastCall: true })]);
+});
+
+test("D1 — sem a opção, ou com escrita anterior, nada muda: encerra no limite", async () => {
+  const plain = explorationLoop(new FakeLLM([...reads(6)]), 0, 4, "tool_result");
+  const r1 = await plain.loop.run(profile(20), explorationReg(), "faça");
+  expect(r1.reason).toBe("exploration_limit");
+  expect(r1.iterations).toBe(4);
+  expect(kinds(plain.events, "exploration_last_call")).toHaveLength(0);
+
+  const wrote = explorationLoop(
+    new FakeLLM([call("write_file", "w0"), ...reads(6)]),
+    0,
+    4,
+    "tool_result",
+  );
+  const r2 = await wrote.loop.run(profile(20), explorationReg(), "faça", {
+    explorationLastCall: true,
+  });
+  expect(r2.reason).toBe("exploration_limit");
+  expect(r2.iterations).toBe(5);
+  expect(kinds(wrote.events, "exploration_last_call")).toHaveLength(0);
+});

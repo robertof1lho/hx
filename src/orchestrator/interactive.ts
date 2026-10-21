@@ -2,7 +2,6 @@
 // Reaproveita registry, withEagerSkills e o mesmo Budget agêntico do runAgentic; cada turno
 // vira `session_turn_start`/`session_turn_end` no EventLog.
 import { AgentLoop } from "../kernel/loop.ts";
-import { contextWindowsOf } from "../kernel/models.ts";
 import { buildOperations } from "../operations/factory.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import { AgentSession, type Cancel, Channel, type Steering } from "./session.ts";
@@ -14,6 +13,7 @@ export type SessionWiring = Pick<
   | "log"
   | "spend"
   | "hooks"
+  | "contextWindows"
   | "runId"
   | "autoPolicy"
   | "llm"
@@ -64,7 +64,7 @@ export function openManagerSession(
         onChunk,
         steering,
         compaction: w.cfg.compaction,
-        contextWindows: contextWindowsOf(w.cfg.modelCatalog),
+        contextWindows: w.contextWindows,
         sessionId,
         ...(w.autoPolicy ? { permissions: w.autoPolicy } : {}),
       }),

@@ -105,6 +105,8 @@ test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
   expect(await proc.exited).toBe(0);
   const out = await new Response(proc.stdout).text();
   expect(out).toMatch(/preços:.*sem preço: m\b/);
+  // ADR-0048: $HX_HOME dos testes não tem pricing.json → o doctor manda atualizar (sem reprovar).
+  expect(out).toContain("aviso: pricing.json ausente");
   const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
     env: DOCTOR_ENV,
     stdout: "pipe",
@@ -113,6 +115,7 @@ test("Q06.6: hx doctor lista modelo configurado sem preço", async () => {
   const json = JSON.parse(await new Response(pj.stdout).text());
   expect(json.precos.semPreco).toContain("m");
   expect(json.precos.catalogo).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(json.precos.avisoCache).toMatch(/rode hx prices update/);
 });
 
 test("Q54.7: hx doctor avisa modelo em uso sem cadeia de fallback", async () => {

@@ -4,7 +4,12 @@
 // não é o checkout principal nem está em uso por um run vivo do hx. Nunca `--force`: o
 // `git worktree remove` comum recusa o que estiver sujo. Os destacados ficam com a limpeza dos
 // `wt-*` órfãos (`sweepOrphanWorktrees`).
-import { readdirSync } from "node:fs";
+//
+// Antes do `git worktree remove`, os runs do worktree (`.ai/runs/*`, fora do git) vão para o
+// `.ai/runs/` do checkout principal: a auditoria de 2026-10-21 achou 92 runs sem nenhum trace
+// porque a varredura apagava o worktree com eles dentro. Run que já existe no principal não é
+// sobrescrito; cópia que falha mantém o worktree (`archive_failed`).
+import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { procStartOf, readProcessInfo } from "../kernel/pause.ts";
 import { pidAlive } from "../kernel/resources.ts";
@@ -86,6 +91,7 @@ export type SkipReason =
   | "unmerged"
   | "dirty"
   | "in_use"
+  | "archive_failed"
   | "remove_failed";
 
 export interface CleanOptions {
@@ -104,6 +110,52 @@ export interface CleanResult {
   skipped: { path: string; branch?: string; reason: SkipReason; detail?: string }[];
   /** Branches locais integradas que não puderam ser apagadas depois da remoção. */
   branchErrors: { branch: string; detail: string }[];
+  /**
+   * Runs (`.ai/runs/<id>`) de cada worktree removido copiados para o `.ai/runs/` do checkout
+   * principal (com `dryRun`, os que seriam); `existing` são os que já estavam lá e ficaram.
+   * Só worktrees com algum run aparecem.
+   */
+  archived: { path: string; runs: string[]; existing: string[] }[];
+}
+
+/** O que `archiveRuns` copiou (ou copiaria) e o que já existia no destino. */
+export interface ArchivedRuns {
+  runs: string[];
+  existing: string[];
+}
+
+/**
+ * Copia `.ai/runs/*` de `worktree` para `.ai/runs/` de `mainPath`, sem sobrescrever entrada que
+ * já existe lá. `dryRun` só lista. Mesmo diretório nos dois lados (link) não copia nada. Lança
+ * se uma cópia falhar — quem chama mantém o worktree.
+ */
+export function archiveRuns(worktree: string, mainPath: string, dryRun = false): ArchivedRuns {
+  const src = join(worktree, ".ai", "runs");
+  const dest = join(mainPath, ".ai", "runs");
+  const out: ArchivedRuns = { runs: [], existing: [] };
+  let ids: string[];
+  try {
+    ids = readdirSync(src).sort();
+  } catch {
+    return out;
+  }
+  if (existsSync(dest) && realpathSync(dest) === realpathSync(src)) return out;
+  if (ids.length && !dryRun) mkdirSync(dest, { recursive: true });
+  for (const id of ids) {
+    if (existsSync(join(dest, id))) {
+      out.existing.push(id);
+      continue;
+    }
+    if (!dryRun)
+      cpSync(join(src, id), join(dest, id), {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        preserveTimestamps: true,
+      });
+    out.runs.push(id);
+  }
+  return out;
 }
 
 /**
@@ -135,7 +187,7 @@ export async function cleanMergedWorktrees(
   repoRoot: string,
   opts: CleanOptions,
 ): Promise<CleanResult> {
-  const result: CleanResult = { removed: [], skipped: [], branchErrors: [] };
+  const result: CleanResult = { removed: [], skipped: [], branchErrors: [], archived: [] };
   const entries = await listWorktrees(repoRoot);
   const mainPath = entries[0]?.path ?? repoRoot;
   const tips = await mergedTips(mainPath, opts.targetRef);
@@ -163,8 +215,18 @@ export async function cleanMergedWorktrees(
       if (status.code !== 0) skip("dirty", status.stderr.trim().slice(0, 200));
       else if (status.stdout.trim() !== "") skip("dirty");
       else if (inUse(e.path)) skip("in_use");
-      else if (opts.dryRun) result.removed.push({ path: e.path, branch: e.branch });
-      else {
+      else if (opts.dryRun) {
+        result.removed.push({ path: e.path, branch: e.branch });
+        noteArchived(result, e.path, archiveRuns(e.path, mainPath, true));
+      } else {
+        let archived: ArchivedRuns;
+        try {
+          archived = archiveRuns(e.path, mainPath);
+        } catch (err) {
+          skip("archive_failed", String(err instanceof Error ? err.message : err).slice(0, 200));
+          continue;
+        }
+        noteArchived(result, e.path, archived);
         // Sem `--force`: o git recusa o worktree com mudança ou arquivo novo que surgiu agora.
         const rm = await git(mainPath, ["worktree", "remove", e.path]);
         if (rm.code !== 0) skip("remove_failed", rm.stderr.trim().slice(0, 200));
@@ -177,6 +239,10 @@ export async function cleanMergedWorktrees(
   }
   if (prune && !opts.dryRun) await git(mainPath, ["worktree", "prune"]);
   return result;
+}
+
+function noteArchived(result: CleanResult, path: string, a: ArchivedRuns): void {
+  if (a.runs.length || a.existing.length) result.archived.push({ path, ...a });
 }
 
 /**

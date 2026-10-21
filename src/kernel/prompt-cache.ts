@@ -115,15 +115,35 @@ export function inlineSystem(messages: Message[]): Message[] {
 }
 
 /**
- * Mensagens para o fio com o breakpoint na 1ª mensagem de usuário. Sem fronteira, devolve a
- * mesma lista (mesma referência); nunca muta a entrada.
+ * I4 (auditoria de 2026-10-21): o 2º breakpoint, na última parte de texto da 1ª mensagem de
+ * usuário. Só com o do `<run_context>`, a cauda volátil (tarefa, catálogo/preload da wiki, diff)
+ * não era escrita no cache na 1ª chamada e a 2ª a pagava como criação (leitura de 18–53% na 2ª
+ * chamada contra 88–95% depois). A Anthropic aceita até 4 breakpoints; nada muda de lugar.
+ * A parte de imagem não recebe a marca (o dialeto OpenAI do proxy só a repassa em texto).
+ */
+function markTail(content: ContentPart[]): ContentPart[] {
+  for (let i = content.length - 1; i >= 0; i--) {
+    const part = content[i];
+    if (!part || part.type !== "text") continue;
+    if (part.cache_control) return content;
+    const out = [...content];
+    out[i] = { ...part, cache_control: CACHE_CONTROL };
+    return out;
+  }
+  return content;
+}
+
+/**
+ * Mensagens para o fio com o breakpoint na 1ª mensagem de usuário (fim da parte estável) e outro
+ * no fim dela (I4). Sem fronteira, devolve a mesma lista (mesma referência); nunca muta a entrada.
  */
 export function withCacheBreakpoint(messages: Message[]): Message[] {
   const i = messages.findIndex((m) => m.role === "user");
   const first = messages[i];
   if (!first) return messages;
-  const content = splitContent(first.content);
-  if (!content) return messages;
+  const split = splitContent(first.content);
+  if (!Array.isArray(split)) return messages;
+  const content = markTail(split);
   const out = [...messages];
   out[i] = { ...first, content };
   return out;

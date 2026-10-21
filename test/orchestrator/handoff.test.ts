@@ -10,6 +10,7 @@ import {
   type Shell,
   correctionHandoff,
   diffBlock,
+  formatDiff,
   gateFailureFeedback,
 } from "../../src/orchestrator/handoff.ts";
 
@@ -161,4 +162,43 @@ test("X13: o CORRECT do implement passa pelo contador (2ª falha do mesmo portã
   const ctx = { state: { data: { validation: report } } } as never;
   expect(correctionFeedback(ctx, "change")).not.toContain("diagnostico-de-bugs");
   expect(correctionFeedback(ctx, "change")).toContain('skill_open("diagnostico-de-bugs")');
+});
+
+const fileDiff = (path: string, lines: number) =>
+  [
+    `diff --git a/${path} b/${path}`,
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    "@@ -1 +1 @@",
+    ...Array.from({ length: lines }, (_, i) => `+linha ${i} de ${path}`),
+  ].join("\n");
+
+test("R6 (auditoria p1): diff abaixo do teto sai inteiro, sem nota de corte", () => {
+  const diff = [fileDiff("a.ts", 3), fileDiff("b.ts", 3)].join("\n");
+  const out = formatDiff({ stat: " a.ts | 3 +\n b.ts | 3 +", diff }, 12_000);
+  expect(out).toBe(
+    `## Current repository diff\n\n### git diff --stat\n a.ts | 3 +\n b.ts | 3 +\n\n### git diff\n\`\`\`diff\n${diff}\n\`\`\``,
+  );
+  expect(out).not.toContain("Files cut");
+});
+
+test("R6 (auditoria p1): diff acima do teto = --stat + fatia por arquivo + nota com os cortados", () => {
+  const small = fileDiff("pequeno.ts", 2);
+  const diff = [fileDiff("grande1.ts", 400), small, fileDiff("grande2.ts", 400)].join("\n");
+  const stat = " grande1.ts | 400 +\n pequeno.ts | 2 +\n grande2.ts | 400 +";
+  const out = formatDiff({ stat, diff }, 4_000);
+  expect(out).toContain(`### git diff --stat\n${stat}`);
+  // o arquivo pequeno entra inteiro; cada grande mostra o começo, não o fim
+  expect(out).toContain(small);
+  expect(out).toContain("+linha 0 de grande1.ts");
+  expect(out).toContain("+linha 0 de grande2.ts");
+  expect(out).not.toContain("+linha 399 de grande1.ts");
+  expect(out).not.toContain("+linha 399 de grande2.ts");
+  const note = out.slice(out.indexOf("### Files cut from this diff"));
+  expect(note).toContain("- grande1.ts\n- grande2.ts");
+  expect(note).not.toContain("pequeno.ts");
+  expect(note).toContain("`git diff -- <file>`");
+  // o corpo do diff respeita o teto (mais as marcas de corte)
+  const body = out.slice(out.indexOf("```diff\n") + 8, out.lastIndexOf("\n```"));
+  expect(body.length).toBeLessThan(4_000 + 200);
 });

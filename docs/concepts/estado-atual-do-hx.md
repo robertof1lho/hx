@@ -2,7 +2,7 @@
 title: Current state of hx
 type: concept
 status: current
-updated: 2026-10-20
+updated: 2026-10-21
 confidence: high
 summary: What hx does today (release 0.5.0, 2026-10-20), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it.
 sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
@@ -56,10 +56,14 @@ it goes stale with every merge.
   A negative verdict from a delegated judge also prevents `completed`. `spawn_team` with `select: "best"`
   applies only the winner that `selection-judge` picks consistently in both orders. `commit` returns the sha.
 - **The curator's ADR** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): the `spec` worker delivers the ADR in its report; the harness writes it at the reserved number, as `proposta`.
-- **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees.
+- **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees, copying their run traces to the main checkout first (2026-10-21). A judge COMPLETE reached only through unverifiable criteria completes the run but does not integrate.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
   (`.hx/config.toml`); the cutoff has fired in real runs (L13, Q62). The nudge now ends the result of the read that crosses the threshold (`[context] exploration_nudge = "tool_result"`, default; `"user_message"` is the old separate turn); `report.json` `exploration` holds nudges, limit and reads after the first nudge, to compare modes.
+- **Outcome audit of 329 runs** (2026-10-21): an IMPLEMENT/CORRECT that hits the exploration limit without writing gets one last
+  write turn (`exploration_last_call`); salvage and REVIEW diff from the phase/run base, so committed work counts; a failed delegation
+  followed by commit + judge COMPLETE is a warning; the agentic `commit` runs the wiki gate and a criterion the judge cannot verify in
+  the sandbox is a warning (`criterion_unverifiable`), not `halted_incomplete`.
 
 ## Models and proxy
 
@@ -76,19 +80,16 @@ it goes stale with every merge.
 - **Effort per model** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
   `[model_effort]` (glob → `reasoning_effort`, without `temperature`); `llm_call` records `effort` and `finishReason`,
   and `llm_start` is emitted before each call in the loop (`src/kernel/loop.ts`).
+- **Prices refresh weekly** (2026-10-21, [ADR-0048](../adr/ADR-0048-model-prices-and-context-windows-refresh-weekly-from-the-litellm-catalog.md)): `hx prices update` writes the LiteLLM catalog to `$HX_HOME/pricing.json` (`--instalar`: weekly `hx-precos.timer`); cost = `[prices]` > cache > built-in, proxy id matched to a catalog key (`[prices.aliases]` wins), cache window when `[model_catalog]` lacks it; `hx prices status` per model, `hx doctor` warns when absent or > 14 days.
 - **Default `[quota]`** (`DEFAULT_QUOTA`, `src/config/index.ts`): without the section, `gpt-*`→codex, `claude-*`→claude,
   `gemini-*`→gemini and `llm_call` records `provider`; `hx init` writes it; the subscription caps remain off.
 - **A correction that does not progress stops**: without a different `models.strong`, `halted_max_corrections` + `escalation_skipped`;
   a CORRECT blocked by BLOCKED without changing the diff, or repeating it, stops in `halted_needs_authority` (ADR-0024, amendment 2026-10-13).
+- **Review and cache** (2026-10-21): the reviewer gets `<project_instructions>`/`<project_context>`; a diff over 12,000 chars becomes `--stat` + per-file budget + the list of cut files; a quota 429 cools down every model of that provider (`provider_cooldown`); `model_family_*` once per agent loop; a second cache breakpoint closes the first user message; a judge of the implementer's family accepted by `family_guard = "model"` raises no observatório alert.
 - **Per-criterion review** ([ADR-0043](../adr/ADR-0043-revisao-por-criterio-rodadas-por-progresso-e-painel-de-juizes.md)): `criteria` ledger with evidence, re-review by delta, rounds while the failing set shrinks (`halted_no_progress`, cap `max_review_rounds` 8) and a panel with `gemini-3-flash` when the reviewer degrades.
-- **`stream_options` refused** (Q58): retries without streaming and remembers; if that fails, it falls to
-  the fallback (`llm_stream_disabled`).
-- **Langfuse turned off** since 2026-10-05 (`[observability] enabled = false`, `298243c`):
-  the trace stays in `events.jsonl`, read by the observatório.
-- **Payloads recorded by default** since 2026-10-06 (operator's decision, amendment to Q09 of
-  SPEC-0013): every run, headless included, records in `events.jsonl` what went to the model and what
-  came back, already through the central redaction (`src/kernel/redact.ts`); `[observability] log_payloads = false`
-  or `HX_LOG_PAYLOADS=0` turn it off.
+- **`stream_options` refused** (Q58): retries without streaming and remembers; then the fallback (`llm_stream_disabled`).
+- **Langfuse off** since 2026-10-05; the trace lives in `events.jsonl`. **Payloads recorded by default** (2026-10-06,
+  amendment to Q09): what went to the model and back, through `src/kernel/redact.ts`; `log_payloads = false` turns it off.
 - **Central run registry** in `$HX_HOME/runs/index.jsonl` (`src/observability/run-index.ts`):
   the observatório finds runs from projects outside its configuration; the agentic `report.json` keeps the
   manager's `finalMessage`, which `hx_report` returns. ADR-0039: `observatorio/` in the repo, `hx observatorio`, `hx pause|continue|runs rm` (detached run or `hx run`: frozen by scope/SIGSTOP; a run in a host process, like MCP's `hx__<workflow>` and the interactive session: cooperative pause in the agent's loop, `pausing` until `run_pause_ack`, and `rm --force`/`hx_interrupt` via `interrupt.json`, with no signal to the host). [ADR-0040](../adr/ADR-0040-metadados-da-sessao-do-claude-code-nos-runs-do-hx-e-relatorio-de-gastos-no-observatorio.md): `hx cc statusline|hook|install` link each run to the Claude Code session (`ccSession` in MCP; sessions and Gastos in the observatório).

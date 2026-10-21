@@ -37,6 +37,13 @@ const strings = (v: unknown): string[] =>
 type StepCall = { ok: true; value: Record<string, unknown> } | { ok: false; reason: string };
 
 /**
+ * Passos que recebem o catálogo `<wiki>`: o `oracle` pode citar um ADR no diagnóstico. Os demais
+ * (`test-engineer`, `simplifier`, passes de revisão) leem código e devolvem JSON; nunca escrevem
+ * página, e o catálogo era ~2,4k tokens por chamada.
+ */
+const WIKI_STEPS = new Set(["oracle"]);
+
+/**
  * Agente de um passo opcional: devolve o objeto JSON da resposta ou o motivo da falha. Orçamento
  * estourado continua parando o run; qualquer outra exceção (perfil ausente, LLM `BLOCKED:` por
  * família, ADR-0030) é falha do passo, não do run.
@@ -51,6 +58,7 @@ async function stepAgent(
   try {
     result = await ctx.agent(profile, instruction, {
       extraContext: ctx.state.data.context as string,
+      wiki: WIKI_STEPS.has(profile),
       ...opts,
     });
   } catch (e) {
