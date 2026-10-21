@@ -249,6 +249,18 @@ describe("hx eval", () => {
     expect(out.trim()).toBe("token-do-eval");
   });
 
+  it("--agentic: o `hx run` de cada caso sai em modo agêntico (manager), para medir o que só o manager vê", async () => {
+    const fake = join(tmp, "fake-cli-args.ts");
+    writeFileSync(
+      fake,
+      'console.log(JSON.stringify({ runId: process.argv.includes("--agentic") ? "agentico" : "workflow", outcome: "completed" }, null, 2));\n',
+    );
+    const workflow = await hxAgent(fake)("tarefa", tmp, { ui: false });
+    const agentic = await hxAgent(fake, { agentic: true })("tarefa", tmp, { ui: false });
+    expect(workflow.runId).toBe("workflow");
+    expect(agentic.runId).toBe("agentico");
+  });
+
   it("E1.5: o resumo impresso traz tokens totais e wall_s por caso", async () => {
     const out: string[] = [];
     await evalCommand(["smoke", "--only", "01-visao-geral,06-plano-diario"], {

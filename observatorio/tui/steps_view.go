@@ -504,7 +504,7 @@ func (m model) onStepsKey(key string) (model, bool) {
 		m.detailTab = 0
 		m.detailFilter = ""
 		if len(events) > 0 {
-			m.detailSelectedSeq = events[0].Seq
+			m = m.selectSeq(events[0].Seq)
 		}
 		return m, true
 	}

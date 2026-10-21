@@ -11,6 +11,7 @@ import {
 import { gateFailureFeedback } from "../orchestrator/handoff.ts";
 import { type CriterionVerdict, isStrayFile, reReviewBlock } from "../prompts/review.ts";
 import { taskBlock } from "../prompts/run-context.ts";
+import { routedSkillsText } from "../skills/routing.ts";
 import { validationFailureFields } from "../validation/gates.ts";
 import { parseAgentSections } from "../wiki/feature.ts";
 import {
@@ -505,8 +506,10 @@ export const implementWorkflow: Workflow = {
     },
     IMPLEMENT: {
       async run(ctx) {
-        const instruction =
-          (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
+        // ADR-0033 (rota T): a tabela de roteamento nomeia a skill quando a tarefa pede.
+        const routed = routedSkillsText(task(ctx));
+        const given = (ctx.state.data.instruction as string | undefined) ?? taskBlock(task(ctx));
+        const instruction = routed ? `${given}\n\n${routed}` : given;
         // Q57.1: diff de antes, para não confundir sujeira prévia do working tree com progresso.
         // D4: os dois diffs contra o HEAD do início da fase, para o commit do agente contar.
         const base = await phaseBase(ctx);

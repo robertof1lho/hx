@@ -91,8 +91,12 @@ export function prTitle(report: RunReport, opts: { task?: string; issueTitle?: s
   return (line ?? `hx run ${report.runId}`).slice(0, 200);
 }
 
-/** Corpo do PR (pt-BR: saída para humano): relatório, mensagem final, tarefa e referência. */
-export function prBody(report: RunReport, opts: { task?: string; issue?: IssueRef } = {}): string {
+/** Resumo do report (desfecho, portões, revisão, critérios): o que o `pr-writer` lê do run. */
+export function reportSummary(report: RunReport): string {
+  return reportLines(report).join("\n");
+}
+
+function reportLines(report: RunReport): string[] {
   const lines: string[] = [`## Relatório do run \`${report.runId}\``, ""];
   lines.push(`- **Desfecho:** ${report.outcome}`);
   if (report.validation) lines.push(`- **Portões:** ${report.validation}`);
@@ -104,12 +108,22 @@ export function prBody(report: RunReport, opts: { task?: string; issue?: IssueRe
   if (report.finalMessage?.trim()) {
     lines.push("", "## Critérios e evidência", "", report.finalMessage.trim());
   }
+  return lines;
+}
+
+/** Corpo do PR (pt-BR: saída para humano): relatório, mensagem final, tarefa e referência. */
+export function prBody(
+  report: RunReport,
+  opts: { task?: string; issue?: IssueRef; draft?: boolean } = {},
+): string {
+  const lines = reportLines(report);
   if (opts.task?.trim()) {
     lines.push("", "<details><summary>Tarefa</summary>", "", opts.task.trim(), "", "</details>");
   }
   if (opts.issue) {
     lines.push("", `${opts.issue.close ? "Closes" : "Refs"} #${opts.issue.number}`);
   }
-  lines.push("", "---", `Aberto como rascunho pelo hx a partir do run \`${report.runId}\`.`);
+  const how = opts.draft === false ? "Aberto" : "Aberto como rascunho";
+  lines.push("", "---", `${how} pelo hx a partir do run \`${report.runId}\`.`);
   return `${lines.join("\n")}\n`;
 }

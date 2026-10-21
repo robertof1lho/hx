@@ -576,15 +576,13 @@ export function teamTools(deps: TeamDeps): Tool[] {
       .join("\n\n");
   };
 
-  const listing =
-    Object.entries(delegable)
-      .map(([n, p]) => `- ${n}: ${p.description}`)
-      .join("\n") || "(none)";
   const best =
     deps.worktree && deps.select && delegable[SELECTION_JUDGE]
       ? '\nWith select "best", every assignment carries the SAME task (agents may differ): each worker attempts it in its own git worktree, candidates that fail the validation gates are dropped, and an independent selection judge picks one; only the winner\'s patch is applied, and nothing is applied when the judge finds no winner.'
       : "";
-  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers; together the workers get about 30% of your budget, split evenly across the assignments.${best}\nAvailable workers:\n${listing}`;
+  // A lista de alvos fica só no `delegate` (`targetListing`): todo perfil com spawn_team também
+  // tem delegate (teste em perfis-repo), e repeti-la custava ~1,4k tokens por chamada do gerente.
+  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers; together the workers get about 30% of your budget, split evenly across the assignments.${best}\nWorkers: the agents listed in the \`delegate\` description.`;
 
   return [
     {

@@ -33,8 +33,8 @@ it goes stale with every merge.
 - **3 h wall clock, 1 h idle** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
   3600` (default in `src/config/index.ts`); an hour without an event stops in `halted_idle`, resumable
   with `hx resume`. A child of `delegate`/`spawn_team` inherits the parent's cap (A38).
-- **Machine resources** (Q48): memory/CPU cap and one heavy run at a time, with a lock
-  via `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
+- **Machine resources** (Q48, OOM amendment): memory/CPU cap, one heavy run at a time; tools spawn at `oom_score_adj`
+  1000 (hx is not the victim), `--agentic` checkpoints `state.json` for `hx resume`, dead pids close `halted_killed`.
 - **Git in a worktree inside the jail:** the common `.git` is mounted entry by entry, with writes only to
   `objects/`, `refs/heads/`, `logs/` and the worktree's gitdir (`src/operations/jail.ts`).
 
@@ -56,7 +56,7 @@ it goes stale with every merge.
   A negative verdict from a delegated judge also prevents `completed`. `spawn_team` with `select: "best"`
   applies only the winner that `selection-judge` picks consistently in both orders. `commit` returns the sha.
 - **The curator's ADR** ([ADR-0035](../adr/ADR-0035-curador-worker-entrega-o-adr-no-relatorio-e-o-harness-o-grava.md)): the `spec` worker delivers the ADR in its report; the harness writes it at the reserved number, as `proposta`.
-- **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is merged `--no-ff` by hx (not an agent) in a scratch worktree, re-gated, pushed to `<remote>/<target>` and its worktree and branch removed; a conflict aborts (`integration_conflict`). `hx worktrees clean [--dry-run]` removes merged, clean, unlocked worktrees, copying their run traces to the main checkout first (2026-10-21). A judge COMPLETE reached only through unverifiable criteria completes the run but does not integrate.
+- **Automatic integration** ([ADR-0044](../adr/ADR-0044-deterministic-integration-of-approved-runs-and-cleanup-of-finished-worktrees.md), off by default): with `[integrate] enabled` or `hx run --integrate`, a `completed` run with green gates and an approved review is delivered by hx (not an agent): `delivery = "push"` merges `--no-ff` in a scratch worktree, re-gates, pushes `<remote>/<target>` and removes the run's worktree and branch (a conflict aborts, `integration_conflict`); `delivery = "pr"` pushes the run's branch and opens a PR (`draft` optional), keeping the worktree until it merges. The `pr-writer` profile writes the PR text and the merge body (report fallback). Under `family_guard = "model"` same-family review integrates with `same_family_review_accepted` (2026-10-21). `hx worktrees clean [--dry-run]` removes merged, clean worktrees, archiving run traces first. A COMPLETE reached only through unverifiable criteria does not integrate.
 - **Lessons from the observatório** (Q57): an IMPLEMENT that hits the limit after writing runs the
   gates (`implement_limit_salvaged`); `exploration_nudge_after` dropped from 12 to 8
   (`.hx/config.toml`); the cutoff has fired in real runs (L13, Q62). The nudge now ends the result of the read that crosses the threshold (`[context] exploration_nudge = "tool_result"`, default; `"user_message"` is the old separate turn); `report.json` `exploration` holds nudges, limit and reads after the first nudge, to compare modes.
@@ -146,9 +146,9 @@ it goes stale with every merge.
   `hx-recovering-runs`, `hx-configuring-projects`, `hx-measuring-changes` and `hx-planning-by-design` (2026-10-20:
   the Socratic design stage Claude Code offers before anything new, ending in the run's brief; the `CLAUDE.md` that
   `hx init` writes tells it to offer it).
-- **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task
-  (CORRECT names `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci` names
-  `ci-vermelho`) or, with less guarantee, in the profile body and in the catalog.
+- **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task by code
+  (CORRECT: `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci`: `ci-vermelho`; IMPLEMENT:
+  `refatoracao-ampla` for a rename/move/retype across files, table in `src/skills/routing.ts`; a profile without `skill_open`, like `main`, gets the named skill's body inline) or, less reliably, profile body and catalog.
   `<available_skills>` is per profile: `skills:` in the frontmatter (today `planner`, `researcher`,
   `curator`), without the operator ones by default, and none for a profile without `skill_open`.
 - **`run_inspect`** (`manager` profile) and **`hx_inspect`** (MCP): the run's trace by agent, child,
@@ -177,8 +177,8 @@ it goes stale with every merge.
   and the tests become frozen gates), SIMPLIFY phase (red restores the snapshot) and
   `security`/`silent-failure` passes chosen by a rule on the diff, with the verdict in code
   (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
-- **Context from stable to volatile** (Q41): instructions → skills → `<run_context>` → `<wiki>` →
-  `<wiki_preload>` → design → `<task>`. For Claude, `cache_control` at the end of `<run_context>`
+- **Context from stable to volatile** (Q41): instructions → skills → design → `<run_context>` → `<wiki>` →
+  `<wiki_preload>` → `<task>` (P2, 2026-10-21: `<wiki>` for `main`/`manager` lists only the pages matching the task plus the entry page when the wiki has > 25 live pages; `<wiki_preload>` adds ≤ 3 ADRs from the `decisão` markers of files the task names; a read-only child/worker sees no write commands nor gates it cannot run). For Claude, `cache_control` at the end of `<run_context>`
   (Q41.3, `src/kernel/prompt-cache.ts`; `cacheHitRate` k=3 from 66.98% to 88.32%) and, on the default
   endpoint, the system in the 1st user message (`[llm].system_in_first_message`, 0.4.1).
 - **Lint of skills and profiles** in `hx wiki lint` (RESEARCH-0004): `name`, `description` with

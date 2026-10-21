@@ -144,7 +144,7 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
         return w.records.finishLegacy(st, "halted_budget", report);
       }
       if (e instanceof LLMError) {
-        w.log.emit("llm_error", { message: e.message });
+        w.log.emit("llm_error", { message: e.operatorMessage });
         return w.records.finishLegacy(st, "halted_llm_error", report, llmFailureClass(e.status));
       }
       throw e;

@@ -130,7 +130,7 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
 
   const [name] = positionals(argv);
   if (!name) {
-    log("uso: hx eval <suite> [--repeat k] [--check-oracles] | hx eval --compare A B");
+    log("uso: hx eval <suite> [--repeat k] [--agentic] [--check-oracles] | hx eval --compare A B");
     return 2;
   }
   const evalsDir = deps.evalsDir ?? join(HX_ROOT, "evals");
@@ -188,7 +188,10 @@ export async function evalCommand(argv: string[], deps: Partial<EvalDeps> = {}):
   const outPath = join(resultsDir, `${stamp(now())}.jsonl`);
   const runAgent =
     deps.runAgent ??
-    hxAgent(join(HX_ROOT, "src", "cli.ts"), { budgetUsd: flag(argv, "--budget-usd") });
+    hxAgent(join(HX_ROOT, "src", "cli.ts"), {
+      budgetUsd: flag(argv, "--budget-usd"),
+      agentic: argv.includes("--agentic"),
+    });
 
   const attempts = await runSuite({
     suite,

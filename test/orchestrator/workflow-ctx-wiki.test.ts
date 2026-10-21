@@ -12,14 +12,14 @@ import { type AgentProfile, loadProfiles } from "../../src/subagents/profiles.ts
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { createRunState } from "../../src/workflows/runner.ts";
 import type { Workflow } from "../../src/workflows/types.ts";
-import { type Fixture, healthy, makeFixture } from "../wiki/fixture.ts";
+import { type Fixture, healthy, makeFixture, syncIndex } from "../wiki/fixture.ts";
 
 let fx: Fixture;
 beforeEach(() => {
   fx = makeFixture();
   healthy(fx);
   fx.write("AGENTS.md", "# Regras\nuse tabs\n");
-  for (const name of ["main", "security-reviewer", "oracle"]) {
+  for (const name of ["main", "security-reviewer", "oracle", "planner", "curator"]) {
     fx.write(
       `.ai/agents/${name}.md`,
       `---\nname: ${name}\ndescription: d\ntools: read_file\n---\nprompt de ${name}\n`,
@@ -29,13 +29,17 @@ beforeEach(() => {
 });
 afterEach(() => fx.cleanup());
 
-async function firstMessages(calls: { profile: string; wiki?: boolean }[]): Promise<string[]> {
+async function firstMessages(
+  calls: { profile: string; wiki?: boolean }[],
+  task = "tarefa",
+): Promise<string[]> {
   const cfg = await loadConfig(fx.root);
   const log = new EventLog(fx.root, { echo: false });
-  const blocks = new ProjectContext(cfg, log).block({}, undefined, "tarefa");
+  const blocks = new ProjectContext(cfg, log).block({}, undefined, task);
   const state = createRunState("r1", "IMPLEMENT");
   state.data.context = blocks.stable;
   state.data.contextTail = blocks.volatile;
+  state.data.wikiCatalog = blocks.wikiCatalog;
   const profiles = loadProfiles([cfg.agentsDir]);
   const seen: string[] = [];
   const runner = {
@@ -93,4 +97,29 @@ test("K1: wiki:false tira o <wiki> da primeira mensagem; o padrão e o oracle o 
   expect(security).toContain("<project_instructions>");
   expect(security).toContain("<run_context>");
   expect(security?.endsWith("faça")).toBe(true);
+});
+
+test("P2 (C2): wiki grande → main com <wiki> enxuto; planner e curator com o inteiro", async () => {
+  for (let n = 10; n < 40; n++) {
+    fx.write(
+      `docs/adr/ADR-00${n}-p${n}.md`,
+      `# ADR-00${n}: Pagina numero${n}\n\n- **Status:** accepted\n- **Date:** 2026-10-01\n\n## Context\nx\n`,
+    );
+  }
+  syncIndex(fx);
+  const [main, planner, curator] = await firstMessages(
+    [{ profile: "main" }, { profile: "planner" }, { profile: "curator" }],
+    "Ajuste a Pagina numero17",
+  );
+  expect(main).toContain("ADR-0017 [accepted] Pagina numero17");
+  expect(main).not.toContain("numero18");
+  expect(main).toContain("the full catalog is docs/index.md");
+  for (const full of [planner, curator]) {
+    expect(full).toContain("numero17");
+    expect(full).toContain("numero18");
+    expect(full).not.toContain("the full catalog is docs/index.md");
+  }
+  // nada casa → o main recebe o catálogo inteiro (fallback)
+  const [fallback] = await firstMessages([{ profile: "main" }], "xyz qwerty");
+  expect(fallback).toContain("numero18");
 });

@@ -12,8 +12,10 @@ import { ToolRegistry } from "../../src/tools/registry.ts";
 import {
   BLOCKED_INFERRED_NOTE,
   FAILED_NOTE,
+  firstSentence,
   parseReportStatus,
   subagentTools,
+  targetListing,
 } from "../../src/tools/subagent.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "hx-sa-"));
@@ -420,4 +422,27 @@ test("J2: filho bem-sucedido segue ok=true (sem veto, veto de leitura, veto cont
     expect(done).not.toHaveProperty("status");
     expect(done).not.toHaveProperty("blocked");
   }
+});
+
+test("G1: firstSentence fica com a 1ª frase e corta em palavra inteira acima de 200 caracteres", () => {
+  expect(firstSentence("Reads code - quotes file:line. Use when a lookup is needed.")).toBe(
+    "Reads code - quotes file:line.",
+  );
+  expect(firstSentence("Writes docs/ pages.\nUse when x.")).toBe("Writes docs/ pages.");
+  expect(firstSentence("no period at all")).toBe("no period at all");
+  const longa = `${"word ".repeat(60).trim()}. Use when y.`;
+  const cortada = firstSentence(longa);
+  expect(cortada.length).toBeLessThanOrEqual(200);
+  expect(cortada.endsWith("word…")).toBe(true);
+});
+
+test("G1: targetListing tira main, manager, onboarder e selection-judge e ordena por nome", () => {
+  const ps = Object.fromEntries(
+    ["reader", "main", "manager", "onboarder", "selection-judge", "implementer"].map((n) => [
+      n,
+      prof(n),
+    ]),
+  );
+  expect(targetListing(ps)).toBe("- implementer: perfil implementer\n- reader: perfil reader");
+  expect(targetListing({})).toBe("(none)");
 });

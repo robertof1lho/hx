@@ -568,7 +568,7 @@ export class AgentLoop {
             iteration: i,
             model,
             ...payloadFields(messages),
-            message: error.message,
+            message: error.operatorMessage,
           });
         }
         throw error;

@@ -495,6 +495,16 @@ log_payloads = true
 # simplify = true                # SIMPLIFY: simplifier depois do VALIDATE verde; vermelho desfaz
 # review_passes = ["security", "silent-failure"]   # passes extra no REVIEW, quando o diff casa
 
+# Entrega automática de um run aprovado (ADR-0044), desligada por padrão; \`hx run --integrate\`
+# liga para um run. Só com portões verdes e revisão aprovada; quem empurra é o hx, nunca um agente.
+# [integrate]
+# enabled = true
+# target = "main"      # branch que recebe o trabalho
+# remote = "origin"
+# delivery = "push"    # "push": merge --no-ff e push do target | "pr": push da branch do run e PR
+# draft = false        # só com delivery = "pr": abre o PR como rascunho
+# cleanup = true       # depois do push: remove o worktree e a branch do run
+
 ${gatesSection(stack)}${lspSection(stack)}`;
 }
 

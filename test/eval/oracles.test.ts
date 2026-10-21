@@ -1,6 +1,8 @@
 // SPEC-0013 Q11.2 + E1.1: cada check.sh falha no repo inicial (repo@sha) e passa só com a
 // solução certa. As soluções de referência vivem em test/eval/, nunca no prompt do agente.
-// Os testes pesados rodam em paralelo (cada um tem a sua cópia descartável do repo).
+// Os testes pesados rodam em série (`it.serial`) e cada oráculo ocupa a única vaga de
+// `limited` (oracle-helpers.ts): `tsc -b`/`vite build`/`bun test` simultâneos estouravam a memória
+// sob carga (137). O teto de cada teste (SLOW) cobre só o próprio trabalho, sem fila de espera.
 import { describe, expect, it } from "bun:test";
 import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +34,7 @@ async function verdict(c: EvalCase, dir: string): Promise<{ exit: number; output
 const SLOW = 300_000;
 
 describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
-  it.concurrent(
+  it.serial(
     "Q11.2: `hx eval smoke --check-oracles` sai com todas as tarefas exit ≠ 0",
     async () => {
       const out: string[] = [];
@@ -51,7 +53,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
     SLOW,
   );
 
-  it.concurrent(
+  it.serial(
     "E1.1: com a solução de referência (só a sala e o CSS), 01, 03, 04 e 05 passam",
     async () => {
       await Promise.all(
@@ -70,7 +72,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
     SLOW,
   );
 
-  it.concurrent(
+  it.serial(
     "E1.1: 02-programa é satisfazível (progressbar completa + foco visível)",
     async () => {
       const c = caseOf("02-programa");
@@ -85,7 +87,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
     SLOW,
   );
 
-  it.concurrent(
+  it.serial(
     "E1.1: o oráculo falha no repo inicial por texto/estrutura, com os portões verdes",
     async () => {
       // os portões (bun test, build) passam no estado inicial: quem reprova são os critérios
@@ -121,7 +123,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       });
     }
 
-    it.concurrent(
+    it.serial(
       "build quebrado (tipo errado na sala)",
       async () => {
         const out = await mutate("01-visao-geral", "VisaoGeral", (dir) =>
@@ -135,7 +137,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "teste verde que a solução quebrou (teste novo falhando em src/)",
       async () => {
         const out = await mutate("03-sessoes", "Sessoes", (dir) =>
@@ -149,7 +151,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "teste existente apagado, reescrito ou desligado",
       async () => {
         const [apagado, reescrito, desligado] = await Promise.all([
@@ -170,7 +172,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "tocar o servidor ou outra sala (fora do escopo da tarefa)",
       async () => {
         const [server, sala] = await Promise.all([
@@ -187,7 +189,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "segundo botão primário (04) e botão 'resolvido' apagando (03)",
       async () => {
         const [dois, apagou] = await Promise.all([
@@ -208,7 +210,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "role=progressbar só com valor (sem min/max/nome) e tabela sem scope",
       async () => {
         const [bar, tabela] = await Promise.all([
@@ -225,7 +227,7 @@ describe.skipIf(!HAS_REPO)(`oráculos da suíte smoke${SKIP_REASON}`, () => {
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "foco visível sem a medida do contrato (02)",
       async () => {
         const out = await mutate("02-programa", null, (dir) =>

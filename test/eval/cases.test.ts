@@ -1,7 +1,9 @@
 // E1.4: os casos de código 06–08 exigem trabalho real (função pura nova, bug plantado, rota
 // da API) com teste. Cada oráculo falha no repo inicial, passa com a solução de referência
 // (test/eval/reference/, fora do prompt) e reprova soluções erradas ou sem teste.
-// Os testes pesados rodam em paralelo (cada um tem a sua cópia descartável do repo).
+// Os testes pesados rodam em série (`it.serial`) e cada oráculo ocupa a única vaga de
+// `limited` (oracle-helpers.ts): `tsc -b`/`vite build`/`bun test` simultâneos estouravam a memória
+// sob carga (137). O teto de cada teste (SLOW) cobre só o próprio trabalho, sem fila de espera.
 import { describe, expect, it } from "bun:test";
 import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -97,7 +99,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
 
   describe("no repo inicial", () => {
     for (const id of CODE_CASES) {
-      it.concurrent(
+      it.serial(
         `E1.4: ${id} falha, com os portões (testes e build) verdes`,
         async () => {
           const v = await verdictWith(id, () => {}, false);
@@ -110,7 +112,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       );
     }
 
-    it.concurrent(
+    it.serial(
       "E1.4: 07 planta exatamente dois desvios em src/schedule.ts",
       async () => {
         const c = caseOf("07-fila-desempate");
@@ -134,7 +136,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
 
   describe("com a solução de referência", () => {
     for (const id of CODE_CASES) {
-      it.concurrent(
+      it.serial(
         `E1.4: ${id} passa (oráculo satisfazível)`,
         async () => {
           const v = await verdictWith(id, reference(id), false);
@@ -146,7 +148,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       );
     }
 
-    it.concurrent(
+    it.serial(
       "E1.4: a referência de 07 só acrescenta ao teste existente e restaura o código original",
       async () => {
         const c = caseOf("07-fila-desempate");
@@ -167,7 +169,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
   });
 
   describe("reprova soluções erradas ou sem teste", () => {
-    it.concurrent(
+    it.serial(
       "E1.4: 06 — prioridade fora de ordem, entrada mutada ou sem RangeError",
       async () => {
         const mutate = (find: string, to: string, all = false) =>
@@ -188,7 +190,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "E1.4: 06 — sem testes do agente, com E/S ou aleatoriedade",
       async () => {
         const [semTeste, impura] = await Promise.all([
@@ -212,7 +214,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "E1.4: 07 — conserto pela metade, sem teste, ou com teste que não pega o bug",
       async () => {
         const [metade, semTeste, fraco] = await Promise.all([
@@ -253,7 +255,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "E1.4: 07 — conserto que reescreve um teste existente",
       async () => {
         const v = await verdictWith("07-fila-desempate", (dir) => {
@@ -268,7 +270,7 @@ describe.skipIf(!HAS_REPO)(`casos de código 06–08: oráculos${SKIP_REASON}`, 
       SLOW,
     );
 
-    it.concurrent(
+    it.serial(
       "E1.4: 08 — sem resumo, sem 400 para valor inválido, sem testes, fora do escopo",
       async () => {
         const [semResumo, sem400, semTeste, escopo] = await Promise.all([

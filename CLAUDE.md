@@ -55,6 +55,11 @@ Fora de um run do hx não há `<run_context>`: pronto é `bun run check` verde
 roda com `bun run tui:test` em `observatorio/`), sem teste novo marcado como skip.
 `hx observatorio` abre o observatório.
 
+## Runs longos a partir do Claude Code
+
+- Run longo do hx lançado daqui vai por `hx_start` (MCP) ou `setsid`/`nohup`: o background do
+  Claude Code mata o processo aos 30 min (um run de US$ 8 morreu com o trabalho pronto).
+
 ## Proxy / chaves
 
 - CLIProxy em `http://127.0.0.1:8317/v1`; chave via `$HX_PROXY_KEY` (`.env`, não

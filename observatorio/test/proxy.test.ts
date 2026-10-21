@@ -7,7 +7,7 @@ import { defaultStateDir, type JournalReader } from "../src/proxy/hub.ts";
 import { parseDurationMs, parseIso, parseLine, parseLog } from "../src/proxy/log.ts";
 import { windowStats } from "../src/proxy/stats.ts";
 import type { GinEntry } from "../src/proxy/types.ts";
-import { createServer } from "../src/server.ts";
+import { createServer as createServerReal } from "../src/server.ts";
 import { buildScript } from "../src/vms/script.ts";
 import type { SshRunner } from "../src/vms/types.ts";
 
@@ -17,6 +17,11 @@ const AUTH = readFileSync(join(FIX, "auth-files.json"), "utf8");
 const QUEUE = readFileSync(join(FIX, "usage-queue.json"), "utf8");
 
 const tmp = mkdtempSync(join(tmpdir(), "obs-proxy-"));
+// O `env` injetado substitui o process.env: sem HX_HOME nele, o servidor lia o registro central de
+// runs real (`~/.hx/runs/index.jsonl`) de quem roda a suíte. Todo servidor daqui tem um vazio.
+const HX_HOME_VAZIO = join(tmp, "hx-home-vazio");
+const createServer: typeof createServerReal = (cfg, semUso, deps = {}) =>
+  createServerReal(cfg, semUso, { ...deps, env: { HX_HOME: HX_HOME_VAZIO, ...(deps.env ?? {}) } });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 // 16:53:00-03:00 = 19:53:00Z, logo após a última linha da fixture (16:52:43-03:00).

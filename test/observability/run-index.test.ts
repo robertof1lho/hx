@@ -9,9 +9,13 @@ import { EventLog } from "../../src/kernel/events.ts";
 import type { LLMReply } from "../../src/kernel/llm.ts";
 import { readProcessInfo } from "../../src/kernel/pause.ts";
 import {
+  KILLED_OUTCOME,
+  type RunIndexEntry,
   appendRunIndexDeleted,
   attachRunIndex,
+  deadOpenRuns,
   readRunIndex,
+  reapDeadRuns,
   runIndexPath,
 } from "../../src/observability/run-index.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
@@ -183,4 +187,67 @@ test("run governado (hx run/resume/onboard) grava pid e starttime no process.jso
     if (prev === undefined) Reflect.deleteProperty(process.env, "HX_HOME");
     else process.env.HX_HOME = prev;
   }
+});
+
+// R3 (OOM): um run cujo processo morreu sem `end` é fechado como `halted_killed`.
+const entry = (o: Partial<RunIndexEntry>): RunIndexEntry => ({
+  runId: "r",
+  projectRoot: "/p",
+  runDir: "/p/.ai/runs/r",
+  mode: "agentic",
+  task: "t",
+  startedAt: "2026-10-21T00:00:00Z",
+  endedAt: null,
+  outcome: null,
+  ...o,
+});
+
+test("deadOpenRuns: só os abertos com pid gravado e morto", () => {
+  const runs = [
+    entry({ runId: "morto", pid: 11 }),
+    entry({ runId: "vivo", pid: 22 }),
+    entry({ runId: "fechado", pid: 11, endedAt: "x", outcome: "completed" }),
+    entry({ runId: "sem-pid" }),
+  ];
+  const dead = deadOpenRuns(runs, (pid) => pid === 22);
+  expect(dead.map((r) => r.runId)).toEqual(["morto"]);
+});
+
+test("reapDeadRuns fecha no registro com halted_killed; o próximo start também fecha", () => {
+  const home = tmp("hx-ri-reap-");
+  mkdirSync(join(home, "runs"), { recursive: true });
+  const start = (runId: string, pid?: number) =>
+    JSON.stringify({
+      v: 1,
+      event: "start",
+      runId,
+      projectRoot: "/p",
+      runDir: `/p/.ai/runs/${runId}`,
+      mode: "agentic",
+      task: "t",
+      startedAt: `2026-10-21T00:00:0${runId.length}Z`,
+      ...(pid !== undefined ? { pid } : {}),
+    });
+  writeFileSync(
+    runIndexPath(home),
+    `${[start("a", 999_999_1), start("bb", process.pid)].join("\n")}\n`,
+  );
+  expect(reapDeadRuns(home, (pid) => pid === process.pid)).toEqual(["a"]);
+  const a = readRunIndex(home).find((r) => r.runId === "a");
+  expect(a).toMatchObject({ outcome: KILLED_OUTCOME, pid: 999_999_1 });
+  expect(a?.endedAt).not.toBeNull();
+  const line = readFileSync(runIndexPath(home), "utf8").trim().split("\n").pop() ?? "";
+  expect(JSON.parse(line)).toMatchObject({ event: "end", runId: "a", reason: "process died" });
+  // Idempotente: o já fechado não ganha outra linha.
+  expect(reapDeadRuns(home, () => false)).toEqual(["bb"]);
+  expect(reapDeadRuns(home, () => false)).toEqual([]);
+
+  // O start de um run novo grava o pid e fecha os mortos (pid real inexistente).
+  writeFileSync(runIndexPath(home), `${start("ccc", 2_147_483_000)}\n`);
+  const log = new EventLog(join(tmp("hx-ri-reap-p-"), ".ai", "runs", "r9"), { echo: false });
+  attachRunIndex(log, { home, projectRoot: "/p" });
+  log.emit("agentic_run_start", { runId: "r9", task: "x" });
+  const runs = readRunIndex(home);
+  expect(runs.find((r) => r.runId === "ccc")?.outcome).toBe(KILLED_OUTCOME);
+  expect(runs.find((r) => r.runId === "r9")?.pid).toBe(process.pid);
 });

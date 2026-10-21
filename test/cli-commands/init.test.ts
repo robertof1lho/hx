@@ -42,6 +42,17 @@ describe("hx init", () => {
     expect(cfg).toMatch(/equivalente de API/);
   });
 
+  it("ADR-0044: template traz o bloco [integrate] comentado com delivery e draft (desligado)", async () => {
+    await initProject(testDir, { version: "v1.0.0", dry: false });
+    const cfg = readFileSync(join(testDir, ".hx", "config.toml"), "utf-8");
+    expect(cfg).toContain("# [integrate]");
+    expect(cfg).toContain('# delivery = "push"');
+    expect(cfg).toContain("# draft = false");
+    // comentado: o config gerado segue sem integração
+    const loaded = await loadConfig(testDir);
+    expect(loaded.integrate).toMatchObject({ enabled: false, delivery: "push", draft: false });
+  });
+
   it('Q31.2 com ai-jail no PATH o config gerado declara backend = "jail"', async () => {
     await initProject(testDir, { version: "v1.0.0", dry: false, hasAiJail: true });
 
