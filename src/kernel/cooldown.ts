@@ -84,3 +84,23 @@ export function resetSeconds(body: string, nowMs: number = Date.now()): number |
   const gemini = /Resets in ((?:\d+h)?(?:\d+m)?(?:\d+(?:\.\d+)?s)?)/i.exec(body);
   return gemini?.[1] ? parseResetTime(gemini[1]) : null;
 }
+
+/** Provedor nomeado como esgotado pelo CLIProxy: `… cooling down via provider antigravity`. */
+const VIA_PROVIDER = /\bvia provider ([\w.-]+)/i;
+
+/** Nome do provedor que o corpo do 429 diz esgotado (`via provider X`); senão null. */
+export function exhaustedProviderOf(body: string): string | null {
+  return VIA_PROVIDER.exec(body)?.[1] ?? null;
+}
+
+/**
+ * Auditoria de 329 runs (2026-10-21, I2): depois de um 429 de cota, a cadeia tentava outro modelo
+ * do MESMO provedor e levava 429 de novo (69 vezes em 51 runs, `gemini-3.1-pro-low` →
+ * `gemini-pro-agent`). A cota que acaba é da conta no provedor, não do modelo: um 429 de cota com
+ * reset dito pelo proxy, ou que nomeia o provedor como esgotado, esfria o provedor inteiro. O 429
+ * comum de rate limit (sem reset, sem provedor) segue como antes: só o modelo, ou nada.
+ */
+export function providerQuotaExhausted(status: number, body: string): boolean {
+  if (!quotaExhausted(status, body)) return false;
+  return resetSeconds(body) !== null || exhaustedProviderOf(body) !== null;
+}
