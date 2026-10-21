@@ -107,7 +107,11 @@ export interface Refusal {
   detail: string;
 }
 
-/** Último veredito do juiz de conclusão (`completion_judge`) no events.jsonl do run. */
+/**
+ * Último veredito do juiz de conclusão (`completion_judge`) no events.jsonl do run. O veredito
+ * original do juiz (`judgeVerdict`) vence o efetivo: um COMPLETE só por critério não verificável
+ * no sandbox (D3) completa o run, mas não libera o merge automático sozinho.
+ */
 export function completionVerdict(runDir: string): string | undefined {
   const path = join(runDir, "events.jsonl");
   if (!existsSync(path)) return undefined;
@@ -115,8 +119,9 @@ export function completionVerdict(runDir: string): string | undefined {
   for (const line of readFileSync(path, "utf8").split("\n")) {
     if (!line.includes('"completion_judge"')) continue;
     try {
-      const rec = JSON.parse(line) as { kind?: string; verdict?: unknown };
-      if (rec.kind === "completion_judge" && typeof rec.verdict === "string") verdict = rec.verdict;
+      const rec = JSON.parse(line) as { kind?: string; verdict?: unknown; judgeVerdict?: unknown };
+      if (rec.kind === "completion_judge" && typeof rec.verdict === "string")
+        verdict = typeof rec.judgeVerdict === "string" ? rec.judgeVerdict : rec.verdict;
     } catch {
       // linha truncada
     }

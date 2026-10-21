@@ -58,7 +58,7 @@ Stop exploring when every item has a status; extra reading after that does not c
 
 - `run_command`: `git status`, `git diff`, the tests in `How to verify`, the gates; nothing else.
 - `read_file`, `grep`, `find_files`, `list_dir`: read tests before trusting them; locate code.
-- `lsp_definition`, `lsp_references`, `lsp_hover` (only when a language server is declared):
+- `lsp_definition`, `lsp_references`, `lsp_hover`:
   confirm that a symbol a criterion names is defined and reached by its callers.
 - `note_append`: the requirement list from step 1, so it survives long outputs.
 

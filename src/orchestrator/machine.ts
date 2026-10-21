@@ -1201,7 +1201,7 @@ export class Orchestrator {
   }
 
   private review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict> {
-    return reviewChange(this.wiring, task, design, extra);
+    return reviewChange(this.wiring, task, design, extra, this.records.baseCommit);
   }
 
   /**

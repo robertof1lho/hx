@@ -194,6 +194,8 @@ export async function reviewChange(
   task: string,
   design?: DesignRun,
   extra?: string,
+  /** Commit do início do run: o diff parte dele, para os commits feitos no run entrarem (D4). */
+  runBase?: string,
 ): Promise<ReviewVerdict> {
   const base = host.profiles().reviewer;
   if (!base)
@@ -223,7 +225,7 @@ export async function reviewChange(
   // sem isso o revisor gastava > 20 `run_command` procurando o diff.
   const ops = buildOperations(host.cfg.projectRoot, host.cfg.operations);
   // Auditoria Q23: arquivos novos entram no diff; git com falha vira aviso + evento.
-  const repo = await repoDiff((cmd) => ops.run(cmd, host.cfg.operations.timeout));
+  const repo = await repoDiff((cmd) => ops.run(cmd, host.cfg.operations.timeout), runBase);
   if (repo.error) host.log.emit("review_diff_unavailable", { error: repo.error });
   const diff = formatDiff(repo);
   // Q57.3: arquivos novos listados à parte, para o revisor recusar os que sobram.

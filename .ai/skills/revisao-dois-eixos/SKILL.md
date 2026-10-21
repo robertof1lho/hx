@@ -6,7 +6,7 @@ description: Review a diff on two independent axes, specification then standards
 
 **Stakes.** Your first line is parsed by code. `APPROVED` ends the work and ships the change.
 `REJECTED` sends your notes verbatim to the implementer, then the gates and this review run
-again. Any other first line counts as no verdict and lets the change through. The gates in
+again. Any other first line counts as no verdict, so the change is not approved. The gates in
 `<run_context>` already passed; do not rerun them. They prove the existing tests pass, not that
 the task is met: the costly miss is an approval of a change that fails a case the task named.
 A wrong approval ships a defect; a wrong rejection costs one correction round.

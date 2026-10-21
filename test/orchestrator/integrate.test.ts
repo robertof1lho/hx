@@ -249,6 +249,22 @@ test("--agentic: aprova só com o juiz de conclusão COMPLETE no events.jsonl", 
   expect(integrationRefusal(report, { ...cfg, gates: [] })?.reason).toBe("no_gates");
 });
 
+test("--agentic: COMPLETE só por critério não verificável (D3) completa o run mas não integra sozinho", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hx-integrate-d3-"));
+  dirs.push(dir);
+  const cfg = { reviewEnabled: true, gates: [{ name: "t", cmd: "true" }] };
+  const report: IntegrationReport = {
+    runId: "r",
+    outcome: "completed",
+    runDir: dir,
+    managerIterations: 3,
+  };
+  new EventLog(dir).emit("completion_judge", { verdict: "COMPLETE", judgeVerdict: "INCOMPLETE" });
+  const refusal = integrationRefusal(report, cfg);
+  expect(refusal?.reason).toBe("review_not_approved");
+  expect(refusal?.detail).toContain("INCOMPLETE");
+});
+
 // ADR-0030, emenda 2026-10-14: juiz Claude por `family_guard = "model"` não bloqueia sozinho —
 // com o painel de outra família (ADR-0043) aprovado, integra; sem painel, recusa como antes (C11).
 test("family_guard = model: juiz da família do main integra com painel, recusa sem", () => {
