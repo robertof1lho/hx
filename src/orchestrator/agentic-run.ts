@@ -182,7 +182,8 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
       return w.records.finishAgentic(haltOutcome(signal), iterations);
     }
     if (e instanceof LLMError) {
-      w.log.emit("llm_error", { message: e.message });
+      // O evento é do operador (pt-BR); o `message` do LLMError é o texto em inglês do modelo.
+      w.log.emit("llm_error", { message: e.operatorMessage });
       return w.records.finishAgentic(
         { outcome: "halted_llm_error", failureClass: llmFailureClass(e.status) },
         iterations,

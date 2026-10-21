@@ -162,6 +162,8 @@ export function failureClassOf(outcome: string): FailureClass | undefined {
     return "budget";
   if (outcome === "halted_user") return "user";
   if (outcome === "halted_resources") return "env";
+  // p2-oom: o registro fecha o run cujo processo morreu (OOM, máquina desligada) — ambiente.
+  if (outcome === "halted_killed") return "env";
   // SPEC-0013 Q51 (A37): nada se moveu no run — processo, ferramenta ou provedor travado.
   if (outcome === "halted_idle") return "env";
   // Emenda ADR-0024: a correção depende de autoridade que o run não tem (sem gerente, `main`
