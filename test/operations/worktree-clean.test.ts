@@ -1,7 +1,7 @@
 // ADR-0044: a varredura remove só o worktree com branch integrada no alvo, limpo, sem trava,
 // fora do checkout principal e sem run vivo; o resto fica listado com o motivo.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { worktreesCommand } from "../../src/cli-commands/worktrees.ts";
@@ -116,4 +116,91 @@ test("hx worktrees clean remove o integrado e recusa subcomando desconhecido", a
   expect(existsSync(wt("busy"))).toBe(false); // sem run vivo, o integrado limpo sai
   expect(existsSync(wt("dirty"))).toBe(true);
   expect(lines.join("\n")).toContain("mudanças não commitadas");
+});
+
+// Auditoria de 2026-10-21 (I1): 92 runs perderam todo o trace porque a varredura removia o
+// worktree com o `.ai/runs/` dentro. Os runs vão antes para o `.ai/runs/` do checkout principal.
+function seedRun(root: string, id: string, body: string): void {
+  mkdirSync(join(root, ".ai", "runs", id), { recursive: true });
+  writeFileSync(join(root, ".ai", "runs", id, "events.jsonl"), body);
+}
+
+test("I1: runs do worktree removido vão para o .ai/runs do principal, sem sobrescrever o que existe", async () => {
+  const { main, wt } = await scenario();
+  seedRun(wt("merged"), "20261020T100000-aaaaaa", '{"kind":"novo"}\n');
+  seedRun(wt("merged"), "20261020T110000-bbbbbb", '{"kind":"do-worktree"}\n');
+  seedRun(main, "20261020T110000-bbbbbb", '{"kind":"do-principal"}\n');
+  seedRun(wt("open"), "20261020T120000-cccccc", "{}\n"); // não integrado: fica onde está
+  const r = await cleanMergedWorktrees(main, {
+    target: "main",
+    targetRef: "refs/heads/main",
+    inUse: () => false,
+  });
+
+  expect(r.removed.map((x) => x.branch)).toContain("merged");
+  expect(existsSync(wt("merged"))).toBe(false);
+  expect(r.archived.find((a) => a.path === wt("merged"))).toEqual({
+    path: wt("merged"),
+    runs: ["20261020T100000-aaaaaa"],
+    existing: ["20261020T110000-bbbbbb"],
+  });
+  const runs = join(main, ".ai", "runs");
+  expect(readFileSync(join(runs, "20261020T100000-aaaaaa", "events.jsonl"), "utf8")).toBe(
+    '{"kind":"novo"}\n',
+  );
+  // o que já existia no principal não é sobrescrito
+  expect(readFileSync(join(runs, "20261020T110000-bbbbbb", "events.jsonl"), "utf8")).toBe(
+    '{"kind":"do-principal"}\n',
+  );
+  expect(existsSync(join(runs, "20261020T120000-cccccc"))).toBe(false);
+  expect(existsSync(join(wt("open"), ".ai", "runs", "20261020T120000-cccccc"))).toBe(true);
+});
+
+test("I1: --dry-run lista os runs que seriam arquivados e não copia nada", async () => {
+  const { main, wt } = await scenario();
+  seedRun(wt("merged"), "20261020T100000-aaaaaa", "{}\n");
+  const lines: string[] = [];
+  const code = await worktreesCommand(
+    ["clean", "--dry-run"],
+    { projectRoot: main, integrate: { ...DEFAULT_INTEGRATE } },
+    { inUse: () => false, log: (l) => lines.push(l) },
+  );
+  expect(code).toBe(0);
+  const text = lines.join("\n");
+  expect(text).toContain("runs que seriam arquivados no checkout principal:");
+  expect(text).toContain(`${wt("merged")}: 20261020T100000-aaaaaa`);
+  expect(existsSync(join(main, ".ai", "runs", "20261020T100000-aaaaaa"))).toBe(false);
+  expect(existsSync(join(wt("merged"), ".ai", "runs", "20261020T100000-aaaaaa"))).toBe(true);
+});
+
+test("I1: hx worktrees clean relata os runs arquivados", async () => {
+  const { main, wt } = await scenario();
+  seedRun(wt("merged"), "20261020T100000-aaaaaa", "{}\n");
+  const lines: string[] = [];
+  const code = await worktreesCommand(
+    ["clean"],
+    { projectRoot: main, integrate: { ...DEFAULT_INTEGRATE } },
+    { inUse: () => false, log: (l) => lines.push(l) },
+  );
+  expect(code).toBe(0);
+  expect(lines.join("\n")).toContain("runs arquivados no checkout principal:");
+  expect(lines.join("\n")).toContain(`${wt("merged")}: 20261020T100000-aaaaaa`);
+  expect(existsSync(join(main, ".ai", "runs", "20261020T100000-aaaaaa", "events.jsonl"))).toBe(
+    true,
+  );
+});
+
+test("I1: cópia que falha mantém o worktree (archive_failed)", async () => {
+  const { main, wt } = await scenario();
+  seedRun(wt("merged"), "20261020T100000-aaaaaa", "{}\n");
+  // destino ocupado por um arquivo: o mkdir de `.ai/runs` falha
+  mkdirSync(join(main, ".ai"), { recursive: true });
+  writeFileSync(join(main, ".ai", "runs"), "não é diretório\n");
+  const r = await cleanMergedWorktrees(main, {
+    target: "main",
+    targetRef: "refs/heads/main",
+    inUse: () => false,
+  });
+  expect(reasonOf(r, wt("merged"))).toBe("archive_failed");
+  expect(existsSync(join(wt("merged"), ".ai", "runs", "20261020T100000-aaaaaa"))).toBe(true);
 });
