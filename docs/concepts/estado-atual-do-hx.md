@@ -33,8 +33,8 @@ it goes stale with every merge.
 - **3 h wall clock, 1 h idle** (Q51). `max_wall_seconds = 10800`, `max_idle_seconds =
   3600` (default in `src/config/index.ts`); an hour without an event stops in `halted_idle`, resumable
   with `hx resume`. A child of `delegate`/`spawn_team` inherits the parent's cap (A38).
-- **Machine resources** (Q48): memory/CPU cap and one heavy run at a time, with a lock
-  via `HX_RUN_TOKEN` (`src/kernel/resources.ts`).
+- **Machine resources** (Q48, OOM amendment): memory/CPU cap, one heavy run at a time; tools spawn at `oom_score_adj`
+  1000 (hx is not the victim), `--agentic` checkpoints `state.json` for `hx resume`, dead pids close `halted_killed`.
 - **Git in a worktree inside the jail:** the common `.git` is mounted entry by entry, with writes only to
   `objects/`, `refs/heads/`, `logs/` and the worktree's gitdir (`src/operations/jail.ts`).
 

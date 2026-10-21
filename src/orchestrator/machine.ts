@@ -72,9 +72,11 @@ import { onboardWorkflow } from "../workflows/onboard.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
   assertRunId,
+  checkOrigin,
   checkResumeOrigin,
   createRunState,
   exceptionClass,
+  loadAgenticResume,
   loadResumeState,
   markPriorHistory,
   resumeHandoff,
@@ -90,7 +92,7 @@ import type {
   RunState as WorkflowRunState,
   WorkflowSummary,
 } from "../workflows/types.ts";
-import { runManager } from "./agentic-run.ts";
+import { type AgenticResume, agenticResumeHandoff, runManager } from "./agentic-run.ts";
 import { startExporters } from "./exporters.ts";
 import { type RepoDiff, interruptedToolCall, interruptedToolNote } from "./handoff.ts";
 import { ensureInitialCommit } from "./initial-commit.ts";
@@ -1120,9 +1122,53 @@ export class Orchestrator {
   // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
   // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
   // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
+  /**
+   * Emenda Q48/OOM: `hx resume <runId>` de um run `--agentic` que morreu (OOM, SIGKILL). Não há
+   * fase para retomar: relança o gerente com a mesma tarefa, na mesma árvore, num run novo, com
+   * o handoff (onde morreu, os commits já feitos, o diff pendente) e o spend somado. Raiz
+   * diferente recusa; HEAD diferente do último checkpoint recusa sem `force` (Trilha S4).
+   */
+  async resumeAgentic(
+    originRunId: string,
+    resumeOpts: { force?: boolean } = {},
+  ): Promise<AgenticSummary> {
+    assertRunId(originRunId);
+    const { checkpoint: ck, spend } = loadAgenticResume(join(this.cfg.runsDir, originRunId));
+    const warning = checkOrigin(
+      originRunId,
+      { root: ck.root, head: ck.head },
+      runOrigin(this.cfg.projectRoot),
+      this.log,
+      resumeOpts.force === true,
+    );
+    if (warning) this.warnings.push(warning);
+    seedSpend(this.spend, spend);
+    this.records.resumedFrom = originRunId;
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const base = await agenticResumeHandoff(
+      async (cmd) => {
+        const r = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+      originRunId,
+      ck,
+    );
+    // SPEC-0015 R1 (D11): a chamada de ferramenta que ficou sem resultado no run de origem.
+    const originEvents = join(this.cfg.runsDir, originRunId, "events.jsonl");
+    const pending = existsSync(originEvents)
+      ? interruptedToolCall(readFileSync(originEvents, "utf8"))
+      : null;
+    if (pending)
+      this.log.emit("resume_interrupted_tool", { agent: pending.agent, tool: pending.tool });
+    const handoff = pending ? `${base}\n\n${interruptedToolNote(pending)}` : base;
+    return this.runAgentic(ck.task, {
+      resume: { from: originRunId, handoff, baseCommit: ck.baseCommit, commits: ck.commits },
+    });
+  }
+
   async runAgentic(
     task: string,
-    opts: { images?: ImageAttachment[] } = {},
+    opts: { images?: ImageAttachment[]; resume?: AgenticResume } = {},
   ): Promise<AgenticSummary> {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
@@ -1140,6 +1186,7 @@ export class Orchestrator {
     this.log.emit("agentic_run_start", {
       runId: this.runId,
       task,
+      ...(opts.resume ? { resumedFrom: opts.resume.from } : {}),
       safetyNet: { ...this.cfg.budgetAgentic },
       ...this.imagesField(),
     });
@@ -1160,6 +1207,7 @@ export class Orchestrator {
         tools,
         signal: this.interruption.signal,
         ...(this.resources ? { resources: this.resources } : {}),
+        ...(opts.resume ? { resume: opts.resume } : {}),
       });
     } finally {
       disarmIdle();

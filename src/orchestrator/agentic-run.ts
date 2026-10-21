@@ -2,6 +2,9 @@
 // pesquisar, delegar, validar, revisar e commitar. O desfecho é código: interrupção, OOM,
 // erro do LLM, o livro de eventos (`AgenticLedger`: commit final, delegações e vereditos) e,
 // antes de `completed`, o juiz de conclusão do próprio orquestrador (ADR-0034).
+// O run grava um checkpoint mínimo (`state.json`: tarefa, raiz/branch, commits, última fronteira)
+// no início e a cada commit/delegação; se o processo morrer (OOM, SIGKILL), `hx resume` relança
+// o gerente na mesma árvore com um handoff (`agenticResumeHandoff`).
 // decisão: ADR-0034
 import { haltOutcome } from "../kernel/idle.ts";
 import { LLMError, type Message } from "../kernel/llm.ts";
@@ -13,6 +16,12 @@ import { taskBlock } from "../prompts/run-context.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { StructuredRunner } from "../subagents/structured.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
+import {
+  type AgenticBoundary,
+  type AgenticCheckpoint,
+  gitHead,
+  runOrigin,
+} from "../workflows/runner.ts";
 import { llmFailureClass } from "../workflows/types.ts";
 import { AgenticLedger, HALTED_INCOMPLETE } from "./agentic-outcome.ts";
 import {
@@ -23,6 +32,7 @@ import {
   judgeCompletion,
   unverifiableWarning,
 } from "./completion.ts";
+import { type Shell, diffBlock } from "./handoff.ts";
 import { type AgenticSummary, type OrchestratorWiring, withRunContext } from "./types.ts";
 
 export type AgenticWiring = Pick<
@@ -39,6 +49,16 @@ export interface ManagerRun {
   /** Interrupção do run (SIGINT/SIGTERM ou watchdog ocioso). */
   signal: AbortSignal;
   resources?: ResourceGuard;
+  /** Retomada de um run agêntico morto: handoff na 1ª chamada e o histórico do run de origem. */
+  resume?: AgenticResume;
+}
+
+export interface AgenticResume {
+  from: string;
+  handoff: string;
+  /** HEAD do início do run de origem: base do diff do juiz e do checkpoint. */
+  baseCommit: string | null;
+  commits: AgenticCheckpoint["commits"];
 }
 
 /** Roda o gerente até o fim e fecha o run com `finishAgentic` (report e `agentic_run_end`). */
@@ -46,6 +66,7 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
   const { manager, runner, tools, signal } = m;
   const ledger = new AgenticLedger();
   const unwatch = w.log.subscribe((rec) => ledger.observe(rec));
+  const untrack = trackAgenticCheckpoint(w, m.task, m.resume);
   let iterations = 0;
   // Mesma decisão da SPEC-0005 para o caminho headless de `run()`: um LLMError
   // (proxy fora, chave inválida) vira um `outcome` limpo com report.json escrito,
@@ -54,7 +75,9 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
     const judging = completionJudgeEnabled(w);
     // ADR-0034: o juiz vê o diff desde o HEAD do início do run (commits do gerente incluídos).
     const ops = judging ? buildOperations(w.cfg.projectRoot, w.cfg.operations) : undefined;
-    const base = ops ? await headSha((cmd) => ops.run(cmd, w.cfg.operations.timeout)) : undefined;
+    const base =
+      m.resume?.baseCommit ??
+      (ops ? await headSha((cmd) => ops.run(cmd, w.cfg.operations.timeout)) : undefined);
     const runContext = w.runContextFor({
       workflow: "agentic",
       phase: "RUN",
@@ -67,7 +90,8 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
       runContext,
     );
     const images = w.images();
-    let result: AgentResult = await runner.run(manager, tools, taskBlock(m.task), {
+    const first = m.resume ? `${taskBlock(m.task)}\n\n${m.resume.handoff}` : taskBlock(m.task);
+    let result: AgentResult = await runner.run(manager, tools, first, {
       extraContext,
       ...(images.length ? { images } : {}),
     });
@@ -167,7 +191,112 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
     throw e;
   } finally {
     unwatch();
+    untrack();
   }
+}
+
+/** Branch atual de `root`; `null` fora de git ou com HEAD destacado. */
+function gitBranch(root: string): string | null {
+  const r = Bun.spawnSync(["git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD"], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const name = r.exitCode === 0 ? r.stdout.toString().trim() : "";
+  return name && name !== "HEAD" ? name : null;
+}
+
+/**
+ * Grava o checkpoint agêntico no início e a cada fronteira (commit, início e fim de delegação),
+ * a partir dos eventos do run. Falha ao gravar vira evento, nunca derruba o run.
+ */
+function trackAgenticCheckpoint(
+  w: AgenticWiring,
+  task: string,
+  resume: AgenticResume | undefined,
+): () => void {
+  const origin = runOrigin(w.cfg.projectRoot);
+  const ck: AgenticCheckpoint = {
+    mode: "agentic",
+    runId: w.log.runId,
+    task,
+    phase: "RUN",
+    root: origin.root,
+    branch: gitBranch(origin.root),
+    baseCommit: resume ? resume.baseCommit : origin.head,
+    head: origin.head,
+    commits: [...(resume?.commits ?? [])],
+    delegations: 0,
+    boundary: { kind: "start", at: new Date().toISOString() },
+  };
+  const save = (boundary: Omit<AgenticBoundary, "at">): void => {
+    ck.boundary = { ...boundary, at: new Date().toISOString() };
+    try {
+      w.records.checkpointAgentic(ck);
+    } catch (e) {
+      w.log.emit("checkpoint_failed", { error: String(e).slice(0, 200) });
+    }
+  };
+  save({ kind: "start" });
+  return w.log.subscribe((rec) => {
+    const agent = typeof rec.agent === "string" ? { agent: rec.agent } : {};
+    switch (rec.kind) {
+      case "commit_done": {
+        const sha = typeof rec.sha === "string" ? rec.sha : undefined;
+        ck.commits.push({ ...(sha ? { sha } : {}), message: String(rec.message ?? "") });
+        ck.head = sha ?? gitHead(ck.root);
+        save({ kind: "commit" });
+        return;
+      }
+      case "delegate":
+      case "child_start":
+        save({ kind: "delegate", ...agent });
+        return;
+      case "delegate_done":
+      case "child_done":
+        ck.delegations += 1;
+        save({ kind: "delegate_done", ...agent });
+        return;
+    }
+  });
+}
+
+function boundaryText(b: AgenticBoundary): string {
+  const who = b.agent ? ` to ${b.agent}` : "";
+  switch (b.kind) {
+    case "start":
+      return "right after it started (no commit or delegation yet)";
+    case "commit":
+      return "after its last commit";
+    case "delegate":
+      return `while a delegation${who} was in flight`;
+    case "delegate_done":
+      return `after a delegation${who} returned`;
+  }
+}
+
+/**
+ * Handoff (texto para o modelo) da retomada de um run agêntico morto: onde morreu, os commits
+ * que já fez e o diff ainda não commitado.
+ */
+export async function agenticResumeHandoff(
+  sh: Shell,
+  origin: string,
+  ck: AgenticCheckpoint,
+): Promise<string> {
+  const where = ck.branch ? `branch ${ck.branch} in ${ck.root}` : ck.root;
+  const commits = ck.commits.length
+    ? `Commits the previous attempt already made (oldest first):\n${ck.commits
+        .map((c) => `- ${c.sha ? `${c.sha.slice(0, 12)} ` : ""}${c.message}`)
+        .join("\n")}`
+    : "The previous attempt made no commits.";
+  const head = [
+    `## Resuming run ${origin}`,
+    `The previous attempt at this task (run ${origin}) died before finishing: the hx process was killed (for example out of memory), so it never closed the run. It died ${boundaryText(ck.boundary)}, at ${ck.boundary.at}, on ${where}.`,
+    commits,
+    "You are on the same working tree. Continue from its current state: do not redo committed work, check what is already there first.",
+  ].join("\n\n");
+  const diff = await diffBlock(sh);
+  return diff ? `${head}\n\n${diff}` : head;
 }
 
 /**

@@ -569,8 +569,8 @@ export type Governed =
   | { ok: false; exitCode: number; message: string };
 
 /**
- * Governa um comando pesado: trava (salvo paralelo permitido), scope com os tetos e
- * `oom_score_adj = 500` (sob falta de memória global o hx morre antes do resto da máquina).
+ * Governa um comando pesado: trava (salvo paralelo permitido) e scope com os tetos. O hx fica
+ * com o `oom_score_adj` que herdou; as ferramentas nascem com 1000 (`spawnAsOomVictim`).
  * Filho de um run governado (`HX_RUN_TOKEN` herdado) não trava nem cria scope: já está no do pai.
  * A admissão fica para quem tem onde registrá-la (`guard.admission()`).
  */
@@ -623,13 +623,8 @@ export function govern(
   const token = lock?.token ?? crypto.randomUUID();
   env[RUN_TOKEN_ENV] = token;
   const scope = enterScope(cfg, `hx ${command} (${root})`, { ...deps, read });
-  if ((deps.platform ?? process.platform) === "linux" && deps.pid === undefined) {
-    try {
-      writeFileSync("/proc/self/oom_score_adj", "500");
-    } catch {
-      // sem /proc gravável: segue sem preferência no OOM global
-    }
-  }
+  // Fixa a base antes do 1º filho: é o valor a que `spawnAsOomVictim` volta.
+  if (deps.pid === undefined) oomBase();
   const report = resourcesReport(cfg, scope);
   const oom = watch(scope.cgroup ? scope.path : null);
   return {
@@ -651,4 +646,68 @@ export function admitRun(
   emit(ok ? "resources_admitted" : "resources_refused", { ...pressure, ...guard.report });
   if (ok && !guard.report.cgroup) emit("resources_unbounded", { reason: guard.report.reason });
   return ok;
+}
+
+// ---------- 4. o hx como má vítima do OOM ----------
+// O hx está no MESMO scope dos filhos (MemoryMax), e o OOM do cgroup mata o processo de maior
+// `oom_badness` = RSS + oom_score_adj × teto / 1000. Com o hx e as ferramentas no mesmo adj, um
+// heap grande do hx (run agêntico longo) o fazia vítima no lugar da ferramenta que estourou
+// (run 84d5d2, exit 137). Sem CAP_SYS_RESOURCE o processo só desce o próprio adj até o mínimo
+// herdado (`oom_score_adj_min`, ex. 200 numa sessão do systemd --user; abaixo dá EACCES) e
+// pode subi-lo até 1000. Então o hx fica na base herdada e cada filho nasce com 1000: o adj é
+// herdado no fork, e o `Bun.spawn` é síncrono — o hx sobe para 1000, faz o spawn e volta à base
+// no mesmo tique, sem corrida com o filho e sem embrulhar o argv. Com 1000 a badness do filho
+// passa do teto inteiro; a do hx, com a base ≤ 1000, só a alcança se o hx for o próprio
+// estouro. Fora do Linux (sem /proc) é no-op.
+
+/** `oom_score_adj` das ferramentas, jail e portões: o máximo, vítima preferida do OOM. */
+export const CHILD_OOM_SCORE_ADJ = 1000;
+
+/** Leitura/escrita do `oom_score_adj` deste processo (costura de teste). */
+export interface OomAdjFile {
+  read(): number | null;
+  write(value: number): boolean;
+}
+
+export const selfOomAdj: OomAdjFile = {
+  read() {
+    try {
+      const v = Number(readFileSync("/proc/self/oom_score_adj", "utf8").trim());
+      return Number.isInteger(v) ? v : null;
+    } catch {
+      return null;
+    }
+  },
+  write(value) {
+    try {
+      writeFileSync("/proc/self/oom_score_adj", String(value));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};
+
+let base: number | null | undefined;
+
+/** Adj de base do hx, lido uma vez (antes de qualquer spawn); `null` sem /proc. */
+export function oomBase(file: OomAdjFile = selfOomAdj): number | null {
+  if (base === undefined) base = file.read();
+  return base;
+}
+
+/**
+ * Roda `spawn` (síncrono: `Bun.spawn`/`Bun.spawnSync`) com o processo em `CHILD_OOM_SCORE_ADJ`,
+ * para o filho herdar o valor no fork, e volta o hx à base logo depois — também se `spawn`
+ * lançar. Sem /proc gravável roda o spawn sem preferência.
+ */
+export function spawnAsOomVictim<T>(spawn: () => T, file: OomAdjFile = selfOomAdj): T {
+  const restore = file === selfOomAdj ? oomBase(file) : file.read();
+  if (restore === null || restore >= CHILD_OOM_SCORE_ADJ) return spawn();
+  if (!file.write(CHILD_OOM_SCORE_ADJ)) return spawn();
+  try {
+    return spawn();
+  } finally {
+    file.write(restore);
+  }
 }

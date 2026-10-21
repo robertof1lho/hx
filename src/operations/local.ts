@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, resolve, win32 } from "node:path";
+import { spawnAsOomVictim } from "../kernel/resources.ts";
 
 export interface RunResult {
   exitCode: number;
@@ -228,17 +229,20 @@ export async function runShell(
 ): Promise<RunResult> {
   if (signal?.aborted) return abortedResult();
   const shell = selectShell();
-  const proc = Bun.spawn(shell.argv(cmd), {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-    env: process.env,
-    // No Windows não há grupo POSIX (o kill é `taskkill /T`) e `detached` tiraria o console do
-    // filho; no POSIX o grupo próprio é o que o timeout mata (Q05).
-    detached: process.platform !== "win32",
-    windowsHide: true,
-    windowsVerbatimArguments: shell.windowsVerbatimArguments,
-  });
+  // A ferramenta nasce vítima preferida do OOM, não o hx (Q48, `spawnAsOomVictim`).
+  const proc = spawnAsOomVictim(() =>
+    Bun.spawn(shell.argv(cmd), {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: process.env,
+      // No Windows não há grupo POSIX (o kill é `taskkill /T`) e `detached` tiraria o console do
+      // filho; no POSIX o grupo próprio é o que o timeout mata (Q05).
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      windowsVerbatimArguments: shell.windowsVerbatimArguments,
+    }),
+  );
   return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
 }
 

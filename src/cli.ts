@@ -43,6 +43,7 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "./operations/ja
 // hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import type { AgenticSummary } from "./orchestrator/types.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
@@ -51,7 +52,7 @@ import { showVersion } from "./version.ts";
 import { runWikiCommand } from "./wiki/command.ts";
 import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
-import { assertRunId } from "./workflows/runner.ts";
+import { assertRunId, isAgenticRunDir } from "./workflows/runner.ts";
 
 /**
  * SPEC-0014 R3: erro não tratado (config inválido, `Orchestrator.create` que falha) sai com
@@ -1276,9 +1277,14 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     ...(permissionMode ? { permissionMode } : {}),
   });
   const code = await withInterruptTrap(orch, async (trap) => {
-    let summary: Awaited<ReturnType<typeof orch.resume>>;
+    let summary: Awaited<ReturnType<typeof orch.resume>> | AgenticSummary;
     try {
-      summary = await orch.resume(origin, { force: rest.includes("--force") });
+      const force = rest.includes("--force");
+      assertRunId(origin);
+      // Emenda Q48/OOM: run `--agentic` (state.json `mode: "agentic"`) relança o gerente.
+      summary = isAgenticRunDir(join(cfg.runsDir, origin))
+        ? await orch.resumeAgentic(origin, { force })
+        : await orch.resume(origin, { force });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
       await flushMemory(orch);

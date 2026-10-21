@@ -10,6 +10,7 @@ import type { ResourceGuard } from "../kernel/resources.ts";
 import { type RunName, readNameOverride } from "../observability/run-name.ts";
 import type { WebAccessLedger } from "../tools/web.ts";
 import type { ValidationReport } from "../validation/gates.ts";
+import type { AgenticCheckpoint } from "../workflows/runner.ts";
 import {
   type FailureClass,
   type RunState as WorkflowRunState,
@@ -121,6 +122,7 @@ export class RunRecords {
     const cls = failureClass ?? failureClassOf(outcome);
     const summary: AgenticSummary = {
       runId: this.runId,
+      ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
       outcome,
       managerIterations,
       spend: this.spend.toJSON(),
@@ -140,6 +142,27 @@ export class RunRecords {
     this.write(summary);
     this.log.emit("agentic_run_end", { ...summary });
     return summary;
+  }
+
+  /**
+   * `state.json` do `--agentic` (emenda Q48/OOM): gravado no início e a cada commit/delegação,
+   * para `hx resume` relançar o gerente na mesma árvore se o processo morrer.
+   */
+  checkpointAgentic(ck: AgenticCheckpoint): void {
+    writeFileSync(
+      join(this.runDir, "state.json"),
+      JSON.stringify(
+        {
+          ...ck,
+          ...this.#nameFields(),
+          ...(this.resumedFrom ? { resumedFrom: this.resumedFrom } : {}),
+          spend: this.spend.toJSON(),
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
   }
 
   checkpointWorkflow(st: WorkflowRunState): void {
