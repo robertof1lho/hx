@@ -108,6 +108,7 @@ export function workflowCtx(
         ),
         // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
         ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
+        ...(opts.explorationLastCall ? { explorationLastCall: true } : {}),
       });
     },
     worker: async (name, task, opts = {}) => {

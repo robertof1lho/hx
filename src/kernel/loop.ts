@@ -201,6 +201,20 @@ function explorationNudge(reads: number, stopAt: number, scope: readonly string[
 }
 
 /**
+ * Auditoria de desfechos D1: a última chamada de um IMPLEMENT/CORRECT que bateu no limite de
+ * exploração sem ter escrito nada (9 runs morreram assim entre 40 s e 5 min; relançadas no
+ * `--agentic`, concluíram). Um turno a mais, com as mesmas ferramentas.
+ */
+function explorationLastCallPrompt(reads: number): string {
+  return [
+    `[exploration] Last call: you made ${reads} read calls in a row and nothing has been changed yet.`,
+    "In this reply, make the change the task asks for with your file-editing tools (write_file/edit_file), using what you already know.",
+    "If something blocks the change, reply without tool calls and state what blocks it, with file:line evidence.",
+    "A reply that writes no file ends your run with exploration_limit.",
+  ].join(" ");
+}
+
+/**
  * Aviso de exploração no modo `tool_result`: uma linha curta no fim do resultado da leitura que
  * cruza o limiar — o modelo a vê no mesmo turno, sem mensagem `user` extra.
  */
@@ -369,7 +383,16 @@ export class AgentLoop {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string; continueFrom?: Message[]; images?: ImageAttachment[] } = {},
+    opts: {
+      extraContext?: string;
+      continueFrom?: Message[];
+      images?: ImageAttachment[];
+      /**
+       * D1: no limite de exploração SEM nenhuma escrita neste run, um turno a mais com
+       * `explorationLastCallPrompt` antes de encerrar (IMPLEMENT/CORRECT do workflow).
+       */
+      explorationLastCall?: boolean;
+    } = {},
   ): Promise<AgentResult> {
     let messages: Message[] = opts.continueFrom ?? [
       { role: "system", content: profile.systemPrompt },
@@ -390,6 +413,9 @@ export class AgentLoop {
     this.nudgedThisTurn = false;
     this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
     let truncations = 0;
+    /** D1: `available` = o turno extra ainda pode ser dado; `pending` = é o turno em curso. */
+    let lastCall: "available" | "pending" | "spent" =
+      opts.explorationLastCall === true ? "available" : "spent";
     /** Respostas seguidas sem ferramenta num perfil que exige complete_task. */
     let stalled = 0;
     const requireCompletion = profile.requireCompletion === true;
@@ -645,6 +671,26 @@ export class AgentLoop {
       }
       truncations = 0;
 
+      if (lastCall === "pending" && rep.toolCalls.length === 0) {
+        // D1: a última chamada respondeu sem escrever — encerra como antes, com o que o modelo
+        // disse (o bloqueio, se nomeou um) no lugar da frase genérica.
+        const text = rep.content ?? "";
+        messages.push({ role: "assistant", content: text });
+        this.log.emit("exploration_limit", {
+          agent: profile.name,
+          reads: this.readStreak,
+          lastCall: true,
+        });
+        return this.endAtLimit(profile, messages, {
+          ok: false,
+          output: text.trim()
+            ? `exploration limit: no write after the last call. Agent: ${text.trim()}`
+            : `exploration limit: ${this.readStreak} reads in a row without a write`,
+          iterations: i,
+          reason: "exploration_limit",
+        });
+      }
+
       if (rep.toolCalls.length === 0 && requireCompletion) {
         // Q17.3: perfil exige complete_task — texto sem tool não encerra.
         messages.push({ role: "assistant", content: rep.content ?? "" });
@@ -718,6 +764,8 @@ export class AgentLoop {
         this.nudgedThisTurn = false;
         if (this.readsAfterNudge !== null) this.readsAfterNudge = 0;
       }
+      // D1: o turno da última chamada passou; com escrita, `readStreak` zerou e o run segue.
+      if (lastCall === "pending") lastCall = "spent";
       // Limite de exploração (emenda ADR-0007). Checado depois do turno fechar
       // (todos os role:"tool" no histórico), então encerrar aqui não deixa órfão.
       if (canWrite) {
@@ -726,6 +774,17 @@ export class AgentLoop {
           explorationStopAfter: stopAt,
           explorationNudge: mode,
         } = this.compaction;
+        if (stopAt > 0 && this.readStreak >= stopAt && lastCall === "available" && !this.mutated) {
+          // D1: nada escrito ainda — uma última chamada antes de encerrar (só uma por run).
+          lastCall = "pending";
+          messages.push({ role: "user", content: explorationLastCallPrompt(this.readStreak) });
+          this.log.emit("exploration_last_call", {
+            agent: profile.name,
+            reads: this.readStreak,
+            iteration: i,
+          });
+          continue;
+        }
         if (stopAt > 0 && this.readStreak >= stopAt) {
           this.log.emit("exploration_limit", { agent: profile.name, reads: this.readStreak });
           const res: AgentResult = {

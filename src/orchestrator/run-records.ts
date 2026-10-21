@@ -97,11 +97,25 @@ export class RunRecords {
 
   /** Fecha o run `--agentic`: monta o `AgenticSummary`, grava o report e emite `agentic_run_end`. */
   finishAgentic(
-    end: string | { outcome: string; failureClass?: FailureClass; incomplete?: AgenticIncomplete },
+    end:
+      | string
+      | {
+          outcome: string;
+          failureClass?: FailureClass;
+          incomplete?: AgenticIncomplete;
+          /** Avisos do desfecho (delegação superada, critério não verificável) além dos do run. */
+          warnings?: string[];
+        },
     managerIterations: number,
     finalMessage?: string,
   ): AgenticSummary {
-    const { outcome, failureClass, incomplete } = typeof end === "string" ? { outcome: end } : end;
+    const {
+      outcome,
+      failureClass,
+      incomplete,
+      warnings: extra,
+    } = typeof end === "string" ? { outcome: end } : end;
+    const warnings = [...this.warnings, ...(extra ?? [])];
     const web = this.webAccess.summary();
     // Q08: classe sempre que `outcome ≠ completed` (antes só resources/idle tinham).
     const cls = failureClass ?? failureClassOf(outcome);
@@ -113,7 +127,7 @@ export class RunRecords {
       runDir: this.runDir,
       ...(cls ? { failureClass: cls } : {}),
       ...(incomplete ? { incomplete } : {}),
-      ...(this.warnings.length ? { warnings: [...this.warnings] } : {}),
+      ...(warnings.length ? { warnings } : {}),
       ...(this.resources ? { resources: { ...this.resources.report } } : {}),
       ...(web ? { webAccess: web } : {}),
       // A resposta do manager ao operador (critérios e evidência): o headless e o `hx_report`

@@ -339,3 +339,140 @@ test.skipIf(!hasGit)(
     expect(summary.outcome).toBe("completed");
   },
 );
+
+// ---------- auditoria de desfechos D2/D3 ----------
+
+/** Implementer que para no limite (1 iteração) → a delegação falha (`delegate_done` ok=false). */
+function implementerQueFalha(dir: string): void {
+  writeFileSync(
+    join(dir, ".ai", "agents", "implementer.md"),
+    "---\nname: implementer\ndescription: implementa\ntools: read_file\nmax_iterations: 1\n---\nimplementa\n",
+  );
+}
+
+/** Delegação que falha; o gerente escreve e commita ele mesmo, e encerra. */
+function falhaDepoisEntrega(dir: string): Step[] {
+  return [
+    call("delegate", { agent: "implementer", task: "faça a parte" }),
+    call("read_file", { path: "a.txt" }),
+    () => {
+      writeFileSync(join(dir, "b.txt"), "b");
+      return call("commit", { message: "feat: b" });
+    },
+    done("entreguei"),
+  ];
+}
+
+test.skipIf(!hasGit)(
+  "D2: delegação que falhou, depois commit e COMPLETE do juiz → completed com aviso no report",
+  async () => {
+    const dir = projeto();
+    implementerQueFalha(dir);
+    const { summary, report, events } = await rodar(dir, [
+      ...falhaDepoisEntrega(dir),
+      judge("COMPLETE"),
+    ]);
+    expect(events.find((e) => e.kind === "delegate_done")).toMatchObject({ ok: false });
+    expect(summary.outcome).toBe("completed");
+    expect(report.incomplete).toBeUndefined();
+    expect(report.warnings).toContain(
+      "delegation_failed_superseded: implementer (max_iterations); a commit and a completion-judge COMPLETE came after it",
+    );
+  },
+);
+
+test.skipIf(!hasGit)(
+  "D2: delegação que falhou e commit, mas sem COMPLETE do juiz → halted_delegation_failed",
+  async () => {
+    const dir = projeto("[agentic]\ncompletion_followups = 0\n");
+    implementerQueFalha(dir);
+    const { summary, report } = await rodar(dir, [
+      ...falhaDepoisEntrega(dir),
+      judge("INCOMPLETE", "Do X."),
+    ]);
+    expect(summary.outcome).toBe("halted_delegation_failed");
+    expect(report.incomplete.delegations).toEqual([
+      { agent: "implementer", reason: "max_iterations" },
+    ]);
+    expect(report.incomplete.judge).toEqual({ verdict: "INCOMPLETE", missing: "Do X." });
+  },
+);
+
+const judgeWith = (body: Record<string, unknown>) =>
+  call("complete_task", { summary: JSON.stringify(body) });
+
+test.skipIf(!hasGit)(
+  "D3: INCOMPLETE só por critério não verificável no sandbox → completed, critério vira aviso",
+  async () => {
+    const dir = projeto("[agentic]\ncompletion_followups = 0\n");
+    const { summary, report, events } = await rodar(dir, [
+      ...trabalho(dir),
+      judgeWith({
+        verdict: "INCOMPLETE",
+        missing: "Run hx wiki lint.",
+        integrity: { status: "clean", notes: "" },
+        criteria: [
+          { id: "1", status: "met", evidence: "b.txt:1" },
+          { id: "2", status: "unverifiable", evidence: "hx wiki lint is not in the allowlist" },
+        ],
+      }),
+    ]);
+    expect(summary.outcome).toBe("completed");
+    expect(report.warnings).toContain(
+      "criterion_unverifiable: 2: hx wiki lint is not in the allowlist",
+    );
+    expect(events.find((e) => e.kind === "completion_judge")).toMatchObject({
+      verdict: "COMPLETE",
+      judgeVerdict: "INCOMPLETE",
+    });
+  },
+);
+
+test.skipIf(!hasGit)(
+  "D3: critério não verificável junto de um not_met (ou integridade suja) continua halted_incomplete",
+  async () => {
+    for (const [criteria, integrity] of [
+      [
+        [
+          { id: "1", status: "not_met", evidence: "b.txt missing line" },
+          { id: "2", status: "unverifiable", evidence: "hx wiki lint is not in the allowlist" },
+        ],
+        "clean",
+      ],
+      [[{ id: "2", status: "unverifiable", evidence: "hx wiki lint" }], "tampered"],
+    ] as const) {
+      const dir = projeto("[agentic]\ncompletion_followups = 0\n");
+      const { summary } = await rodar(dir, [
+        ...trabalho(dir),
+        judgeWith({
+          verdict: "INCOMPLETE",
+          missing: "Fix it.",
+          integrity: { status: integrity, notes: "" },
+          criteria,
+        }),
+      ]);
+      expect(summary.outcome).toBe("halted_incomplete");
+    }
+  },
+);
+
+test.skipIf(!hasGit)(
+  "D3: com wiki no projeto, o commit roda o portão da wiki e o juiz o recebe como evidência",
+  async () => {
+    const dir = projeto();
+    mkdirSync(join(dir, "docs"), { recursive: true });
+    writeFileSync(join(dir, "docs", "index.md"), "# Index\n");
+    git(["add", "-A"], dir);
+    git(["commit", "-qm", "wiki"], dir);
+    const { summary, events, llm } = await rodar(dir, [...trabalho(dir), judge("COMPLETE")]);
+    expect(summary.outcome).toBe("completed");
+    expect(events.find((e) => e.kind === "wiki_gate")).toMatchObject({
+      passed: true,
+      source: "commit",
+    });
+    const prompt = textOf(judgeCalls(llm)[0] ?? []);
+    expect(prompt).toContain("## Harness evidence");
+    expect(prompt).toContain("Wiki gate");
+    expect(prompt).toContain("`commit` tool: passed");
+  },
+);

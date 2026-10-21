@@ -537,7 +537,10 @@ test("Q36 C3: sem plan (ou plan: false), fases, chamadas e eventos são os de an
     const s = await runWorkflow(implementWorkflow, ctx, PROFILES);
     expect(s.phases).toEqual(["IMPLEMENT", "VALIDATE"]);
     expect(calls.map((c) => c.profile)).toEqual(["main"]);
-    expect(calls[0]?.opts).toEqual({ extraContext: ctx.state.data.context as string });
+    expect(calls[0]?.opts).toEqual({
+      extraContext: ctx.state.data.context as string,
+      explorationLastCall: true,
+    });
     const evs = events(ctx.runDir);
     expect(evs.some((e) => String(e.kind).startsWith("plan"))).toBe(false);
     expect(evs.filter((e) => e.kind === "phase_done").map((e) => e.phase)).toEqual([

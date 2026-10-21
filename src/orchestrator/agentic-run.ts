@@ -21,6 +21,7 @@ import {
   completionJudgeEnabled,
   headSha,
   judgeCompletion,
+  unverifiableWarning,
 } from "./completion.ts";
 import { type AgenticSummary, type OrchestratorWiring, withRunContext } from "./types.ts";
 
@@ -94,15 +95,34 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
       // Q52: o gerente terminar bem não basta — o commit final, as delegações e os vereditos
       // dos juízes delegados decidem.
       const verdict = ledger.verdict();
-      if (verdict.outcome !== "completed" || !judging) {
+      // D2: parado só por delegações que já têm um commit entregue depois delas — o juiz de
+      // conclusão decide; `COMPLETE` as rebaixa a aviso, senão o desfecho segue o do livro.
+      const awaiting = verdict.outcome !== "completed" && ledger.delegationsAwaitJudge();
+      if ((verdict.outcome !== "completed" && !awaiting) || !judging) {
         return w.records.finishAgentic(verdict, iterations, result.output);
       }
-      // ADR-0034 (R1): antes de `completed`, o juiz de conclusão no workspace final.
-      const judged = await judgeCompletion(w, { task: m.task, base });
+      // ADR-0034 (R1): antes de `completed`, o juiz de conclusão no workspace final. D3: com a
+      // evidência que o código produziu no run (o portão da wiki do `commit`).
+      const evidence = ledger.evidence();
+      const judged = await judgeCompletion(w, {
+        task: m.task,
+        base,
+        ...(evidence ? { evidence } : {}),
+      });
       const afterJudge = stopped();
       if (afterJudge) return afterJudge;
       if (judged.verdict === "COMPLETE") {
-        return w.records.finishAgentic(verdict, iterations, result.output);
+        // O `completion_judge` COMPLETE já passou pelo livro: as delegações superadas viram aviso.
+        const final = ledger.verdict();
+        const warnings = [
+          ...(final.warnings ?? []),
+          ...(judged.unverifiable ?? []).map(unverifiableWarning),
+        ];
+        return w.records.finishAgentic(
+          { ...final, ...(warnings.length ? { warnings } : {}) },
+          iterations,
+          result.output,
+        );
       }
       if (judged.verdict === "INCOMPLETE" && round < w.cfg.agentic.completionFollowups) {
         w.log.emit("completion_followup", { round: round + 1 });
@@ -110,18 +130,24 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
         iterations += result.iterations;
         continue;
       }
+      const judge = {
+        verdict: judged.verdict,
+        ...(judged.missing ? { missing: judged.missing } : {}),
+        ...(judged.reason ? { reason: judged.reason } : {}),
+      };
+      // D2: sem COMPLETE, a delegação que falhou continua decidindo o desfecho.
+      if (awaiting) {
+        return w.records.finishAgentic(
+          { ...verdict, incomplete: { ...ledger.incomplete(), judge } },
+          iterations,
+          result.output,
+        );
+      }
       return w.records.finishAgentic(
         {
           outcome: HALTED_INCOMPLETE,
           failureClass: judged.failureClass ?? "agent",
-          incomplete: {
-            ...ledger.incomplete(),
-            judge: {
-              verdict: judged.verdict,
-              ...(judged.missing ? { missing: judged.missing } : {}),
-              ...(judged.reason ? { reason: judged.reason } : {}),
-            },
-          },
+          incomplete: { ...ledger.incomplete(), judge },
         },
         iterations,
         result.output,

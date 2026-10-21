@@ -35,6 +35,41 @@ export interface CompletionJudgement {
   reason?: string;
   /** `FAILED` por erro do provedor: a classe do erro HTTP (senão o run fica em `agent`). */
   failureClass?: FailureClass;
+  /**
+   * D3: critérios que o juiz marcou `unverifiable` (a checagem não roda dentro do sandbox). Não
+   * seguram o run sozinhos: viram aviso no report.
+   */
+  unverifiable?: { id: string; evidence: string }[];
+}
+
+/** Aviso do report para um critério que o juiz não pôde verificar no sandbox (D3). */
+export function unverifiableWarning(c: { id: string; evidence: string }): string {
+  return `criterion_unverifiable: ${c.id}: ${c.evidence.slice(0, 300)}`;
+}
+
+type JudgeCriterion = { id: string; status: string; evidence: string };
+
+function criteriaOf(raw: unknown): JudgeCriterion[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((c): c is Record<string, unknown> => typeof c === "object" && c !== null)
+    .map((c) => ({
+      id: String(c.id ?? ""),
+      status: String(c.status ?? ""),
+      evidence: String(c.evidence ?? ""),
+    }));
+}
+
+/**
+ * D3 (auditoria de desfechos, run `92e294`): `INCOMPLETE` cujo único motivo são critérios
+ * `unverifiable` (o comando não roda no sandbox) — todo o resto `met` e integridade `clean` —
+ * vale como `COMPLETE`; os critérios vão ao report como aviso. Qualquer `not_met`/`unverified`,
+ * ou integridade que não seja `clean`, mantém o veredito do juiz.
+ */
+function onlyUnverifiable(criteria: JudgeCriterion[], integrity: string): boolean {
+  if (integrity !== "clean") return false;
+  if (!criteria.some((c) => c.status === "unverifiable")) return false;
+  return criteria.every((c) => c.status === "met" || c.status === "unverifiable");
 }
 
 /** Ligado por padrão quando existe o perfil; `[agentic] completion_judge = false` desliga. */
@@ -62,6 +97,7 @@ export function completionRequest(
   base: string | undefined,
   diff: RepoDiff,
   integrity: string,
+  evidence?: string,
 ): string {
   const baseLine = base
     ? `Base: ${base}`
@@ -73,6 +109,7 @@ export function completionRequest(
     baseLine,
     "Other agents did this work. Their reports and transcripts are withheld on purpose: judge only what you read and run yourself in the workspace.",
     integrity,
+    ...(evidence ? [evidence] : []),
     changes,
   ].join("\n\n");
 }
@@ -80,7 +117,12 @@ export function completionRequest(
 /** Roda o `completion-judge` no workspace atual; nunca lança (falha vira `FAILED`). */
 export async function judgeCompletion(
   host: CompletionHost,
-  run: { task: string; base: string | undefined },
+  run: {
+    task: string;
+    base: string | undefined;
+    /** D3: evidência produzida por código no run (o portão da wiki do `commit`). */
+    evidence?: string;
+  },
 ): Promise<CompletionJudgement> {
   const base = host.profiles()[COMPLETION_JUDGE];
   if (!base) return { verdict: "FAILED", missing: "", reason: "no completion-judge profile" };
@@ -113,7 +155,13 @@ export async function judgeCompletion(
       expects: "only the JSON your output_schema describes, through complete_task",
     },
   });
-  const message = completionRequest(run.task, run.base, diff, tamperBlock(tamper, available));
+  const message = completionRequest(
+    run.task,
+    run.base,
+    diff,
+    tamperBlock(tamper, available),
+    run.evidence,
+  );
   const failed = (reason: string): CompletionJudgement => {
     host.log.emit("completion_judge", { verdict: "FAILED", reason: reason.slice(0, 300) });
     return { verdict: "FAILED", missing: "", reason: reason.slice(0, 300) };
@@ -129,7 +177,12 @@ export async function judgeCompletion(
     return e instanceof LLMError ? { ...out, failureClass: llmFailureClass(e.status) } : out;
   }
   if (!res.ok) return failed(res.reason || "not_ok");
-  let parsed: { verdict?: unknown; missing?: unknown; integrity?: { status?: unknown } };
+  let parsed: {
+    verdict?: unknown;
+    missing?: unknown;
+    criteria?: unknown;
+    integrity?: { status?: unknown };
+  };
   try {
     parsed = JSON.parse(res.output);
   } catch {
@@ -140,12 +193,26 @@ export async function judgeCompletion(
     return failed("output_schema");
   }
   const missing = typeof parsed.missing === "string" ? parsed.missing : "";
+  const integrity = String(parsed.integrity?.status ?? "");
+  const criteria = criteriaOf(parsed.criteria);
+  const unverifiable = criteria
+    .filter((c) => c.status === "unverifiable")
+    .map(({ id, evidence }) => ({ id, evidence }));
+  // D3: `INCOMPLETE` só por critérios não verificáveis no sandbox não segura o run.
+  const effective =
+    verdict === "INCOMPLETE" && onlyUnverifiable(criteria, integrity) ? "COMPLETE" : verdict;
   host.log.emit("completion_judge", {
-    verdict,
+    verdict: effective,
+    ...(effective !== verdict ? { judgeVerdict: verdict } : {}),
     missing: missing.slice(0, 2000),
-    integrity: String(parsed.integrity?.status ?? ""),
+    integrity,
+    ...(unverifiable.length ? { unverifiable } : {}),
   });
-  return { verdict, missing };
+  return {
+    verdict: effective,
+    missing: effective === "COMPLETE" ? "" : missing,
+    ...(unverifiable.length ? { unverifiable } : {}),
+  };
 }
 
 /** Turno de follow-up do gerente com o `missing` do juiz (inglês: texto entre agentes). */

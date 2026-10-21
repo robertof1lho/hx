@@ -32,7 +32,12 @@ export interface AgenticVerdict {
   outcome: string;
   failureClass?: FailureClass;
   incomplete?: AgenticIncomplete;
+  /** Avisos que não mudam o desfecho e vão ao `report.json` (delegação superada, D2). */
+  warnings?: string[];
 }
+
+/** Perfil do juiz de conclusão (o mesmo nome que `completion.ts` usa). */
+const COMPLETION_JUDGE_AGENT = "completion-judge";
 
 /** Motivos de parada de um filho que são orçamento (gasto ou tempo), não escolha do modelo. */
 const BUDGET_REASONS = new Set(["budget_exceeded", "time_limit"]);
@@ -41,6 +46,9 @@ const BUDGET_REASONS = new Set(["budget_exceeded", "time_limit"]);
 export const SELECTION_AGENT = "spawn_team:select";
 
 type CommitState = { ok: true } | { ok: false; cause: "gates" | "git"; detail: string };
+
+/** Delegação que falhou; `at` = posição do evento no run (ordem relativa a commit e juiz). */
+type PendingFailure = { agent: string; reason: string; at: number };
 
 /**
  * Lê `commit_attempt`/`commit_failed`/`commit_done` (ferramenta `commit`), `delegate_done`/
@@ -52,13 +60,26 @@ type CommitState = { ok: true } | { ok: false; cause: "gates" | "git"; detail: s
  * veredito foi negativo (`REJECTED`/`INCOMPLETE`/`BLOCKED`) → `halted_incomplete` (ADR-0034), e
  * o commit posterior não o cobre. Um run sem nenhuma tentativa de commit segue com o desfecho
  * do gerente.
+ *
+ * Auditoria de desfechos (D2, run `5cccab`): uma delegação que falhou e DEPOIS da qual o run teve
+ * um `commit_done` e um `COMPLETE` do juiz de conclusão (o do orquestrador, `completion_judge`,
+ * ou um `completion-judge` delegado) não segura o run: vira aviso no report. O trabalho foi
+ * entregue e julgado completo por outro caminho; a falha fica registrada, não decide.
  */
 export class AgenticLedger {
   private commit?: CommitState;
-  private pending: { agent: string; reason: string }[] = [];
+  private pending: PendingFailure[] = [];
   private verdicts = new Map<string, string>();
+  /** Contador de eventos observados: ordena falha, commit e veredito. */
+  private seq = 0;
+  /** Posição do último `commit_done` e do último `COMPLETE` do juiz de conclusão. */
+  private committedAt = 0;
+  private completeAt = 0;
+  /** D3: último `wiki_gate` (do `commit`/`run_validation`) — evidência para o juiz. */
+  private wikiGate?: { passed: boolean; output: string; source: string };
 
   observe(rec: Record<string, unknown>): void {
+    this.seq += 1;
     switch (rec.kind) {
       case "commit_attempt":
         if (rec.passed === false) {
@@ -74,6 +95,17 @@ export class AgenticLedger {
         return;
       case "commit_done":
         this.commit = { ok: true };
+        this.committedAt = this.seq;
+        return;
+      case "wiki_gate":
+        this.wikiGate = {
+          passed: rec.passed === true,
+          output: String(rec.output ?? ""),
+          source: String(rec.source ?? "validation"),
+        };
+        return;
+      case "completion_judge":
+        if (rec.verdict === "COMPLETE") this.completeAt = this.seq;
         return;
       case "selection":
         this.settle(SELECTION_AGENT, rec.applied === true, String(rec.reason ?? "no_winner"));
@@ -87,6 +119,8 @@ export class AgenticLedger {
         if (typeof rec.verdict === "string") {
           if (NEGATIVE_VERDICTS.has(rec.verdict)) this.verdicts.set(agent, rec.verdict);
           else this.verdicts.delete(agent);
+          if (agent === COMPLETION_JUDGE_AGENT && rec.ok === true && rec.verdict === "COMPLETE")
+            this.completeAt = this.seq;
         }
         return;
       }
@@ -95,13 +129,59 @@ export class AgenticLedger {
 
   private settle(agent: string, ok: boolean, reason: string): void {
     if (ok) this.pending = this.pending.filter((p) => p.agent !== agent);
-    else this.pending.push({ agent, reason });
+    else this.pending.push({ agent, reason, at: this.seq });
+  }
+
+  /** D2: depois da falha vieram um commit entregue e um `COMPLETE` do juiz de conclusão. */
+  private superseded(p: PendingFailure): boolean {
+    return this.committedAt > p.at && this.completeAt > p.at;
+  }
+
+  /** Delegações que ainda seguram o run (as superadas viram aviso). */
+  private blocking(): PendingFailure[] {
+    return this.pending.filter((p) => !this.superseded(p));
+  }
+
+  /**
+   * D2: o run só está parado por delegações que já têm um commit entregue depois delas — falta
+   * só o `COMPLETE` do juiz de conclusão para superá-las. Quem chama roda o juiz nesse caso.
+   */
+  delegationsAwaitJudge(): boolean {
+    if (!this.commit?.ok || this.verdicts.size) return false;
+    const blocking = this.blocking();
+    return blocking.length > 0 && blocking.every((p) => this.committedAt > p.at);
+  }
+
+  /**
+   * D3: evidência produzida por código para o juiz de conclusão (texto para o modelo, em
+   * inglês). Hoje, o último portão da wiki; `undefined` quando nenhum rodou.
+   */
+  evidence(): string | undefined {
+    const g = this.wikiGate;
+    if (!g) return undefined;
+    const result = g.passed ? "passed" : `failed:\n${g.output.trim()}`;
+    return [
+      "## Harness evidence",
+      "Produced by the harness code, not by an agent: cite it as evidence for the criteria it covers.",
+      `- Wiki gate (the \`hx wiki lint\` findings introduced by this run, plus the target spec's status), last run by the \`${g.source}\` tool: ${result}`,
+    ].join("\n");
+  }
+
+  /** Avisos do report: as delegações que falharam mas foram superadas (D2). */
+  warnings(): string[] {
+    return this.pending
+      .filter((p) => this.superseded(p))
+      .map(
+        (p) =>
+          `delegation_failed_superseded: ${p.agent} (${p.reason}); a commit and a completion-judge COMPLETE came after it`,
+      );
   }
 
   incomplete(): AgenticIncomplete | undefined {
     const out: AgenticIncomplete = {};
     if (this.commit && !this.commit.ok) out.commit = this.commit.detail;
-    if (this.pending.length) out.delegations = this.pending.map((p) => ({ ...p }));
+    const blocking = this.blocking();
+    if (blocking.length) out.delegations = blocking.map(({ agent, reason }) => ({ agent, reason }));
     if (this.verdicts.size) {
       out.verdicts = [...this.verdicts].map(([agent, verdict]) => ({ agent, verdict }));
     }
@@ -111,6 +191,8 @@ export class AgenticLedger {
   /** Desfecho de um gerente que terminou `ok`; os demais casos não passam por aqui. */
   verdict(): AgenticVerdict {
     const incomplete = this.incomplete();
+    const blocking = this.blocking();
+    const warnings = this.warnings();
     if (this.commit && !this.commit.ok) {
       return {
         outcome: "halted_commit_failed",
@@ -118,8 +200,8 @@ export class AgenticLedger {
         ...(incomplete ? { incomplete } : {}),
       };
     }
-    if (this.pending.length) {
-      const budget = this.pending.some((p) => BUDGET_REASONS.has(p.reason));
+    if (blocking.length) {
+      const budget = blocking.some((p) => BUDGET_REASONS.has(p.reason));
       return {
         outcome: "halted_delegation_failed",
         failureClass: budget ? "budget" : "agent",
@@ -133,6 +215,6 @@ export class AgenticLedger {
         ...(incomplete ? { incomplete } : {}),
       };
     }
-    return { outcome: "completed" };
+    return { outcome: "completed", ...(warnings.length ? { warnings } : {}) };
   }
 }

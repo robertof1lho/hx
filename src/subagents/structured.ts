@@ -104,6 +104,8 @@ export function withOutputSchema(profile: AgentProfile): AgentProfile {
 export interface StructuredRunOpts {
   extraContext?: string;
   images?: ImageAttachment[];
+  /** D1 (auditoria de desfechos): última chamada no limite de exploração; só o `AgentLoop` usa. */
+  explorationLastCall?: boolean;
 }
 
 /** Runner mínimo; `AgentLoop` o satisfaz (expõe `messages` e aceita `continueFrom`). */
