@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../../src/config/index.ts";
-import type { LLMReply, Message } from "../../src/kernel/llm.ts";
+import type { ContentPart, LLMReply, Message } from "../../src/kernel/llm.ts";
+import { stablePrefixEnd, wireMessages } from "../../src/kernel/prompt-cache.ts";
 import { Orchestrator } from "../../src/orchestrator/machine.ts";
 import type { Workflow } from "../../src/workflows/types.ts";
 import { validDesign } from "../design/fixture.ts";
@@ -423,4 +424,20 @@ test("Q23.1: o prompt do reviewer contém o diff calculado", async () => {
   // Arquivos novos (perfis, config.toml) também entram no --stat e alargam a coluna.
   expect(prompt).toMatch(/soma\.ts +\| +2 \+-/);
   expect(prompt).toContain("marcador-q23");
+}, 15_000);
+
+test("P2 (C3): <design_contract> fica antes do breakpoint do <run_context> e entra no cache", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  await orch.run("tarefa", { ui: true });
+  const messages = spy.seen[0]?.messages ?? [];
+  const user = String(messages.find((m) => m.role === "user")?.content ?? "");
+  const design = user.indexOf("<design_contract");
+  expect(design).toBeGreaterThanOrEqual(0);
+  expect(design).toBeLessThan(user.indexOf("<run_context>"));
+  expect(design).toBeLessThan(stablePrefixEnd(user));
+  // no fio, a parte marcada com cache_control (a estável) leva o contrato
+  const wire = wireMessages(messages, "claude-sonnet-5");
+  const parts = wire.find((m) => m.role === "user")?.content as ContentPart[];
+  const cached = parts.find((p) => p.type === "text" && p.cache_control);
+  expect(cached?.type === "text" && cached.text.includes("<design_contract")).toBe(true);
 }, 15_000);
