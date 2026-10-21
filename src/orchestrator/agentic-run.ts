@@ -13,6 +13,7 @@ import type { ResourceGuard } from "../kernel/resources.ts";
 import type { Runner } from "../kernel/runners.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { taskBlock } from "../prompts/run-context.ts";
+import { inlineNamedSkills, stateRoutedSkillsText } from "../skills/routing.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
 import type { StructuredRunner } from "../subagents/structured.ts";
 import type { ToolRegistry } from "../tools/registry.ts";
@@ -37,7 +38,14 @@ import { type AgenticSummary, type OrchestratorWiring, withRunContext } from "./
 
 export type AgenticWiring = Pick<
   OrchestratorWiring,
-  "cfg" | "log" | "records" | "images" | "runContextFor" | "contextBlock"
+  | "cfg"
+  | "log"
+  | "records"
+  | "images"
+  | "runContextFor"
+  | "contextBlock"
+  | "skills"
+  | "mergeInProgress"
 > &
   CompletionHost;
 
@@ -59,6 +67,27 @@ export interface AgenticResume {
   /** HEAD do início do run de origem: base do diff do juiz e do checkpoint. */
   baseCommit: string | null;
   commits: AgenticCheckpoint["commits"];
+}
+
+/**
+ * 1ª mensagem do gerente: `<task>`, o handoff da retomada e, num run que começou num merge parado,
+ * a rota de estado (`conflitos-de-merge`) com o corpo da skill, porque o gerente não tem
+ * `skill_open` (mesmo `inlineNamedSkills` do `main`).
+ */
+export function managerFirstMessage(
+  w: Pick<AgenticWiring, "skills" | "mergeInProgress">,
+  m: Pick<ManagerRun, "task" | "manager" | "tools" | "resume">,
+): string {
+  const head = m.resume ? `${taskBlock(m.task)}\n\n${m.resume.handoff}` : taskBlock(m.task);
+  const routed = stateRoutedSkillsText(
+    { profile: m.manager.name, phase: "RUN", mergeInProgress: w.mergeInProgress?.() === true },
+    w.skills(),
+  );
+  if (!routed) return head;
+  const inlined = m.tools.get("skill_open")
+    ? ""
+    : inlineNamedSkills(routed, w.skills(), m.manager.eagerSkills);
+  return [head, routed, inlined].filter(Boolean).join("\n\n");
 }
 
 /** Roda o gerente até o fim e fecha o run com `finishAgentic` (report e `agentic_run_end`). */
@@ -90,7 +119,7 @@ export async function runManager(w: AgenticWiring, m: ManagerRun): Promise<Agent
       runContext,
     );
     const images = w.images();
-    const first = m.resume ? `${taskBlock(m.task)}\n\n${m.resume.handoff}` : taskBlock(m.task);
+    const first = managerFirstMessage(w, m);
     let result: AgentResult = await runner.run(manager, tools, first, {
       extraContext,
       ...(images.length ? { images } : {}),

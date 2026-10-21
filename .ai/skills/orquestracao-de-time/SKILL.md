@@ -69,11 +69,14 @@ is rejected whole while the others still apply. The result ends with one line pe
 `patch <agent>#<index>: applied | no changes | CONFLICT: <git output>`. Without a local git
 repository or the local backend, the call returns an error and starts no child.
 
-On a `CONFLICT:` line:
+The first `CONFLICT:` result of the run also carries the `conflitos-de-merge` procedure in full
+(later ones point back to it); you never open it yourself. On a `CONFLICT:` line:
 
-1. Read the conflicting child's report to learn what it changed.
+1. Read the conflicting child's report to learn what it changed, and the procedure's step 1:
+   quote each side's constraints (your assignments and the commit messages) as its check list.
 2. `delegate` that assignment again, without isolation, adding to `Context`: "The files already
-   contain the other assignments' changes; integrate with them; follow `conflitos-de-merge`."
+   contain the other assignments' changes; integrate with them; follow `conflitos-de-merge`",
+   plus the quoted check list.
 3. `run_validation` before the next wave.
 
 **Done when:** every `patch` line reads `applied` or `no changes`, or its assignment was

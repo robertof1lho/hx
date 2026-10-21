@@ -474,6 +474,7 @@ export class Orchestrator {
       registry: () => this.registry,
       profiles: () => this.profiles,
       skills: () => this.skills,
+      mergeInProgress: () => this.merge !== null,
       skillsTools: () => this.skillsToolsList,
       lspHub: () => this.lspHub,
       images: () => this.images,
@@ -1202,6 +1203,8 @@ export class Orchestrator {
     this.startNaming(task);
     this.noteGatesEmpty("agentic");
     this.ensureInitialCommit("agentic");
+    // KIT X7 também no `--agentic`: `<merge_in_progress>` e a rota de `conflitos-de-merge`.
+    this.merge = readMergeInProgress(this.cfg.projectRoot);
     if (this.eagerPreflight()) return this.records.finishAgentic("halted_config", 0);
     if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
       return this.records.finishAgentic("halted_resources", 0);

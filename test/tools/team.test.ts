@@ -328,6 +328,58 @@ test("Q30.2 dois filhos no mesmo arquivo: conflito reportado sem corromper o pri
   expect(f).not.toContain("<<<<<<<");
 });
 
+test("S2: o 1º CONFLICT: do run leva o procedimento de conflitos-de-merge; os seguintes só o citam", async () => {
+  const repo = await tmpRepo();
+  const plan: Record<string, [string, string]> = { a: ["f.txt", "de a\n"], b: ["f.txt", "de b\n"] };
+  const [spawn] = teamTools({ ...writerDeps(repo, plan), conflictProcedure: "CORPO-PROCEDIMENTO" });
+  const call = () =>
+    spawn!.fn({
+      isolation: "worktree",
+      assignments: JSON.stringify([
+        { agent: "a", task: "x" },
+        { agent: "b", task: "y" },
+      ]),
+    });
+  const first = await call();
+  expect(first).toContain("CONFLICT:");
+  expect(first).toContain('<skill name="conflitos-de-merge">\nCORPO-PROCEDIMENTO\n</skill>');
+  expect(first.split("CORPO-PROCEDIMENTO")).toHaveLength(2);
+  // o principal agora tem "de a"; b e a escrevem outra coisa: conflito de novo
+  plan.a = ["f.txt", "de a 2\n"];
+  plan.b = ["f.txt", "de b 2\n"];
+  const second = await call();
+  expect(second).toContain("CONFLICT:");
+  expect(second).not.toContain("CORPO-PROCEDIMENTO");
+  expect(second).toContain("procedure given with the first CONFLICT: result above");
+});
+
+test("S2: sem a skill no projeto, ou sem conflito, nada é anexado", async () => {
+  const repo = await tmpRepo();
+  const [bare] = teamTools(writerDeps(repo, { a: ["f.txt", "de a\n"], b: ["f.txt", "de b\n"] }));
+  const out = await bare!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([
+      { agent: "a", task: "x" },
+      { agent: "b", task: "y" },
+    ]),
+  });
+  expect(out).toContain("CONFLICT:");
+  expect(out).not.toContain("## conflict procedure");
+  const repo2 = await tmpRepo();
+  const [clean] = teamTools({
+    ...writerDeps(repo2, { a: ["a.txt", "A\n"], b: ["b.txt", "B\n"] }),
+    conflictProcedure: "CORPO-PROCEDIMENTO",
+  });
+  const ok = await clean!.fn({
+    isolation: "worktree",
+    assignments: JSON.stringify([
+      { agent: "a", task: "x" },
+      { agent: "b", task: "y" },
+    ]),
+  });
+  expect(ok).not.toContain("CORPO-PROCEDIMENTO");
+});
+
 test("Q30.3 git worktree list limpo após sucesso e abort", async () => {
   const repo = await tmpRepo();
   const [spawn] = teamTools(writerDeps(repo, { a: ["a.txt", "A\n"] }));

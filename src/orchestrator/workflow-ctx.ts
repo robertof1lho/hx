@@ -4,7 +4,7 @@
 import type { buildOperations } from "../operations/factory.ts";
 import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
 import { scopeCatalog } from "../skills/loader.ts";
-import { inlineNamedSkills } from "../skills/routing.ts";
+import { inlineNamedSkills, stateRoutedSkillsText } from "../skills/routing.ts";
 import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
@@ -28,6 +28,7 @@ export type WorkflowCtxWiring = Pick<
   | "registry"
   | "profiles"
   | "skills"
+  | "mergeInProgress"
   | "skillsTools"
   | "lspHub"
   | "images"
@@ -107,10 +108,21 @@ export function workflowCtx(
           : rawTail;
       // ADR-0033 (rota T): quem não tem `skill_open` (o `main`) recebe o corpo da skill que a
       // instrução ou o handoff mandam abrir; sem isso a ordem caía numa ferramenta inexistente.
+      // Rota de estado: run que começou num merge parado nomeia `conflitos-de-merge` para o `main`
+      // no IMPLEMENT/CORRECT (STATE_ROUTES); o corpo chega pelo mesmo `inlineNamedSkills`.
+      const byState = stateRoutedSkillsText(
+        {
+          profile: profileName,
+          phase: state.phase,
+          mergeInProgress: w.mergeInProgress?.() === true,
+        },
+        w.skills(),
+      );
+      const given = byState ? `${instruction}\n\n${byState}` : instruction;
       const inlined = tools.get("skill_open")
         ? ""
-        : inlineNamedSkills(`${instruction}\n${opts.handoff ?? ""}`, w.skills(), base.eagerSkills);
-      const task = inlined ? `${instruction}\n\n${inlined}` : instruction;
+        : inlineNamedSkills(`${given}\n${opts.handoff ?? ""}`, w.skills(), base.eagerSkills);
+      const task = inlined ? `${given}\n\n${inlined}` : given;
       // SPEC-0013 Q34: perfil com `output_schema` é validado aqui também (mesmo nudge e falha
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
       return runStructured(runner, profile, tools, task, w.log, {
