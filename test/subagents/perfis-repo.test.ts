@@ -9,10 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Spend, defaultBudget } from "../../src/kernel/budget.ts";
 import { EventLog } from "../../src/kernel/events.ts";
+import type { ToolSchema } from "../../src/kernel/llm.ts";
 import { parseFrontmatter } from "../../src/skills/frontmatter.ts";
-import { loadProfiles } from "../../src/subagents/profiles.ts";
+import { loadProfiles, profileTools } from "../../src/subagents/profiles.ts";
 import { ToolRegistry } from "../../src/tools/registry.ts";
 import { REPORT_STATUSES, subagentTools } from "../../src/tools/subagent.ts";
+import { teamTools } from "../../src/tools/team.ts";
 import { lintPrompts } from "../../src/wiki/lint-prompts.ts";
 import { loadWorkerPolicies } from "../../src/workers/config.ts";
 
@@ -38,7 +40,7 @@ const REESCRITOS = [
   "curator",
 ];
 
-// ADR-0037: roda as etapas do `hx onboard`; delegável como os demais (só o `main` fica de fora).
+// ADR-0037: roda as etapas do `hx onboard` (pela CLI: fica fora da lista de alvos do delegate).
 const ONBOARDING = ["onboarder"];
 
 const skillsDoRepo = (): Set<string> =>
@@ -159,24 +161,100 @@ test("J3: todo perfil delegável de texto livre fecha com a linha de status que 
   }
 });
 
-test("todo perfil menos o main aparece no catálogo do delegate, sem código novo", () => {
+/** delegate e spawn_team como o run os monta (`tool-wiring`), sobre um registro com as demais
+ * ferramentas dos perfis como stub, recortados por `profileTools` para um perfil. */
+function schemasDoPerfil(nome: string): ToolSchema["function"][] {
   const profiles = loadProfiles(AGENTS);
-  const [delegate] = subagentTools({
+  const log = new EventLog(mkdtempSync(join(tmpdir(), "hx-perfis-")), { echo: false });
+  const reg = new ToolRegistry();
+  const stubs = new Set(Object.values(profiles).flatMap((p) => p.tools));
+  for (const n of ["delegate", "spawn_team"]) stubs.delete(n);
+  for (const n of stubs)
+    reg.add({ name: n, description: n, parameters: { type: "object" }, fn: async () => "" });
+  for (const t of subagentTools({
     llm: { defaultModel: "m", complete: async () => ({}) } as never,
-    log: new EventLog(mkdtempSync(join(tmpdir(), "hx-perfis-")), { echo: false }),
+    log,
     spend: new Spend(),
     budget: defaultBudget(),
     depth: 0,
     profiles,
-    toolRegistry: new ToolRegistry(),
+    toolRegistry: reg,
     skillsTools: [],
-  });
-  const listados = [...(delegate?.description ?? "").matchAll(/^- ([a-z-]+): /gm)].map((m) => m[1]);
-  expect(listados.sort()).toEqual(
+  }))
+    reg.add(t);
+  for (const t of teamTools({
+    log,
+    budget: defaultBudget(),
+    depth: 0,
+    profiles,
+    toolRegistry: reg,
+    skillsTools: [],
+    runnerFactory: (() => ({})) as never,
+    withEagerSkills: (p) => p,
+    worktree: { repoRoot: REPO, toolsFor: () => reg },
+    select: { runGates: async () => ({ passed: true, summary: "" }) },
+  }))
+    reg.add(t);
+  const perfil = profiles[nome];
+  if (!perfil) throw new Error(nome);
+  return profileTools(reg, perfil)
+    .schemas()
+    .map((s) => s.function);
+}
+
+test("G1: alvos do delegate do manager são válidos, uma frase cada, sem chamador nem onboarder/main", () => {
+  const profiles = loadProfiles(AGENTS);
+  const schemas = schemasDoPerfil("manager");
+  const delegate = schemas.find((s) => s.name === "delegate")?.description ?? "";
+  const linhas = [...delegate.matchAll(/^- ([a-z-]+): (.*)$/gm)];
+  // selection-judge: chamado pelo próprio spawn_team (select "best"), não escolhido pelo modelo
+  const fora = ["main", "manager", "onboarder", "selection-judge"];
+  expect(linhas.map((m) => m[1]).sort()).toEqual(
     Object.keys(profiles)
-      .filter((n) => n !== "main")
+      .filter((n) => !fora.includes(n))
       .sort(),
   );
+  for (const [, nome, frase] of linhas) {
+    expect(frase?.length ?? 0, nome).toBeLessThanOrEqual(200);
+    expect(frase, nome).not.toContain("Use when");
+    expect(frase?.slice(0, -1), nome).not.toMatch(/[.!?]\s/);
+  }
+  // spawn_team remete à lista do delegate em vez de repeti-la
+  const team = schemas.find((s) => s.name === "spawn_team")?.description ?? "";
+  expect(team).not.toMatch(/^- [a-z-]+: /m);
+  expect(team).toContain("the agents listed in the `delegate` description");
+  // os alvos fora da lista continuam executáveis: o select "best" ainda acha o juiz
+  expect(team).toContain('With select "best"');
+});
+
+test("G1: o main não recebe delegate nem spawn_team; todo perfil com spawn_team tem delegate", () => {
+  const nomes = schemasDoPerfil("main").map((s) => s.name);
+  expect(nomes).not.toContain("delegate");
+  expect(nomes).not.toContain("spawn_team");
+  // a descrição do spawn_team remete ao delegate: os dois chegam juntos ao modelo
+  for (const [n, p] of Object.entries(loadProfiles(AGENTS)))
+    if (p.tools.includes("spawn_team")) expect(p.tools, n).toContain("delegate");
+});
+
+test("G2: orquestracao-de-time não repete o manager e concorda com ele em worktree e commit", () => {
+  const skill = readFileSync(
+    join(REPO, ".ai", "skills", "orquestracao-de-time", "SKILL.md"),
+    "utf8",
+  );
+  const manager = readFileSync(join(AGENTS, "manager.md"), "utf8").replace(/\s+/g, " ");
+  // papel, tabela de ferramentas e passos ficam só no perfil
+  expect(skill).not.toContain("| Tool |");
+  expect(skill).not.toMatch(/^## \d\./m);
+  expect(skill).not.toMatch(/You are the manager/);
+  // worktree: só quando dois ou mais filhos escrevem — a regra vive no perfil, não na skill
+  expect(manager).toContain('`isolation: "worktree"` when two or more of them write files');
+  expect(skill).not.toMatch(/When children write code, pass/);
+  // commit: o perfil confere `git status --porcelain` antes; a skill não tem passo de commit
+  expect(manager).toContain("`git status --porcelain`");
+  expect(skill).not.toMatch(/`commit` with a message/);
+  // o que o perfil delega à skill continua nela
+  for (const s of ["## Goal", "## Criteria", "CONFLICT:", "conflitos-de-merge", "about 30%"])
+    expect(skill, s).toContain(s);
 });
 
 test("K2-K4/K9: cortes medidos nos perfis (delegate, skill_open, grep/find_files, notas de LSP)", () => {
