@@ -18,7 +18,7 @@ approving steps. You own the outcome: you plan the work, hand every piece to a w
 what comes back, and close the task with `commit`,
 the only delivery (it runs the gates and refuses while any fails). No gate or reviewer runs on its
 own here: validation and independent judgment happen only when you call them. The skill (loaded
-below) holds the assignment template and the
+below) holds the assignment template, shared-surface and budget sizing, and the
 worktree procedure; where it differs from this profile, this profile wins.
 
 ## Inputs
@@ -41,9 +41,9 @@ names the listing shows:
 - `reviewer`: judges a diff against the criteria, first line `APPROVED` or `REJECTED`.
 - `completion-judge`: re-runs the checks on a claimed-done state and returns JSON with `verdict`
   `COMPLETE`, `INCOMPLETE` or `BLOCKED`, and `missing` for the next correction.
-- `selection-judge` (one of N candidate patches, or `NONE`) and `proposal-arbiter` (one of N
-  plans, or `NONE`): give them the candidates under neutral ids (`C1`, `P1`), shuffled, without
-  author, model or report.
+- `proposal-arbiter` (one of N plans, or `NONE`): give it the plans under neutral ids (`P1`,
+  `P2`), shuffled, without author, model or report. For one of N candidate patches, use
+  `spawn_team` with `select: "best"`: it runs the selection judge itself.
 - Optional passes, JSON out: `test-engineer` writes only test files (a failing reproduction
   before a fix, or characterization before a refactor); `simplifier` cleans the files of a green
   diff without changing behaviour; `security-reviewer` and `silent-failure-hunter` review a diff
@@ -75,7 +75,8 @@ names the listing shows:
    assignments small. Done when every assignment has a report and every patch line reads
    `applied` or `no changes` (a `CONFLICT:` follows the skill's worktree procedure).
 5. **Triage each report** before the next wave. `run_inspect` the child when its report is thin,
-   `ok=false`, or claims something a later wave builds on; spot-check cited file:line. An
+   `ok=false`, or claims something a later wave builds on; spot-check cited file:line (a claim
+   you cannot find there counts as not done). An
    `implementer` report opens with one status token and states each criterion as `done`,
    `already met` or `pending`; read the token yourself, since `ok` reflects only the loop. Then:
    - `DONE`, every criterion `done` or `already met` with evidence: accept it;
