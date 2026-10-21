@@ -7,8 +7,15 @@ import type { Config } from "../config/index.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { LocalOperations, type Operations } from "../operations/local.ts";
-import { noGates, runGates, validationFailureFields } from "../validation/gates.ts";
+import {
+  type GateResult,
+  ValidationReport,
+  noGates,
+  runGates,
+  validationFailureFields,
+} from "../validation/gates.ts";
 import type { SetupOutcome } from "../validation/setup.ts";
+import { type WikiRun, checkWikiGate, startWikiRun } from "../wiki/gate.ts";
 import type { Tool } from "./registry.ts";
 
 const MAX_OUTPUT = 4_000;
@@ -74,6 +81,25 @@ export function gitIdentityEnv(id: GitIdentity): string {
 const NOT_DELIVERED =
   "Nothing was committed: the run will not end as completed unless a later commit succeeds.";
 
+/** Nome do portão da wiki no relatório (o mesmo do VALIDATE do workflow, ADR-0020). */
+const WIKI_GATE = "wiki-regressao";
+
+/**
+ * Auditoria de desfechos D3 (run `92e294`): baseline da wiki para o portão do `commit`. Mesma
+ * condição do workflow (`ProjectContext.wikiActive` + `startWikiRun`): `[wiki] enabled`, backend
+ * local ou jail (o lint lê o disco do host) e `docs/index.md` presente. `null` = sem wiki.
+ */
+function wikiBaseline(cfg: Config): WikiRun | null {
+  if (cfg.wiki?.enabled === false) return null;
+  const backend = cfg.operations?.backend ?? "local";
+  if (backend !== "local" && backend !== "jail") return null;
+  try {
+    return startWikiRun(cfg.projectRoot, null);
+  } catch {
+    return null;
+  }
+}
+
 // Aspas simples POSIX: a mensagem vira um único argumento, sem interpolação.
 function shQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
@@ -87,6 +113,8 @@ export function agenticTools(
     identity?: GitIdentity;
     /** ADR-0038: setup das dependências (com rede) antes dos portões. */
     setup?: { ensure(): Promise<SetupOutcome> };
+    /** D3: baseline da wiki; ausente = tirado agora (ver `wikiBaseline`), `null` = sem wiki. */
+    wiki?: WikiRun | null;
   } = {},
 ): Tool[] {
   // SPEC-0004 D11 / ADR-0009: portões e git rodam pelo `Operations` configurado —
@@ -98,6 +126,34 @@ export function agenticTools(
       : new LocalOperations(cfg.projectRoot));
   // Resolvida uma vez, no primeiro commit (o lookup no host custa dois `git config`).
   let identity = deps.identity;
+  // D3: tirado na construção — o registro é montado antes de o gerente começar, então o
+  // portão cobra só o que ESTE run introduziu na wiki.
+  const wiki = deps.wiki !== undefined ? deps.wiki : wikiBaseline(cfg);
+
+  /**
+   * D3: com os portões verdes e uma wiki no projeto, o portão de regressão da wiki entra no
+   * relatório como no VALIDATE do workflow (`withWikiGate`). O `wiki_gate` vai ao events.jsonl,
+   * de onde o juiz de conclusão o recebe como evidência produzida por código.
+   */
+  const withWiki = (report: ValidationReport, source: string): ValidationReport => {
+    if (!wiki || !report.passed) return report;
+    const outcome = checkWikiGate(cfg.projectRoot, wiki);
+    log.emit("wiki_gate", {
+      passed: outcome.passed,
+      introduced: outcome.introduced.length,
+      spec: wiki.spec,
+      source,
+      output: outcome.output.slice(0, 2000),
+    });
+    const gate: GateResult = {
+      name: WIKI_GATE,
+      passed: outcome.passed,
+      exitCode: outcome.passed ? 0 : 1,
+      output: outcome.output,
+      skipped: false,
+    };
+    return new ValidationReport([...report.results, gate]);
+  };
 
   // Só relata. Nunca commita. O gerente pode chamar quantas vezes quiser, a
   // qualquer momento — é assim que ele decide "quando validar", que no modo
@@ -108,11 +164,14 @@ export function agenticTools(
       log.emit("validation", { summary: "no gates", passed: true, reason: "gates_empty" });
       return "ok: no validation gates are configured — nothing was validated.";
     }
-    const report = await runGates(cfg.gates, cfg.projectRoot, {
-      stopOnFirstFailure: false,
-      ops,
-      ...(deps.setup ? { setup: deps.setup } : {}),
-    });
+    const report = withWiki(
+      await runGates(cfg.gates, cfg.projectRoot, {
+        stopOnFirstFailure: false,
+        ops,
+        ...(deps.setup ? { setup: deps.setup } : {}),
+      }),
+      "run_validation",
+    );
     log.emit("validation", {
       summary: report.summary(),
       passed: report.passed,
@@ -140,11 +199,14 @@ export function agenticTools(
       log.emit("commit_attempt", { summary: "no gates", passed: false, reason: "gates_empty" });
       return `BLOCKED: no validation gates are configured, commit refused.\nAdd gates under [validation] in config.toml, or set [validation] allow_no_gates = true to deliver without them. ${NOT_DELIVERED}`;
     }
-    const report = await runGates(cfg.gates, cfg.projectRoot, {
-      stopOnFirstFailure: true,
-      ops,
-      ...(deps.setup ? { setup: deps.setup } : {}),
-    });
+    const report = withWiki(
+      await runGates(cfg.gates, cfg.projectRoot, {
+        stopOnFirstFailure: true,
+        ops,
+        ...(deps.setup ? { setup: deps.setup } : {}),
+      }),
+      "commit",
+    );
     log.emit("commit_attempt", { summary: report.summary(), passed: report.passed });
     if (!report.passed) {
       return `BLOCKED: validation failed, commit refused.\n${report.feedback()}\nFix the failures and call commit again. ${NOT_DELIVERED}`;
@@ -183,7 +245,8 @@ export function agenticTools(
     {
       name: "run_validation",
       description:
-        "Run every deterministic validation gate (build, lint, types, tests) and report the " +
+        "Run every deterministic validation gate (build, lint, types, tests; plus the wiki " +
+        "regression gate when the project has a docs/ wiki) and report the " +
         "result without committing: `ok: <summary>` when all pass, otherwise " +
         "`gates failed: <summary>` followed by the failing output. Use it to check the current " +
         "state before deciding the next step; call it as often as needed.",
@@ -193,7 +256,8 @@ export function agenticTools(
     {
       name: "commit",
       description:
-        "Commit all current changes to git. Always runs the validation gates first and " +
+        "Commit all current changes to git. Always runs the validation gates first (plus the " +
+        "wiki regression gate when the project has a docs/ wiki) and " +
         "refuses the commit (`BLOCKED:` plus the failing output) if any gate fails; there is " +
         "no way around this. On success it returns `ok: committed sha <full sha>`. This is the " +
         "only valid way to deliver the work.",

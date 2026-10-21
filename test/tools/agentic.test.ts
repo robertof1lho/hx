@@ -1,7 +1,7 @@
 // paridade: reference/tests/test_agentic_tools.py
 
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventLog } from "../../src/kernel/events.ts";
@@ -284,4 +284,63 @@ test("AG.3 falha do git emite commit_failed; portão vermelho não", async () =>
   });
   await c2!.fn({ message: "m" });
   expect(blocked.events.some((e) => e.kind === "commit_failed")).toBe(false);
+});
+
+// D3 (auditoria de desfechos, run `92e294`): o juiz deu INCOMPLETE só porque nenhum agente podia
+// rodar `hx wiki lint`. Com wiki no projeto, o `commit` roda o portão da wiki em código.
+function wikiRepo(): string {
+  const dir = gitRepo();
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, "docs", "index.md"), "# Index\n");
+  return dir;
+}
+const wikiCfg = (dir: string) =>
+  ({
+    gates: [{ name: "t", cmd: "true" }],
+    projectRoot: dir,
+    wiki: { enabled: true },
+    operations: { backend: "local" },
+  }) as unknown as import("../../src/config/index.ts").Config;
+
+test.skipIf(!hasGit)("D3: commit com wiki roda o portão da wiki e emite wiki_gate", async () => {
+  const dir = wikiRepo();
+  const seen: Record<string, unknown>[] = [];
+  const log = new EventLog(mkdtempSync(join(tmpdir(), "hx-agentic-log-")), {
+    echo: false,
+    subscribers: [(e) => seen.push(e)],
+  });
+  const [, commit] = agenticTools(wikiCfg(dir), log);
+  writeFileSync(join(dir, "novo.txt"), "oi");
+  expect(await commit!.fn({ message: "feat: novo" })).toMatch(/^ok: committed/);
+  expect(seen.find((e) => e.kind === "wiki_gate")).toMatchObject({
+    passed: true,
+    source: "commit",
+  });
+});
+
+test.skipIf(!hasGit)("D3: regressão da wiki introduzida no run recusa o commit", async () => {
+  const dir = wikiRepo();
+  const [validate, commit] = agenticTools(
+    wikiCfg(dir),
+    new EventLog(mkdtempSync(join(tmpdir(), "hx-agentic-log-")), { echo: false }),
+  );
+  writeFileSync(join(dir, "docs", "x.md"), "# X\n\n[a](nao-existe.md)\n");
+  expect(await validate!.fn({})).toContain("wiki-regressao");
+  const out = String(await commit!.fn({ message: "docs: x" }));
+  expect(out).toMatch(/^BLOCKED: validation failed, commit refused/);
+  expect(out).toContain("link-quebrado");
+});
+
+test.skipIf(!hasGit)("D3: [wiki] enabled = false → o commit não roda o portão", async () => {
+  const dir = wikiRepo();
+  const seen: Record<string, unknown>[] = [];
+  const log = new EventLog(mkdtempSync(join(tmpdir(), "hx-agentic-log-")), {
+    echo: false,
+    subscribers: [(e) => seen.push(e)],
+  });
+  const cfg = { ...wikiCfg(dir), wiki: { enabled: false } } as ReturnType<typeof wikiCfg>;
+  const [, commit] = agenticTools(cfg, log);
+  writeFileSync(join(dir, "docs", "x.md"), "# X\n\n[a](nao-existe.md)\n");
+  expect(await commit!.fn({ message: "docs: x" })).toMatch(/^ok: committed/);
+  expect(seen.some((e) => e.kind === "wiki_gate")).toBe(false);
 });
