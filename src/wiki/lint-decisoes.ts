@@ -27,6 +27,17 @@ function sourceFiles(dir: string, prefix: string): string[] {
   return out;
 }
 
+/** IDs de ADR dos marcadores `decisão` de um texto-fonte, na ordem em que aparecem. */
+export function decisionAdrs(text: string): string[] {
+  if (!text.includes("decis")) return [];
+  const ids: string[] = [];
+  for (const line of text.split("\n")) {
+    const m = MARKER.exec(line);
+    if (m) ids.push(...((m[1] ?? "").match(ADR_ID) ?? []));
+  }
+  return [...new Set(ids)];
+}
+
 export function lintDecisionLinks(root: string, adrState: (id: string) => AdrState): Finding[] {
   const findings: Finding[] = [];
   for (const top of SCAN_DIRS) {

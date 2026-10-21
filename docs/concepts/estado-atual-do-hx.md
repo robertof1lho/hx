@@ -146,9 +146,9 @@ it goes stale with every merge.
   `hx-recovering-runs`, `hx-configuring-projects`, `hx-measuring-changes` and `hx-planning-by-design` (2026-10-20:
   the Socratic design stage Claude Code offers before anything new, ending in the run's brief; the `CLAUDE.md` that
   `hx init` writes tells it to offer it).
-- **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task
-  (CORRECT names `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci` names
-  `ci-vermelho`) or, with less guarantee, in the profile body and in the catalog.
+- **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task by code
+  (CORRECT: `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci`: `ci-vermelho`; IMPLEMENT:
+  `refatoracao-ampla` for a rename/move/retype across files, table in `src/skills/routing.ts`; a profile without `skill_open`, like `main`, gets the named skill's body inline) or, less reliably, profile body and catalog.
   `<available_skills>` is per profile: `skills:` in the frontmatter (today `planner`, `researcher`,
   `curator`), without the operator ones by default, and none for a profile without `skill_open`.
 - **`run_inspect`** (`manager` profile) and **`hx_inspect`** (MCP): the run's trace by agent, child,
@@ -177,8 +177,8 @@ it goes stale with every merge.
   and the tests become frozen gates), SIMPLIFY phase (red restores the snapshot) and
   `security`/`silent-failure` passes chosen by a rule on the diff, with the verdict in code
   (`src/workflows/steps.ts`, `test/workflows/optional-steps.test.ts`).
-- **Context from stable to volatile** (Q41): instructions → skills → `<run_context>` → `<wiki>` →
-  `<wiki_preload>` → design → `<task>`. For Claude, `cache_control` at the end of `<run_context>`
+- **Context from stable to volatile** (Q41): instructions → skills → design → `<run_context>` → `<wiki>` →
+  `<wiki_preload>` → `<task>` (P2, 2026-10-21: `<wiki>` for `main`/`manager` lists only the pages matching the task plus the entry page when the wiki has > 25 live pages; `<wiki_preload>` adds ≤ 3 ADRs from the `decisão` markers of files the task names; a read-only child/worker sees no write commands nor gates it cannot run). For Claude, `cache_control` at the end of `<run_context>`
   (Q41.3, `src/kernel/prompt-cache.ts`; `cacheHitRate` k=3 from 66.98% to 88.32%) and, on the default
   endpoint, the system in the 1st user message (`[llm].system_in_first_message`, 0.4.1).
 - **Lint of skills and profiles** in `hx wiki lint` (RESEARCH-0004): `name`, `description` with

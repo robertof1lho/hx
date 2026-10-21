@@ -49,6 +49,7 @@ import {
   SPEC_GATES,
   type TeamIsolation,
   WIKI_GATE,
+  WRITE_TOOLS,
   buildRunContext,
   childPosition,
   configGates,
@@ -654,6 +655,8 @@ export class Orchestrator {
   private setContext(state: WorkflowRunState, blocks: ContextBlocks): void {
     state.data.context = blocks.stable;
     state.data.contextTail = blocks.volatile;
+    // P2 (C2): o `<wiki>` inteiro, para os perfis que precisam do mapa (workflow-ctx).
+    state.data.wikiCatalog = blocks.wikiCatalog;
   }
 
   // ---------- <run_context> (.ai/PROMPTING.md) ----------
@@ -716,6 +719,7 @@ export class Orchestrator {
         : {}),
       ...(handoff ? { handoff } : {}),
       ...(this.merge ? { merge: this.merge } : {}),
+      ...(o.readOnly ? { readOnly: true } : {}),
     });
   }
 
@@ -736,6 +740,9 @@ export class Orchestrator {
       tools,
       budget: this.budgetFor({ fraction }),
       position: childPosition(kind, parent, isolation),
+      // P2 (C4): filho sem ferramenta que escreve (reader, researcher) não vê comandos de escrita
+      // nem portões que não roda. As fases do workflow (reviewer, oracle) citam os portões e ficam.
+      ...(WRITE_TOOLS.some((t) => tools.get(t)) ? {} : { readOnly: true }),
     });
     this.position = parent; // o filho não muda a posição do pai
     return text;

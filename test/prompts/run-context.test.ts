@@ -4,12 +4,14 @@ import { describeShell, selectShell } from "../../src/operations/local.ts";
 import {
   type RunContext,
   SPEC_GATES,
+  WIKI_GATE,
   autoPermissionsText,
   buildRunContext,
   childPosition,
   configGates,
   describePosition,
   environmentOf,
+  readOnlyView,
   taskBlock,
   withNetworkAccess,
   workerEnvironment,
@@ -244,4 +246,43 @@ test("Q55: modo auto acrescenta a linha de permissões conforme a autoridade; st
   expect(child).toContain("Hard floor");
   expect(autoPermissionsText({ authority: false, agentic: false })).toContain("no manager");
   expect(buildRunContext(ctx())).not.toContain("permissions:");
+});
+
+// P2 (C4): filho ou worker só leitura (reader) não vê comandos que escrevem nem portões que não
+// roda; os fatos do ambiente ficam.
+test("readOnlyView: tira comandos de escrita e portões que a allowlist filtrada não roda", () => {
+  const gates = [
+    { name: "tipos", cmd: "bun x tsc --noEmit" },
+    { name: "check", cmd: "bun run check" },
+    WIKI_GATE,
+  ];
+  const v = readOnlyView(
+    ["bun test", "bun x tsc", "git status", "git add", "git commit", "rm"],
+    gates,
+  );
+  expect(v.commands).toEqual(["bun test", "bun x tsc", "git status"]);
+  expect(v.gates.map((g) => g.name)).toEqual(["tipos"]);
+  // sem run_command: nenhum portão; com `any` ou no modo auto, todo portão com comando
+  expect(readOnlyView(null, gates).gates).toEqual([]);
+  expect(readOnlyView("any", gates).gates.map((g) => g.name)).toEqual(["tipos", "check"]);
+  expect(readOnlyView(["ls"], gates, true).gates.map((g) => g.name)).toEqual(["tipos", "check"]);
+});
+
+test("run_context só leitura: sem git commit nem portão que não roda; ambiente intacto", () => {
+  const full = buildRunContext(ctx({ commands: ["bun test", "git status", "git commit"] }));
+  const reader = buildRunContext(
+    ctx({ commands: ["bun test", "git status", "git commit"], readOnly: true }),
+  );
+  expect(full).toContain("- git commit");
+  expect(full).toContain("- check: bun run check");
+  expect(reader).not.toContain("git commit");
+  expect(reader).not.toContain("<validation_gates>\n");
+  expect(reader).toContain("- bun test");
+  expect(reader).toContain("- backend: jail");
+  expect(reader).toContain("- readable: the project root");
+  expect(reader.length).toBeLessThan(full.length);
+  // portão que a allowlist roda continua visível
+  const runs = buildRunContext(ctx({ commands: ["bun run check", "git add"], readOnly: true }));
+  expect(runs).toContain("<validation_gates>\n- check: bun run check\n</validation_gates>");
+  expect(runs).not.toContain("git add");
 });
