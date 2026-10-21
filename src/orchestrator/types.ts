@@ -105,6 +105,8 @@ export interface DesignRun {
 
 export interface AgenticSummary {
   runId: string;
+  /** Run agêntico de origem quando este é uma retomada (`hx resume`). */
+  resumedFrom?: string;
   /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
   name?: string;
   nameSource?: string;

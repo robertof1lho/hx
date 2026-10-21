@@ -4,7 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CHILD_OOM_SCORE_ADJ,
   EXIT_RESOURCES,
+  type OomAdjFile,
   RUN_TOKEN_ENV,
   type ResourcesConfig,
   acquireRunLock,
@@ -17,7 +19,10 @@ import {
   resourcesFromToml,
   scopeArgv,
   scopeCaps,
+  selfOomAdj,
+  spawnAsOomVictim,
 } from "../../src/kernel/resources.ts";
+import { LocalOperations } from "../../src/operations/local.ts";
 
 const MACHINE = { totalMb: 16_000, cpus: 12 };
 const CFG: ResourcesConfig = { ...defaultResources(MACHINE) };
@@ -308,5 +313,63 @@ describe.skipIf(probe !== null)("Q48.3/Q48.4 integração com systemd --user", (
     expect(r.cgroup).toBe(true);
     expect(r.exitCode).not.toBe(0);
     expect(r.oomKilled).toBe(true);
+    // O hx sobreviveu e não é a vítima preferida: a ferramenta nasce com 1000, o hx fica abaixo.
+    expect(r.childAdj).toBe(CHILD_OOM_SCORE_ADJ);
+    expect(Number(r.hxAdj)).toBeLessThan(CHILD_OOM_SCORE_ADJ);
   }, 30_000);
+});
+
+// Q48 (emenda OOM): o hx é má vítima do OOM do scope; as ferramentas, boas.
+describe("spawnAsOomVictim", () => {
+  const fakeAdj = (start: number | null, writable = true) => {
+    const writes: number[] = [];
+    let cur = start;
+    const file: OomAdjFile = {
+      read: () => cur,
+      write: (v) => {
+        if (!writable) return false;
+        writes.push(v);
+        cur = v;
+        return true;
+      },
+    };
+    return { file, writes, now: () => cur };
+  };
+
+  test("sobe para 1000 durante o spawn e volta à base", () => {
+    const f = fakeAdj(200);
+    const seen = spawnAsOomVictim(() => f.now(), f.file);
+    expect(seen).toBe(CHILD_OOM_SCORE_ADJ);
+    expect(f.now()).toBe(200);
+    expect(f.writes).toEqual([1000, 200]);
+  });
+
+  test("volta à base mesmo quando o spawn lança", () => {
+    const f = fakeAdj(0);
+    expect(() =>
+      spawnAsOomVictim(() => {
+        throw new Error("spawn falhou");
+      }, f.file),
+    ).toThrow("spawn falhou");
+    expect(f.now()).toBe(0);
+  });
+
+  test("sem /proc ou sem escrita: spawn sem preferência", () => {
+    const none = fakeAdj(null);
+    expect(spawnAsOomVictim(() => "ok", none.file)).toBe("ok");
+    expect(none.writes).toEqual([]);
+    const ro = fakeAdj(200, false);
+    expect(spawnAsOomVictim(() => ro.now(), ro.file)).toBe(200);
+  });
+
+  test.skipIf(process.platform !== "linux")(
+    "Linux real: a ferramenta do LocalOperations nasce com 1000 e o hx não muda",
+    async () => {
+      const before = selfOomAdj.read();
+      const r = await new LocalOperations(tmpdir()).run("cat /proc/self/oom_score_adj", 10);
+      expect(r.exitCode).toBe(0);
+      expect(Number(r.stdout.trim())).toBe(CHILD_OOM_SCORE_ADJ);
+      expect(selfOomAdj.read()).toBe(before);
+    },
+  );
 });
