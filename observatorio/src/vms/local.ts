@@ -1,9 +1,9 @@
+import type { MemoriaReader, MemoriaSaude } from "./memoria.ts";
 // Serviços DESTA máquina de que o hx depende (systemd --user): estado pelo `systemctl --user show`,
 // sonda HTTP de saúde, últimas linhas do journal e a saúde do banco do ai-memory. Só leitura: nada
 // é iniciado, parado ou escrito. Tudo injetável (exec, fetch, relógio, leitor do banco); nunca lança.
 import { parseShow } from "./parse.ts";
 import { redact } from "./redact.ts";
-import type { MemoriaReader, MemoriaSaude } from "./memoria.ts";
 import type { VmService } from "./types.ts";
 
 export interface LocalUnitConfig {
@@ -29,7 +29,13 @@ export const DEFAULT_LOCAL_HEALTH: Record<string, string> = {
   "ai-memory.service": "http://127.0.0.1:49374/healthz",
 };
 
-export const DEFAULT_LOCAL_UNITS = ["cliproxy.service", "hx-shim.service", "shim.service", "ai-memory.service", "hx-memoria.timer"];
+export const DEFAULT_LOCAL_UNITS = [
+  "cliproxy.service",
+  "hx-shim.service",
+  "shim.service",
+  "ai-memory.service",
+  "hx-memoria.timer",
+];
 
 // Unidade legada → a que a substitui (ADR-0046 do hx: o shim antigo deu lugar ao hx-shim).
 export const LEGADAS: Record<string, string> = { "shim.service": "hx-shim.service" };
@@ -86,7 +92,8 @@ export interface LocalSnapshot {
   memoria: MemoriaSaude | null;
 }
 
-export const SHOW_PROPS = "Id,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,CPUUsageNSec,ActiveEnterTimestamp,NRestarts";
+export const SHOW_PROPS =
+  "Id,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,CPUUsageNSec,ActiveEnterTimestamp,NRestarts";
 
 export function healthOk(code: number): boolean {
   return code > 0 && code < 500;
@@ -94,7 +101,10 @@ export function healthOk(code: number): boolean {
 
 async function probe(fetchFn: LocalFetch, url: string): Promise<number> {
   try {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS), redirect: "manual" });
+    const res = await fetchFn(url, {
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      redirect: "manual",
+    });
     await res.body?.cancel().catch(() => undefined);
     return res.status;
   } catch {
@@ -102,15 +112,23 @@ async function probe(fetchFn: LocalFetch, url: string): Promise<number> {
   }
 }
 
-function classificar(u: Omit<LocalUnit, "estado" | "motivo">): { estado: LocalEstado; motivo: string } {
+function classificar(u: Omit<LocalUnit, "estado" | "motivo">): {
+  estado: LocalEstado;
+  motivo: string;
+} {
   const s = u.service;
-  if (!u.instalado || s === null) return { estado: "não instalado", motivo: "unidade não instalada" };
+  if (!u.instalado || s === null)
+    return { estado: "não instalado", motivo: "unidade não instalada" };
   if (s.active === "failed") return { estado: "degradada", motivo: "unidade falhou" };
   if (s.active !== "active") return { estado: "parado", motivo: `unidade ${s.active}` };
   if (u.health !== null && !healthOk(u.health)) {
-    return { estado: "degradada", motivo: u.health === 0 ? "sonda sem resposta" : `sonda HTTP ${u.health}` };
+    return {
+      estado: "degradada",
+      motivo: u.health === 0 ? "sonda sem resposta" : `sonda HTTP ${u.health}`,
+    };
   }
-  if (u.legado !== null) return { estado: "degradada", motivo: `legado: ativo junto de ${u.legado}` };
+  if (u.legado !== null)
+    return { estado: "degradada", motivo: `legado: ativo junto de ${u.legado}` };
   return { estado: "ok", motivo: "tudo em ordem" };
 }
 
@@ -143,7 +161,14 @@ export function createLocalHub(config: LocalConfig, deps: LocalDeps): LocalHub {
     let shown: VmService[] = [];
     let erro: string | null = null;
     try {
-      const r = await deps.exec(["systemctl", "--user", "show", "-p", SHOW_PROPS, ...units.map((u) => u.unit)]);
+      const r = await deps.exec([
+        "systemctl",
+        "--user",
+        "show",
+        "-p",
+        SHOW_PROPS,
+        ...units.map((u) => u.unit),
+      ]);
       shown = parseShow(r.stdout.split("\n"));
       if (shown.length === 0) erro = `systemctl --user show saiu com código ${r.code}`;
     } catch (e) {
@@ -169,7 +194,8 @@ export function createLocalHub(config: LocalConfig, deps: LocalDeps): LocalHub {
         }
         const instalado = s.loadState !== "not-found";
         const ativo = instalado && s.active === "active";
-        const health = ativo && cfg.health !== undefined ? await probe(deps.fetch, cfg.health) : null;
+        const health =
+          ativo && cfg.health !== undefined ? await probe(deps.fetch, cfg.health) : null;
         let cpuPct: number | null = null;
         if (s.cpuNs !== null) {
           const prev = prevCpu.get(cfg.unit);
@@ -183,7 +209,17 @@ export function createLocalHub(config: LocalConfig, deps: LocalDeps): LocalHub {
         let log: string[] = [];
         if (instalado) {
           try {
-            const r = await deps.exec(["journalctl", "--user", "-u", cfg.unit, "-n", String(LOCAL_LOG_LIMIT), "-o", "short-iso", "--no-pager"]);
+            const r = await deps.exec([
+              "journalctl",
+              "--user",
+              "-u",
+              cfg.unit,
+              "-n",
+              String(LOCAL_LOG_LIMIT),
+              "-o",
+              "short-iso",
+              "--no-pager",
+            ]);
             log = r.stdout
               .split("\n")
               .filter((l) => l.trim() !== "" && !l.startsWith("-- "))
@@ -193,11 +229,24 @@ export function createLocalHub(config: LocalConfig, deps: LocalDeps): LocalHub {
             log = [];
           }
         }
-        const base = { name: cfg.unit, instalado, service: instalado ? s : null, cpuPct, health, legado, log };
+        const base = {
+          name: cfg.unit,
+          instalado,
+          service: instalado ? s : null,
+          cpuPct,
+          health,
+          legado,
+          log,
+        };
         return { ...base, ...classificar(base) };
       }),
     );
-    return { coletadoEm, erro, units: out, memoria };
+    // Unidade legada parada com a substituta no ar: a migração terminou e ela só ocupa uma linha.
+    const visiveis = out.filter((u) => {
+      const substituta = LEGADAS[u.name];
+      return substituta === undefined || ativa(u.name) || !ativa(substituta);
+    });
+    return { coletadoEm, erro, units: visiveis, memoria };
   }
 
   return {
