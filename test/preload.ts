@@ -30,7 +30,9 @@ process.env.TMPDIR = base;
 // cada teste monta os perfis que usa; sem isto os do hx entrariam em todo projeto temporário.
 process.env.HX_VANILLA_DIR ??= "";
 // Registro central de runs e demais estado em $HX_HOME: nunca no ~/.hx real de quem roda a suíte.
-process.env.HX_HOME ??= join(base, "hx-home");
+// Sempre sobrescrito: um HX_HOME herdado (shell do operador, portão de um run do hx) apontaria a
+// suíte para o estado real (registro de runs, pricing.json, config global).
+process.env.HX_HOME = join(base, "hx-home");
 // SPEC-0013 Q48: a suíte sobe vários `hx run`/`hx check` em paralelo (e roda enquanto o operador
 // tem um run aberto); a trava de um run por máquina fica para os testes que a exercitam.
 process.env.HX_ALLOW_PARALLEL ??= "1";

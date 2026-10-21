@@ -57,7 +57,8 @@ test("run: 503 auth_unavailable falha sem backoff, com o comando, e deixa o fall
   const e = await c.complete([{ role: "user", content: "oi" }]).catch((x: unknown) => x);
   expect(e).toBeInstanceOf(LLMError);
   const err = e as LLMError;
-  expect(err.message).toContain("rode `hx proxy login claude`");
+  expect(err.message).toContain("run `hx proxy login claude`");
+  expect(err.operatorMessage).toContain("rode `hx proxy login claude`");
   expect(err.fallbackable).toBe(true);
   expect(p.calls()).toBe(1);
 });

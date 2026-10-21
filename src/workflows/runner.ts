@@ -322,7 +322,7 @@ export async function runWorkflow(
         return finish("halted_budget");
       }
       if (error instanceof LLMError) {
-        ctx.log.emit("llm_error", { message: error.message });
+        ctx.log.emit("llm_error", { message: error.operatorMessage });
         return finish("halted_llm_error", llmFailureClass(error.status));
       }
       const oom = oomHalt();

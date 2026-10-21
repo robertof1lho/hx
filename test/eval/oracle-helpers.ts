@@ -54,8 +54,9 @@ export async function git(cwd: string, ...args: string[]): Promise<void> {
 }
 
 // Cada oráculo roda `tsc -b` + `vite build` + `bun test`; muitos em paralelo estouram a
-// memória da máquina (o kernel mata o tsc com 137). O teste é concorrente, mas com teto.
-const MAX_PARALLEL = 3;
+// memória da máquina (o kernel mata o tsc com 137, visto com carga 20–30 e 3 vagas). Padrão: um
+// oráculo por vez; `HX_TEST_ORACLE_PARALLEL=N` abre N vagas numa máquina ociosa.
+const MAX_PARALLEL = Math.max(1, Number(process.env.HX_TEST_ORACLE_PARALLEL) || 1);
 let active = 0;
 const waiting: (() => void)[] = [];
 
