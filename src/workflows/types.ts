@@ -88,6 +88,11 @@ export interface Ctx {
        * encadear nem redirecionar). Ausente = `run_command` bloqueado na fase confinada.
        */
       commands?: string[];
+      /**
+       * `false` tira o catálogo `<wiki>` do contexto: agente que não escreve nem cita páginas
+       * (passes de revisão, REPRODUCE, SIMPLIFY). Ausente = com catálogo, quando há wiki.
+       */
+      wiki?: boolean;
     },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */

@@ -177,6 +177,8 @@ test("C2: no laço N o oracle aconselha e o JSON entra no handoff do próximo CO
   // A consulta leva a tarefa, a saída do portão que falhou e o diff/notas no handoff.
   expect(oracle[0]?.task).toContain("deixe src/app.txt com done");
   expect(oracle[0]?.opts?.handoff).toContain("app.txt ainda não diz done");
+  // K1: o oracle pode citar um ADR, então mantém o catálogo da wiki
+  expect(oracle[0]?.opts?.wiki).toBe(true);
   const corrects = calls.filter((c) => c.profile === "main").slice(1);
   expect(corrects[0]?.opts?.handoff).not.toContain("## Advisor");
   expect(corrects[1]?.opts?.handoff).toContain("## Advisor");
@@ -309,6 +311,7 @@ test("C3: REPRODUCE confinado aos test_paths; só o que falha agora vira portão
   const te = calls.find((c) => c.profile === "test-engineer");
   expect(te?.opts?.writePaths).toEqual(ctx.cfg.workflow.testPaths);
   expect(te?.opts?.commands).toEqual(["sh", "git status"]);
+  expect(te?.opts?.wiki).toBe(false);
   // O implementador sabe o que ficou congelado.
   expect(calls.find((c) => c.profile === "main")?.opts?.extraContext).toContain("test/repro.sh");
   const ev = events(ctx);
@@ -447,6 +450,8 @@ test("C4: SIMPLIFY verde mantém a edição; roda uma vez por run", async () => 
   expect(s.outcome).toBe("completed");
   expect(readFileSync(join(root, "src", "app.txt"), "utf8")).toBe("done\n\n");
   expect(calls.filter((c) => c.profile === "simplifier")).toHaveLength(1);
+  // K1: passo que lê código e devolve JSON não recebe o catálogo da wiki
+  expect(calls.find((c) => c.profile === "simplifier")?.opts?.wiki).toBe(false);
   expect(kinds(ctx)).toContain("simplify_done");
 });
 
@@ -556,6 +561,7 @@ test("C5: passe com BLOCK e achado high reprova a revisão aprovada; achados vir
     approved: false,
     blockedBy: ["security"],
   });
+  expect(calls.find((c) => c.profile === "security-reviewer")?.opts?.wiki).toBe(false);
   // Só o passe selecionado rodou (o silent-failure não casou com o diff).
   expect(calls.some((c) => c.profile === "silent-failure-hunter")).toBe(false);
 });

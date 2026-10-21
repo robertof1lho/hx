@@ -49,6 +49,32 @@ export interface SubagentDeps {
   withEagerSkills?: (profile: AgentProfile) => AgentProfile;
   /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
   runContext?: (profile: AgentProfile, tools: ToolRegistry) => string;
+  /**
+   * `<project_instructions>` (AGENTS.md) para o filho que edita arquivos do projeto; null para os
+   * demais. Abre a mensagem, antes do `<run_context>` (ordem estável → volátil, SPEC-0013 Q41).
+   */
+  projectInstructions?: (profile: AgentProfile) => string | null;
+}
+
+/**
+ * Filho que edita arquivos do projeto (implementer, test-engineer, simplifier, planner...): o loop
+ * do hx com `edit_file` (ou o registry inteiro). Só ele recebe as convenções do projeto; quem lê e
+ * relata dispensa os ~1,2k tokens. Runtimes `claude_*` leem o CLAUDE.md por conta própria.
+ */
+export function editsProjectFiles(profile: Pick<AgentProfile, "tools" | "runtime">): boolean {
+  return (
+    profile.runtime === "model" && (!profile.tools.length || profile.tools.includes("edit_file"))
+  );
+}
+
+/** Primeira mensagem do filho: instruções do projeto (quando há), `<run_context>` e `<task>`. */
+export function childMessage(
+  task: string,
+  runContext: string | undefined,
+  instructions: string | null | undefined,
+): string {
+  if (runContext === undefined) return instructions ? `${instructions}\n\n${task}` : task;
+  return [instructions, runContext, taskBlock(task)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -64,7 +90,7 @@ export function budgetWithDeadline(b: Budget, spend: Spend, deadline?: number): 
 
 /** Anexo ao relatório de um filho que falhou: o que isso muda no desfecho do run (Q52). */
 export const FAILED_NOTE =
-  "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pendente.";
+  "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pending.";
 
 /**
  * Linha de status do relatório (perfil `implementer`): a 1ª linha é exatamente um destes tokens.
@@ -335,9 +361,11 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       childBudgetUsd: (child.budget ?? childBud).maxUsd,
       childWallSeconds: (child.budget ?? childBud).maxWallSeconds,
     });
-    const message = deps.runContext
-      ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
-      : task;
+    const message = childMessage(
+      task,
+      deps.runContext?.(profile, subset),
+      deps.projectInstructions?.(profile),
+    );
     const watched = watchChild(log, profile.name, subset);
     let result: ChildOutcome;
     try {

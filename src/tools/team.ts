@@ -19,7 +19,7 @@ import {
   addWorktree,
   applyPatches,
 } from "../operations/worktree.ts";
-import { type TeamIsolation, taskBlock } from "../prompts/run-context.ts";
+import type { TeamIsolation } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
@@ -35,6 +35,7 @@ import {
   BLOCKED_INFERRED_NOTE,
   type ChildOutcome,
   FAILED_NOTE,
+  childMessage,
   childOutcome,
   judgeVerdict,
   statusFields,
@@ -103,6 +104,8 @@ export interface TeamDeps {
   };
   /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
   runContext?: (profile: AgentProfile, tools: ToolRegistry, isolation?: TeamIsolation) => string;
+  /** `<project_instructions>` do filho que edita arquivos (ver `SubagentDeps`). */
+  projectInstructions?: (profile: AgentProfile) => string | null;
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
@@ -126,7 +129,7 @@ function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
 
 /** Falha da seleção best-of-N: o que o gerente lê (nada foi aplicado). */
 const SELECTION_FAILED_NOTE =
-  "Nothing was applied. Unless a later best-of-N selection applies a winner, the run will not end as completed; retry with a clearer task or report it as pendente.";
+  "Nothing was applied. Unless a later best-of-N selection applies a winner, the run will not end as completed; retry with a clearer task or report it as pending.";
 
 export function teamTools(deps: TeamDeps): Tool[] {
   const { log, budget, depth, profiles, toolRegistry, skillsTools } = deps;
@@ -172,9 +175,11 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const subset = profileTools(registry, profile);
     if (profile.runtime === "model") for (const t of skillsTools) subset.add(t);
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
-    const message = deps.runContext
-      ? `${deps.runContext(profile, subset, isolation)}\n\n${taskBlock(task)}`
-      : task;
+    const message = childMessage(
+      task,
+      deps.runContext?.(profile, subset, isolation),
+      deps.projectInstructions?.(profile),
+    );
     const watched = watchChild(log, profile.name, subset);
     try {
       const raw = await runStructured(child, profile, watched.tools, message, log);

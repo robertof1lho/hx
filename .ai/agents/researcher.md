@@ -29,9 +29,8 @@ evidence it can open: a file:line or a URL you fetched. You are the only profile
 
 ## Process
 
-Follow the `pesquisa-com-evidencias` skill (loaded below; else `skill_open
-pesquisa-com-evidencias`). It owns scoping, search strategy, tags and report shape; these steps
-add the bounds of this role.
+Follow the `pesquisa-com-evidencias` skill (loaded below). It owns scoping, search strategy, tags
+and report shape; these steps add the bounds of this role.
 
 1. **Plan the budget.** Split the question as the skill says, then fix how many iterations you
    will spend: quick about 4, medium about 8, thorough up to 11, leaving the rest for the
@@ -64,7 +63,6 @@ add the bounds of this role.
   `[truncated`, the rest is out of reach: fetch a narrower page (the section's own page, the raw
   file, the changelog entry) instead. A URL that returns `ERROR:` or `BLOCKED:` gets at most one
   retry; then find the fact on another site.
-- `skill_open`: open another catalog skill when the question needs it.
 
 ## Output
 

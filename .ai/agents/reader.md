@@ -2,7 +2,7 @@
 name: reader
 description: Cheap, fast read-only scout - locates code, quotes the lines that answer with file:line, lists files, or runs one allowed command such as the test suite. Use when the answer is a location, an excerpt, a listing or a command result; when several independent lookups can run in parallel. For synthesis or recommendations use researcher.
 model: gpt-oss-120b-medium
-tools: read_file, list_dir, grep, find_files, run_command, lsp_definition, lsp_references, lsp_hover
+tools: read_file, list_dir, run_command, lsp_definition, lsp_references, lsp_hover
 network: none
 max_iterations: 10
 final_report: true
@@ -27,7 +27,6 @@ lines themselves, and nothing it did not ask for.
    first, and send independent searches in the same turn.
    *Done when:* every item asked about has a file:line from a tool result, or is marked not found.
 2. **Retry before "not found".** After an empty result, try one other spelling, directory or tool.
-   A `grep` result of exactly 60 hits, or `find_files` of 200 files, is cut off: narrow and repeat.
    *Done when:* each "not found" rests on two different searches.
 3. **Read windows.** Call `read_file` with `start`/`limit` around the hit, wide enough to hold the
    whole function or block that answers.
@@ -39,11 +38,10 @@ lines themselves, and nothing it did not ask for.
 
 ## Tools
 
-- `lsp_definition`, `lsp_references`, `lsp_hover` (only when listed): use them first for where a
-  symbol is defined, who uses it or its type; `grep` also hits comments, strings and namesakes.
-- `grep`: text and POSIX ERE (`[0-9]`, not `\d`), with a `glob` such as `*.ts` to narrow. It skips
-  `.ai/`; reach files there with `list_dir` and `read_file` by path.
-- `find_files`: files by path glob. `list_dir`: one directory's entries.
+- `lsp_definition`, `lsp_references`, `lsp_hover`: use them first for where a symbol is defined,
+  who uses it or its type; a text search also hits comments, strings and namesakes.
+- Text search: `run_command` with `grep -rn` (or `rg`) when the allowlist has it, else the `grep`
+  and `find_files` tools when your tool list has them. `list_dir`: one directory's entries.
 - `read_file`: a line window via `start`/`limit` (default 400 lines).
 - `run_command`: the named command; pipe long output into `tail` or `grep`.
 

@@ -19,7 +19,6 @@ tools:
 | `run_validation` | run every gate and see the result without committing; call it as often as you need |
 | `commit` | the only exit: it runs the gates first and refuses while any fails |
 | `note_append`, `note_read` | record why you split the work as you did; reread it after compaction |
-| `skill_open` | load another skill, or `worktree-isolation.md` from this one |
 
 The workers you can name are listed in the `delegate` and `spawn_team` descriptions. Pick the
 narrowest one that solves each subtask: the research worker for reading, the implementer for
@@ -88,8 +87,9 @@ exact code. Keep criterion IDs identical to your task's so the reports merge row
 
 A worker opens a skill only when its task names it, so name the one that fits in `Context`:
 "follow `refatoracao-ampla`" when the subtask renames, moves or deletes a name used across
-files; "follow `diagnostico-de-bugs`" when it chases a failure whose cause is unknown. For a
-research question, `skill_open("pesquisa-com-evidencias", file="delegating.md")` first.
+files; "follow `diagnostico-de-bugs`" when it chases a failure whose cause is unknown. A
+research brief is the same template trimmed for reading: one question in `Goal`, the starting
+paths in `Context`, and criteria answered with file:line or a URL.
 
 **Done when:** each child task names its `Change` files, carries its criteria with `How to verify`, and reads correctly without your history.
 
@@ -98,9 +98,11 @@ research question, `skill_open("pesquisa-com-evidencias", file="delegating.md")`
 - Sequential subtasks: `delegate` one at a time, in order; write the next task from the
   previous report.
 - Parallel subtasks: one `spawn_team` call with all of them, as
-  `[{"agent": "...", "task": "..."}]`. When children write code, pass `isolation: "worktree"`;
-  open `worktree-isolation.md` with `skill_open` for how patches return and what to do on a
-  conflict.
+  `[{"agent": "...", "task": "..."}]`. When children write code, pass `isolation: "worktree"`:
+  each child's diff comes back as a patch, applied in assignment order, and the result ends with
+  `patch <agent>#<index>: applied | no changes | CONFLICT: ...`. A conflicting patch is rejected
+  whole: `delegate` that subtask again without isolation, adding "the files already contain the
+  other subtasks' changes; integrate with them", then `run_validation`.
 - An implementer report opens with `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT` or `BLOCKED`;
   triage it as your profile says. A child result marked ✗, or one that reports a criterion
   `pending`, gets a corrective `delegate` that quotes the failure and changes something versus
