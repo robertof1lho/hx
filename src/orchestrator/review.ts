@@ -28,6 +28,7 @@ import {
   REVIEW_NOTES_MAX,
   type ReviewPanel,
   type ReviewVerdict,
+  withRunContext,
 } from "./types.ts";
 
 /** O que a revisão usa do orquestrador (lido na hora da chamada: perfis e orçamento mudam). */
@@ -42,6 +43,7 @@ export type ReviewHost = Pick<
   | "runnerFor"
   | "budgetFor"
   | "runContextFor"
+  | "contextBlock"
   | "llm"
 >;
 
@@ -88,11 +90,19 @@ async function runJudge(
       degraded = String(rec.model ?? "") || degraded;
   });
   try {
-    const res = await child.run(profile, subset, message, { extraContext: runContext });
+    // AGENTS.md e CONTEXT.md (os padrões que o revisor promete aplicar) na parte estável, antes
+    // do `<run_context>`; o diff vem depois, na mensagem — o prefixo fica em cache.
+    const extraContext = withRunContext(reviewerContext(host, profile), runContext);
+    const res = await child.run(profile, subset, message, { extraContext });
     return { res, degraded };
   } finally {
     stop();
   }
+}
+
+/** Contexto do projeto para o revisor: o mesmo dos agentes de fase, catálogo filtrado para ele. */
+function reviewerContext(host: ReviewHost, profile: AgentProfile) {
+  return host.contextBlock(undefined, undefined, undefined, profile);
 }
 
 /**
@@ -376,7 +386,7 @@ export async function reviewDiff(
     },
   });
   const res = await child.run(profile, subset, reviewRequest(task, [formatDiff(diff)]), {
-    extraContext: runContext,
+    extraContext: withRunContext(reviewerContext(host, profile), runContext),
   });
   const verdict = parseVerdict(res.output);
   if (!res.ok || INCONCLUSIVE.has(res.reason)) {
