@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { deliverAfterRun } from "../../src/cli-commands/github.ts";
 import { openDraftPr } from "../../src/github/deliver.ts";
 import { GithubError } from "../../src/github/gh.ts";
+import { type PrWriterInput, normalizePrText, writeOrFallback } from "../../src/github/pr-text.ts";
 import { type RunReport, loadRunReport, prBody, prTitle } from "../../src/github/report.ts";
 import { fakeRunner, ghCalls, git, makeRepo, remoteRef } from "./fixtures.ts";
 
@@ -35,7 +36,14 @@ describe("SPEC-0015 G1: openDraftPr", () => {
       argv[1] === "pr" ? { stdout: `${PR_URL}\n` } : undefined,
     );
     const pr = await openDraftPr({ run, report: GREEN, task: "## Objetivo\nCorrige o botão" });
-    expect(pr).toEqual({ url: PR_URL, branch: "feat/x", base: "main", commits: 2 });
+    expect(pr).toEqual({
+      url: PR_URL,
+      branch: "feat/x",
+      base: "main",
+      commits: 2,
+      draft: true,
+      text: "fallback",
+    });
     expect(remoteRef(repo.bare, "refs/heads/feat/x")).toBe(git(repo.dir, "rev-parse", "HEAD"));
     const [create] = ghCalls(calls, "gh", "pr", "create");
     expect(create?.argv).toContain("--draft");
@@ -206,5 +214,58 @@ describe("SPEC-0015 G1: `hx run --pr` (deliverAfterRun)", () => {
     );
     expect(code).toBe(1);
     expect(remoteRef(red.bare, "refs/heads/fix/12")).toBeUndefined();
+  });
+});
+
+describe("ADR-0044 emenda 2026-10-21: texto do pr-writer", () => {
+  test("openDraftPr com writer: título/corpo do escritor, fatos do git na entrada, Closes garantido", async () => {
+    const repo = makeRepo({ branch: "feat/x", ahead: 2 });
+    const { run, calls } = fakeRunner(repo.dir, (argv) =>
+      argv[1] === "pr" ? { stdout: `${PR_URL}\n` } : undefined,
+    );
+    const seen: PrWriterInput[] = [];
+    const pr = await openDraftPr({
+      run,
+      report: GREEN,
+      task: "## Goal\nFix the button",
+      issue: { number: 12, close: true },
+      writer: async (input) => {
+        seen.push(input);
+        return { title: `fix(ui): ${"x".repeat(100)}`, body: "## Resumo\nCorrige." };
+      },
+    });
+    expect(pr.text).toBe("writer");
+    expect(seen[0]?.mode).toBe("pr");
+    expect(seen[0]?.diffStat).toContain("f0.txt");
+    expect(seen[0]?.commits).toContain("add f1.txt");
+    expect(seen[0]?.recentSubjects).toContain("init");
+    expect(seen[0]?.report).toContain("| C1 | feito | src/x.ts:10 |");
+    const [create] = ghCalls(calls, "gh", "pr", "create");
+    const title = create?.argv[create.argv.indexOf("--title") + 1] ?? "";
+    expect(title.length).toBe(72);
+    expect(title.startsWith("fix(ui): ")).toBe(true);
+    expect(create?.stdin).toContain("## Resumo");
+    expect(create?.stdin).toContain("Closes #12");
+  });
+
+  test("normalizePrText recusa título ou corpo vazio; writeOrFallback cai no fallback", async () => {
+    expect(normalizePrText({ title: " ", body: "b" })).toBeUndefined();
+    expect(normalizePrText({ title: "t", body: "" })).toBeUndefined();
+    expect(
+      normalizePrText({ title: "t\nsegunda", body: "b Refs #3" }, { number: 3, close: false }),
+    ).toEqual({ title: "t", body: "b Refs #3" });
+    const fb = { title: "F", body: "B" };
+    const input = {
+      mode: "pr" as const,
+      report: "",
+      diffStat: "",
+      commits: "",
+      recentSubjects: "",
+    };
+    expect(await writeOrFallback(async () => undefined, input, fb)).toMatchObject({
+      text: fb,
+      source: "fallback",
+    });
+    expect(await writeOrFallback(undefined, input, fb)).toMatchObject({ source: "fallback" });
   });
 });

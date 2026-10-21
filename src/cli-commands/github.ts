@@ -5,6 +5,7 @@ import { openDraftPr } from "../github/deliver.ts";
 import { fixCi } from "../github/fix-ci.ts";
 import { GithubError, ensureGh } from "../github/gh.ts";
 import { type Issue, fetchIssue, issueTask, parseIssueNumber } from "../github/issue.ts";
+import type { PrWriter } from "../github/pr-text.ts";
 import { type IssueRef, type RunReport, loadRunReport } from "../github/report.ts";
 import { type Runner, spawnRunner } from "../github/runner.ts";
 import { buildOperations } from "../operations/factory.ts";
@@ -54,12 +55,13 @@ export async function issueSeed(
 }
 
 /**
- * SPEC-0015 G1: depois de `hx run … --pr`, abre o PR rascunho com o report do run. Devolve o
- * código de saída: 0 com o PR aberto, 1 recusado (portões, branch, sem commit, `gh`).
+ * SPEC-0015 G1: depois de `hx run … --pr`, abre o PR rascunho com o report do run (título e
+ * corpo do `pr-writer` quando há `writer`, ADR-0044 emenda 2026-10-21). Devolve o código de
+ * saída: 0 com o PR aberto, 1 recusado (portões, branch, sem commit, `gh`).
  */
 export async function deliverAfterRun(
   report: RunReport,
-  opts: { cwd: string; task: string; seed?: IssueSeed; run?: Runner },
+  opts: { cwd: string; task: string; seed?: IssueSeed; run?: Runner; writer?: PrWriter },
 ): Promise<number> {
   try {
     const pr = await openDraftPr({
@@ -67,9 +69,11 @@ export async function deliverAfterRun(
       report,
       task: opts.task,
       ...(opts.seed ? { issue: opts.seed.ref, issueTitle: opts.seed.issue.title } : {}),
+      ...(opts.writer ? { writer: opts.writer } : {}),
     });
+    const note = pr.writerError ? ` [texto do report: pr-writer falhou: ${pr.writerError}]` : "";
     console.log(
-      `PR rascunho aberto: ${pr.url} (${pr.branch} → ${pr.base}, ${pr.commits} commit(s))`,
+      `PR rascunho aberto: ${pr.url} (${pr.branch} → ${pr.base}, ${pr.commits} commit(s))${note}`,
     );
     return 0;
   } catch (e) {

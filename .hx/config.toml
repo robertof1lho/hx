@@ -44,6 +44,7 @@ selection-judge       = "claude-opus-5-5"
 silent-failure-hunter = "claude-opus-5-5"
 reader                = "claude-haiku-4-5-20251001"
 researcher            = "claude-haiku-4-5-20251001"
+pr-writer             = "claude-haiku-4-5-20251001"
 
 # Fallback em 429 (cota/cooldown do provedor), 5xx ou timeout: o LLMClient tenta, em ordem, as
 # alternativas do modelo PEDIDO e, esgotadas, a cadeia própria do último que falhou

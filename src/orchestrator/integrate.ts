@@ -5,6 +5,8 @@
 // agentes não muda: nenhum agente empurra para `main`; quem empurra é este módulo, só depois de
 // portões verdes e revisão aprovada (C11, C13, C14). Qualquer falha antes do push deixa o remoto
 // intocado; conflito de merge aborta e é relatado (resolução por agente é gatilho registrado).
+// Emenda 2026-10-21: `[integrate] delivery = "pr"` troca merge+push do alvo por push da branch do
+// run e um PR para o alvo; o `pr-writer` escreve o título/corpo do PR e o corpo do merge.
 import {
   cpSync,
   existsSync,
@@ -16,6 +18,11 @@ import {
 } from "node:fs";
 import { basename, join } from "node:path";
 import type { Config } from "../config/index.ts";
+import { openDraftPr } from "../github/deliver.ts";
+import { GithubError } from "../github/gh.ts";
+import { type PrWriter, gatherPrFacts, writeOrFallback } from "../github/pr-text.ts";
+import { type IssueRef, type RunReport, reportSummary } from "../github/report.ts";
+import { type Runner, spawnRunner } from "../github/runner.ts";
 import { EventLog } from "../kernel/events.ts";
 import { buildOperations } from "../operations/factory.ts";
 import {
@@ -89,6 +96,18 @@ export interface IntegrationReport {
   reviewPanels?: unknown[];
   /** Presente só no `--agentic`. */
   managerIterations?: number;
+  /** Critérios com evidência (o relatório final): vai ao `pr-writer` e ao corpo do PR. */
+  finalMessage?: string;
+}
+
+/** Aviso da integração: revisão da família do implementador aceita por `family_guard = "model"`. */
+export const SAME_FAMILY_ACCEPTED = "same_family_review_accepted";
+
+type RefusalCfg = Pick<Config, "reviewEnabled" | "gates"> & Partial<Pick<Config, "familyGuard">>;
+
+/** Juiz da família do implementador sem painel de outra família (ADR-0030/ADR-0043). */
+function sameFamilyOnly(report: IntegrationReport): boolean {
+  return Boolean(report.familyDegraded?.length) && !report.reviewPanels?.length;
 }
 
 export interface Refusal {
@@ -134,12 +153,13 @@ export function completionVerdict(runDir: string): string | undefined {
  * vermelho e pelo menos um portão configurado, revisão ligada e APROVADA (workflow: o revisor;
  * `--agentic`: o juiz de conclusão disse COMPLETE). Inconclusiva, sem veredito, pulada ou
  * desligada não aprova (ADR-0031); juiz da família do implementador sem painel também não
- * (ADR-0030/ADR-0043) — seja degradado pelo `prefer`, seja escolhido pelo `family_guard =
- * "model"` (emenda 2026-10-14). Devolve o motivo da recusa, ou undefined.
+ * (ADR-0030/ADR-0043) quando degradado pelo `prefer`. Emenda 2026-10-21: com `family_guard =
+ * "model"` (o operador aceitou revisão da mesma família) a aprovação vale, com o aviso
+ * `same_family_review_accepted` (`integrationWarnings`). Devolve o motivo da recusa, ou undefined.
  */
 export function integrationRefusal(
   report: IntegrationReport,
-  cfg: Pick<Config, "reviewEnabled" | "gates">,
+  cfg: RefusalCfg,
 ): Refusal | undefined {
   if (report.outcome !== "completed")
     return { reason: "not_completed", detail: `o run terminou em '${report.outcome}'` };
@@ -168,12 +188,17 @@ export function integrationRefusal(
     if (status !== "approved")
       return { reason: "review_not_approved", detail: `revisão ${status}` };
   }
-  if (report.familyDegraded?.length && !report.reviewPanels?.length)
+  if (sameFamilyOnly(report) && cfg.familyGuard !== "model")
     return {
       reason: "review_degraded",
       detail: "juiz da família do implementador, sem painel de outra família",
     };
   return undefined;
+}
+
+/** Avisos de uma integração permitida (vão ao `integrate_start` e ao `report.integration`). */
+export function integrationWarnings(report: IntegrationReport, cfg: RefusalCfg): string[] {
+  return sameFamilyOnly(report) && cfg.familyGuard === "model" ? [SAME_FAMILY_ACCEPTED] : [];
 }
 
 /** Recusas que dependem do repositório (não do report). */
@@ -215,7 +240,9 @@ export interface IntegrationCleanup {
 }
 
 export interface IntegrationResult {
-  status: "integrated" | "refused" | "integration_conflict" | "failed";
+  /** `pr_opened`: `delivery = "pr"` empurrou a branch do run e abriu o PR. */
+  status: "integrated" | "pr_opened" | "refused" | "integration_conflict" | "failed";
+  delivery: "push" | "pr";
   reason?: string;
   detail?: string;
   target: string;
@@ -228,6 +255,13 @@ export interface IntegrationResult {
   conflicts?: string[];
   pushed: boolean;
   cleanup?: IntegrationCleanup;
+  /** `delivery = "pr"`: o PR aberto. */
+  pr?: { url: string; draft: boolean; base: string };
+  /** De onde saiu o texto do PR / do corpo do merge (`fallback` = o report, sem escritor). */
+  text?: "writer" | "fallback";
+  writerError?: string;
+  /** Ex.: `same_family_review_accepted`. */
+  warnings?: string[];
 }
 
 export interface IntegrateDeps {
@@ -237,6 +271,10 @@ export interface IntegrateDeps {
   gates?: (cwd: string) => Promise<{ passed: boolean; summary: string }>;
   /** Há run vivo neste worktree (varredura)? Padrão: `liveRunIn`. */
   inUse?: (path: string) => boolean;
+  /** `pr-writer`: título/corpo do PR e do merge; ausente ou falho, o texto do report. */
+  writer?: PrWriter;
+  /** Executor de `git`/`gh` da entrega por PR e dos fatos do escritor; padrão: `spawnRunner`. */
+  run?: Runner;
 }
 
 export interface IntegrateArgs {
@@ -245,6 +283,8 @@ export interface IntegrateArgs {
   baseline: RunBaseline;
   log: EventLog;
   task?: string;
+  /** Issue do run (`hx run --issue`): `Closes`/`Refs #n` no PR. */
+  issue?: IssueRef;
   deps?: IntegrateDeps;
 }
 
@@ -289,9 +329,10 @@ function writeIntegrationReport(runDir: string, result: IntegrationResult): void
  */
 export async function integrateRun(args: IntegrateArgs): Promise<IntegrationResult> {
   const { cfg, report, baseline, log } = args;
-  const { target, remote } = cfg.integrate;
+  const { target, remote, delivery } = cfg.integrate;
   const base: IntegrationResult = {
     status: "refused",
+    delivery,
     target,
     remote,
     pushed: false,
@@ -319,7 +360,17 @@ export async function integrateRun(args: IntegrateArgs): Promise<IntegrationResu
     log.emit("integrate_failed", { stage, reason, detail });
     return finish({ ...base, ...extra, status: "failed", reason, detail });
   };
-  log.emit("integrate_start", { branch, target, remote, runId: report.runId });
+  const warnings = integrationWarnings(report, cfg);
+  if (warnings.length) base.warnings = warnings;
+  log.emit("integrate_start", {
+    branch,
+    target,
+    remote,
+    delivery,
+    runId: report.runId,
+    ...(warnings.length ? { warnings } : {}),
+  });
+  const runner = args.deps?.run ?? spawnRunner(root);
 
   // 1. O trabalho do run commitado na branch dele (o `implement` deixa as mudanças pendentes).
   const result: IntegrationResult = { ...base, status: "failed" };
@@ -336,6 +387,7 @@ export async function integrateRun(args: IntegrateArgs): Promise<IntegrationResu
         return fail("commit", "dirty_after_commit", "o working tree segue sujo depois do commit");
     }
     const tip = (await git(root, ["rev-parse", `refs/heads/${branch}`])).stdout.trim();
+    if (delivery === "pr") return finish(await deliverByPr(args, root, runner, result));
 
     // 2. O alvo como está no remoto agora.
     const fetch = await git(root, ["fetch", "--quiet", remote, target]);
@@ -363,7 +415,25 @@ export async function integrateRun(args: IntegrateArgs): Promise<IntegrationResu
         GIT_COMMITTER_NAME: identity.name,
         GIT_COMMITTER_EMAIL: identity.email,
       };
-      const message = `Merge branch '${branch}' (hx run ${report.runId})`;
+      // O corpo do merge vem do `pr-writer`; sem ele, só o assunto (como antes da emenda).
+      const written = await writeOrFallback(
+        args.deps?.writer,
+        {
+          mode: "merge",
+          ...(args.task ? { task: args.task } : {}),
+          report: reportSummary(report),
+          ...(await gatherPrFacts(runner, targetSha, tip)),
+          ...(args.issue ? { issue: args.issue } : {}),
+        },
+        { title: "", body: "" },
+      );
+      result.text = written.source;
+      if (args.deps?.writer && written.error) result.writerError = written.error;
+      const subjectLine = `Merge branch '${branch}' (hx run ${report.runId})`;
+      const message =
+        written.source === "writer"
+          ? `${subjectLine}\n\n${written.text.title}\n\n${written.text.body}`
+          : subjectLine;
       const merge = await git(
         wt.path,
         [
@@ -442,6 +512,60 @@ export async function integrateRun(args: IntegrateArgs): Promise<IntegrationResu
     return finish(result);
   } catch (e) {
     return fail("exception", "exception", e instanceof Error ? e.message : String(e), result);
+  }
+}
+
+/**
+ * `delivery = "pr"`: fetch do alvo (atualiza `<remote>/<target>`), push da branch do run e PR
+ * para o alvo pelo `gh` (`openDraftPr`, rascunho só com `draft = true`). O alvo não recebe
+ * nada do hx; worktree e branch do run ficam até o PR ser mesclado (a varredura de
+ * `hx worktrees clean` os remove depois).
+ */
+async function deliverByPr(
+  args: IntegrateArgs,
+  root: string,
+  run: Runner,
+  result: IntegrationResult,
+): Promise<IntegrationResult> {
+  const { cfg, report, log } = args;
+  const { target, remote, draft } = cfg.integrate;
+  const failed = (stage: string, reason: string, detail: string): IntegrationResult => {
+    log.emit("integrate_failed", { stage, reason, detail });
+    return { ...result, status: "failed", reason, detail };
+  };
+  const fetch = await git(root, ["fetch", "--quiet", remote, target]);
+  if (fetch.code !== 0) return failed("fetch", "fetch_failed", firstErr(fetch));
+  try {
+    const pr = await openDraftPr({
+      run,
+      report: report as RunReport,
+      base: target,
+      remote,
+      draft,
+      ...(args.task ? { task: args.task } : {}),
+      ...(args.issue ? { issue: args.issue } : {}),
+      ...(args.deps?.writer ? { writer: args.deps.writer } : {}),
+    });
+    const out: IntegrationResult = {
+      ...result,
+      status: "pr_opened",
+      pushed: true,
+      pr: { url: pr.url, draft: pr.draft, base: pr.base },
+      text: pr.text,
+      ...(pr.writerError ? { writerError: pr.writerError } : {}),
+    };
+    log.emit("integrate_pr_opened", {
+      url: pr.url,
+      branch: pr.branch,
+      base: pr.base,
+      draft: pr.draft,
+      text: pr.text,
+      ...(pr.writerError ? { writerError: pr.writerError } : {}),
+    });
+    return out;
+  } catch (e) {
+    if (e instanceof GithubError) return failed("pr", "pr_failed", e.message.slice(0, 300));
+    throw e;
   }
 }
 

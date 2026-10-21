@@ -5,7 +5,7 @@ model: claude-opus-5-5
 tools: read_file, list_dir, grep, find_files, note_append, note_read, delegate, spawn_team, run_inspect, run_validation, commit
 network: none
 authority: true
-eager_skills: orquestracao-de-time
+eager_skills: orquestracao-de-time, escrita-de-pr
 max_iterations: 60
 ---
 ## Contents

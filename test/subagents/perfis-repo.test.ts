@@ -1,5 +1,5 @@
-// Os 17 perfis de `.ai/agents/` (pesquisa de 2026-10-08: 8 reescritos, 3 juízes, 5 papéis
-// opcionais; ADR-0037: o onboarder do `hx onboard`) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
+// Os 18 perfis de `.ai/agents/` (pesquisa de 2026-10-08: 8 reescritos, 3 juízes, 5 papéis
+// opcionais; ADR-0037: o onboarder do `hx onboard`; ADR-0044: o pr-writer) carregam, passam no lint de prompts e não citam ferramenta nem skill que não existe.
 // Perfil que nomeia uma skill ausente faz o `skill_open` do agente devolver ERROR; ferramenta
 // ausente faz `ToolRegistry.subset` lançar no meio do run.
 import { expect, test } from "bun:test";
@@ -40,6 +40,8 @@ const REESCRITOS = [
 
 // ADR-0037: roda as etapas do `hx onboard`; delegável como os demais (só o `main` fica de fora).
 const ONBOARDING = ["onboarder"];
+// ADR-0044 (emenda 2026-10-21): o texto da entrega (PR e corpo do merge), chamado pelo código.
+const ENTREGA = ["pr-writer"];
 
 const skillsDoRepo = (): Set<string> =>
   new Set(
@@ -58,11 +60,16 @@ function ferramentasRegistradas(): Set<string> {
   return out;
 }
 
-test("os 17 perfis carregam; juízes, papéis opcionais e o onboarder trazem output_schema", () => {
+test("os 18 perfis carregam; juízes, papéis opcionais e o onboarder trazem output_schema", () => {
   const p = loadProfiles(AGENTS);
   expect(Object.keys(p).sort()).toEqual(
-    [...REESCRITOS, ...JUIZES, ...OPCIONAIS, ...ONBOARDING].sort(),
+    [...REESCRITOS, ...JUIZES, ...OPCIONAIS, ...ONBOARDING, ...ENTREGA].sort(),
   );
+  // pr-writer: só leitura, JSON {title, body} com título de até 72 caracteres e a skill eager
+  expect(p["pr-writer"]?.outputSchema?.required).toEqual(["title", "body"]);
+  expect(p["pr-writer"]?.tools.sort()).toEqual(["grep", "read_file"]);
+  expect(p["pr-writer"]?.eagerSkills).toEqual(["escrita-de-pr"]);
+  expect(p.manager?.eagerSkills).toContain("escrita-de-pr");
   // o onboarder devolve perguntas, portões, ADRs e a tarefa do esqueleto num JSON (ADR-0037)
   expect(p.onboarder?.outputSchema?.required).toEqual([
     "questions",

@@ -94,3 +94,40 @@ local target); it does not fetch.
   `[setup]` commands, if any; a stack whose dependencies live elsewhere may need `[setup]`.
 - Revisit when `integration_conflict` is frequent (agent resolution), or when hx starts creating
   its own branch per run.
+
+## Amendment (2026-10-21): delivery by PR, same-family review, the PR writer
+The owner subscribes only to Claude, so every run is judged by the implementer's family; with the
+rule above `[integrate]` never integrated. Some projects also want a PR instead of a push. Three
+changes, all in code (`src/orchestrator/integrate.ts`, `src/github/deliver.ts`,
+`src/github/pr-text.ts`, `src/orchestrator/pr-writer.ts`):
+
+1. **`[integrate] delivery = "push" | "pr"`** (default `"push"`, the behaviour above) and
+   **`draft = true | false`** (default `false`, read only by `pr`). `pr`: after the same conditions
+   and the commit of pending work, hx fetches the target, pushes the run's branch to `<remote>`
+   (never the target, never `main`/`master`, no force) and opens a PR into `target` with `gh`
+   (`openDraftPr`, now with an optional draft flag). The result is `status: "pr_opened"` with
+   `pr.url`, the event `integrate_pr_opened`; a `gh` failure is `integrate_failed` with
+   `pr_failed`. No cleanup runs: the run's worktree and branch stay until the PR is merged, and the
+   sweep (`hx worktrees clean`) removes them afterwards. `hx run --pr` keeps opening a draft PR;
+   when `[integrate]` is on with `delivery = "pr"`, the flag adds nothing (one PR, opened by the
+   integration).
+2. **Same-family review counts under `[models] family_guard = "model"`.** That setting is the
+   owner's explicit acceptance of same-family judging (ADR-0030, amendment 2026-10-14). An approved
+   review (or a `COMPLETE` from the completion judge) with `familyDegraded` and no panel then
+   integrates, and `report.integration.warnings` and the `integrate_start` event carry
+   `same_family_review_accepted`. Under `prefer` or `strict` the refusal `review_degraded` stays. A
+   `COMPLETE` reached only through unverifiable criteria still does not integrate.
+3. **The PR writer.** A new profile, `.ai/agents/pr-writer.md` (light model, read-only `read_file`
+   and `grep`, no shell; `output_schema` `{title, body}`; eager skill `escrita-de-pr`), writes the
+   delivery text. hx code gathers the facts (task, report summary with criteria and evidence,
+   `git diff --stat base...run`, the run's commits, recent subjects of the target) and calls it in
+   both modes: in `pr` for the PR title and body, in `push` for the body under the merge subject
+   `Merge branch '<branch>' (hx run <id>)`. The title is cut to 72 characters and an issue line
+   (`Closes #n`/`Refs #n`) is enforced by code. Any writer failure (no profile, model unavailable,
+   invalid JSON) falls back to the report-based PR body, or to the bare merge subject, and is
+   recorded as `text: "fallback"` with `writerError`; delivery never waits on it. The manager loads
+   `escrita-de-pr` eagerly too, so its `commit` titles follow the same rule.
+
+The permission floor is unchanged: agents still cannot push to `main`/`master`; every push in both
+modes is done by hx code after the checks.
+

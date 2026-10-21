@@ -187,6 +187,9 @@ while still keeping the judge off the implementer's own model.
    (`review_degraded`). So a Claude judge does not block integration by itself when the panel ran
    and approved. With no panel (the panel is unavailable, or an `--agentic` run judged only by a
    Claude `completion-judge`), the branch waits for the owner. C11 is not weakened.
+   *Changed 2026-10-21 by the ADR-0044 amendment:* with `family_guard = "model"` the owner has
+   accepted same-family review, so an approved review without a panel integrates, marked with the
+   warning `same_family_review_accepted`; `prefer` and `strict` keep the refusal.
 5. **`hx doctor`** understands the mode. `blockedJudges` allows any known-family candidate except the
    `main` (`same_model` otherwise), the `juízes:` line explains it in pt-BR, and the probe's fallback
    advice follows the chain and marks a same-family reserve as `julgamento sem independência de

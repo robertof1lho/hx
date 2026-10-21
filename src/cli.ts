@@ -16,6 +16,7 @@ import {
   parsePermissionMode,
 } from "./config/index.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import type { PrWriterInput } from "./github/pr-text.ts";
 import { waitForDeclarativeHooks } from "./hooks/declarative.ts";
 import { type ImageAttachment, loadImages } from "./kernel/images.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
@@ -1471,11 +1472,16 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       await orchWithExporter.exporter.waitForPending();
     }
     await flushMemory(orch);
+    // ADR-0044 (emenda 2026-10-21): o `pr-writer` escreve o texto do PR e do corpo do merge.
+    const writer = (input: PrWriterInput) => orch.writePr(input);
     // SPEC-0015 G1: PR só depois do run, com o report dele; recusa (portões, branch) sai ≠ 0.
-    if (rest.includes("--pr")) {
+    // Com `[integrate] delivery = "pr"` o PR sai pela integração (um só PR, mesmas checagens).
+    const prByIntegration = integrateModule !== undefined && cfg.integrate.delivery === "pr";
+    if (rest.includes("--pr") && !prByIntegration) {
       const delivered = await deliverAfterRun(summary, {
         cwd: cfg.projectRoot,
         task,
+        writer,
         ...(seed ? { seed } : {}),
       });
       if (delivered !== 0) return trap.exitCode(outcomeExit(summary.outcome) || delivered);
@@ -1489,10 +1495,20 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
         baseline,
         log: orch.log,
         task,
+        ...(seed ? { issue: seed.ref } : {}),
+        deps: { writer },
       });
       const where = `${integration.branch ?? "?"} → ${integration.remote}/${integration.target}`;
+      const warned = integration.warnings?.length
+        ? ` [aviso: ${integration.warnings.join(", ")}]`
+        : "";
       if (integration.status === "integrated") {
-        console.log(`integrado: ${where} (merge ${integration.mergeCommit?.slice(0, 12)})`);
+        console.log(
+          `integrado: ${where} (merge ${integration.mergeCommit?.slice(0, 12)})${warned}`,
+        );
+      } else if (integration.status === "pr_opened") {
+        const kind = integration.pr?.draft ? "PR rascunho aberto" : "PR aberto";
+        console.log(`${kind}: ${integration.pr?.url} (${where})${warned}`);
       } else {
         console.error(
           `hx: integração ${integration.status} (${integration.reason}): ${integration.detail ?? ""} [${where}]`,
