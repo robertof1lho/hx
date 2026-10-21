@@ -238,6 +238,7 @@ const COMMANDS = [
   "projects",
   "worktrees",
   "observatorio",
+  "prices",
   "cc",
   "run",
   "pr",
@@ -617,6 +618,15 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       system: realMemorySystem(globalConfigDir(), selfCommand()),
     }),
   );
+} else if (cmd === "prices") {
+  // hx prices update [--instalar] | status [--json] — ADR-0048: preços do catálogo do LiteLLM.
+  const { pricesCommand, realPricesSystem } = await import("./cli-commands/prices.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  process.exit(
+    await pricesCommand(rest, () => loadConfig(root), {
+      system: realPricesSystem(globalConfigDir(), selfCommand()),
+    }),
+  );
 } else if (cmd === "authorizations") {
   // hx authorizations [--run <id>] [--json] — SPEC-0013 Q55: auditoria do modo auto.
   process.exit(authorizationsCommand(rest, await loadConfig(root)));
@@ -740,9 +750,14 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     ...Object.values(cfg.modelPools).flat(),
     ...Object.entries(cfg.fallbackModels).flatMap(([k, v]) => [k, ...v]),
   ];
+  // ADR-0048: o cache (`pricing.json`) conta como fonte; ausente ou velho, o doctor avisa.
+  const { effectivePrices } = await import("./pricing/resolve.ts");
+  const { pricingCacheWarning } = await import("./cli-commands/prices.ts");
   const priceSummary = {
     catalogo: PRICE_CATALOG_DATE,
-    semPreco: unpricedModels(configuredModels, cfg.prices),
+    cache: cfg.pricingCache?.fetchedAt ?? null,
+    avisoCache: pricingCacheWarning(cfg.pricingCache, new Date()),
+    semPreco: unpricedModels(configuredModels, effectivePrices(configuredModels, cfg)),
   };
   // SPEC-0013 Q54.7: modelo de papel ou de perfil sem cadeia de fallback morre no 1º 429 de cota.
   const semFallback = modelsWithoutFallback(
@@ -1075,8 +1090,9 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     console.log(`modelos:  ${JSON.stringify(cfg.models)}`);
     console.log(`juízes:    ${dm.familyGuardText(cfg.familyGuard)}`);
     console.log(
-      `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
+      `preços:    catálogo ${priceSummary.catalogo}${priceSummary.cache ? `, pricing.json de ${priceSummary.cache}` : ""}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );
+    if (priceSummary.avisoCache) console.log(`  aviso: ${priceSummary.avisoCache}`);
     console.log(
       `fallback:  ${semFallback.length ? `sem cadeia: ${semFallback.join(", ")} (um 429/5xx nesses modelos não tem reserva; [fallback_models])` : "todos os modelos em uso têm cadeia"}`,
     );

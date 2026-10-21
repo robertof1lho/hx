@@ -19,7 +19,7 @@ import { IDLE_ABORT_REASON, watchIdle } from "../kernel/idle.ts";
 import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
-import { DEFAULT_MAIN_MODEL, contextWindowsOf, selectExecutorModel } from "../kernel/models.ts";
+import { DEFAULT_MAIN_MODEL, type ModelPrice, selectExecutorModel } from "../kernel/models.ts";
 import { PauseGate } from "../kernel/pause-gate.ts";
 import { mergeProcessInfo, pauseClock, procStartOf } from "../kernel/pause.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
@@ -35,6 +35,12 @@ import { buildOperations } from "../operations/factory.ts";
 import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/jail.ts";
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
+import {
+  addModelPrice,
+  configuredModels,
+  effectiveContextWindows,
+  effectivePrices,
+} from "../pricing/resolve.ts";
 import {
   type MergeInProgress,
   ONBOARD_GATES,
@@ -203,6 +209,10 @@ export class Orchestrator {
   private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
   llm: AgentLike;
+  /** ADR-0048: tabela de preços do LLMClient ([prices] + pricing.json dos modelos em uso). */
+  private readonly priceTable: Record<string, ModelPrice>;
+  /** ADR-0048: janela por modelo para o medidor (`[model_catalog]` > pricing.json). */
+  readonly contextWindows: Record<string, number>;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
   private sessionCount = 0;
   skills: Record<string, Skill>;
@@ -327,6 +337,14 @@ export class Orchestrator {
     if (selection) this.log.emit("model_selected", { ...selection });
     // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
     this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
+    // ADR-0048: preço e janela de cada modelo em uso — [prices] > pricing.json > embutido.
+    const knownModels = configuredModels(cfg, [
+      selection?.model ?? "",
+      DEFAULT_MAIN_MODEL,
+      ...Object.values(this.profiles).map((p) => p.model ?? ""),
+    ]);
+    this.priceTable = effectivePrices(knownModels, cfg);
+    this.contextWindows = effectiveContextWindows(knownModels, cfg.modelCatalog, cfg);
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
@@ -335,7 +353,7 @@ export class Orchestrator {
       systemInFirstMessage: cfg.llm.systemInFirstMessage,
       defaultModel: selection?.model ?? cfg.models.main ?? DEFAULT_MAIN_MODEL,
       fallbackModels: cfg.fallbackModels,
-      prices: cfg.prices,
+      prices: this.priceTable,
       quotaMap: cfg.quota,
       modelEffort: cfg.modelEffort,
       timeout: cfg.llm.timeoutS * 1000,
@@ -444,6 +462,7 @@ export class Orchestrator {
       workerDeps: this.workerDeps,
       context: this.context,
       records: this.records,
+      contextWindows: this.contextWindows,
       ...(this.envSetup ? { envSetup: this.envSetup } : {}),
       budget: () => this.budget,
       llm: () => this.llm,
@@ -579,7 +598,7 @@ export class Orchestrator {
       // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
       cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
-      contextWindows: contextWindowsOf(this.cfg.modelCatalog),
+      contextWindows: this.contextWindows,
       // Q55: o modo auto vale para o agente principal, o gerente, os filhos e os workers.
       ...(this.autoPolicy
         ? { permissions: opts.worker ? this.autoPolicy.withAllowlist([]) : this.autoPolicy }
@@ -1166,6 +1185,11 @@ export class Orchestrator {
 
   setDefaultModel(model: string): void {
     this.cfg.models.main = model;
+    // ADR-0048: o modelo novo entra na tabela que o LLMClient consulta (mesmo objeto).
+    addModelPrice(this.priceTable, model, this.cfg);
+    if (this.contextWindows[model] === undefined) {
+      Object.assign(this.contextWindows, effectiveContextWindows([model], {}, this.cfg));
+    }
     this.llm.defaultModel = model;
     // `openSession`/`runAgentic` constroem o perfil a partir de `profiles.manager`
     // e o `AgentLoop` resolve `profile.model || this.llm.defaultModel`. Se o

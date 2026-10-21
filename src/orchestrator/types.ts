@@ -226,6 +226,8 @@ export interface OrchestratorWiring {
   readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   readonly context: ProjectContext;
   readonly records: RunRecords;
+  /** ADR-0048: janela por modelo para o medidor (`[model_catalog]` > pricing.json). */
+  readonly contextWindows: Readonly<Record<string, number>>;
   /** ADR-0038: setup das dependências do run; ausente sem `[setup]`. */
   readonly envSetup?: EnvSetup;
   budget(): Budget;

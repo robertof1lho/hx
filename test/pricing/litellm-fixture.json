@@ -1,0 +1,114 @@
+{
+  "sample_spec": {
+    "litellm_provider": "one of https://docs.litellm.ai/docs/providers",
+    "mode": "one of: chat, embedding, completion, image_generation, audio_transcription, audio_speech, image_generation, moderation, rerank, search",
+    "max_input_tokens": "max input tokens, if the provider specifies it. if not default to max_tokens",
+    "input_cost_per_token": 0.0,
+    "output_cost_per_token": 0.0
+  },
+  "claude-sonnet-5-5": {
+    "litellm_provider": "anthropic",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.00001,
+    "cache_read_input_token_cost": 1e-7,
+    "cache_creation_input_token_cost": 0.0000025
+  },
+  "anthropic.claude-opus-5-5": {
+    "litellm_provider": "bedrock_converse",
+    "mode": "chat",
+    "max_input_tokens": 1000000,
+    "input_cost_per_token": 0.000004,
+    "output_cost_per_token": 0.00002,
+    "cache_read_input_token_cost": 2e-7,
+    "cache_creation_input_token_cost": 0.000005
+  },
+  "claude-haiku-4-5-20251001": {
+    "litellm_provider": "anthropic",
+    "mode": "chat",
+    "max_input_tokens": 200000,
+    "input_cost_per_token": 0.000001,
+    "output_cost_per_token": 0.000005,
+    "cache_read_input_token_cost": 1e-7,
+    "cache_creation_input_token_cost": 0.00000125
+  },
+  "azure/gpt-5.6-terra": {
+    "litellm_provider": "azure",
+    "mode": "chat",
+    "max_input_tokens": 922000,
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.000012,
+    "cache_read_input_token_cost": 2e-7,
+    "cache_creation_input_token_cost": 0.0000025
+  },
+  "azure/us/gpt-5.6-terra": {
+    "litellm_provider": "azure",
+    "mode": "chat",
+    "max_input_tokens": 922000,
+    "input_cost_per_token": 0.0000022,
+    "output_cost_per_token": 0.0000132,
+    "cache_read_input_token_cost": 2.2e-7,
+    "cache_creation_input_token_cost": 0.00000275
+  },
+  "github_copilot/gpt-5.6-terra": {
+    "litellm_provider": "github_copilot",
+    "mode": "responses",
+    "max_input_tokens": 272000,
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.000012,
+    "cache_read_input_token_cost": 2e-7,
+    "cache_creation_input_token_cost": 0.0000025
+  },
+  "chatgpt/gpt-5.6-terra": {
+    "litellm_provider": "chatgpt",
+    "mode": "responses",
+    "max_input_tokens": 1050000
+  },
+  "azure_ai/gpt-oss-120b": {
+    "litellm_provider": "azure_ai",
+    "mode": "chat",
+    "max_input_tokens": 131072,
+    "input_cost_per_token": 1.5e-7,
+    "output_cost_per_token": 6e-7
+  },
+  "cerebras/gpt-oss-120b": {
+    "litellm_provider": "cerebras",
+    "mode": "chat",
+    "max_input_tokens": 131072,
+    "input_cost_per_token": 3.5e-7,
+    "output_cost_per_token": 7.5e-7
+  },
+  "groq/openai/gpt-oss-120b": {
+    "litellm_provider": "groq",
+    "mode": "chat",
+    "max_input_tokens": 131072,
+    "input_cost_per_token": 1.5e-7,
+    "output_cost_per_token": 6e-7,
+    "cache_read_input_token_cost": 7.5e-8
+  },
+  "gemini/gemini-3-flash-preview": {
+    "litellm_provider": "gemini",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "input_cost_per_token": 5e-7,
+    "output_cost_per_token": 0.000003,
+    "cache_read_input_token_cost": 5e-8
+  },
+  "vertex_ai/gemini-3-flash-preview": {
+    "litellm_provider": "vertex_ai",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "input_cost_per_token": 5e-7,
+    "output_cost_per_token": 0.000003,
+    "cache_read_input_token_cost": 5e-8
+  },
+  "gemini/gemini-3.1-pro-preview": {
+    "litellm_provider": "gemini",
+    "mode": "chat",
+    "max_input_tokens": 1048576,
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.000012,
+    "cache_read_input_token_cost": 2e-7
+  }
+}

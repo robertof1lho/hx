@@ -76,6 +76,7 @@ it goes stale with every merge.
 - **Effort per model** ([ADR-0042](../adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md)):
   `[model_effort]` (glob → `reasoning_effort`, without `temperature`); `llm_call` records `effort` and `finishReason`,
   and `llm_start` is emitted before each call in the loop (`src/kernel/loop.ts`).
+- **Prices refresh weekly** (2026-10-21, [ADR-0048](../adr/ADR-0048-model-prices-and-context-windows-refresh-weekly-from-the-litellm-catalog.md)): `hx prices update` writes the LiteLLM catalog to `$HX_HOME/pricing.json` (`--instalar`: weekly `hx-precos.timer`); cost = `[prices]` > cache > built-in, proxy id matched to a catalog key (`[prices.aliases]` wins), cache window when `[model_catalog]` lacks it; `hx prices status` per model, `hx doctor` warns when absent or > 14 days.
 - **Default `[quota]`** (`DEFAULT_QUOTA`, `src/config/index.ts`): without the section, `gpt-*`→codex, `claude-*`→claude,
   `gemini-*`→gemini and `llm_call` records `provider`; `hx init` writes it; the subscription caps remain off.
 - **A correction that does not progress stops**: without a different `models.strong`, `halted_max_corrections` + `escalation_skipped`;
