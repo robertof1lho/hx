@@ -1,5 +1,5 @@
 // paridade: reference/harness/orchestrator/session.py
-import type { Message } from "../kernel/llm.ts";
+import { type Message, operatorText } from "../kernel/llm.ts";
 import type { AgentResult } from "../kernel/loop.ts";
 import type { Operations } from "../operations/local.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
@@ -48,7 +48,7 @@ export interface SendResult {
 }
 
 export function runtimeFailureMessage(error: unknown): string {
-  const detail = error instanceof Error ? error.message : String(error);
+  const detail = operatorText(error);
   if (/HTTP 429|rate_limit_error|model_cooldown/i.test(detail)) {
     const model = detail.match(/"model"\s*:\s*"([^"]+)"/)?.[1];
     const reset = detail.match(/"reset_time"\s*:\s*"([^"]+)"/)?.[1];

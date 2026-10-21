@@ -4,7 +4,7 @@
 // nunca o relato nem o transcript do gerente ou dos filhos (a narrativa do executor é alegação,
 // não evidência). Juiz que não decide (erro, schema, iterações, família bloqueada) não conclui.
 // decisão: ADR-0034
-import { LLMError } from "../kernel/llm.ts";
+import { LLMError, operatorText } from "../kernel/llm.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import { runStructured } from "../subagents/structured.ts";
@@ -173,7 +173,7 @@ export async function judgeCompletion(
     });
   } catch (e) {
     // ADR-0030: sem modelo de outra família o cliente lança `BLOCKED: …`; aqui não conclui.
-    const out = failed(e instanceof Error ? e.message : String(e));
+    const out = failed(operatorText(e));
     return e instanceof LLMError ? { ...out, failureClass: llmFailureClass(e.status) } : out;
   }
   if (!res.ok) return failed(res.reason || "not_ok");

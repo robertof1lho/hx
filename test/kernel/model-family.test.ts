@@ -448,7 +448,8 @@ test("F1: model — só o próprio main na cadeia: falha fechado; família desco
     .catch((e: unknown) => e);
   expect(err).toBeInstanceOf(LLMError);
   expect((err as LLMError).message).toContain("BLOCKED");
-  expect((err as LLMError).message).toContain("modelos do implementador");
+  expect((err as LLMError).message).toContain("implementer's models");
+  expect((err as LLMError).operatorMessage).toContain("modelos do implementador");
   expect(so.seen).toEqual([]);
   const estranho = client({}, { "modelo-estranho": ["claude-opus-5"] }, { familyGuard: "model" });
   const r = await estranho.c.complete(msgs, null, "modelo-estranho", null, trace("reviewer"));

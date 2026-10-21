@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 // paridade: reference/tests/test_cli_surface.py (subconjunto — sem TUI)
 import {
   chmodSync,
@@ -15,6 +15,9 @@ import { basename, join } from "node:path";
 
 const CLI = join(import.meta.dir, "..", "src", "cli.ts");
 const BUN = process.execPath; // o binário bun em execução — não depende do $PATH
+// Cada teste sobe um ou mais `hx` frios (bun run src/cli.ts); com a máquina em carga 20–30 isso
+// passa dos 5 s padrão. Teto explícito e generoso: lentidão não é falha, saída errada é.
+setDefaultTimeout(30_000);
 
 // SPEC-0013 Q54.5: o journal do CLIProxy mostrava 401 em trios (`GET /models`, `POST
 // /chat/completions`, `GET /models`) a cada `bun test` — eram estes testes, que sobem `hx` com
@@ -43,6 +46,30 @@ const fakeProxy = Bun.serve({
 });
 afterAll(() => fakeProxy.stop(true));
 const FAKE_PROXY_URL = `http://127.0.0.1:${fakeProxy.port}/v1`;
+
+/**
+ * `hx doctor --json` com stdout e stderr lidos junto com a saída. IDLE.1 falhou sob carga com
+ * `JSON.parse("")`: o filho não escreveu nada e o teste não dizia por quê (código, sinal, stderr).
+ * Um filho morto (SIGKILL do OOM, 137) agora falha com a causa na mensagem.
+ */
+async function doctorJson(dir: string): Promise<Record<string, unknown>> {
+  const p = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
+    env: DOCTOR_ENV,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+    p.exited,
+  ]);
+  if (!out.trim()) {
+    throw new Error(
+      `hx doctor --json sem stdout: exit=${code} signal=${p.signalCode ?? "-"} stderr=${err.slice(-1500)}`,
+    );
+  }
+  return JSON.parse(out) as Record<string, unknown>;
+}
 
 function projeto(backend = "local"): string {
   const d = mkdtempSync(join(tmpdir(), "hx-cli-"));
@@ -608,21 +635,18 @@ test("IDLE.1: hx doctor mostra max_wall_seconds e max_idle_seconds (texto e --js
     env: DOCTOR_ENV,
     stdout: "pipe",
   });
-  await proc.exited;
-  const out = await new Response(proc.stdout).text();
+  const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   expect(out).toContain("max_wall_seconds=7200 max_idle_seconds=900");
-  const pj = Bun.spawn([BUN, "run", CLI, "doctor", "--json", "--root", dir], {
-    env: DOCTOR_ENV,
-    stdout: "pipe",
-  });
-  await pj.exited;
-  const data = JSON.parse(await new Response(pj.stdout).text());
+  const data = (await doctorJson(dir)) as {
+    orcamento: { budget: unknown; budgetAgentic: unknown };
+  };
   expect(data.orcamento.budget).toMatchObject({ maxWallSeconds: 7200, maxIdleSeconds: 900 });
   expect(data.orcamento.budgetAgentic).toMatchObject({
     maxWallSeconds: 10800,
     maxIdleSeconds: 3600,
   });
-});
+  // dois `hx doctor` frios em sequência: sob carga 20–30 passam dos 5 s padrão do bun test
+}, 60_000);
 
 // ---- SPEC-0014 R3/R4: a CLI falha alto -------------------------------------
 

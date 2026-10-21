@@ -19,7 +19,7 @@ function setup(result: HxCliResult = { code: 0, stdout: "ok\n", stderr: "" }) {
     return result;
   };
   const config: Config = { port: 0, projects: [{ name: "p", root }] };
-  const app = createServer(config, undefined, { hxCli, sessions: { git: () => null } as never, env: {} });
+  const app = createServer(config, undefined, { hxCli, sessions: { git: () => null } as never, env: { HX_HOME: join(root, "hx-home-vazio") } });
   const req = (method: string, path: string, headers: Record<string, string> = { [ACTION_HEADER]: "1" }): Promise<Response> =>
     Promise.resolve(app.fetch(new Request(`http://localhost${path}`, { method, headers })));
   return { root, calls, req };

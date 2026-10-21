@@ -28,9 +28,21 @@ export function langfuseTraceId(runId: string): string {
   return createHash("sha256").update(runId).digest("hex").slice(0, 32);
 }
 
+/**
+ * Texto de um `LLMError` nas duas línguas (`.ai/PROMPTING.md`): `model` em inglês vira o
+ * `message` (o que um modelo pai lê num resultado de ferramenta); `operator` em pt-BR é o que o
+ * operador lê em eventos, relatório e CLI.
+ */
+export interface LLMErrorText {
+  model: string;
+  operator: string;
+}
+
 export class LLMError extends Error {
+  /** Texto para o operador (pt-BR); `message` é o texto para o modelo (inglês). */
+  readonly operatorMessage: string;
   constructor(
-    message: string,
+    message: string | LLMErrorText,
     /** Status HTTP do proxy, quando houve resposta (429 = cooldown/rate limit). */
     readonly status: number | null = null,
     /** Falha transitória: a cadeia de fallback ainda pode tentar outro modelo. */
@@ -45,9 +57,16 @@ export class LLMError extends Error {
      */
     readonly providerExhausted: { proxyProvider: string | null } | null = null,
   ) {
-    super(message);
+    super(typeof message === "string" ? message : message.model);
+    this.operatorMessage = typeof message === "string" ? message : message.operator;
     this.name = "LLMError";
   }
+}
+
+/** Texto de um erro para o operador: o pt-BR do `LLMError`, senão a mensagem do erro. */
+export function operatorText(e: unknown): string {
+  if (e instanceof LLMError) return e.operatorMessage;
+  return e instanceof Error ? e.message : String(e);
 }
 
 /** SPEC-0015 I1: parte de conteúdo multimodal no dialeto OpenAI (`image_url` leva um data URL).
@@ -293,14 +312,23 @@ function retryAfterMs(h: Headers): number | null {
   return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
-function httpMessage(status: number, detail: string, baseUrl: string, model: string): string {
-  const base = `HTTP ${status} do endpoint de LLM: ${detail}`;
-  if (loginExpired(status, detail))
-    return `${base} — o login da conta que serve ${model} venceu no CLIProxy: rode \`${reloginCommand(model)}\``;
-  if (status === 401 || status === 403) {
-    return `${base} — ${endpointName(baseUrl)} recusou a chave: confira a variável de [llm].api_key_env`;
+function httpMessage(status: number, detail: string, baseUrl: string, model: string): LLMErrorText {
+  const en = `HTTP ${status} from the LLM endpoint: ${detail}`;
+  const pt = `HTTP ${status} do endpoint de LLM: ${detail}`;
+  if (loginExpired(status, detail)) {
+    const cmd = reloginCommand(model);
+    return {
+      model: `${en} — the login of the account that serves ${model} expired in CLIProxy; the operator must run \`${cmd}\``,
+      operator: `${pt} — o login da conta que serve ${model} venceu no CLIProxy: rode \`${cmd}\``,
+    };
   }
-  return base;
+  if (status === 401 || status === 403) {
+    return {
+      model: `${en} — the LLM endpoint (${baseUrl.replace(/\/+$/, "")}) refused the key; check the variable in [llm].api_key_env`,
+      operator: `${pt} — ${endpointName(baseUrl)} recusou a chave: confira a variável de [llm].api_key_env`,
+    };
+  }
+  return { model: en, operator: pt };
 }
 
 // decisão: ADR-0042
@@ -634,11 +662,15 @@ export class LLMClient {
 
   /** Cadeia inteira lembrada sem cota: falha sem chamar o proxy, com o 429 que a pôs ali. */
   #coolingError(models: readonly string[]): LLMError {
-    const list = models
-      .map((m) => `${m} até ${new Date(this.#untilOf(m) ?? 0).toISOString()}`)
-      .join(", ");
+    const list = (until: string): string =>
+      models
+        .map((m) => `${m} ${until} ${new Date(this.#untilOf(m) ?? 0).toISOString()}`)
+        .join(", ");
     return new LLMError(
-      `HTTP 429 (lembrado): sem cota ou não servido, sem chamar o proxy: ${list}`,
+      {
+        model: `HTTP 429 (remembered): no quota or not served, proxy not called: ${list("until")}`,
+        operator: `HTTP 429 (lembrado): sem cota ou não servido, sem chamar o proxy: ${list("até")}`,
+      },
       429,
       true,
       true,
@@ -675,13 +707,24 @@ export class LLMClient {
       mode: this.familyGuard,
     });
     const fams = implementer.map((f) => f ?? "desconhecida").join(", ");
-    const tail = cause ? `; último erro: ${cause.message}` : "";
+    const families = implementer.map((f) => f ?? "unknown").join(", ");
+    const models = [...this.#family.implementerModels(this.defaultModel)].join(", ");
+    const tail = cause ? `; último erro: ${cause.operatorMessage}` : "";
+    const lastError = cause ? `; last error: ${cause.message}` : "";
     const fora =
       this.familyGuard === "model"
-        ? `fora dos modelos do implementador (${[...this.#family.implementerModels(this.defaultModel)].join(", ")}; famílias ${fams})`
+        ? `fora dos modelos do implementador (${models}; famílias ${fams})`
         : `fora da família do implementador (${fams})`;
+    const outside =
+      this.familyGuard === "model"
+        ? `outside the implementer's models (${models}; families ${families})`
+        : `outside the implementer's family (${families})`;
+    const guard = `(avoid_family: implementer, family_guard ${this.familyGuard})`;
     return new LLMError(
-      `BLOCKED: agente '${agent}' (avoid_family: implementer, family_guard ${this.familyGuard}) sem modelo permitido ${fora}; pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
+      {
+        model: `BLOCKED: agent '${agent}' ${guard} has no allowed model ${outside}; requested ${requested}, refused ${blocked.join(", ") || "none"}${lastError}`,
+        operator: `BLOCKED: agente '${agent}' ${guard} sem modelo permitido ${fora}; pedido ${requested}, recusados ${blocked.join(", ") || "nenhum"}${tail}`,
+      },
       cause?.status ?? null,
       false,
     );
@@ -764,7 +807,10 @@ export class LLMClient {
           continue;
         }
         throw new LLMError(
-          `falha de conexão com o proxy em ${this.baseUrl}: ${String(e)}`,
+          {
+            model: `connection to the proxy at ${this.baseUrl} failed: ${String(e)}`,
+            operator: `falha de conexão com o proxy em ${this.baseUrl}: ${String(e)}`,
+          },
           null,
           true,
         );
@@ -786,7 +832,10 @@ export class LLMClient {
           try {
             await this.#sleep(delayMs, signal);
           } catch {
-            throw new LLMError("chamada ao LLM cancelada durante o backoff");
+            throw new LLMError({
+              model: "LLM call cancelled during the retry backoff",
+              operator: "chamada ao LLM cancelada durante o backoff",
+            });
           }
           continue;
         }
@@ -842,7 +891,10 @@ export class LLMClient {
           });
           continue;
         }
-        throw new LLMError(`resposta do proxy interrompida: ${String(e)}`);
+        throw new LLMError({
+          model: `proxy response interrupted: ${String(e)}`,
+          operator: `resposta do proxy interrompida: ${String(e)}`,
+        });
       } finally {
         disarm();
       }
@@ -850,7 +902,9 @@ export class LLMClient {
   }
 
   #checkAbort(signal: AbortSignal | undefined): void {
-    if (signal?.aborted) throw new LLMError("chamada ao LLM cancelada");
+    if (signal?.aborted) {
+      throw new LLMError({ model: "LLM call cancelled", operator: "chamada ao LLM cancelada" });
+    }
   }
 
   #replyFromPayload(payload: RawPayload, model: string): LLMReply {
@@ -889,7 +943,12 @@ export class LLMClient {
     let finish: string | null = null;
 
     const reader = resp.body?.getReader();
-    if (!reader) throw new LLMError("resposta de streaming sem corpo");
+    if (!reader) {
+      throw new LLMError({
+        model: "streaming response without a body",
+        operator: "resposta de streaming sem corpo",
+      });
+    }
     const decoder = new TextDecoder();
     let buf = "";
     let streamDone = false;

@@ -159,7 +159,8 @@ test("C2: todos os modelos da cadeia em cooldown — falha sem chamar o proxy", 
   const err = await c.complete(msgs).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(LLMError);
   expect((err as LLMError).status).toBe(429);
-  expect((err as LLMError).message).toContain("sem cota");
+  expect((err as LLMError).message).toContain("no quota");
+  expect((err as LLMError).operatorMessage).toContain("sem cota");
   expect(f.seen).toEqual(["terra", "gemini-a"]);
 });
 
