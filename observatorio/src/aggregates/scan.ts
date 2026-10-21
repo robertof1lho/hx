@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { listWorktrees, pausedFromText, realGit, type GitRunner } from "../sources/runs";
-import { fsReader, type FileReader } from "./reader";
+import { type GitRunner, listWorktrees, pausedFromText, realGit } from "../sources/runs";
+import { type FileReader, fsReader } from "./reader";
 
 const MAX_TEXT = 200;
 
@@ -221,7 +221,9 @@ function short(s: string): string {
 function parseObject(line: string): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(line);
-    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+    return typeof v === "object" && v !== null && !Array.isArray(v)
+      ? (v as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
@@ -258,7 +260,8 @@ export function classeDeBloqueio(reason: string): string {
 function alvoDe(tool: string, args: unknown): string {
   if (typeof args === "string") {
     const o = parseObject(args);
-    const v = o === null ? null : (str(o.command) ?? str(o.path) ?? str(o.file_path) ?? str(o.pattern));
+    const v =
+      o === null ? null : (str(o.command) ?? str(o.path) ?? str(o.file_path) ?? str(o.pattern));
     if (v !== null) return short(v);
     const m = /"(?:command|path|file_path)"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(args);
     if (m?.[1] !== undefined && m[1] !== "") return short(m[1].replace(/\\(.)/g, "$1"));
@@ -279,7 +282,8 @@ function skillOpened(args: unknown): { nome: string; arquivo: boolean } | null {
 }
 
 function registraVeredito(st: FileState, ts: number | null, aprovado: boolean): void {
-  if (st.primeiroVeredito === null) st.primeiroVeredito = { ts, aprovado, depoisDeCorrigir: st.corrigiu };
+  if (st.primeiroVeredito === null)
+    st.primeiroVeredito = { ts, aprovado, depoisDeCorrigir: st.corrigiu };
 }
 
 /** Aplica uma linha ao estado; devolve false quando a linha não é um objeto JSON válido. */
@@ -310,12 +314,17 @@ function applyLine(st: FileState, line: string): boolean {
         outTokens: num(o.outTokens),
         cachedTokens: num(o.cachedTokens),
         usd: num(o.usd),
-        durationMs: typeof o.durationMs === "number" && Number.isFinite(o.durationMs) ? o.durationMs : null,
+        durationMs:
+          typeof o.durationMs === "number" && Number.isFinite(o.durationMs) ? o.durationMs : null,
       });
       break;
     case "tool_call": {
       const result = typeof o.result === "string" ? o.result : "";
-      const tipo = result.startsWith("ERROR:") ? "ERROR" : result.startsWith("BLOCKED:") ? "BLOCKED" : null;
+      const tipo = result.startsWith("ERROR:")
+        ? "ERROR"
+        : result.startsWith("BLOCKED:")
+          ? "BLOCKED"
+          : null;
       const tool = str(o.tool) ?? "-";
       if (tipo !== null) {
         st.errors.push({ ts, tipo, tool, message: short(result.slice(tipo.length + 1).trim()) });
@@ -333,17 +342,21 @@ function applyLine(st: FileState, line: string): boolean {
       porAgente.n++;
       if (tipo === "ERROR") porAgente.erros++;
       else if (tipo === "BLOCKED") porAgente.bloqueados++;
-      if (tipo === "BLOCKED") st.bloqueios.push({ ts, classe: classeDeBloqueio(result), alvo: alvoDe(tool, o.args) });
+      if (tipo === "BLOCKED")
+        st.bloqueios.push({ ts, classe: classeDeBloqueio(result), alvo: alvoDe(tool, o.args) });
       if (tool === "skill_open" && tipo === null) {
         const sk = skillOpened(o.args);
         // Ler um arquivo de apoio da skill (`file`) não é abrir a skill de novo.
-        if (sk !== null && !sk.arquivo) st.skills.push({ ts, nome: short(sk.nome), modo: "explicita" });
+        if (sk !== null && !sk.arquivo)
+          st.skills.push({ ts, nome: short(sk.nome), modo: "explicita" });
       }
       break;
     }
     case "agent_start": {
       // `eagerSkills`: blocos <skill name> do prompt (hx `eagerSkillsIn`, kernel/loop.ts); runs antigos não têm.
-      const eager = Array.isArray(o.eagerSkills) ? o.eagerSkills.filter((x): x is string => typeof x === "string") : [];
+      const eager = Array.isArray(o.eagerSkills)
+        ? o.eagerSkills.filter((x): x is string => typeof x === "string")
+        : [];
       for (const nome of eager) st.skills.push({ ts, nome: short(nome), modo: "eager" });
       const agente = str(o.agent);
       if (agente !== null) st.agentes.push({ ts, agente: short(agente), depth: num(o.depth) });
@@ -352,14 +365,20 @@ function applyLine(st: FileState, line: string): boolean {
     case "delegate_done": {
       const agente = str(o.agent);
       if (agente !== null)
-        st.delegacoes.push({ ts, agente: short(agente), ok: o.ok !== false, motivo: str(o.reason) });
+        st.delegacoes.push({
+          ts,
+          agente: short(agente),
+          ok: o.ok !== false,
+          motivo: str(o.reason),
+        });
       break;
     }
     case "validation": {
       const summary = typeof o.summary === "string" ? o.summary : "";
       for (const parte of summary.split(" | ")) {
         const m = /^([A-Za-z0-9_.:-]+)=(ok|FALHOU)$/.exec(parte.trim());
-        if (m?.[1] !== undefined) st.portoes.push({ ts, nome: short(m[1]), falhou: m[2] === "FALHOU" });
+        if (m?.[1] !== undefined)
+          st.portoes.push({ ts, nome: short(m[1]), falhou: m[2] === "FALHOU" });
       }
       break;
     }
@@ -384,7 +403,12 @@ function applyLine(st: FileState, line: string): boolean {
       st.fallbacks.push({ ts, model: str(o.to) ?? str(o.model) ?? str(o.requestedModel) ?? "?" });
       break;
     case "model_family_degraded": {
-      const unusable = Array.isArray(o.unusable) ? o.unusable.filter((x): x is string => typeof x === "string") : [];
+      // `family_guard = "model"`: o projeto aceitou juiz da família do implementador (o operador
+      // assina uma família só); não é degradação. Só o fallback forçado (`no_other_family_available`) é.
+      if (o.reason === "family_guard_model") break;
+      const unusable = Array.isArray(o.unusable)
+        ? o.unusable.filter((x): x is string => typeof x === "string")
+        : [];
       const prev = st.degradacao;
       st.degradacao = {
         ts: prev?.ts ?? ts,
@@ -407,7 +431,8 @@ function applyLine(st: FileState, line: string): boolean {
       }
       break;
     case "escalation_skipped":
-      if (st.escalonamentoPulado === null) st.escalonamentoPulado = { ts, detalhe: str(o.model) ?? "?" };
+      if (st.escalonamentoPulado === null)
+        st.escalonamentoPulado = { ts, detalhe: str(o.model) ?? "?" };
       break;
     case "review": {
       registraVeredito(st, ts, o.approved === true);
@@ -460,7 +485,10 @@ export function readEvents(path: string, reader: FileReader, cache: AggCache): F
 
 /** Emenda ADR-0024 do hx: `needsAuthority.targets` (caminhos ou comandos), só os textos. */
 function targetsOf(o: Record<string, unknown> | null): string[] {
-  const na = o !== null && typeof o.needsAuthority === "object" && o.needsAuthority !== null ? (o.needsAuthority as Record<string, unknown>) : null;
+  const na =
+    o !== null && typeof o.needsAuthority === "object" && o.needsAuthority !== null
+      ? (o.needsAuthority as Record<string, unknown>)
+      : null;
   const t = na === null ? null : na.targets;
   return Array.isArray(t) ? t.filter((x): x is string => typeof x === "string" && x !== "") : [];
 }
@@ -474,7 +502,10 @@ function readReport(path: string, reader: FileReader, cache: AggCache): ReportEn
   const hit = cache.reports.get(path);
   if (hit !== undefined && hit.size === stat.size && hit.mtimeMs === stat.mtimeMs) return hit;
   const o = parseObject(reader.readFrom(path, 0));
-  const spend = o !== null && typeof o.spend === "object" && o.spend !== null ? (o.spend as Record<string, unknown>) : null;
+  const spend =
+    o !== null && typeof o.spend === "object" && o.spend !== null
+      ? (o.spend as Record<string, unknown>)
+      : null;
   const usdRaw = spend === null ? null : (spend.usdEquivalent ?? spend.usd);
   const entry: ReportEntry = {
     usd: typeof usdRaw === "number" && Number.isFinite(usdRaw) ? usdRaw : null,
@@ -540,7 +571,10 @@ export function scanRuns(projects: Project[], opts: ScanOpts): RunData[] {
         const outcome = report?.outcome ?? state.outcome;
         const ended = state.ended || (report?.outcome ?? null) !== null;
         const pausePath = join(dir, "pause.json");
-        const paused = !ended && reader.stat(pausePath) !== null && pausedFromText(reader.readFrom(pausePath, 0));
+        const paused =
+          !ended &&
+          reader.stat(pausePath) !== null &&
+          pausedFromText(reader.readFrom(pausePath, 0));
         out.push({
           projeto: project.name,
           runId,

@@ -62,7 +62,8 @@ claude-haiku-4-5-20251001 = ["claude-sonnet-5-5", "claude-sonnet-5", "gpt-oss-12
 # Cadeias dos modelos padrão dos perfis do produto (gpt-5.6-terra nos juízes, gpt-oss na leitura),
 # mantidas por completude: valem se um perfil voltar a pedir esses modelos. O gpt-5.5 não entra
 # (divide a cota Codex com o terra); o gemini-3-flash fica fora da cadeia do juiz (ADR-0043).
-"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
+# (2026-10-21: gemini-3.1-pro-low e gemini-pro-agent saíram — o CLIProxy não os serve mais desde 13–14/10.)
+"gpt-5.6-terra" = ["claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
 # O gpt-oss é instável no provedor (timeouts e 400 intermitente em 2026-10-04).
 gpt-oss-120b-medium = ["gemini-3-flash", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001"]
 
