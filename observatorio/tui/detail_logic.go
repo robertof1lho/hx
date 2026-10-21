@@ -92,10 +92,12 @@ func eventLocalTime(ts string) string {
 }
 
 // detailTabs: abas do detalhe do run, na ordem em que aparecem na interface e são
-// selecionadas por índice (`[`/`]`, `1`-`9`, `0`). "etapas" (stepsTab) é a dos cards por etapa;
-// "agentes" (lanesTab, tecla `9`), a das faixas por agente; "critérios" (criteriaTab, tecla `0`), a
-// dos critérios da revisão — a tecla `0` a acha pelo nome, não pela posição.
-var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos", "etapas", "agentes", "critérios"}
+// selecionadas por índice (`[`/`]`, `1`-`9`, `c`, `a`, `0`). "etapas" (stepsTab) é a dos cards por etapa;
+// "agentes" (lanesTab, tecla `9`), a das faixas por agente; "conversa" (conversaTab, tecla `c`), o
+// run como diálogo por agente; "acessos" (acessosTab, tecla `a`), a das fontes web e das
+// autorizações e bloqueios, sempre logo antes de "critérios" (criteriaTab, tecla `0`), a dos
+// critérios da revisão — as teclas `c`, `a` e `0` as acham pelo nome, não pela posição.
+var detailTabs = []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos", "etapas", "agentes", "conversa", "acessos", "critérios"}
 
 // detailTabIndex: o índice da aba de nome `name` em detailTabs (-1 se não existe).
 func detailTabIndex(name string) int {
@@ -107,10 +109,16 @@ func detailTabIndex(name string) int {
 	return -1
 }
 
-// detailTabKey: a tecla que abre a aba `i` — `1`…`9` pela posição; "critérios" é sempre `0`.
+// detailTabKey: a tecla que abre a aba `i` — `1`…`9` pela posição; "conversa" é sempre `c`,
+// "acessos" sempre `a` e "critérios" sempre `0`.
 func detailTabKey(i int) string {
-	if i == criteriaTab {
+	switch i {
+	case criteriaTab:
 		return "0"
+	case conversaTab:
+		return "c"
+	case acessosTab:
+		return "a"
 	}
 	return string(rune('1' + i))
 }

@@ -15,6 +15,8 @@ export interface ToolContext {
    * allowlist do modo strict — falha fechada para qualquer outro caminho até a tool.
    */
   permitted?: boolean;
+  /** O agente (perfil) que fez a chamada; as ferramentas que emitem eventos o registram (`web_access`). */
+  agent?: string;
 }
 
 /** Prefixo do resultado de uma chamada cancelada; o loop emite `tool_aborted`. */

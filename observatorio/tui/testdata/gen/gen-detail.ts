@@ -1,4 +1,4 @@
-// Gerador das fixtures `tui/testdata/run-agentico.json`, `run-workflow-fases.json` e `run-criterios.json`
+// Gerador das fixtures `tui/testdata/run-agentico.json`, `run-workflow-fases.json`, `run-criterios.json` e `run-acessos.json`
 // (detalhe do run da TUI Go com os campos estruturados novos da timeline).
 //
 // Os JSON saem do CÓDIGO REAL (`readRun` e `readTimeline`), no formato `{summary, timeline}`
@@ -20,6 +20,8 @@ const RUNS: Record<string, string> = {
   "run-workflow-fases.json": join(ROOT, "test", "fixtures", "runs-reais", ".ai", "runs", "20261004T230900-ad4f55"),
   // Revisão com painel de juízes e duas rodadas (aba "critérios").
   "run-criterios.json": join(ROOT, "test", "fixtures", "runs-reais", "revisao-painel"),
+  // Acessos web, autorizações e bloqueios no formato dos eventos do hx (aba "acessos").
+  "run-acessos.json": join(ROOT, "test", "fixtures", "acessos"),
 };
 
 export function gerarDetalhes(): Record<string, string> {

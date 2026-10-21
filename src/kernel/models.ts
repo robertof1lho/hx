@@ -101,6 +101,17 @@ export interface ModelRoutingConfig {
   fallbackModels: Record<string, string[]>;
 }
 
+/** Janela de contexto por modelo, só dos que a declaram no catálogo (`context_window`). */
+export function contextWindowsOf(
+  catalog: Readonly<Record<string, { contextWindow?: number }>>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, entry] of Object.entries(catalog)) {
+    if (entry.contextWindow !== undefined) out[id] = entry.contextWindow;
+  }
+  return out;
+}
+
 /**
  * Modelo do executor quando `[model_pools].executor` existe; `null` caso
  * contrário — aí vale `models.main`, exatamente como antes do roteamento.

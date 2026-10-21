@@ -130,6 +130,22 @@ describe("readEventPayload: tool_call", () => {
     expect(r.args).toBe('{\n  "command": "bun test"\n}');
   });
 
+  test("#105 → argumentos da llm_call anterior, argsTruncated false", async () => {
+    expect(asTool(await readEventPayload(FIXTURE, 105)).argsTruncated).toBe(false);
+  });
+
+  test("sem a llm_call anterior e args cortados no log → argsTruncated true, args do log", async () => {
+    const cutArgs = `{"path":"a.ts","old":"${"x".repeat(290)}…`;
+    const path = tmpFile("sem-103.jsonl", (s) => s !== 103, (l) => {
+      const o = JSON.parse(l) as Record<string, unknown>;
+      if (o.seq === 105) o.args = cutArgs;
+      return JSON.stringify(o);
+    });
+    const r = asTool(await readEventPayload(path, 105, {}, spyReader()));
+    expect(r.args).toBe(cutArgs);
+    expect(r.argsTruncated).toBe(true);
+  });
+
   test("#104 e #106 casam por ordem (187 e 83 chars)", async () => {
     expect(asTool(await readEventPayload(FIXTURE, 104)).result.length).toBe(187);
     expect(asTool(await readEventPayload(FIXTURE, 106)).result.length).toBe(83);

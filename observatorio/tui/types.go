@@ -236,23 +236,53 @@ type TimelineEvent struct {
 	Agent  string `json:"agent,omitempty"`
 	Detail string `json:"detail"`
 	// Campos estruturados opcionais (src/sources/timeline.ts); ponteiro/"" = ausente.
-	Tool           string   `json:"tool,omitempty"`
-	IsError        *bool    `json:"isError,omitempty"`
-	Phase          string   `json:"phase,omitempty"`
-	Ok             *bool    `json:"ok,omitempty"`
-	Model          string   `json:"model,omitempty"`
-	RequestedModel string   `json:"requestedModel,omitempty"`
-	InTokens       *int     `json:"inTokens,omitempty"`
-	OutTokens      *int     `json:"outTokens,omitempty"`
-	CachedTokens   *int     `json:"cachedTokens,omitempty"`
-	Usd            *float64 `json:"usd,omitempty"`
-	DurationMs     *float64 `json:"durationMs,omitempty"`
-	Target         string   `json:"target,omitempty"`
-	Reason         string   `json:"reason,omitempty"`
-	FromModel      string   `json:"fromModel,omitempty"`
-	ToModel        string   `json:"toModel,omitempty"`
+	Tool           string `json:"tool,omitempty"`
+	IsError        *bool  `json:"isError,omitempty"`
+	Phase          string `json:"phase,omitempty"`
+	Ok             *bool  `json:"ok,omitempty"`
+	Model          string `json:"model,omitempty"`
+	RequestedModel string `json:"requestedModel,omitempty"`
+	InTokens       *int   `json:"inTokens,omitempty"`
+	OutTokens      *int   `json:"outTokens,omitempty"`
+	CachedTokens   *int   `json:"cachedTokens,omitempty"`
+	// CompactAtTokens: teto da compactação do loop (só com ela ligada); ContextWindow: janela do
+	// modelo (só quando o projeto a declara no catálogo). Ambos ausentes em runs antigos.
+	CompactAtTokens *int     `json:"compactAtTokens,omitempty"`
+	ContextWindow   *int     `json:"contextWindow,omitempty"`
+	Usd             *float64 `json:"usd,omitempty"`
+	DurationMs      *float64 `json:"durationMs,omitempty"`
+	Target          string   `json:"target,omitempty"`
+	Reason          string   `json:"reason,omitempty"`
+	FromModel       string   `json:"fromModel,omitempty"`
+	ToModel         string   `json:"toModel,omitempty"`
 	// Slow: llm_call acima do p95 do run (só com ≥ 10 chamadas); false = normal ou ausente.
 	Slow bool `json:"slow,omitempty"`
+	// Access: campos de web_access, authorization_granted, auto_command, auto_blocked e
+	// tool_call_blocked (aba "acessos"); nil nos demais eventos.
+	Access *AccessInfo `json:"access,omitempty"`
+}
+
+// AccessInfo é o campo `access` de um evento da linha do tempo (src/sources/timeline.ts).
+type AccessInfo struct {
+	URL            string   `json:"url,omitempty"`
+	Query          string   `json:"query,omitempty"`
+	FinalURL       string   `json:"finalUrl,omitempty"`
+	Status         *int     `json:"status,omitempty"`
+	Bytes          *int     `json:"bytes,omitempty"`
+	Ms             *float64 `json:"ms,omitempty"`
+	Outcome        string   `json:"outcome,omitempty"`
+	WorkerID       string   `json:"workerId,omitempty"`
+	Profile        string   `json:"profile,omitempty"`
+	Command        string   `json:"command,omitempty"`
+	Path           string   `json:"path,omitempty"`
+	Classification string   `json:"classification,omitempty"`
+	Floor          bool     `json:"floor,omitempty"`
+	Undone         []string `json:"undone,omitempty"`
+	AuthorizedBy   string   `json:"authorizedBy,omitempty"`
+	Pattern        string   `json:"pattern,omitempty"`
+	By             string   `json:"by,omitempty"`
+	GrantID        string   `json:"grantId,omitempty"`
+	Target         string   `json:"target,omitempty"`
 }
 
 // InFlight é o campo `inFlight` do detalhe: chamada ao modelo em curso (`llm_start` sem resposta).
@@ -314,8 +344,10 @@ type EventPayload struct {
 	Messages           []PayloadMessage  `json:"messages,omitempty"`
 	Tool               string            `json:"tool,omitempty"`
 	Args               string            `json:"args,omitempty"`
-	Result             string            `json:"result,omitempty"`
-	Truncated          bool              `json:"truncated,omitempty"`
+	// ArgsTruncated: só os argumentos cortados do log (sem a llm_call com os completos).
+	ArgsTruncated bool   `json:"argsTruncated,omitempty"`
+	Result        string `json:"result,omitempty"`
+	Truncated     bool   `json:"truncated,omitempty"`
 	// Pending: cortado, mas o run ainda pode trazer o texto completo (próxima llm_call do agente).
 	Pending    bool   `json:"pending,omitempty"`
 	ToolCallID string `json:"toolCallId,omitempty"`
@@ -454,4 +486,36 @@ type StepBaseline struct {
 	DurationMs *float64 `json:"durationMs"`
 	Usd        *float64 `json:"usd"`
 	N          int      `json:"n"`
+}
+
+// ConversationEntry é um item de um bloco da aba "conversa": `task` (a tarefa, uma vez por
+// conversa), `user` (mensagem do usuário no meio), `assistant` (resposta do modelo, markdown) ou
+// `tool` (ferramenta pedida: nome, argumento principal e ok — nil enquanto sem resultado).
+type ConversationEntry struct {
+	Kind string `json:"kind"`
+	Seq  int    `json:"seq"`
+	Text string `json:"text"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Arg  string `json:"arg"`
+	Ok   *bool  `json:"ok"`
+}
+
+// ConversationTurn é um bloco contínuo de um agente na conversa.
+type ConversationTurn struct {
+	Agent    string              `json:"agent"`
+	Model    *string             `json:"model"`
+	FirstSeq int                 `json:"firstSeq"`
+	LastSeq  int                 `json:"lastSeq"`
+	Entries  []ConversationEntry `json:"entries"`
+}
+
+// Conversation é o corpo de `GET /api/projects/:name/runs/:runId/conversation`
+// (src/sources/conversation.ts); Payload false = nenhuma llm_call gravou entrada/saída.
+type Conversation struct {
+	Payload        bool               `json:"payload"`
+	LlmCalls       int                `json:"llmCalls"`
+	WithoutPayload int                `json:"withoutPayload"`
+	Agents         []string           `json:"agents"`
+	Turns          []ConversationTurn `json:"turns"`
 }

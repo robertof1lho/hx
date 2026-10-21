@@ -149,8 +149,18 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 			return mm, nil
 		}
 	}
+	if m.detailTab == conversaTab {
+		if mm, ok := m.onConversaKey(key); ok {
+			return mm, nil
+		}
+	}
 	if m.detailTab == criteriaTab && !m.detailFocusErrors {
 		if mm, ok := m.onCriteriaKey(key); ok {
+			return mm, nil
+		}
+	}
+	if m.detailTab == acessosTab && !m.detailFocusErrors {
+		if mm, ok := m.onAcessosKey(key); ok {
 			return mm, nil
 		}
 	}
@@ -201,6 +211,11 @@ func (m model) onDetailKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "0":
 		m.detailTab = criteriaTab
+		return m, nil
+	case "a":
+		m.detailTab = acessosTab
+	case "c":
+		m.detailTab = conversaTab
 		return m, nil
 	case "tab", "shift+tab":
 		m.detailFocusErrors = !m.detailFocusErrors

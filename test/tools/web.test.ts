@@ -227,6 +227,21 @@ test("NET.4: todo acesso vira evento web_access (url ou query, status, bytes, ms
   expect(search).toMatchObject({ tool: "web_search", query: "bun runtime", status: 200 });
 });
 
+test("NET.4: web_access leva o agente da chamada (ctx.agent), para o observatório mostrar quem acessou", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hx-web-agent-"));
+  const log = new EventLog(dir, { echo: false });
+  const { fetchTool } = tools({ log });
+  await fetchTool.fn({ url: "https://site.test/page" }, { agent: "researcher" });
+  await fetchTool.fn({ url: "https://site.test/page" });
+  const events = readFileSync(join(dir, "events.jsonl"), "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as Record<string, unknown>)
+    .filter((e) => e.kind === "web_access");
+  expect(events[0]).toMatchObject({ tool: "web_fetch", agent: "researcher" });
+  expect(events[1]?.agent).toBeUndefined();
+});
+
 test("NET.3: htmlToText e parseDuckDuckGo são puros", () => {
   expect(htmlToText("<p>a&nbsp;b &#x41;&#66;</p><br>c").text).toBe("a b AB\n\nc");
   expect(parseDuckDuckGo(DDG, 1)).toEqual([

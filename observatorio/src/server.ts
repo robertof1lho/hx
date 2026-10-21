@@ -15,6 +15,7 @@ import { computeAggregates, computeAlerts, createAggCache, listRunStats, type Al
 import { createSessionHub } from "./sessions/hub.ts";
 import type { SessionDeps } from "./sessions/types.ts";
 import { readEventPayload, type PayloadResult } from "./sources/payload.ts";
+import { type Conversation, readConversation } from "./sources/conversation.ts";
 import { countRuns, findRunDir, listRuns, realGit, toIso, withWorktree } from "./sources/runs.ts";
 import { createMergedCache } from "./sources/branches.ts";
 import { createRunCache } from "./sources/run-cache.ts";
@@ -75,6 +76,15 @@ async function eventResponse(file: string, seq: number, full: boolean): Promise<
   if (result === null) return fail(404, `evento não encontrado: ${seq}`);
   const event = { ...result.event, ts: toIso(result.event.ts) };
   return json({ ...result, event });
+}
+
+// Run sem events.jsonl legível: conversa vazia sem payload (a TUI mostra o estado explícito).
+async function conversationResponse(file: string): Promise<Response> {
+  try {
+    return json(await readConversation(file));
+  } catch {
+    return json({ payload: false, llmCalls: 0, withoutPayload: 0, agents: [], turns: [] } satisfies Conversation);
+  }
 }
 
 /** Resultado de uma chamada ao CLI do hx. */
@@ -550,7 +560,10 @@ export function createServer(
     }
     const [api, projects, name, runsSeg, runId, eventsSeg, seqSeg, ...rest] = parts;
     if (api !== "api" || projects !== "projects" || rest.length > 0) return fail(404, "rota não encontrada");
-    if (eventsSeg !== undefined && (eventsSeg !== "events" || seqSeg === undefined)) return fail(404, "rota não encontrada");
+    // …/runs/<id>/conversation: a aba "conversa" da TUI; …/runs/<id>/events/<seq>: o payload de um evento.
+    const conversation = eventsSeg === "conversation";
+    if (conversation && seqSeg !== undefined) return fail(404, "rota não encontrada");
+    if (eventsSeg !== undefined && !conversation && (eventsSeg !== "events" || seqSeg === undefined)) return fail(404, "rota não encontrada");
     if (seqSeg !== undefined && runsSeg !== "runs") return fail(404, "rota não encontrada");
 
     if (name === undefined) {
@@ -570,6 +583,7 @@ export function createServer(
     const found = findRunDir(root, runId, git);
     if (found === null || !isDir(found.runDir)) return fail(404, `run não encontrado: ${runId}`);
     const runDir = found.runDir;
+    if (conversation) return conversationResponse(join(runDir, "events.jsonl"));
     if (seqSeg !== undefined) {
       if (!/^[0-9]+$/.test(seqSeg)) return fail(404, `evento não encontrado: ${seqSeg}`);
       const full = new URL(req.url).searchParams.get("full") === "1";

@@ -100,6 +100,7 @@ type model struct {
 	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
 	stepSel           int
 	critSel           int // critério selecionado na aba "critérios" (tui/criteria_view.go)
+	acessosOff        int // primeira linha visível da aba "acessos" (tui/acessos_view.go)
 	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
@@ -114,6 +115,10 @@ type model struct {
 
 	// payload: tela de entrada/saída de um llm_call/tool_call aberta do detalhe (F3d-3).
 	payload payloadState
+	// toolCard: payload do tool_call selecionado na aba "tools" (card do painel lateral).
+	toolCard toolCardState
+	// conv: aba "conversa" do detalhe (tui/conversa_view.go).
+	conv convState
 
 	activity *activityTracker
 
@@ -305,9 +310,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return tm, cmd
 	}
+	_, isTick := msg.(tickMsg)
+	mm, ccmd := mm.ensureToolCard(isTick)
+	cmd = batchTwo(cmd, ccmd)
 	// Só no tick, ao entrar na tela ou quando o escopo muda (Tab, outro projeto): as demais
 	// teclas devolvem o comando delas sozinho.
-	if _, tick := msg.(tickMsg); !tick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
+	if !isTick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
 		return mm, cmd
 	}
 	mm, dcmd := mm.ensureRunsDash()
@@ -318,6 +326,17 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return mm, dcmd
 	}
 	return mm, tea.Batch(cmd, dcmd)
+}
+
+// batchTwo junta dois comandos sem embrulhar quando um deles é nil.
+func batchTwo(a, b tea.Cmd) tea.Cmd {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return tea.Batch(a, b)
 }
 
 func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -336,6 +355,10 @@ func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onRunDetail(msg)
 	case payloadMsg:
 		return m.onPayload(msg)
+	case toolCardMsg:
+		return m.onToolCard(msg)
+	case conversationMsg:
+		return m.onConversation(msg)
 	case vmsMsg:
 		return m.onVms(msg)
 	case localMsg:
@@ -491,6 +514,13 @@ func (m model) onTick() (tea.Model, tea.Cmd) {
 					m.detailRequestedAt = now
 					cmds = append(cmds, cmd)
 				}
+				// Aba "conversa" aberta: a conversa cresce com o run, rebusca junto do detalhe.
+				if m.detailTab == conversaTab && !m.payload.open && !m.conv.loading {
+					var cmd tea.Cmd
+					if m, cmd = m.fetchConversation(); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 			}
 		}
 		if cmd := m.payloadRefreshCmd(); cmd != nil {
@@ -510,6 +540,23 @@ func indexOfRunID(runs []RunSummary, runID string) int {
 		}
 	}
 	return 0
+}
+
+// batchCmds junta os comandos não nulos (nil quando nenhum).
+func batchCmds(cmds ...tea.Cmd) tea.Cmd {
+	var out []tea.Cmd
+	for _, c := range cmds {
+		if c != nil {
+			out = append(out, c)
+		}
+	}
+	switch len(out) {
+	case 0:
+		return nil
+	case 1:
+		return out[0]
+	}
+	return tea.Batch(out...)
 }
 
 func clampIdx(idx, n int) int {
@@ -580,7 +627,13 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.screen == screenDetail {
-		return m.onDetailKey(key)
+		tm, cmd := m.onDetailKey(key)
+		mm, ok := tm.(model)
+		if !ok {
+			return tm, cmd
+		}
+		mm, ccmd := mm.ensureConversation() // a aba "conversa" busca os dados ao abrir
+		return mm, batchCmds(cmd, ccmd)
 	}
 	switch key {
 	case "q":
@@ -667,7 +720,7 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
 				m.detailSelectedSeq = 0
-				m.stepSel, m.critSel, m.detailAutoTab = 0, 0, true
+				m.stepSel, m.critSel, m.acessosOff, m.detailAutoTab = 0, 0, 0, true
 				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()
