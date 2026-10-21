@@ -20,6 +20,7 @@ test("perfis do repo: main trata Criteria como pronto; reviewer julga contra ele
     "onboarder",
     "oracle",
     "planner",
+    "pr-writer",
     "proposal-arbiter",
     "reader",
     "researcher",

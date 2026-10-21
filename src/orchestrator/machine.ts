@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, globalConfigDir, remapProfileModels } from "../config/index.ts";
+import type { PrText, PrWriterInput } from "../github/pr-text.ts";
 import { attachDeclarativeHooks } from "../hooks/declarative.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
@@ -100,6 +101,7 @@ import { ensureInitialCommit } from "./initial-commit.ts";
 import { type ManagerSession, openManagerSession } from "./interactive.ts";
 import { runLegacy } from "./legacy.ts";
 import { readMergeInProgress } from "./merge-in-progress.ts";
+import { writePrText } from "./pr-writer.ts";
 import { ProjectContext } from "./project-context.ts";
 import { availableModels, proxyPreflight } from "./proxy.ts";
 import { reviewChange, reviewDiff } from "./review.ts";
@@ -1268,6 +1270,14 @@ export class Orchestrator {
     diff: RepoDiff,
   ): Promise<{ approved: boolean | null; notes: string; status: string }> {
     return reviewDiff(this.wiring, task, diff);
+  }
+
+  /**
+   * ADR-0044 (emenda 2026-10-21): título e corpo da entrega pelo `pr-writer`. Lança na falha;
+   * a entrega (`writeOrFallback`) cai no texto do report.
+   */
+  writePr(input: PrWriterInput): Promise<PrText> {
+    return writePrText(this.wiring, input);
   }
 
   /** SPEC-0013 Q08: preflight do proxy (pulado com LLM falso). */
