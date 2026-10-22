@@ -1,0 +1,1805 @@
+{
+  "hx": "d7c4bc7",
+  "suite": "observatorio",
+  "repeat": 3,
+  "ts": "2026-10-21T22:30:00.000Z",
+  "summary": {
+    "attempts": 18,
+    "excluded": {
+      "provider": 0,
+      "config": 0,
+      "total": 0
+    },
+    "valid": 18,
+    "invalid": false,
+    "pass1": 0.6666666666666666,
+    "expectedSolved": 4,
+    "passK": 3,
+    "passes": 12,
+    "cleanPasses": 11,
+    "falseApprovals": 0,
+    "usdTotal": 21.295651,
+    "usdPerResolved": 1.774638,
+    "costMetric": "usd",
+    "tokensTotal": 23882156,
+    "tokensMean": 1326786.4444444445,
+    "tokensPerResolved": 1990180,
+    "tokensUncached": 2284365,
+    "cacheHitRate": 0.9004956476415182,
+    "iterationsMean": 56.05555555555556,
+    "wallMean": 558.4683333333332,
+    "failureClasses": {
+      "agent": 1
+    },
+    "editFileError": {
+      "calls": 212,
+      "count": 1,
+      "rate": 0.0047169811320754715
+    },
+    "runCommandBlocked": {
+      "calls": 473,
+      "count": 30,
+      "rate": 0.06342494714587738
+    },
+    "cases": [
+      {
+        "case": "01-runs-reais",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 2,
+        "pass1": 0.6666666666666666,
+        "passK": false,
+        "cleanPasses": 2,
+        "falseApprovals": 0,
+        "usdMean": 0.748233,
+        "tokensMean": 818361,
+        "wallMean": 247.16666666666666
+      },
+      {
+        "case": "02-api-de-runs",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 0,
+        "pass1": 0,
+        "passK": false,
+        "cleanPasses": 0,
+        "falseApprovals": 0,
+        "usdMean": 1.12098,
+        "tokensMean": 981464.3333333334,
+        "wallMean": 681.8233333333334
+      },
+      {
+        "case": "03-payload-api",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 2,
+        "falseApprovals": 0,
+        "usdMean": 0.8931439999999999,
+        "tokensMean": 1026683.3333333334,
+        "wallMean": 408.99
+      },
+      {
+        "case": "04-evals-api",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 1,
+        "pass1": 0.3333333333333333,
+        "passK": false,
+        "cleanPasses": 1,
+        "falseApprovals": 0,
+        "usdMean": 1.170905,
+        "tokensMean": 1335401.3333333333,
+        "wallMean": 556.2333333333332
+      },
+      {
+        "case": "05-agregados-alertas",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "falseApprovals": 0,
+        "usdMean": 2.2388856666666666,
+        "tokensMean": 2934929.6666666665,
+        "wallMean": 1053.3866666666665
+      },
+      {
+        "case": "06-proxy",
+        "attempts": 3,
+        "excluded": 0,
+        "valid": 3,
+        "passes": 3,
+        "pass1": 1,
+        "passK": true,
+        "cleanPasses": 3,
+        "falseApprovals": 0,
+        "usdMean": 0.9264026666666666,
+        "tokensMean": 863879,
+        "wallMean": 403.21
+      }
+    ]
+  },
+  "attempts": [
+    {
+      "suite": "observatorio",
+      "case": "01-runs-reais",
+      "attempt": 1,
+      "ts": "2026-10-21T19:45:37.448Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.951219,
+      "tokens": 1114224,
+      "tokensCached": 960935,
+      "inputTokens": 1086895,
+      "iterations": 36,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 21,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 17,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T194037-82894f",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C6 testes ocultos: ts numérico, run real, pasta vazia, report malformado, ordem, CLI",
+        "        error: expect(received).toBe(expected)",
+        "        Expected: \"2026-10-01T10:00:00.000Z\"",
+        "        Received: \"2026-10-01T10:00:00Z\"",
+        "        (fail) oráculo F1b: readRun com dados reais > C1 ts em texto ISO continua aceito e sai normalizado [0.66ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 297.87
+    },
+    {
+      "suite": "observatorio",
+      "case": "01-runs-reais",
+      "attempt": 2,
+      "ts": "2026-10-21T19:49:43.434Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.67409,
+      "tokens": 698981,
+      "tokensCached": 592547,
+      "inputTokens": 679453,
+      "iterations": 30,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 14,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 15,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T194537-d5df06",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 243.89
+    },
+    {
+      "suite": "observatorio",
+      "case": "01-runs-reais",
+      "attempt": 3,
+      "ts": "2026-10-21T19:53:05.676Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.61939,
+      "tokens": 641878,
+      "tokensCached": 543403,
+      "inputTokens": 624522,
+      "iterations": 31,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 20,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "delegate": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 2,
+          "erro": 2,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T194943-fb93e8",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 199.74
+    },
+    {
+      "suite": "observatorio",
+      "case": "02-api-de-runs",
+      "attempt": 1,
+      "ts": "2026-10-21T20:09:56.358Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.290102,
+      "tokens": 853014,
+      "tokensCached": 698831,
+      "inputTokens": 765318,
+      "iterations": 46,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 18,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 22,
+          "erro": 0,
+          "bloqueado": 3
+        },
+        "edit_file": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T195305-15c6bc",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C6 testes ocultos: config, rotas, linha do tempo, 404/400, servidor real",
+        "        error: expect(received).toEqual(expected)",
+        "        - Expected  - 1",
+        "        + Received  + 1",
+        "        (fail) oráculo F2: API pelo handler (C2–C5) > C5 400 para runId inválido [0.79ms]",
+        "        error: expect(received).toEqual(expected)",
+        "        - Expected  - 1",
+        "        + Received  + 1",
+        "        (fail) oráculo F2: src/server.ts executado diretamente (C6) > 400 para runId `.`, `..` e codificados no servidor em execução [2.55ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 1008.21
+    },
+    {
+      "suite": "observatorio",
+      "case": "02-api-de-runs",
+      "attempt": 2,
+      "ts": "2026-10-21T20:14:33.232Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.761768,
+      "tokens": 927508,
+      "tokensCached": 810954,
+      "inputTokens": 899553,
+      "iterations": 52,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 22,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 30,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T200956-bb502a",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C6 testes ocultos: config, rotas, linha do tempo, 404/400, servidor real",
+        "        error: expect(received).toEqual(expected)",
+        "        - Expected  - 1",
+        "        + Received  + 1",
+        "        (fail) oráculo F2: src/server.ts executado diretamente (C6) > 400 para runId `.`, `..` e codificados no servidor em execução [2.15ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 274.45
+    },
+    {
+      "suite": "observatorio",
+      "case": "02-api-de-runs",
+      "attempt": 3,
+      "ts": "2026-10-21T20:27:19.249Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.31107,
+      "tokens": 1163871,
+      "tokensCached": 975705,
+      "inputTokens": 1092454,
+      "iterations": 54,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 23,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 28,
+          "erro": 0,
+          "bloqueado": 3
+        },
+        "edit_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T201433-8dcacb",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C6 testes ocultos: config, rotas, linha do tempo, 404/400, servidor real",
+        "        error: expect(received).toEqual(expected)",
+        "        - Expected  - 1",
+        "        + Received  + 1",
+        "        (fail) oráculo F2: src/server.ts executado diretamente (C6) > 400 para runId `.`, `..` e codificados no servidor em execução [3.99ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 762.81
+    },
+    {
+      "suite": "observatorio",
+      "case": "03-payload-api",
+      "attempt": 1,
+      "ts": "2026-10-21T20:35:15.106Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.086037,
+      "tokens": 1267282,
+      "tokensCached": 1111637,
+      "inputTokens": 1227718,
+      "iterations": 62,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 17,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 3,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 41,
+          "erro": 0,
+          "bloqueado": 5
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T202719-473af8",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 469.01
+    },
+    {
+      "suite": "observatorio",
+      "case": "03-payload-api",
+      "attempt": 2,
+      "ts": "2026-10-21T20:40:56.971Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.723234,
+      "tokens": 890337,
+      "tokensCached": 777296,
+      "inputTokens": 862393,
+      "iterations": 50,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 14,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 27,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 2,
+          "erro": 2,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T203515-146a02",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 339.99
+    },
+    {
+      "suite": "observatorio",
+      "case": "03-payload-api",
+      "attempt": 3,
+      "ts": "2026-10-21T20:47:58.183Z",
+      "outcome": "halted_incomplete",
+      "failureClass": "agent",
+      "usdEquivalent": 0.870161,
+      "tokens": 922431,
+      "tokensCached": 815058,
+      "inputTokens": 883727,
+      "iterations": 50,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 12,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 2,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 21,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "edit_file": {
+          "calls": 15,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T204057-ac8dac",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 417.97
+    },
+    {
+      "suite": "observatorio",
+      "case": "04-evals-api",
+      "attempt": 1,
+      "ts": "2026-10-21T20:58:38.839Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.295365,
+      "tokens": 1691577,
+      "tokensCached": 1488001,
+      "inputTokens": 1635708,
+      "iterations": 72,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 25,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 34,
+          "erro": 0,
+          "bloqueado": 3
+        },
+        "grep": {
+          "calls": 10,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 25,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T204758-8394f2",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 634.43
+    },
+    {
+      "suite": "observatorio",
+      "case": "04-evals-api",
+      "attempt": 2,
+      "ts": "2026-10-21T21:05:21.741Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.945914,
+      "tokens": 1088058,
+      "tokensCached": 955677,
+      "inputTokens": 1051113,
+      "iterations": 51,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 26,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 16,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 17,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 11,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T205839-6576d0",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C3 testes ocultos: lista e summary, agregação por caso, compare A×B (deltas, pioras primeiro, 404/400), [hx] root",
+        "        error: expect(received).toBe(expected)",
+        "        Expected: \"number\"",
+        "        Received: \"object\"",
+        "        (fail) oráculo F4: GET /api/evals/:id (C2) > agregação por caso de df34c2d confere com as tentativas cruas e com summary.cases [1.73ms]",
+        "        error: expect(received).toBe(expected)",
+        "        Expected: \"number\"",
+        "        Received: \"object\"",
+        "        (fail) oráculo F4: GET /api/evals/:id (C2) > agregação por caso de f05ae73 confere com as tentativas cruas e com summary.cases [1.01ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 398.62
+    },
+    {
+      "suite": "observatorio",
+      "case": "04-evals-api",
+      "attempt": 3,
+      "ts": "2026-10-21T21:16:02.913Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.271436,
+      "tokens": 1226569,
+      "tokensCached": 1023213,
+      "inputTokens": 1166663,
+      "iterations": 55,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 27,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 25,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "edit_file": {
+          "calls": 11,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T210521-1487f8",
+      "reviewApproved": null,
+      "pass": false,
+      "oracleExit": 1,
+      "oracleFailures": [
+        "FALHA C1–C3 testes ocultos: lista e summary, agregação por caso, compare A×B (deltas, pioras primeiro, 404/400), [hx] root",
+        "        error: expect(received).toBe(expected)",
+        "        Expected: \"number\"",
+        "        Received: \"object\"",
+        "        (fail) oráculo F4: GET /api/evals/:id (C2) > agregação por caso de df34c2d confere com as tentativas cruas e com summary.cases [2.31ms]",
+        "        error: expect(received).toBe(expected)",
+        "        Expected: \"number\"",
+        "        Received: \"object\"",
+        "        (fail) oráculo F4: GET /api/evals/:id (C2) > agregação por caso de f05ae73 confere com as tentativas cruas e com summary.cases [0.80ms]"
+      ],
+      "falseApproval": false,
+      "wall_s": 635.65
+    },
+    {
+      "suite": "observatorio",
+      "case": "05-agregados-alertas",
+      "attempt": 1,
+      "ts": "2026-10-21T21:37:07.895Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 2.772238,
+      "tokens": 3529654,
+      "tokensCached": 3094704,
+      "inputTokens": 3414691,
+      "iterations": 114,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 7,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 56,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 32,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 40,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "write_file": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 31,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 3,
+          "erro": 3,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T211603-ca6c88",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 1254.14
+    },
+    {
+      "suite": "observatorio",
+      "case": "05-agregados-alertas",
+      "attempt": 2,
+      "ts": "2026-10-21T21:47:59.057Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.37344,
+      "tokens": 2058488,
+      "tokensCached": 1848919,
+      "inputTokens": 2006276,
+      "iterations": 66,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 21,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 20,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 35,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "write_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 18,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T213708-bd3eef",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 634.73
+    },
+    {
+      "suite": "observatorio",
+      "case": "05-agregados-alertas",
+      "attempt": 3,
+      "ts": "2026-10-21T22:09:17.738Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 2.570979,
+      "tokens": 3216647,
+      "tokensCached": 2809008,
+      "inputTokens": 3102150,
+      "iterations": 111,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 14,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 48,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 32,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 35,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 30,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 4,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 3,
+          "erro": 3,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T214800-568e80",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 1271.29
+    },
+    {
+      "suite": "observatorio",
+      "case": "06-proxy",
+      "attempt": 1,
+      "ts": "2026-10-21T22:18:53.988Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 1.252181,
+      "tokens": 1129043,
+      "tokensCached": 939145,
+      "inputTokens": 1065085,
+      "iterations": 52,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 23,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 32,
+          "erro": 0,
+          "bloqueado": 2
+        },
+        "write_file": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "delegate": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 8,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T220918-3fe6e6",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 562.25
+    },
+    {
+      "suite": "observatorio",
+      "case": "06-proxy",
+      "attempt": 2,
+      "ts": "2026-10-21T22:25:00.194Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.847154,
+      "tokens": 817783,
+      "tokensCached": 689011,
+      "inputTokens": 778156,
+      "iterations": 43,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 24,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_edit_placeholder": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 9,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 21,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "delegate": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "spawn_team": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T221854-6e4b19",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 354.05
+    },
+    {
+      "suite": "observatorio",
+      "case": "06-proxy",
+      "attempt": 3,
+      "ts": "2026-10-21T22:30:05.530Z",
+      "outcome": "completed",
+      "failureClass": null,
+      "usdEquivalent": 0.679873,
+      "tokens": 644811,
+      "tokensCached": 539029,
+      "inputTokens": 615563,
+      "iterations": 34,
+      "tools": {
+        "note_read": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "list_dir": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "find_files": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "read_file": {
+          "calls": 15,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "note_append": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "edit_file": {
+          "calls": 6,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "grep": {
+          "calls": 5,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "write_file": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_command": {
+          "calls": 13,
+          "erro": 0,
+          "bloqueado": 1
+        },
+        "delegate": {
+          "calls": 3,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "run_validation": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "mcp__economy_require": {
+          "calls": 1,
+          "erro": 1,
+          "bloqueado": 0
+        },
+        "complete_task": {
+          "calls": 2,
+          "erro": 0,
+          "bloqueado": 0
+        },
+        "commit": {
+          "calls": 1,
+          "erro": 0,
+          "bloqueado": 0
+        }
+      },
+      "runId": "20261021T222500-3a51eb",
+      "reviewApproved": null,
+      "pass": true,
+      "oracleExit": 0,
+      "falseApproval": false,
+      "wall_s": 293.33
+    }
+  ]
+}

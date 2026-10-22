@@ -71,11 +71,23 @@ the wiki's size limit. Base: the `0.5.0` release (2026-10-20).
   `final_verdict: true` in `.ai/agents/reviewer.md` grants a final turn without tools.
   `hx eval` refuses a case with `reference/` in a room with the `local` backend (A79).
 - **Baselines** in `evals/baselines/`: `baseline-observatorio-50b2f1b.json` (3 cases, k=1,
-  3/3, 0 false approvals). The k=3 baseline of the 6 cases (Q61.5) is being measured with
-  `claude-sonnet-5` (`sonnet-5-5` left CLIProxy on 2026-10-06).
+  3/3, 0 false approvals), `baseline-observatorio-ff451f3.json` (6 cases, k=3, pass@1 55.6%) and
+  `baseline-observatorio-d7c4bc7.json` (2026-10-21, the shipped state: medium-risk prompt cuts plus
+  `claude-sonnet-5-5` at `low` effort; pass@1 66.7%, 12/18, US$ 21.30). Same day, same suite, k=3:
+  before the cuts 61.1% (case 05 and 06 re-run after a quota outage voided them), after the cuts
+  at default effort 55.6% (US$ 24.69). The cuts differ by one attempt in two cases, inside k=3
+  noise; `low` lost no pass and cost 14% less, so it is the default in `.hx/config.toml`, in the
+  `hx init` template and in the suite overlay (ADR-0042). An attempt with `preflight_failed`
+  (the provider's `/models` missing the model) is excluded, not failed: an all-excluded run means
+  the proxy, not the change.
 - **Per-skill evals** (`hx eval skills`, RESEARCH-0004): each scenario runs with and without the
-  skill in the catalog and on a cheap and a strong model; `tdd` and `conflitos-de-merge` with 3
-  scenarios each (`evals/skills/`), oracles proven, first real measurement pending.
+  skill, on a cheap and a strong model; `tdd` and `conflitos-de-merge` with 6 scenarios each
+  (`evals/skills/`). First real measurement, 2026-10-21, k=3: `tdd` Haiku 4.5 18/18 with vs 16/18
+  without, Sonnet 5.5 18/18 on both arms (it stays eager on `main` and `implementer`).
+  `conflitos-de-merge` on Haiku 4.5: the first run never delivered the skill (fixed by the merge
+  route in `src/skills/routing.ts`); delivered, 13/18 on both arms, because the model quoted the
+  "already applied" constraint and still merged into the frozen migration. With step 5 requiring
+  an empty `git diff <side> -- <frozen file>` before the commit: 16/18 with vs 13/18 without.
   The `smoke` suite is frozen (A71), with `baseline-df34c2d.json` as the reference.
 - **Measured open items** (Q62, A80): no trigger fired in 28 real runs; Q26
   cascade, Q29, Q33 and Q46 closed with data; reproduce with
