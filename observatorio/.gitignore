@@ -4,3 +4,5 @@ node_modules/
 *.log
 tui/.gocache/
 tui/observatorio-tui
+# `go build` sem -o, rodado dentro de tui/, gera o binário com o nome da pasta.
+tui/tui
