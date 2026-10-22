@@ -19,7 +19,7 @@ import {
   addWorktree,
   applyPatches,
 } from "../operations/worktree.ts";
-import { type TeamIsolation, taskBlock } from "../prompts/run-context.ts";
+import type { TeamIsolation } from "../prompts/run-context.ts";
 import { type AgentProfile, profileTools } from "../subagents/profiles.ts";
 import { runStructured } from "../subagents/structured.ts";
 import type { Tool, ToolContext, ToolRegistry } from "./registry.ts";
@@ -35,6 +35,7 @@ import {
   BLOCKED_INFERRED_NOTE,
   type ChildOutcome,
   FAILED_NOTE,
+  childMessage,
   childOutcome,
   judgeVerdict,
   statusFields,
@@ -103,6 +104,26 @@ export interface TeamDeps {
   };
   /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
   runContext?: (profile: AgentProfile, tools: ToolRegistry, isolation?: TeamIsolation) => string;
+  /** `<project_instructions>` do filho que edita arquivos (ver `SubagentDeps`). */
+  projectInstructions?: (profile: AgentProfile) => string | null;
+  /**
+   * Corpo da skill `conflitos-de-merge` (`CONFLICT_SKILL`), quando o projeto a tem: vai junto do
+   * 1º `CONFLICT:` do run, porque o gerente não tem `skill_open`. Ausente, nada é acrescentado.
+   */
+  conflictProcedure?: string;
+}
+
+/** A skill que resolve um patch recusado; o gerente a recebe com o 1º `CONFLICT:`. */
+export const CONFLICT_SKILL = "conflitos-de-merge";
+
+/**
+ * Bloco anexado ao resultado com `CONFLICT:`: o procedimento inteiro na 1ª vez do run (estas
+ * ferramentas são montadas por run), depois só a referência a ele.
+ */
+export function conflictProcedureBlock(body: string, first: boolean): string {
+  if (!first)
+    return `## conflict procedure\nFollow the \`${CONFLICT_SKILL}\` procedure given with the first CONFLICT: result above.`;
+  return `## conflict procedure\nA patch above was refused with CONFLICT: and none of it is in the tree. Integrate it by following this procedure (the \`${CONFLICT_SKILL}\` skill); it is given once per run.\n\n<skill name="${CONFLICT_SKILL}">\n${body.trim()}\n</skill>`;
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
@@ -126,10 +147,12 @@ function requireWorktree(deps: TeamDeps): NonNullable<TeamDeps["worktree"]> {
 
 /** Falha da seleção best-of-N: o que o gerente lê (nada foi aplicado). */
 const SELECTION_FAILED_NOTE =
-  "Nothing was applied. Unless a later best-of-N selection applies a winner, the run will not end as completed; retry with a clearer task or report it as pendente.";
+  "Nothing was applied. Unless a later best-of-N selection applies a winner, the run will not end as completed; retry with a clearer task or report it as pending.";
 
 export function teamTools(deps: TeamDeps): Tool[] {
   const { log, budget, depth, profiles, toolRegistry, skillsTools } = deps;
+  /** O procedimento de conflito já foi entregue neste run (`conflictProcedureBlock`). */
+  let procedureSent = false;
   const parentSpanId = deps.parentSpanId ?? newSpanId();
   const basePath = deps.agentPath ?? "manager";
   const delegable: Record<string, AgentProfile> = {};
@@ -172,9 +195,11 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const subset = profileTools(registry, profile);
     if (profile.runtime === "model") for (const t of skillsTools) subset.add(t);
     log.emit("child_start", { ...span, agent, task: task.slice(0, 200) });
-    const message = deps.runContext
-      ? `${deps.runContext(profile, subset, isolation)}\n\n${taskBlock(task)}`
-      : task;
+    const message = childMessage(
+      task,
+      deps.runContext?.(profile, subset, isolation),
+      deps.projectInstructions?.(profile),
+    );
     const watched = watchChild(log, profile.name, subset);
     try {
       const raw = await runStructured(child, profile, watched.tools, message, log);
@@ -505,6 +530,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const wts: (ChildWorktree | undefined)[] = [];
     let results: RunResult[];
     let applied: string[] = [];
+    let conflict = "";
     try {
       if (wtCfg) {
         for (const [idx, i] of items.entries()) {
@@ -547,6 +573,10 @@ export function teamTools(deps: TeamDeps): Tool[] {
         const outcomes = await applyPatches(wtCfg.repoRoot, patches);
         for (const o of outcomes) log.emit("worktree_patch", { label: o.label, ok: o.ok });
         applied = outcomes.map((o) => `patch ${o.label}: ${o.detail}`);
+        if (deps.conflictProcedure && outcomes.some((o) => o.detail.startsWith("CONFLICT:"))) {
+          conflict = conflictProcedureBlock(deps.conflictProcedure, !procedureSent);
+          procedureSent = true;
+        }
       }
     } finally {
       unsubscribe();
@@ -568,18 +598,17 @@ export function teamTools(deps: TeamDeps): Tool[] {
         return `## ${agent} ${ok ? "✓" : "✗"}${tags}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `${inferred}\n${FAILED_NOTE}`}`;
       })
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
+      .concat(conflict ? [conflict] : [])
       .join("\n\n");
   };
 
-  const listing =
-    Object.entries(delegable)
-      .map(([n, p]) => `- ${n}: ${p.description}`)
-      .join("\n") || "(none)";
   const best =
     deps.worktree && deps.select && delegable[SELECTION_JUDGE]
       ? '\nWith select "best", every assignment carries the SAME task (agents may differ): each worker attempts it in its own git worktree, candidates that fail the validation gates are dropped, and an independent selection judge picks one; only the winner\'s patch is applied, and nothing is applied when the judge finds no winner.'
       : "";
-  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers; together the workers get about 30% of your budget, split evenly across the assignments.${best}\nAvailable workers:\n${listing}`;
+  // A lista de alvos fica só no `delegate` (`targetListing`): todo perfil com spawn_team também
+  // tem delegate (teste em perfis-repo), e repeti-la custava ~1,4k tokens por chamada do gerente.
+  const description = `Run several independent tasks in parallel on named workers and return all their reports together, sorted by agent. Use it only for work with no dependency between tasks (different files or modules, no shared edits); for sequential steps, call \`delegate\` once per step, in order. Each worker sees only its own task text, never your history or the other workers; together the workers get about 30% of your budget, split evenly across the assignments.${best}\nWorkers: the agents listed in the \`delegate\` description.`;
 
   return [
     {

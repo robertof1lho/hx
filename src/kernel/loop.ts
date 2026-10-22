@@ -201,6 +201,20 @@ function explorationNudge(reads: number, stopAt: number, scope: readonly string[
 }
 
 /**
+ * Auditoria de desfechos D1: a última chamada de um IMPLEMENT/CORRECT que bateu no limite de
+ * exploração sem ter escrito nada (9 runs morreram assim entre 40 s e 5 min; relançadas no
+ * `--agentic`, concluíram). Um turno a mais, com as mesmas ferramentas.
+ */
+function explorationLastCallPrompt(reads: number): string {
+  return [
+    `[exploration] Last call: you made ${reads} read calls in a row and nothing has been changed yet.`,
+    "In this reply, make the change the task asks for with your file-editing tools (write_file/edit_file), using what you already know.",
+    "If something blocks the change, reply without tool calls and state what blocks it, with file:line evidence.",
+    "A reply that writes no file ends your run with exploration_limit.",
+  ].join(" ");
+}
+
+/**
  * Aviso de exploração no modo `tool_result`: uma linha curta no fim do resultado da leitura que
  * cruza o limiar — o modelo a vê no mesmo turno, sem mensagem `user` extra.
  */
@@ -284,6 +298,8 @@ export class AgentLoop {
   readonly onChunk: ((delta: string) => void) | null;
   readonly steering?: SteeringLike;
   readonly compaction: CompactionConfig;
+  /** Janela de contexto por id de modelo (só os declarados em `[model_catalog]`). */
+  readonly contextWindows: Readonly<Record<string, number>>;
   readonly sessionId?: string;
   messages: Message[] = [];
   mutated = false;
@@ -317,6 +333,8 @@ export class AgentLoop {
       onChunk?: ((delta: string) => void) | null;
       steering?: SteeringLike;
       compaction?: CompactionConfig;
+      /** Janela de contexto por modelo; vai no `llm_call` para o observatório medir o uso. */
+      contextWindows?: Readonly<Record<string, number>>;
       /** Id da sessão interativa — vai no TraceContext de cada chamada. */
       sessionId?: string;
       /** Q20: sinal repassado às tools; default = `cancel` quando ele é um AbortSignal. */
@@ -337,6 +355,7 @@ export class AgentLoop {
     this.onChunk = opts.onChunk ?? null;
     this.steering = opts.steering;
     this.compaction = opts.compaction ?? DEFAULT_COMPACTION;
+    this.contextWindows = opts.contextWindows ?? {};
     this.sessionId = opts.sessionId;
     this.signal = opts.signal ?? (opts.cancel instanceof AbortSignal ? opts.cancel : undefined);
     this.deadline = opts.deadline;
@@ -364,7 +383,16 @@ export class AgentLoop {
     profile: AgentProfile,
     tools: ToolRegistry,
     task: string,
-    opts: { extraContext?: string; continueFrom?: Message[]; images?: ImageAttachment[] } = {},
+    opts: {
+      extraContext?: string;
+      continueFrom?: Message[];
+      images?: ImageAttachment[];
+      /**
+       * D1: no limite de exploração SEM nenhuma escrita neste run, um turno a mais com
+       * `explorationLastCallPrompt` antes de encerrar (IMPLEMENT/CORRECT do workflow).
+       */
+      explorationLastCall?: boolean;
+    } = {},
   ): Promise<AgentResult> {
     let messages: Message[] = opts.continueFrom ?? [
       { role: "system", content: profile.systemPrompt },
@@ -385,6 +413,9 @@ export class AgentLoop {
     this.nudgedThisTurn = false;
     this.repetition = new RepetitionDetector(profile.repetition ?? DEFAULT_REPETITION);
     let truncations = 0;
+    /** D1: `available` = o turno extra ainda pode ser dado; `pending` = é o turno em curso. */
+    let lastCall: "available" | "pending" | "spent" =
+      opts.explorationLastCall === true ? "available" : "spent";
     /** Respostas seguidas sem ferramenta num perfil que exige complete_task. */
     let stalled = 0;
     const requireCompletion = profile.requireCompletion === true;
@@ -537,7 +568,7 @@ export class AgentLoop {
             iteration: i,
             model,
             ...payloadFields(messages),
-            message: error.message,
+            message: error.operatorMessage,
           });
         }
         throw error;
@@ -570,11 +601,13 @@ export class AgentLoop {
           });
         }
       }
+      const served = rep.model ?? model;
+      const contextWindow = served ? this.contextWindows[served] : undefined;
       this.log.emit("llm_call", {
         agent: profile.name,
         iteration: i,
         // O que respondeu de fato: com fallback por 429 difere do pedido.
-        model: rep.model ?? model,
+        model: served,
         // Q54: pedido × servido, duração e cache por chamada (antes só no agregado do run_end).
         requestedModel: rep.requestedModel ?? model,
         ...(rep.durationMs !== undefined ? { durationMs: rep.durationMs } : {}),
@@ -585,6 +618,10 @@ export class AgentLoop {
         ...(rep.usage.cacheCreationInputTokens
           ? { cacheCreationTokens: rep.usage.cacheCreationInputTokens }
           : {}),
+        // Uso do contexto no observatório: o teto da compactação (só com ela ligada) e a
+        // janela do modelo (só quando declarada no catálogo).
+        ...(this.compaction.enabled ? { compactAtTokens: this.compaction.thresholdTokens } : {}),
+        ...(contextWindow !== undefined ? { contextWindow } : {}),
         usd: Math.round(rep.usage.costUsd * 1e6) / 1e6,
         toolCalls: rep.toolCalls.map((c) => c.name),
         toolCallDetails: rep.toolCalls.map((c) => ({
@@ -633,6 +670,26 @@ export class AgentLoop {
         continue;
       }
       truncations = 0;
+
+      if (lastCall === "pending" && rep.toolCalls.length === 0) {
+        // D1: a última chamada respondeu sem escrever — encerra como antes, com o que o modelo
+        // disse (o bloqueio, se nomeou um) no lugar da frase genérica.
+        const text = rep.content ?? "";
+        messages.push({ role: "assistant", content: text });
+        this.log.emit("exploration_limit", {
+          agent: profile.name,
+          reads: this.readStreak,
+          lastCall: true,
+        });
+        return this.endAtLimit(profile, messages, {
+          ok: false,
+          output: text.trim()
+            ? `exploration limit: no write after the last call. Agent: ${text.trim()}`
+            : `exploration limit: ${this.readStreak} reads in a row without a write`,
+          iterations: i,
+          reason: "exploration_limit",
+        });
+      }
 
       if (rep.toolCalls.length === 0 && requireCompletion) {
         // Q17.3: perfil exige complete_task — texto sem tool não encerra.
@@ -707,6 +764,8 @@ export class AgentLoop {
         this.nudgedThisTurn = false;
         if (this.readsAfterNudge !== null) this.readsAfterNudge = 0;
       }
+      // D1: o turno da última chamada passou; com escrita, `readStreak` zerou e o run segue.
+      if (lastCall === "pending") lastCall = "spent";
       // Limite de exploração (emenda ADR-0007). Checado depois do turno fechar
       // (todos os role:"tool" no histórico), então encerrar aqui não deixa órfão.
       if (canWrite) {
@@ -715,6 +774,17 @@ export class AgentLoop {
           explorationStopAfter: stopAt,
           explorationNudge: mode,
         } = this.compaction;
+        if (stopAt > 0 && this.readStreak >= stopAt && lastCall === "available" && !this.mutated) {
+          // D1: nada escrito ainda — uma última chamada antes de encerrar (só uma por run).
+          lastCall = "pending";
+          messages.push({ role: "user", content: explorationLastCallPrompt(this.readStreak) });
+          this.log.emit("exploration_last_call", {
+            agent: profile.name,
+            reads: this.readStreak,
+            iteration: i,
+          });
+          continue;
+        }
         if (stopAt > 0 && this.readStreak >= stopAt) {
           this.log.emit("exploration_limit", { agent: profile.name, reads: this.readStreak });
           const res: AgentResult = {
@@ -929,7 +999,7 @@ export class AgentLoop {
         });
         continue;
       }
-      const ctx: ToolContext = {};
+      const ctx: ToolContext = { agent };
       if (this.signal) ctx.signal = this.signal;
       const deadline = this.effectiveDeadline();
       if (deadline !== undefined) ctx.deadline = deadline;

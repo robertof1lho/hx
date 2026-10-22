@@ -7,14 +7,12 @@ import { isAbsolute, relative, sep } from "node:path";
 import { type Config, INSTRUCTIONS_MAX_BYTES } from "../config/index.ts";
 import {
   DESIGN_PATH,
-  UI_SKILL,
   designCatalog,
   designContext,
   designReport,
   isApplicable,
   loadDesignContract,
   readAllowed,
-  uiSkillHint,
 } from "../design/contract.ts";
 import type { EventLog } from "../kernel/events.ts";
 import { type Skill, type SkillViewer, catalogBlock } from "../skills/loader.ts";
@@ -25,6 +23,12 @@ import { loadWorkerPolicies } from "../workers/config.ts";
 import type { RunState as WorkflowRunState } from "../workflows/types.ts";
 import { type RunRecords, headCommit } from "./run-records.ts";
 import type { ContextBlocks, DesignRun } from "./types.ts";
+
+/** Quem vê o contexto: o catálogo de skills dele (ADR-0033) e, pelo nome, o da wiki (P2, C2). */
+export type ContextViewer = SkillViewer & { name?: string };
+
+/** Perfis que recebem o `<wiki>` enxuto quando a wiki é grande (P2, C2). */
+export const FOCUSED_VIEWERS: ReadonlySet<string> = new Set(["main", "manager"]);
 
 export class ProjectContext {
   /** Avisos de instruções (truncadas/puladas) já emitidos: o bloco é remontado a cada fase. */
@@ -176,8 +180,8 @@ export class ProjectContext {
 
   /**
    * Contexto do projeto (a mensagem inicial do agente), partido pela volatilidade (SPEC-0013
-   * Q41): instruções → CONTEXT.md → skills ficam em `stable`, antes do `<run_context>`;
-   * catálogo da wiki → pré-carga → design ficam em `volatile`, depois dele. ADR-0033: com
+   * Q41): instruções → CONTEXT.md → skills → design ficam em `stable`, antes do `<run_context>`;
+   * catálogo da wiki → pré-carga ficam em `volatile`, depois dele. ADR-0033: com
    * `viewer`, o catálogo é o daquele perfil; sem, o padrão (o workflow troca por agente).
    */
   block(
@@ -185,7 +189,7 @@ export class ProjectContext {
     design: DesignRun = this.designRun(false),
     task?: string,
     spec?: string,
-    viewer?: SkillViewer,
+    viewer?: ContextViewer,
   ): ContextBlocks {
     const stable: string[] = [];
     // AGENTS.md = como agir; CONTEXT.md = vocabulário do domínio. Instruções
@@ -197,6 +201,11 @@ export class ProjectContext {
     // Portões, allowlist e orçamento ficam no `<run_context>` (um fato, um lugar).
     const skillsBlock = catalogBlock(skills, viewer);
     if (skillsBlock) stable.push(skillsBlock);
+    // P2 (C3): o contrato de design (~30k chars) só muda com `.ai/design.md` e com a tarefa ser
+    // de UI; antes do `<run_context>` ele entra no prefixo em cache já na 1ª chamada.
+    if (design.contract) {
+      stable.push(design.applied ? designContext(design.contract) : designCatalog(design.contract));
+    }
 
     const volatile: string[] = [];
     // ADR-0020: catálogo da wiki (barato) + páginas nomeadas por ID na tarefa.
@@ -208,21 +217,26 @@ export class ProjectContext {
           maxCatalog: this.cfg.wiki.maxCatalog,
         })
       : null;
+    // P2 (C2): `main`/`manager` (e o contexto padrão do workflow, que serve ao `main`) recebem o
+    // catálogo enxuto; os demais, o inteiro. `wikiCatalog` guarda o inteiro para quem precisa do
+    // mapa (planner, curator, onboarder: `withWikiCatalog` no workflow-ctx).
+    const focus = briefing?.focused && (!viewer?.name || FOCUSED_VIEWERS.has(viewer.name));
     if (briefing) {
-      volatile.push(briefing.catalog);
+      volatile.push(focus ? (briefing.focused as string) : briefing.catalog);
       if (briefing.preload) volatile.push(briefing.preload);
       this.log.emit("wiki_briefing", {
         preloaded: briefing.preloaded,
-        bytes: Buffer.byteLength(briefing.catalog) + Buffer.byteLength(briefing.preload ?? ""),
+        focused: Boolean(focus),
+        bytes:
+          Buffer.byteLength(focus ? (briefing.focused as string) : briefing.catalog) +
+          Buffer.byteLength(briefing.preload ?? ""),
       });
     }
-    if (design.contract) {
-      volatile.push(
-        design.applied ? designContext(design.contract) : designCatalog(design.contract),
-      );
-      if (design.applied && skills[UI_SKILL]) volatile.push(uiSkillHint());
-    }
-    return { stable: stable.join("\n\n"), volatile: volatile.join("\n\n") };
+    return {
+      stable: stable.join("\n\n"),
+      volatile: volatile.join("\n\n"),
+      ...(focus && briefing ? { wikiCatalog: briefing.catalog } : {}),
+    };
   }
 }
 

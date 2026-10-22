@@ -120,7 +120,11 @@ func (m model) gastosBoxes(w int) [][]string {
 	if len(a.PorDia) == 0 {
 		body = append(body, dimS("sem dados no período"))
 	}
-	boxes = append(boxes, m.agregadosBox(fmt.Sprintf("gastos — últimos %d dias", gastosDias), formatUSD(total), body, w))
+	boxes = append(boxes, m.agregadosBox(fmt.Sprintf("gastos — últimos %d dias · %s", gastosDias, m.gastos.escopoAgregados()), formatUSD(total), body, w))
+	if m.gastos.projeto == "" {
+		boxes = append(boxes, m.porProjetoBox(a, cw, w))
+	}
+	boxes = append(boxes, m.agentesBox(a, cw, w))
 	boxes = append(boxes, m.metricasBoxes(w)...)
 
 	// por modelo

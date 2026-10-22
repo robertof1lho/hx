@@ -18,6 +18,11 @@
         "indisponiveis": 1
       }
     ],
+    "shim": {
+      "estado": "ok",
+      "porta": 8788,
+      "motivo": ""
+    },
     "coletadoEm": "2026-10-05T19:53:00.000Z"
   },
   {
@@ -28,6 +33,7 @@
     "p95Ms": 1000,
     "erroPct": 0,
     "provedores": [],
+    "shim": null,
     "coletadoEm": "2026-10-05T19:53:00.000Z"
   }
 ]

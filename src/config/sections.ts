@@ -486,7 +486,18 @@ export interface IntegrateConfig {
   /** Depois do push: remove o worktree e a branch do run e varre os worktrees já integrados. */
   cleanup: boolean;
   requireReview: true;
+  /**
+   * Como o run aprovado chega ao `target` (emenda 2026-10-21): `push` = merge `--no-ff` e push
+   * do alvo pelo hx (padrão, o comportamento original); `pr` = push da branch do run e um PR
+   * aberto pelo `gh` para o `target`.
+   */
+  delivery: IntegrateDelivery;
+  /** Só com `delivery = "pr"`: o PR sai como rascunho. Padrão false. */
+  draft: boolean;
 }
+
+export type IntegrateDelivery = "push" | "pr";
+const DELIVERIES: readonly IntegrateDelivery[] = ["push", "pr"];
 
 export const DEFAULT_INTEGRATE: IntegrateConfig = {
   enabled: false,
@@ -494,9 +505,19 @@ export const DEFAULT_INTEGRATE: IntegrateConfig = {
   remote: "origin",
   cleanup: true,
   requireReview: true,
+  delivery: "push",
+  draft: false,
 };
 
-const INTEGRATE_KEYS = ["enabled", "target", "remote", "cleanup", "require_review"];
+const INTEGRATE_KEYS = [
+  "enabled",
+  "target",
+  "remote",
+  "cleanup",
+  "require_review",
+  "delivery",
+  "draft",
+];
 /** Nome de branch/remoto: sem espaço, sem `..`, sem começar por `-` (viraria flag do git). */
 const REF_NAME = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/;
 
@@ -509,7 +530,7 @@ export function integrateFromToml(raw: unknown): IntegrateConfig {
     if (!INTEGRATE_KEYS.includes(key))
       throw new Error(`[integrate].${key}: chave desconhecida (use ${INTEGRATE_KEYS.join(", ")})`);
   }
-  for (const key of ["enabled", "cleanup", "require_review"] as const) {
+  for (const key of ["enabled", "cleanup", "require_review", "draft"] as const) {
     const v = raw[key];
     if (v !== undefined && typeof v !== "boolean")
       throw new Error(`[integrate].${key} ${JSON.stringify(v)}: esperado true ou false`);
@@ -525,7 +546,15 @@ export function integrateFromToml(raw: unknown): IntegrateConfig {
       throw new Error(`[integrate].${key} ${JSON.stringify(v)}: esperado um nome de branch/remoto`);
     out[key] = v;
   }
+  if (raw.delivery !== undefined) {
+    if (!DELIVERIES.includes(raw.delivery as IntegrateDelivery))
+      throw new Error(
+        `[integrate].delivery ${JSON.stringify(raw.delivery)}: esperado "push" ou "pr"`,
+      );
+    out.delivery = raw.delivery as IntegrateDelivery;
+  }
   out.enabled = raw.enabled === true;
   out.cleanup = raw.cleanup !== false;
+  out.draft = raw.draft === true;
   return out;
 }

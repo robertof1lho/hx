@@ -38,11 +38,14 @@ if (mode === "caps") {
   // Filho que aloca até 1 GB num teto de 160 MB: o OOM do cgroup mata o filho, não o hx.
   const alloc = `${JSON.stringify(process.execPath)} -e 'const a=[]; for (let i=0;i<128;i++) a.push(Buffer.alloc(8*1024*1024,1))'`;
   const r = await ops.run(alloc, 20);
+  const childAdj = Number((await ops.run("cat /proc/self/oom_score_adj", 10)).stdout.trim());
   console.log(
     JSON.stringify({
       cgroup: guard.report.cgroup,
       exitCode: r.exitCode,
       oomKilled: guard.oomKilled(),
+      childAdj,
+      hxAdj: Number(readFileSync("/proc/self/oom_score_adj", "utf8").trim()),
     }),
   );
 }

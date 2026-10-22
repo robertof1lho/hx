@@ -34,6 +34,8 @@ const (
 	screenAlertas
 	// screenCC: sessões do Claude Code ligadas aos runs do hx (`C` no painel; ADR-0040 do hx).
 	screenCC
+	// screenAoVivo: um card por run em andamento de todos os projetos (`V`; tui/aovivo.go).
+	screenAoVivo
 )
 
 const refreshInterval = 2 * time.Second
@@ -61,6 +63,8 @@ type model struct {
 	runIdx        int
 	runFilter     string
 	onlyFailures  bool
+	// groupByBranch: lista de runs agrupada por branch/worktree (tecla `B`, tui/run_groups.go).
+	groupByBranch bool
 
 	detail    *RunDetail
 	detailFor string // runId do detalhe carregado (para não aplicar um detalhe desatualizado)
@@ -90,8 +94,14 @@ type model struct {
 	apiNotice string
 
 	// --- tela de detalhe do run (F3d-2/F3d-2b) ------------------------------------------
-	screen            screenTarget
-	detailTab         int    // índice em detailTabs (tui/detail_logic.go)
+	screen    screenTarget
+	detailTab int // índice em detailTabs (tui/detail_logic.go)
+	// stepSel: card selecionado na aba "etapas"; detailAutoTab: na próxima carga do detalhe,
+	// abrir em "etapas" se o run for de workflow (tui/steps_view.go).
+	stepSel           int
+	critSel           int // critério selecionado na aba "critérios" (tui/criteria_view.go)
+	acessosOff        int // primeira linha visível da aba "acessos" (tui/acessos_view.go)
+	detailAutoTab     bool
 	detailFilter      string // filtro de texto confirmado (/) na tela de detalhe
 	detailFiltering   bool
 	detailFilterDraft string
@@ -99,12 +109,23 @@ type model struct {
 	// troca de aba, ao filtro e à recarga automática (critérios 4 e 7). 0 = nenhum ainda
 	// escolhido (resolveDetailSelection cai no último evento visível).
 	detailSelectedSeq int
+	// detailSelSep: grupo (índice+1) cujo separador recolhido está selecionado; 0 = a seleção é
+	// o evento de detailSelectedSeq (tui/detail_phases.go).
+	detailSelSep int
+	// detailCollapsed: grupos (fases/delegações) recolhidos na linha do tempo do run
+	// detailCollapsedFor; ficam recolhidos enquanto o detalhe desse run estiver aberto.
+	detailCollapsed    map[int]bool
+	detailCollapsedFor string
 	// detailRequestedAt: horário (m.clock) da última busca do detalhe feita pela tela de
 	// detalhe; o tick só recarrega quando passaram ≥ refreshInterval desde então.
 	detailRequestedAt time.Time
 
 	// payload: tela de entrada/saída de um llm_call/tool_call aberta do detalhe (F3d-3).
 	payload payloadState
+	// toolCard: payload do tool_call selecionado na aba "tools" (card do painel lateral).
+	toolCard toolCardState
+	// conv: aba "conversa" do detalhe (tui/conversa_view.go).
+	conv convState
 
 	activity *activityTracker
 
@@ -119,14 +140,19 @@ type model struct {
 
 	// evals: estado da tela de evals (tui/evals_model.go).
 	evals evalsState
-	// gastos: os agregados dos últimos 10 dias (F6), mostrados na tela de gastos com `t`.
+	// gastos: os agregados dos últimos 10 dias (F6), mostrados no dashboard (`A`).
 	gastos gastosState
+	// runsDash: o dashboard da coluna da direita da tela de runs (runs_dash.go).
+	runsDash runsDashState
 	// rel: o relatório da tela de gastos (gastos_model.go, ADR-0040 do hx).
 	rel relState
 	// detailFromGastos: o detalhe do run foi aberto de "mais caros"; Esc volta a Gastos.
 	detailFromGastos bool
 	// cc: tela das sessões do Claude Code (`C` no painel; cc_sessions.go).
 	cc ccState
+	// live: tela "ao vivo" (tui/aovivo.go); detailFromLive: o detalhe foi aberto dela (Esc volta).
+	live           liveState
+	detailFromLive bool
 
 	// clip: área de transferência (clipboard.go); nil = a padrão (OSC 52 + wl-copy/xclip).
 	clip *clipboard
@@ -251,6 +277,9 @@ func (m model) visibleRuns() []RunSummary {
 		}
 		out = append(out, r)
 	}
+	if m.groupByBranch {
+		return flattenGroups(groupRuns(out))
+	}
 	return out
 }
 
@@ -279,8 +308,48 @@ func countOutcomes(runs []RunSummary) outcomeCounts {
 
 // --- Update ----------------------------------------------------------------------------
 
+// Update: depois de cada mensagem, a tela de runs confere se o dashboard precisa de nova busca
+// (escopo mudou ou passou do TTL).
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prevScreen, prevEscopo := m.screen, m.runsDashEscopo()
+	tm, cmd := m.update(msg)
+	mm, ok := tm.(model)
+	if !ok {
+		return tm, cmd
+	}
+	_, isTick := msg.(tickMsg)
+	mm, ccmd := mm.ensureToolCard(isTick)
+	cmd = batchTwo(cmd, ccmd)
+	// Só no tick, ao entrar na tela ou quando o escopo muda (Tab, outro projeto): as demais
+	// teclas devolvem o comando delas sozinho.
+	if !isTick && mm.screen == prevScreen && mm.runsDashEscopo() == prevEscopo {
+		return mm, cmd
+	}
+	mm, dcmd := mm.ensureRunsDash()
+	if dcmd == nil {
+		return mm, cmd
+	}
+	if cmd == nil {
+		return mm, dcmd
+	}
+	return mm, tea.Batch(cmd, dcmd)
+}
+
+// batchTwo junta dois comandos sem embrulhar quando um deles é nil.
+func batchTwo(a, b tea.Cmd) tea.Cmd {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	return tea.Batch(a, b)
+}
+
+func (m model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case runsDashMsg:
+		return m.onRunsDash(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		return m, nil
@@ -293,8 +362,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onRunDetail(msg)
 	case payloadMsg:
 		return m.onPayload(msg)
+	case toolCardMsg:
+		return m.onToolCard(msg)
+	case conversationMsg:
+		return m.onConversation(msg)
 	case vmsMsg:
 		return m.onVms(msg)
+	case localMsg:
+		return m.onLocal(msg)
 	case vmDetailMsg:
 		return m.onVmDetail(msg)
 	case proxiesMsg:
@@ -313,6 +388,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onAggregates(msg)
 	case alertsMsg:
 		return m.onAlerts(msg)
+	case painelTaxasMsg:
+		return m.onPainelTaxas(msg)
 	case runActionMsg:
 		return m.onRunAction(msg)
 	case projectActionMsg:
@@ -327,11 +404,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.onResumos(msg)
 	case ccSessionsMsg:
 		return m.onCcSessions(msg)
+	case liveMsg:
+		return m.onLive(msg)
 	case copyDoneMsg:
 		return m.onCopyDone(msg)
 	case tea.MouseMsg:
 		return m.onMouse(msg)
 	case tickMsg:
+		if m.screen == screenAoVivo {
+			return m.onLiveTick()
+		}
 		if m.screen == screenPainel || m.screen == screenEvals || m.screen == screenGastos || m.screen == screenAlertas || m.screen == screenCC {
 			return m.onPainelTick()
 		}
@@ -411,6 +493,9 @@ func (m model) onRunDetail(msg runDetailMsg) (tea.Model, tea.Cmd) {
 	if msg.err == nil {
 		d := msg.detail
 		m.detail = &d
+		if m.screen == screenDetail {
+			m = m.applyAutoTab()
+		}
 	} else {
 		m.detail = nil
 	}
@@ -436,6 +521,13 @@ func (m model) onTick() (tea.Model, tea.Cmd) {
 					m.detailRequestedAt = now
 					cmds = append(cmds, cmd)
 				}
+				// Aba "conversa" aberta: a conversa cresce com o run, rebusca junto do detalhe.
+				if m.detailTab == conversaTab && !m.payload.open && !m.conv.loading {
+					var cmd tea.Cmd
+					if m, cmd = m.fetchConversation(); cmd != nil {
+						cmds = append(cmds, cmd)
+					}
+				}
 			}
 		}
 		if cmd := m.payloadRefreshCmd(); cmd != nil {
@@ -455,6 +547,23 @@ func indexOfRunID(runs []RunSummary, runID string) int {
 		}
 	}
 	return 0
+}
+
+// batchCmds junta os comandos não nulos (nil quando nenhum).
+func batchCmds(cmds ...tea.Cmd) tea.Cmd {
+	var out []tea.Cmd
+	for _, c := range cmds {
+		if c != nil {
+			out = append(out, c)
+		}
+	}
+	switch len(out) {
+	case 0:
+		return nil
+	case 1:
+		return out[0]
+	}
+	return tea.Batch(out...)
 }
 
 func clampIdx(idx, n int) int {
@@ -497,6 +606,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.screen == screenCC {
 		return m.onCcKey(key)
 	}
+	if m.screen == screenAoVivo {
+		return m.onLiveKey(key)
+	}
 	if m.screen == screenAlertas {
 		return m.onAgregadosKey(key)
 	}
@@ -522,7 +634,13 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.screen == screenDetail {
-		return m.onDetailKey(key)
+		tm, cmd := m.onDetailKey(key)
+		mm, ok := tm.(model)
+		if !ok {
+			return tm, cmd
+		}
+		mm, ccmd := mm.ensureConversation() // a aba "conversa" busca os dados ao abrir
+		return mm, batchCmds(cmd, ccmd)
 	}
 	switch key {
 	case "q":
@@ -557,6 +675,8 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "H":
 		mm, cmd, _ := m.onProjectActionKey(key)
 		return mm, cmd
+	case "V":
+		return m.openAoVivo()
 	case "r":
 		var cmds []tea.Cmd
 		cmds = append(cmds, fetchProjectsCmd(m.client))
@@ -582,6 +702,14 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.onlyFailures = !m.onlyFailures
 		m.runIdx = clampIdx(m.runIdx, len(m.visibleRuns()))
 		return m, m.fetchDetailForSelection()
+	case "B":
+		// O run selecionado continua selecionado: só a ordem da lista muda.
+		prev, ok := m.currentRun()
+		m.groupByBranch = !m.groupByBranch
+		if ok {
+			m.runIdx = indexOfRunID(m.visibleRuns(), prev.RunID)
+		}
+		return m, nil
 	case "j", "down":
 		return m.moveCursor(1)
 	case "k", "up":
@@ -598,7 +726,9 @@ func (m model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.detailFilter = ""
 				m.detailFiltering = false
 				m.detailFilterDraft = ""
-				m.detailSelectedSeq = 0
+				m.detailSelectedSeq, m.detailSelSep, m.detailCollapsed = 0, 0, nil
+				m.stepSel, m.critSel, m.acessosOff, m.detailAutoTab = 0, 0, 0, true
+				m = m.applyAutoTab() // o resumo da tela principal pode já ter o detalhe
 				m.detailRequestedAt = m.clock()
 				return m, m.fetchDetailForSelection()
 			}

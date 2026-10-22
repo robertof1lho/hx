@@ -348,7 +348,7 @@ func TestReviewLedgerAndPanelSymbolsAndTab(t *testing.T) {
 }
 
 func TestDetailTabsOrder(t *testing.T) {
-	want := []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos"}
+	want := []string{"tudo", "llm", "tools", "fases", "review", "erros", "modelos", "etapas", "agentes", "conversa", "acessos", "critérios"}
 	if len(detailTabs) != len(want) {
 		t.Fatalf("esperava %d abas, veio %d", len(want), len(detailTabs))
 	}

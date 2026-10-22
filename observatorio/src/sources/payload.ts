@@ -79,6 +79,8 @@ export interface ToolCallPayload {
   tool: string | null;
   toolCallId: string | null;
   args: string;
+  /** Os argumentos são os do log, cortados (sem a llm_call anterior com `toolCallDetails`). */
+  argsTruncated: boolean;
   result: string;
   /** O resultado do log veio cortado e o texto completo não foi achado. */
   truncated: boolean;
@@ -309,12 +311,14 @@ async function toolCallPayload(
 
   let id: string | null = null;
   let args = cutArgs;
+  let argsRecovered = false;
   if (prevPos >= 0) {
     const prevRaw = await readEntry(file, index.entries[prevPos]!, reader);
     const detail = prevRaw ? toToolCalls(prevRaw.toolCallDetails)[ordinal] : undefined;
     if (detail) {
       id = detail.id || null;
       args = detail.arguments;
+      argsRecovered = true;
     }
   }
 
@@ -347,6 +351,7 @@ async function toolCallPayload(
     tool,
     toolCallId: id,
     args,
+    argsTruncated: !argsRecovered && cutArgs.endsWith("…"),
     result,
     truncated,
     pending: truncated && !ended,

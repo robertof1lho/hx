@@ -333,6 +333,14 @@ const CLAUDE_TEMPLATE = `@AGENTS.md
 
 <!-- Claude Code reads CLAUDE.md, not AGENTS.md: the import above keeps one source of truth.
 Add below only what is specific to operating this repository with Claude Code. -->
+
+## Planning by design before anything new
+
+Before implementing something new (a feature, command, screen, workflow or business rule),
+offer the operator the planning-by-design stage (skill \`hx-planning-by-design\`): Socratic
+rounds of questions that settle the scope, the decisions and the criteria, ending in the brief
+the hx run receives. Skip the offer for a bug with a clear reproduction, a one-line or single
+doc/config edit, or a task that already has a spec.
 `;
 
 const CONTEXT_TEMPLATE = `# Glossary

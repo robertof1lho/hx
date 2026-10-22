@@ -131,7 +131,7 @@ export interface RunOrigin {
 }
 
 /** HEAD (sha) do repositório em `root`; `null` fora de git ou sem commit. */
-function gitHead(root: string): string | null {
+export function gitHead(root: string): string | null {
   const r = Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "HEAD"], {
     stdout: "pipe",
     stderr: "ignore",
@@ -322,7 +322,7 @@ export async function runWorkflow(
         return finish("halted_budget");
       }
       if (error instanceof LLMError) {
-        ctx.log.emit("llm_error", { message: error.message });
+        ctx.log.emit("llm_error", { message: error.operatorMessage });
         return finish("halted_llm_error", llmFailureClass(error.status));
       }
       const oom = oomHalt();
@@ -410,7 +410,11 @@ export function loadResumeState(runDir: string): ResumeState {
   const raw = JSON.parse(readFileSync(path, "utf8")) as RunState & {
     spend?: Record<string, unknown>;
     resumedFrom?: string;
+    mode?: unknown;
   };
+  if (raw.mode === "agentic") {
+    throw new Error(`run ${raw.runId} é agêntico: retome com loadAgenticResume`);
+  }
   const reportPath = join(runDir, "report.json");
   const reported = existsSync(reportPath)
     ? (JSON.parse(readFileSync(reportPath, "utf8")) as { outcome?: unknown }).outcome
@@ -441,6 +445,85 @@ export function loadResumeState(runDir: string): ResumeState {
   };
 }
 
+// ---------- retomada do run `--agentic` (checkpoint mínimo, emenda Q48/OOM) ----------
+
+/** Fronteira em que o checkpoint agêntico foi gravado por último. */
+export interface AgenticBoundary {
+  kind: "start" | "commit" | "delegate" | "delegate_done";
+  agent?: string;
+  at: string;
+}
+
+/**
+ * `state.json` de um run `--agentic`: não há fases para retomar, só o bastante para relançar
+ * o gerente na mesma árvore com um handoff (tarefa, raiz/branch, commits do run, última fronteira).
+ */
+export interface AgenticCheckpoint {
+  mode: "agentic";
+  runId: string;
+  task: string;
+  phase: "RUN";
+  root: string;
+  branch: string | null;
+  /** HEAD no início do run e o atual (último commit). */
+  baseCommit: string | null;
+  head: string | null;
+  commits: { sha?: string; message: string }[];
+  delegations: number;
+  boundary: AgenticBoundary;
+}
+
+export interface AgenticResumeState {
+  checkpoint: AgenticCheckpoint;
+  spend: Record<string, unknown>;
+}
+
+/** O `state.json` de `runDir` é de um run `--agentic`? */
+export function isAgenticRunDir(runDir: string): boolean {
+  try {
+    const raw = JSON.parse(readFileSync(join(runDir, "state.json"), "utf8")) as { mode?: unknown };
+    return raw.mode === "agentic";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Lê o checkpoint agêntico. Recusa run concluído e desfecho não retomável (mesma regra do
+ * workflow); run sem report.json (processo morto: OOM, SIGKILL) é retomável.
+ */
+export function loadAgenticResume(runDir: string): AgenticResumeState {
+  const path = join(runDir, "state.json");
+  if (!existsSync(path)) throw new Error(`run sem state.json: ${runDir}`);
+  const raw = JSON.parse(readFileSync(path, "utf8")) as AgenticCheckpoint & {
+    spend?: Record<string, unknown>;
+  };
+  if (raw.mode !== "agentic" || typeof raw.task !== "string" || typeof raw.root !== "string") {
+    throw new Error(`run ${raw.runId ?? runDir}: state.json não é de um run agêntico`);
+  }
+  const reportPath = join(runDir, "report.json");
+  const reported = existsSync(reportPath)
+    ? (JSON.parse(readFileSync(reportPath, "utf8")) as { outcome?: unknown }).outcome
+    : undefined;
+  if (typeof reported === "string" && COMPLETED.has(reported)) {
+    throw new Error(`run ${raw.runId} já concluído (desfecho ${reported}); resume recusado`);
+  }
+  if (typeof reported === "string" && !RESUMABLE.has(reported)) {
+    throw new Error(
+      `run ${raw.runId} encerrado em ${reported}, que não é retomável; resume recusado (retomáveis: ${[...RESUMABLE].join(", ")})`,
+    );
+  }
+  const { spend, ...checkpoint } = raw;
+  return {
+    checkpoint: {
+      ...checkpoint,
+      commits: Array.isArray(checkpoint.commits) ? checkpoint.commits : [],
+      delegations: Number(checkpoint.delegations) || 0,
+    },
+    spend: spend ?? {},
+  };
+}
+
 /**
  * Trilha S4: confere a origem gravada contra o projeto atual. Raiz diferente recusa sempre;
  * HEAD diferente recusa sem `force` (e emite `resume_head_mismatch` nos dois casos). Devolve o
@@ -452,8 +535,17 @@ export function checkResumeOrigin(
   log: Ctx["log"],
   force = false,
 ): string | undefined {
-  const id = saved.state.runId;
-  const recorded = saved.origin;
+  return checkOrigin(saved.state.runId, saved.origin, current, log, force);
+}
+
+/** `checkResumeOrigin` sobre a origem crua (também a do checkpoint agêntico). */
+export function checkOrigin(
+  id: string,
+  recorded: RunOrigin | undefined,
+  current: RunOrigin,
+  log: Ctx["log"],
+  force = false,
+): string | undefined {
   if (!recorded) {
     const warning = `run ${id}: state.json sem raiz/HEAD (anterior à verificação de origem); retomado sem conferir o repositório`;
     log.emit("resume_unverified", { resumedFrom: id });

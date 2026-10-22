@@ -11,7 +11,7 @@ import (
 // gastosDias: janela, em dias, pedida a /api/aggregates (o padrão do servidor também é 10).
 const gastosDias = 10
 
-// FerramentaAgg é um item de `ferramentas` (top 10 por chamadas).
+// FerramentaAgg é um item de `ferramentas` (até 40, por chamadas).
 type FerramentaAgg struct {
 	Ferramenta string  `json:"ferramenta"`
 	Chamadas   int     `json:"chamadas"`
@@ -21,12 +21,34 @@ type FerramentaAgg struct {
 	Parcela    float64 `json:"parcela"`
 }
 
-// SkillAgg é um item de `skills`: cargas explícitas (skill_open) e eager, e runs que a usaram.
+// SkillAgg é um item de `skills`: cargas explícitas (skill_open) e eager, runs que a usaram e,
+// deles, encerrados e falhos (TaxaFalha nil sem run encerrado).
 type SkillAgg struct {
-	Skill      string `json:"skill"`
-	Explicitas int    `json:"explicitas"`
-	Eager      int    `json:"eager"`
-	Runs       int    `json:"runs"`
+	Skill          string   `json:"skill"`
+	Explicitas     int      `json:"explicitas"`
+	Eager          int      `json:"eager"`
+	Runs           int      `json:"runs"`
+	RunsEncerrados int      `json:"runsEncerrados"`
+	RunsFalhos     int      `json:"runsFalhos"`
+	TaxaFalha      *float64 `json:"taxaFalha"`
+}
+
+// AgenteAgg é um item de `agentes`: inícios, delegações (e as que falharam), chamadas ao modelo,
+// US$, chamadas de ferramenta (e as com ERROR:/BLOCKED:) e a taxa de falha dos runs em que
+// apareceu (nil sem run encerrado).
+type AgenteAgg struct {
+	Agente            string   `json:"agente"`
+	Inicios           int      `json:"inicios"`
+	Delegacoes        int      `json:"delegacoes"`
+	DelegacoesFalhas  int      `json:"delegacoesFalhas"`
+	Chamadas          int      `json:"chamadas"`
+	Usd               float64  `json:"usd"`
+	Ferramentas       int      `json:"ferramentas"`
+	FerramentasFalhas int      `json:"ferramentasFalhas"`
+	Runs              int      `json:"runs"`
+	RunsEncerrados    int      `json:"runsEncerrados"`
+	RunsFalhos        int      `json:"runsFalhos"`
+	TaxaFalha         *float64 `json:"taxaFalha"`
 }
 
 // TaxasErro: contagens e taxas (nil = denominador 0) de um dia ou da janela.
@@ -92,9 +114,11 @@ type PortaoAgg struct {
 	RunsComFalha int     `json:"runsComFalha"`
 }
 
+// aggregatesMsg: a resposta de /api/aggregates para o escopo `projeto` ("" = o geral).
 type aggregatesMsg struct {
-	agg Aggregates
-	err error
+	agg     Aggregates
+	err     error
+	projeto string
 }
 
 type alertsMsg struct {
@@ -108,13 +132,70 @@ type gastosState struct {
 	err    error
 	loaded bool
 	scroll int
+	// projeto: o escopo do painel de agregados ("" = geral, todos os projetos); `p` alterna.
+	projeto string
+	// projetos: os nomes vistos no `porProjeto` do último geral, a ordem do ciclo de `p`.
+	projetos []string
+	// direto: aberto com `A` do painel; Esc volta direto ao painel.
+	direto bool
 }
 
 func fetchAggregatesCmd(c *Client) tea.Cmd {
+	return fetchAggregatesProjetoCmd(c, "")
+}
+
+func fetchAggregatesProjetoCmd(c *Client, projeto string) tea.Cmd {
 	return func() tea.Msg {
-		a, err := c.Aggregates(gastosDias)
-		return aggregatesMsg{agg: a, err: err}
+		a, err := c.AggregatesProjeto(gastosDias, projeto)
+		return aggregatesMsg{agg: a, err: err, projeto: projeto}
 	}
+}
+
+// fetchAggregates: busca os agregados do escopo atual.
+func (m model) fetchAggregates() tea.Cmd {
+	return fetchAggregatesProjetoCmd(m.client, m.gastos.projeto)
+}
+
+// escopoAgregados: o rótulo do escopo para o título e o rodapé.
+func (g gastosState) escopoAgregados() string {
+	if g.projeto == "" {
+		return "geral"
+	}
+	return "projeto " + g.projeto
+}
+
+// cicloProjeto: `p` — geral → cada projeto → geral. Troca o escopo, zera a rolagem e busca de novo.
+func (m model) cicloProjeto() (tea.Model, tea.Cmd) {
+	g := &m.gastos
+	if len(g.projetos) == 0 {
+		g.projeto = ""
+		return m, nil
+	}
+	next := ""
+	if g.projeto == "" {
+		next = g.projetos[0]
+	} else {
+		for i, p := range g.projetos {
+			if p == g.projeto && i+1 < len(g.projetos) {
+				next = g.projetos[i+1]
+			}
+		}
+	}
+	g.projeto, g.scroll = next, 0
+	// Os dados na tela são do escopo anterior: some com eles até chegar a resposta.
+	g.agg, g.loaded, g.err = nil, false, nil
+	return m, m.fetchAggregates()
+}
+
+// openAgregados: `A` no painel abre direto o dashboard de agregados (desenhado sobre Gastos, que
+// busca o relatório junto); Esc volta ao painel.
+func (m model) openAgregados() (tea.Model, tea.Cmd) {
+	tm, cmd := m.openGastos()
+	mm := tm.(model)
+	mm.rel.agregados = true
+	mm.gastos.scroll = 0
+	mm.gastos.direto = true
+	return mm, tea.Batch(cmd, mm.fetchAggregates())
 }
 
 func fetchAlertsCmd(c *Client) tea.Cmd {
@@ -125,6 +206,10 @@ func fetchAlertsCmd(c *Client) tea.Cmd {
 }
 
 func (m model) onAggregates(msg aggregatesMsg) (tea.Model, tea.Cmd) {
+	// Resposta de um escopo que já não é o da tela (p apertado com um pedido no ar): descarta.
+	if msg.projeto != m.gastos.projeto {
+		return m, nil
+	}
 	m.gastos.err = msg.err
 	if msg.err != nil {
 		return m, nil
@@ -132,6 +217,12 @@ func (m model) onAggregates(msg aggregatesMsg) (tea.Model, tea.Cmd) {
 	a := msg.agg
 	m.gastos.agg = &a
 	m.gastos.loaded = true
+	if msg.projeto == "" {
+		m.gastos.projetos = m.gastos.projetos[:0:0]
+		for _, p := range a.PorProjeto {
+			m.gastos.projetos = append(m.gastos.projetos, p.Projeto)
+		}
+	}
 	return m, nil
 }
 

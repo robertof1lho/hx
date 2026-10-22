@@ -105,6 +105,8 @@ export interface DesignRun {
 
 export interface AgenticSummary {
   runId: string;
+  /** Run agêntico de origem quando este é uma retomada (`hx resume`). */
+  resumedFrom?: string;
   /** Nome curto do run (src/observability/run-name.ts) e de onde veio. */
   name?: string;
   nameSource?: string;
@@ -150,13 +152,15 @@ export function joinBlocks(...blocks: (string | undefined)[]): string {
 
 /**
  * SPEC-0013 Q41: contexto do projeto partido pela volatilidade. `stable` (instruções,
- * CONTEXT.md, skills) não muda entre runs; `volatile` (catálogo e pré-carga da wiki, contrato
- * de design) muda com a wiki e com a tarefa. O `<run_context>` entra entre os dois, para que o
+ * CONTEXT.md, skills, contrato de design) não muda entre runs; `volatile` (catálogo e pré-carga
+ * da wiki) muda com a wiki e com a tarefa. O `<run_context>` entra entre os dois, para que o
  * prefixo em cache vá até o fim dos portões mesmo quando a wiki muda.
  */
 export interface ContextBlocks {
   stable: string;
   volatile: string;
+  /** P2 (C2): o `<wiki>` inteiro quando `volatile` leva o enxuto (para planner/curator/onboarder). */
+  wikiCatalog?: string;
 }
 
 /** Mensagem inicial do agente na ordem estável → volátil (a tarefa vem depois, no loop). */
@@ -198,6 +202,8 @@ export interface RunContextRequest {
   history?: PhaseHistoryEntry[];
   correctionLoops?: number;
   handoff?: string;
+  /** P2 (C4): agente só leitura (`readOnlyView` em `src/prompts/run-context.ts`). */
+  readOnly?: boolean;
 }
 
 /** Opções de `Orchestrator.runnerFor`: fatia ou orçamento próprio, prazo herdado, worker. */
@@ -226,6 +232,8 @@ export interface OrchestratorWiring {
   readonly workerDeps: Pick<WorkerRunnerDeps, "sandboxFor" | "retryDelayMs">;
   readonly context: ProjectContext;
   readonly records: RunRecords;
+  /** ADR-0048: janela por modelo para o medidor (`[model_catalog]` > pricing.json). */
+  readonly contextWindows: Readonly<Record<string, number>>;
   /** ADR-0038: setup das dependências do run; ausente sem `[setup]`. */
   readonly envSetup?: EnvSetup;
   budget(): Budget;
@@ -233,6 +241,8 @@ export interface OrchestratorWiring {
   registry(): ToolRegistry;
   profiles(): Record<string, AgentProfile>;
   skills(): Record<string, Skill>;
+  /** KIT X7: o run começou num merge parado (o `<merge_in_progress>`); dispara `STATE_ROUTES`. */
+  mergeInProgress?(): boolean;
   skillsTools(): Tool[];
   /** SPEC-0017: servidores LSP do run; os workers recebem `lsp_*` com o próprio escopo. */
   lspHub(): LspHub | undefined;
@@ -248,7 +258,7 @@ export interface OrchestratorWiring {
     design?: DesignRun,
     task?: string,
     spec?: string,
-    viewer?: SkillViewer,
+    viewer?: SkillViewer & { name?: string },
   ): ContextBlocks;
   review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict>;
   noteGatesEmpty(workflow: string): void;

@@ -11,8 +11,10 @@ export type { Alerta, AlertInput, AlertConta, NivelAlerta } from "./alerts";
 
 const DAY_MS = 86_400_000;
 const KEY_MAX = 60;
-/** Linhas das listas "mais" (ferramentas, skills, motivos de bloqueio, portões). */
+/** Linhas das listas "mais" (skills, motivos de bloqueio, portões). */
 export const TOP_N = 10;
+/** Ferramentas e agentes: o painel rola, então a lista vai quase inteira. */
+export const TOP_FERRAMENTAS = 40;
 
 export interface AggregatesOpts {
   dias: number;
@@ -59,6 +61,33 @@ export interface PorProjeto {
   projeto: string;
   runs: number;
   usd: number;
+  /** Runs encerrados na janela e, deles, os que falharam (`desfechoFalho`). */
+  runsEncerrados: number;
+  runsFalhos: number;
+  /** runsFalhos / runsEncerrados; null sem run encerrado. */
+  taxaFalha: number | null;
+}
+
+/** Um agente (perfil) na janela: quanto foi usado e como terminaram os runs que o usaram. */
+export interface PorAgente {
+  agente: string;
+  /** `agent_start` do agente. */
+  inicios: number;
+  /** Delegações a ele (`delegate_done`) e, delas, as que voltaram com falha. */
+  delegacoes: number;
+  delegacoesFalhas: number;
+  /** Chamadas ao modelo e custo dele. */
+  chamadas: number;
+  usd: number;
+  /** Chamadas de ferramenta dele e, delas, com `ERROR:`/`BLOCKED:`. */
+  ferramentas: number;
+  ferramentasFalhas: number;
+  /** Runs distintos em que apareceu; encerrados e falhos entre eles. */
+  runs: number;
+  runsEncerrados: number;
+  runsFalhos: number;
+  /** runsFalhos / runsEncerrados; null sem run encerrado. */
+  taxaFalha: number | null;
 }
 
 export interface ErroFrequente {
@@ -90,6 +119,11 @@ export interface PorSkill {
   eager: number;
   /** Runs distintos com ao menos uma carga (de qualquer modo) na janela. */
   runs: number;
+  /** Desses runs, os encerrados e os que falharam. */
+  runsEncerrados: number;
+  runsFalhos: number;
+  /** runsFalhos / runsEncerrados; null sem run encerrado. */
+  taxaFalha: number | null;
 }
 
 /**
@@ -189,6 +223,8 @@ export interface Aggregates {
   ferramentas: PorFerramenta[];
   /** Top N skills por cargas (explícitas + eager). */
   skills: PorSkill[];
+  /** Agentes por uso (inícios + delegações), com a taxa de falha dos runs que os usaram. */
+  agentes: PorAgente[];
   taxasErro: { porDia: TaxasErroDia[]; total: TaxasErro };
   aprovacaoPrimeira: { porDia: AprovacaoPrimeiraDia[]; total: AprovacaoPrimeira };
   custoPorConcluido: CustoPorConcluido;
@@ -378,14 +414,50 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
   const classesDeFalha: Record<string, number> = {};
   const errs = new Map<string, ErroFrequente>();
   const tools = new Map<string, { chamadas: number; erros: number; bloqueados: number }>();
-  const skills = new Map<string, { explicitas: number; eager: number; runs: Set<string> }>();
+  const skills = new Map<string, { explicitas: number; eager: number; runs: Set<string>; encerrados: Set<string>; falhos: Set<string> }>();
+  type AgenteAcc = Omit<PorAgente, "agente" | "runs" | "runsEncerrados" | "runsFalhos" | "taxaFalha"> & {
+    runs: Set<string>;
+    encerrados: Set<string>;
+    falhos: Set<string>;
+  };
+  const agentes = new Map<string, AgenteAcc>();
+  const agenteAcc = (nome: string): AgenteAcc => {
+    let a = agentes.get(nome);
+    if (a === undefined) {
+      a = {
+        inicios: 0,
+        delegacoes: 0,
+        delegacoesFalhas: 0,
+        chamadas: 0,
+        usd: 0,
+        ferramentas: 0,
+        ferramentasFalhas: 0,
+        runs: new Set(),
+        encerrados: new Set(),
+        falhos: new Set(),
+      };
+      agentes.set(nome, a);
+    }
+    return a;
+  };
   const bloqueios = new Map<string, { n: number; alvos: Map<string, number> }>();
   const portoes = new Map<string, { execucoes: number; falhas: number; runs: Set<string>; runsComFalha: Set<string> }>();
   const custo: CustoPorConcluido = { runs: 0, concluidos: 0, usdTotal: 0, usdPorConcluido: null, custoConhecido: true };
 
   for (const run of runs) {
     const st = run.state;
-    const proj = projs.get(run.projeto) ?? { projeto: run.projeto, runs: 0, usd: 0 };
+    const proj = projs.get(run.projeto) ?? {
+      projeto: run.projeto,
+      runs: 0,
+      usd: 0,
+      runsEncerrados: 0,
+      runsFalhos: 0,
+      taxaFalha: null,
+    };
+    // Desfecho do run para a taxa de falha por skill, agente e projeto (só run da janela e encerrado).
+    const runOutcome = run.outcome ?? (run.ended ? "unknown" : "running");
+    const runConta = inWindow(st.firstTs) && run.ended;
+    const runFalhou = runConta && desfechoFalho(runOutcome);
     projs.set(run.projeto, proj);
 
     if (inWindow(st.firstTs)) {
@@ -398,6 +470,10 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
         bump(desfechos, outcome);
         if (run.failureClass !== null) bump(classesDeFalha, run.failureClass);
         proj.runs++;
+        if (runConta) {
+          proj.runsEncerrados++;
+          if (runFalhou) proj.runsFalhos++;
+        }
         const taxa = taxasDia.get(row.dia);
         if (taxa !== undefined && run.ended) {
           taxa.runsEncerrados++;
@@ -443,6 +519,9 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
       role.chamadas++;
       role.usd += c.usd;
       roles.set(c.agent, role);
+      const ag = agenteAcc(c.agent);
+      ag.chamadas++;
+      ag.usd += c.usd;
       proj.usd += c.usd;
     }
 
@@ -485,11 +564,41 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
     const runKey = `${run.projeto}/${run.runId}`;
     for (const sk of st.skills) {
       if (!inWindow(sk.ts ?? st.firstTs)) continue;
-      const acc = skills.get(sk.nome) ?? { explicitas: 0, eager: 0, runs: new Set<string>() };
+      const acc = skills.get(sk.nome) ?? {
+        explicitas: 0,
+        eager: 0,
+        runs: new Set<string>(),
+        encerrados: new Set<string>(),
+        falhos: new Set<string>(),
+      };
       if (sk.modo === "eager") acc.eager++;
       else acc.explicitas++;
       acc.runs.add(runKey);
+      if (runConta) acc.encerrados.add(runKey);
+      if (runFalhou) acc.falhos.add(runKey);
       skills.set(sk.nome, acc);
+    }
+
+    const usouAgente = (nome: string) => {
+      const a = agenteAcc(nome);
+      a.runs.add(runKey);
+      if (runConta) a.encerrados.add(runKey);
+      if (runFalhou) a.falhos.add(runKey);
+      return a;
+    };
+    for (const a of st.agentes) if (inWindow(a.ts ?? st.firstTs)) usouAgente(a.agente).inicios++;
+    for (const d of st.delegacoes) {
+      if (!inWindow(d.ts ?? st.firstTs)) continue;
+      const a = usouAgente(d.agente);
+      a.delegacoes++;
+      if (!d.ok) a.delegacoesFalhas++;
+    }
+    if (inWindow(st.firstTs)) {
+      for (const [nome, t] of Object.entries(st.toolsPorAgente)) {
+        const a = agenteAcc(nome);
+        a.ferramentas += t.n;
+        a.ferramentasFalhas += t.erros + t.bloqueados;
+      }
     }
 
     for (const b of st.bloqueios) {
@@ -539,10 +648,18 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
       parcela: totalChamadas > 0 ? t.chamadas / totalChamadas : 0,
     }))
     .sort((a, b) => b.chamadas - a.chamadas || a.ferramenta.localeCompare(b.ferramenta))
-    .slice(0, TOP_N);
+    .slice(0, TOP_FERRAMENTAS);
 
   const porSkill: PorSkill[] = [...skills.entries()]
-    .map(([skill, a]) => ({ skill, explicitas: a.explicitas, eager: a.eager, runs: a.runs.size }))
+    .map(([skill, a]) => ({
+      skill,
+      explicitas: a.explicitas,
+      eager: a.eager,
+      runs: a.runs.size,
+      runsEncerrados: a.encerrados.size,
+      runsFalhos: a.falhos.size,
+      taxaFalha: ratio(a.falhos.size, a.encerrados.size),
+    }))
     .sort((a, b) => b.explicitas + b.eager - (a.explicitas + a.eager) || a.skill.localeCompare(b.skill))
     .slice(0, TOP_N);
 
@@ -593,12 +710,34 @@ export function computeAggregates(projects: Project[], opts: AggregatesOpts): Ag
     porDia,
     porModelo,
     porPapel: [...roles.values()].sort((a, b) => b.usd - a.usd || a.agente.localeCompare(b.agente)),
-    porProjeto: [...projs.values()].sort((a, b) => b.usd - a.usd || a.projeto.localeCompare(b.projeto)),
+    porProjeto: [...projs.values()]
+      .map((p) => ({ ...p, taxaFalha: ratio(p.runsFalhos, p.runsEncerrados) }))
+      .sort((a, b) => b.usd - a.usd || a.projeto.localeCompare(b.projeto)),
     desfechos,
     classesDeFalha,
     errosFrequentes: [...errs.values()].sort((a, b) => b.n - a.n || a.chave.localeCompare(b.chave)),
     ferramentas,
     skills: porSkill,
+    agentes: [...agentes.entries()]
+      .filter(([, a]) => a.inicios + a.delegacoes + a.chamadas > 0)
+      .map(([agente, a]) => ({
+        agente,
+        inicios: a.inicios,
+        delegacoes: a.delegacoes,
+        delegacoesFalhas: a.delegacoesFalhas,
+        chamadas: a.chamadas,
+        usd: a.usd,
+        ferramentas: a.ferramentas,
+        ferramentasFalhas: a.ferramentasFalhas,
+        runs: a.runs.size,
+        runsEncerrados: a.encerrados.size,
+        runsFalhos: a.falhos.size,
+        taxaFalha: ratio(a.falhos.size, a.encerrados.size),
+      }))
+      .sort(
+        (a, b) => b.inicios + b.delegacoes - (a.inicios + a.delegacoes) || b.chamadas - a.chamadas || a.agente.localeCompare(b.agente),
+      )
+      .slice(0, TOP_FERRAMENTAS),
     taxasErro: { porDia: [...taxasDia.values()], total: totalTaxas },
     aprovacaoPrimeira: { porDia: [...aprovDia.values()], total: totalAprov },
     custoPorConcluido: custo,

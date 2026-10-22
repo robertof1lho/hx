@@ -13,6 +13,7 @@ export type SessionWiring = Pick<
   | "log"
   | "spend"
   | "hooks"
+  | "contextWindows"
   | "runId"
   | "autoPolicy"
   | "llm"
@@ -63,6 +64,7 @@ export function openManagerSession(
         onChunk,
         steering,
         compaction: w.cfg.compaction,
+        contextWindows: w.contextWindows,
         sessionId,
         ...(w.autoPolicy ? { permissions: w.autoPolicy } : {}),
       }),

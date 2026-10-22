@@ -66,6 +66,8 @@ export interface SkillViewer {
   tools: readonly string[];
   runtime: string;
   skills?: readonly string[];
+  /** Skills que o perfil já recebe inteiras no prompt: não repetem no catálogo dele. */
+  eagerSkills?: readonly string[];
 }
 
 /**
@@ -77,24 +79,30 @@ export function canOpenSkills(viewer: SkillViewer): boolean {
   return viewer.runtime !== "model" || !viewer.tools.length || viewer.tools.includes("skill_open");
 }
 
-/** ADR-0033 (X2): as skills que entram no `<available_skills>` de quem vê; sem perfil, o padrão. */
+/** ADR-0033 (X2): as skills que entram no `<available_skills>` de quem vê; sem perfil, o padrão.
+ *  As eager do perfil ficam de fora: o corpo delas já está no prompt. */
 export function visibleSkills(
   skills: Record<string, Skill>,
   viewer?: SkillViewer,
 ): Record<string, Skill> {
   if (viewer && !canOpenSkills(viewer)) return {};
   const listed = viewer?.skills;
+  const eager = viewer?.eagerSkills ?? [];
   const out: Record<string, Skill> = {};
   for (const s of Object.values(skills)) {
+    if (eager.includes(s.name)) continue;
     if (listed ? listed.includes(s.name) : s.audience !== "operator") out[s.name] = s;
   }
   return out;
 }
 
-/** O bloco `<available_skills>` de quem vê; vazio quando o perfil não abre skills. */
+/** O bloco `<available_skills>` de quem vê; vazio quando o perfil não abre skills ou não teria
+ *  nada a listar (o padrão, sem perfil, sai sempre: é o que `scopeCatalog` troca). */
 export function catalogBlock(skills: Record<string, Skill>, viewer?: SkillViewer): string {
   if (viewer && !canOpenSkills(viewer)) return "";
-  return `<available_skills>\n${catalog(visibleSkills(skills, viewer))}\n</available_skills>`;
+  const visible = visibleSkills(skills, viewer);
+  if (viewer && Object.keys(visible).length === 0) return "";
+  return `<available_skills>\n${catalog(visible)}\n</available_skills>`;
 }
 
 const CATALOG_RE = /(^|\n)<available_skills>\n[\s\S]*?\n<\/available_skills>(?=\n|$)/;

@@ -16,6 +16,7 @@ import {
   parsePermissionMode,
 } from "./config/index.ts";
 import { loadDesignContract } from "./design/contract.ts";
+import type { PrWriterInput } from "./github/pr-text.ts";
 import { waitForDeclarativeHooks } from "./hooks/declarative.ts";
 import { type ImageAttachment, loadImages } from "./kernel/images.ts";
 import { PRICE_CATALOG_DATE, unpricedModels } from "./kernel/models.ts";
@@ -43,6 +44,7 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "./operations/ja
 // hx projects rm <raiz> [--runs] [--force] · hx projects show <raiz>
 import { selectShell } from "./operations/local.ts";
 import { Orchestrator } from "./orchestrator/machine.ts";
+import type { AgenticSummary } from "./orchestrator/types.ts";
 import type { PermissionMode } from "./permissions/mode.ts";
 import { missingEagerSkills } from "./skills/loader.ts";
 import { runTui } from "./tui/run.ts";
@@ -51,7 +53,7 @@ import { showVersion } from "./version.ts";
 import { runWikiCommand } from "./wiki/command.ts";
 import { loadDocs } from "./wiki/docs.ts";
 import { loadWorkerPolicies, workersPolicyPath } from "./workers/config.ts";
-import { assertRunId } from "./workflows/runner.ts";
+import { assertRunId, isAgenticRunDir } from "./workflows/runner.ts";
 
 /**
  * SPEC-0014 R3: erro não tratado (config inválido, `Orchestrator.create` que falha) sai com
@@ -238,6 +240,7 @@ const COMMANDS = [
   "projects",
   "worktrees",
   "observatorio",
+  "prices",
   "cc",
   "run",
   "pr",
@@ -245,6 +248,8 @@ const COMMANDS = [
   "review",
   "checkpoints",
   "setup",
+  "proxy",
+  "shim",
   "help",
 ] as const;
 
@@ -363,7 +368,13 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const { listModels } = await import("./kernel/preflight.ts");
   const { selfCommand } = await import("./cli-commands/upgrade.ts");
   const tty = isInteractive();
-  const asker = tty ? stdinAsker() : undefined;
+  // Com terminal, a TUI (ink); `HX_PLAIN=1` volta às perguntas de linha.
+  const asker = tty
+    ? process.env.HX_PLAIN === "1"
+      ? stdinAsker()
+      : (await import("./tui/setup-ui.tsx")).inkAsker("hx setup")
+    : undefined;
+  const say = (l: string) => (asker?.out ? asker.out(l) : console.log(l));
   /** Pergunta sem eco no terminal (`stty -echo`); a chave nunca aparece na tela. */
   const askSecret = async (prompt: string): Promise<string> => {
     const stty = (arg: string) =>
@@ -381,8 +392,8 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     home: globalConfigDir(),
     tty,
     ...(asker ? { asker, askSecret } : {}),
-    out: (l) => console.log(l),
-    err: (l) => console.error(l),
+    out: say,
+    err: (l) => (asker?.out ? asker.out(l.startsWith("✗") ? l : `✗ ${l}`) : console.error(l)),
     env: process.env,
     listModels: async (baseUrl, apiKey, apiKeyEnv) => {
       const r = await listModels({ baseUrl, apiKey, apiKeyEnv, timeoutMs: 5_000 });
@@ -394,8 +405,25 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       arch: process.arch,
       which: (bin) => Bun.which(bin),
     },
+    // ADR-0045/0046: menu de provedores — CLIProxy e shim gerenciados por este hx
+    managed: {
+      proxy: (await import("./cli-commands/proxy.ts")).realProxyDeps(),
+      hxHome: globalConfigDir(),
+      hx: selfCommand(),
+    },
+    // ADR-0045: a pergunta da statusline do Claude Code (com o mesmo comando do `hx cc install`)
+    statusline: await (async () => {
+      const cc = await import("./cli-commands/cc.ts");
+      const { currentHxHost, hxCommand } = await import("./cli-commands/onboard-handoff.ts");
+      return {
+        settingsPath: cc.userSettingsPath(),
+        home: globalConfigDir(),
+        command: cc.ccCommandLine(hxCommand(currentHxHost()), "statusline"),
+      };
+    })(),
     // o mesmo `hx doctor` do comando, num processo filho deste hx
     doctor: async (dir, env) => {
+      await asker?.pause?.(); // o doctor escreve direto no terminal
       const child = Bun.spawn([...selfCommand(), "doctor", "--root", dir], {
         stdout: "inherit",
         stderr: "inherit",
@@ -404,8 +432,51 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       return child.exited;
     },
   });
+  await asker?.pause?.();
   asker?.close?.();
   process.exit(code);
+} else if (cmd === "proxy") {
+  // hx proxy <login [openai|claude|gemini] | status | up | down | restart | logs | install>
+  // — CLIProxy e shim do operador, no estilo do `stack` (ADR-0045/0046).
+  const { proxyCommand, realProxyDeps } = await import("./cli-commands/proxy.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  const { isInteractive, stdinAsker } = await import("./cli-commands/asker.ts");
+  // Só o `login` pergunta: com terminal, a TUI (ink); `HX_PLAIN=1`, a pergunta de linha.
+  const asker =
+    rest[0] === "login" && isInteractive()
+      ? process.env.HX_PLAIN === "1"
+        ? stdinAsker()
+        : (await import("./tui/setup-ui.tsx")).inkAsker("hx proxy login")
+      : undefined;
+  const code = await proxyCommand(rest, {
+    proxy: realProxyDeps(),
+    hxHome: globalConfigDir(),
+    hx: selfCommand(),
+    out: (l) => (asker?.out ? asker.out(l) : console.log(l)),
+    err: (l) => (asker?.out ? asker.out(l) : console.error(l)),
+    ...(asker ? { asker } : {}),
+  });
+  await asker?.pause?.();
+  asker?.close?.();
+  process.exit(code);
+} else if (cmd === "shim") {
+  // hx shim serve — o shim (Anthropic + OpenAI na frente, CLIProxy atrás), ADR-0046. É o que a
+  // unit hx-shim.service roda; config em $HX_HOME/shim.toml, chaves em $HX_HOME/shim.env.
+  if (rest[0] !== "serve") {
+    console.error("uso: hx shim serve");
+    process.exit(2);
+  }
+  const { envFromFile, startShim } = await import("./shim/server.ts");
+  const home = globalConfigDir();
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    ...envFromFile(join(home, "shim.env")),
+  };
+  await startShim({
+    configPath: process.env.SHIM_CONFIG ?? join(home, "shim.toml"),
+    env,
+    stateDir: join(home, "shim"),
+  });
 } else if (cmd === "init") {
   // hx init <dir> [--version v1.2.3] [--offline] [--dry-run] [--force] [--yes|--no-onboard]
   // [--answers <arquivo>] [--llm-url <url>] [--llm-key-env <VAR>] [--model <id>]
@@ -540,9 +611,24 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const cfg = await loadConfig(root);
   process.exit(statsCommand(rest, cfg));
 } else if (cmd === "memory") {
-  // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento).
-  const { memoryCommand } = await import("./cli-commands/memory.ts");
-  process.exit(await memoryCommand(rest, await loadConfig(root)));
+  // hx memory sessions [--json] | prune [--yes] — SPEC-0013 Q49 (prune só com consentimento);
+  // status | manutencao [--instalar] [--keep N] — ADR-0022 (backup, relatório, compact; não apaga).
+  const { memoryCommand, realMemorySystem } = await import("./cli-commands/memory.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  process.exit(
+    await memoryCommand(rest, await loadConfig(root), {
+      system: realMemorySystem(globalConfigDir(), selfCommand()),
+    }),
+  );
+} else if (cmd === "prices") {
+  // hx prices update [--instalar] | status [--json] — ADR-0048: preços do catálogo do LiteLLM.
+  const { pricesCommand, realPricesSystem } = await import("./cli-commands/prices.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  process.exit(
+    await pricesCommand(rest, () => loadConfig(root), {
+      system: realPricesSystem(globalConfigDir(), selfCommand()),
+    }),
+  );
 } else if (cmd === "authorizations") {
   // hx authorizations [--run <id>] [--json] — SPEC-0013 Q55: auditoria do modo auto.
   process.exit(authorizationsCommand(rest, await loadConfig(root)));
@@ -666,9 +752,14 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     ...Object.values(cfg.modelPools).flat(),
     ...Object.entries(cfg.fallbackModels).flatMap(([k, v]) => [k, ...v]),
   ];
+  // ADR-0048: o cache (`pricing.json`) conta como fonte; ausente ou velho, o doctor avisa.
+  const { effectivePrices } = await import("./pricing/resolve.ts");
+  const { pricingCacheWarning } = await import("./cli-commands/prices.ts");
   const priceSummary = {
     catalogo: PRICE_CATALOG_DATE,
-    semPreco: unpricedModels(configuredModels, cfg.prices),
+    cache: cfg.pricingCache?.fetchedAt ?? null,
+    avisoCache: pricingCacheWarning(cfg.pricingCache, new Date()),
+    semPreco: unpricedModels(configuredModels, effectivePrices(configuredModels, cfg)),
   };
   // SPEC-0013 Q54.7: modelo de papel ou de perfil sem cadeia de fallback morre no 1º 429 de cota.
   const semFallback = modelsWithoutFallback(
@@ -1001,8 +1092,9 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     console.log(`modelos:  ${JSON.stringify(cfg.models)}`);
     console.log(`juízes:    ${dm.familyGuardText(cfg.familyGuard)}`);
     console.log(
-      `preços:    catálogo ${priceSummary.catalogo}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
+      `preços:    catálogo ${priceSummary.catalogo}${priceSummary.cache ? `, pricing.json de ${priceSummary.cache}` : ""}${priceSummary.semPreco.length ? `; sem preço: ${priceSummary.semPreco.join(", ")} (custo marcado como desconhecido)` : "; todos os modelos com preço"}`,
     );
+    if (priceSummary.avisoCache) console.log(`  aviso: ${priceSummary.avisoCache}`);
     console.log(
       `fallback:  ${semFallback.length ? `sem cadeia: ${semFallback.join(", ")} (um 429/5xx nesses modelos não tem reserva; [fallback_models])` : "todos os modelos em uso têm cadeia"}`,
     );
@@ -1186,9 +1278,14 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     ...(permissionMode ? { permissionMode } : {}),
   });
   const code = await withInterruptTrap(orch, async (trap) => {
-    let summary: Awaited<ReturnType<typeof orch.resume>>;
+    let summary: Awaited<ReturnType<typeof orch.resume>> | AgenticSummary;
     try {
-      summary = await orch.resume(origin, { force: rest.includes("--force") });
+      const force = rest.includes("--force");
+      assertRunId(origin);
+      // Emenda Q48/OOM: run `--agentic` (state.json `mode: "agentic"`) relança o gerente.
+      summary = isAgenticRunDir(join(cfg.runsDir, origin))
+        ? await orch.resumeAgentic(origin, { force })
+        : await orch.resume(origin, { force });
     } catch (e) {
       console.error(`Erro: ${e instanceof Error ? e.message : String(e)}`);
       await flushMemory(orch);
@@ -1381,11 +1478,16 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       await orchWithExporter.exporter.waitForPending();
     }
     await flushMemory(orch);
+    // ADR-0044 (emenda 2026-10-21): o `pr-writer` escreve o texto do PR e do corpo do merge.
+    const writer = (input: PrWriterInput) => orch.writePr(input);
     // SPEC-0015 G1: PR só depois do run, com o report dele; recusa (portões, branch) sai ≠ 0.
-    if (rest.includes("--pr")) {
+    // Com `[integrate] delivery = "pr"` o PR sai pela integração (um só PR, mesmas checagens).
+    const prByIntegration = integrateModule !== undefined && cfg.integrate.delivery === "pr";
+    if (rest.includes("--pr") && !prByIntegration) {
       const delivered = await deliverAfterRun(summary, {
         cwd: cfg.projectRoot,
         task,
+        writer,
         ...(seed ? { seed } : {}),
       });
       if (delivered !== 0) return trap.exitCode(outcomeExit(summary.outcome) || delivered);
@@ -1399,10 +1501,20 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
         baseline,
         log: orch.log,
         task,
+        ...(seed ? { issue: seed.ref } : {}),
+        deps: { writer },
       });
       const where = `${integration.branch ?? "?"} → ${integration.remote}/${integration.target}`;
+      const warned = integration.warnings?.length
+        ? ` [aviso: ${integration.warnings.join(", ")}]`
+        : "";
       if (integration.status === "integrated") {
-        console.log(`integrado: ${where} (merge ${integration.mergeCommit?.slice(0, 12)})`);
+        console.log(
+          `integrado: ${where} (merge ${integration.mergeCommit?.slice(0, 12)})${warned}`,
+        );
+      } else if (integration.status === "pr_opened") {
+        const kind = integration.pr?.draft ? "PR rascunho aberto" : "PR aberto";
+        console.log(`${kind}: ${integration.pr?.url} (${where})${warned}`);
       } else {
         console.error(
           `hx: integração ${integration.status} (${integration.reason}): ${integration.detail ?? ""} [${where}]`,

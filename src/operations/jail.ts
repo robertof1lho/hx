@@ -14,6 +14,7 @@ import {
 import { type Socket, connect, createServer, isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { spawnAsOomVictim } from "../kernel/resources.ts";
 import { aiJailCommand, aiJailPath } from "./ai-jail-bin.ts";
 import { type Operations, type RunResult, abortedResult, awaitProc, killGroup } from "./local.ts";
 import { findSecretPaths } from "./secrets.ts";
@@ -507,15 +508,17 @@ export class JailOperations implements Operations {
       };
     }
     try {
-      const p = Bun.spawnSync(argv, {
-        stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: this.timeoutS * 1000,
-        killSignal: "SIGKILL",
-        env: launch.env,
-        cwd: launch.cwd,
-      });
+      const p = spawnAsOomVictim(() =>
+        Bun.spawnSync(argv, {
+          stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: this.timeoutS * 1000,
+          killSignal: "SIGKILL",
+          env: launch.env,
+          cwd: launch.cwd,
+        }),
+      );
       if (p.exitedDueToTimeout) {
         return {
           exitCode: -1,
@@ -612,13 +615,16 @@ export class JailOperations implements Operations {
   ): Promise<RunResult> {
     const launch = this.launch();
     try {
-      const proc = Bun.spawn(argv(), {
-        stdout: "pipe",
-        stderr: "pipe",
-        env: launch.env,
-        cwd: launch.cwd,
-        detached: true,
-      });
+      // Q48: o jail e o que roda nele nascem vítimas preferidas do OOM, não o hx.
+      const proc = spawnAsOomVictim(() =>
+        Bun.spawn(argv(), {
+          stdout: "pipe",
+          stderr: "pipe",
+          env: launch.env,
+          cwd: launch.cwd,
+          detached: true,
+        }),
+      );
       return await awaitProc(proc, timeoutS, () => killGroup(proc), signal);
     } finally {
       launch.cleanup();

@@ -4,7 +4,7 @@
 // curador ficou dentro de docs/. O LLM só redige (curador) e julga o mérito (revisor).
 import type { AgentResult } from "../kernel/loop.ts";
 import { taskBlock } from "../prompts/run-context.ts";
-import { type GateResult, ValidationReport } from "../validation/gates.ts";
+import { type GateResult, ValidationReport, validationFailureFields } from "../validation/gates.ts";
 import { loadDocs } from "../wiki/docs.ts";
 import { deliverProposedAdr } from "../wiki/proposed-adr.ts";
 import { loadTemplate, nextNumber } from "../wiki/scaffold.ts";
@@ -293,7 +293,11 @@ export const specWorkflow: Workflow = {
         ];
         const report = new ValidationReport(results);
         ctx.state.data.validation = report;
-        ctx.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        ctx.log.emit("validation", {
+          summary: report.summary(),
+          passed: report.passed,
+          ...validationFailureFields(report),
+        });
         if (report.passed && ctx.state.data.reviewEnabled === false) wikiCloseout(ctx);
         return { ok: report.passed, reason: report.passed ? "passed" : "failed" };
       },

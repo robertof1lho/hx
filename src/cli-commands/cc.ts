@@ -6,7 +6,9 @@
 //   - hook: SessionStart/SessionEnd/PostToolUse (`mcp__hx__.*`); sai 0 sempre, sem saída.
 //   - install: grava a statusline e os hooks no `.claude/settings.json` do projeto (mescla); com
 //     `--otel [--otel-port N]` liga também a telemetria do CC para o receptor do observatório.
-// As configurações do usuário (`~/.claude/settings.json`) só são lidas, nunca escritas.
+//   - user-statusline [--remove]: com o "sim" da pessoa (ADR-0045), aponta o `statusLine` de
+//     `~/.claude/settings.json` para o hx, guardando o original (cc-user-statusline.ts).
+// Fora o `user-statusline`, as configurações do usuário só são lidas, nunca escritas.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +18,13 @@ import {
   recordHook,
   recordStatusline,
 } from "../observability/cc-session.ts";
+import {
+  installUserStatusline,
+  removeUserStatusline,
+  runLines,
+  savedStatusline,
+  savedUserCommand,
+} from "./cc-user-statusline.ts";
 
 /** Teto da statusline do operador: o CC já cancela a dele; aqui só não deixamos um processo preso. */
 const USER_STATUSLINE_TIMEOUT_MS = 3_000;
@@ -88,16 +97,30 @@ export async function ccStatusline(stdin: string, deps: StatuslineDeps): Promise
   } catch {
     // disco cheio, HOME só leitura: a statusline segue
   }
+  // ADR-0045: instalada no usuário, a statusline original fica guardada e as linhas dos runs entram.
+  const saved = savedStatusline(deps.home);
+  let base: string | null = null;
   try {
-    const user = userStatusLine(deps.userSettings);
-    if (user) {
-      const out = await (deps.run ?? shellStatusRunner)(user.command, stdin);
-      if (out !== null) return out;
-    }
+    const command =
+      userStatusLine(deps.userSettings)?.command ?? (saved ? savedUserCommand(deps.home) : null);
+    if (command) base = await (deps.run ?? shellStatusRunner)(command, stdin);
   } catch {
     // cai na linha do hx
   }
-  return `${fallbackStatusLine(input)}\n`;
+  base ??= `${fallbackStatusLine(input)}\n`;
+  if (!saved) return base;
+  try {
+    const ws = input.workspace;
+    const dir =
+      (ws && typeof ws === "object" && !Array.isArray(ws)
+        ? ((ws as Rec).project_dir ?? (ws as Rec).current_dir)
+        : undefined) ?? input.cwd;
+    const extra = runLines(deps.home, typeof dir === "string" ? dir : "", deps.now);
+    if (extra.length) return `${base.replace(/\n*$/, "\n")}${extra.join("\n")}\n`;
+  } catch {
+    // índice ou trace ilegível: só a statusline de sempre
+  }
+  return base;
 }
 
 /** `hx cc hook`: grava e nunca falha. */
@@ -308,8 +331,35 @@ export async function ccCommand(
     for (const l of installLines(r)) console.log(l);
     return r.status === "invalid" ? 1 : 0;
   }
+  if (sub === "user-statusline") {
+    const path = userSettingsPath();
+    const r = args.includes("--remove")
+      ? removeUserStatusline(path, deps.home)
+      : installUserStatusline(path, deps.home, ccCommandLine(deps.hx, "statusline"));
+    for (const l of userStatuslineLines(r.status, r.path)) console.log(l);
+    return r.status === "invalid" ? 1 : 0;
+  }
   console.error(
-    "uso: hx cc statusline | hx cc hook | hx cc install [--otel [--otel-port N]] [--root <projeto>]",
+    "uso: hx cc statusline | hx cc hook | hx cc install [--otel [--otel-port N]] [--root <projeto>] | hx cc user-statusline [--remove]",
   );
   return 2;
+}
+
+/** Linhas em pt-BR do `hx cc user-statusline` (e do `hx setup`). */
+export function userStatuslineLines(status: string, path: string): string[] {
+  switch (status) {
+    case "installed":
+      return [
+        `✓ statusline do Claude Code (${path}) mostra os runs do hx; a sua continua aparecendo em cima`,
+        `  backup em ${path}.hx-bak · para desfazer: hx cc user-statusline --remove`,
+      ];
+    case "unchanged":
+      return ["✓ a statusline do Claude Code já mostra os runs do hx"];
+    case "removed":
+      return [`✓ statusline original de volta em ${path}`];
+    case "absent":
+      return ["a statusline do Claude Code não era a do hx; nada mudou"];
+    default:
+      return [`⚠ ${path} não é um JSON que eu consiga ler; não mexi nele`];
+  }
 }

@@ -43,10 +43,19 @@ func (c *Client) get(path string, out interface{}) error {
 	return nil
 }
 
-// Aggregates lê `GET /api/aggregates?dias=N`.
+// Aggregates lê `GET /api/aggregates?dias=N` (todos os projetos).
 func (c *Client) Aggregates(dias int) (Aggregates, error) {
+	return c.AggregatesProjeto(dias, "")
+}
+
+// AggregatesProjeto lê `GET /api/aggregates?dias=N&projeto=<nome>`; projeto "" = o geral.
+func (c *Client) AggregatesProjeto(dias int, projeto string) (Aggregates, error) {
 	var out Aggregates
-	if err := c.get("/api/aggregates?dias="+strconv.Itoa(dias), &out); err != nil {
+	path := "/api/aggregates?dias=" + strconv.Itoa(dias)
+	if projeto != "" {
+		path += "&projeto=" + url.QueryEscape(projeto)
+	}
+	if err := c.get(path, &out); err != nil {
 		return Aggregates{}, err
 	}
 	return out, nil
@@ -100,6 +109,16 @@ func (c *Client) EventPayload(project, runID string, seq int, full bool) (EventP
 	}
 	if err := c.get(path, &out); err != nil {
 		return EventPayload{}, err
+	}
+	return out, nil
+}
+
+// Conversation lê `GET /api/projects/:name/runs/:runId/conversation` (aba "conversa").
+func (c *Client) Conversation(project, runID string) (Conversation, error) {
+	var out Conversation
+	path := "/api/projects/" + url.PathEscape(project) + "/runs/" + url.PathEscape(runID) + "/conversation"
+	if err := c.get(path, &out); err != nil {
+		return Conversation{}, err
 	}
 	return out, nil
 }

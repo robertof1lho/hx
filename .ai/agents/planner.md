@@ -71,8 +71,7 @@ unlocated criteria as assumptions with their fallback.
 ## Tools
 
 - `read_file` (line ranges), `list_dir`, `grep`, `find_files`: locate and read the code.
-- `lsp_definition`, `lsp_references`, `lsp_hover`: follow a symbol and list its call sites,
-  when a language server is configured; absent from your tool list otherwise.
+- `lsp_definition`, `lsp_references`, `lsp_hover`: follow a symbol and list its call sites.
 - `write_file` to create the plan file, `edit_file` to refine it; no other file.
 - `note_read`: notes from earlier phases of this task, when there are any.
 - `skill_open`: `modulos-profundos` when new behaviour has no obvious home,

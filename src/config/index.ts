@@ -11,12 +11,14 @@ import type { CompactionConfig } from "../kernel/compaction.ts";
 import { DEFAULT_LLM_BASE_URL } from "../kernel/endpoint.ts";
 import { DEFAULT_MAX_IMAGE_BYTES } from "../kernel/images.ts";
 import type { FamilyGuardMode } from "../kernel/model-family.ts";
+import type { ModelPrice } from "../kernel/models.ts";
 import type { SystemPlacement } from "../kernel/prompt-cache.ts";
 import { type ResourcesConfig, resourcesFromToml } from "../kernel/resources.ts";
 import type { LspServerConfig } from "../lsp/client.ts";
 import type { McpServerConfig } from "../mcp/client.ts";
 import type { OperationsConfig } from "../operations/factory.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
+import { type PricingCache, pricingPath, readPricingCache } from "../pricing/cache.ts";
 import type { GateSpec } from "../validation/gates.ts";
 import { DEFAULT_MAX_CATALOG, DEFAULT_MAX_PRELOAD_BYTES } from "../wiki/briefing.ts";
 import { builtinFloor } from "./builtin-floor.ts";
@@ -155,7 +157,12 @@ export interface Config {
     /** Sistema dentro da 1ª mensagem de usuário nos pedidos a Claude; `"auto"` = endpoint local padrão. */
     systemInFirstMessage: SystemPlacement;
   };
-  prices: Record<string, { input: number; output: number }>;
+  /** `[prices]`: modelo → preço (USD por 1M tokens); vence o cache e o catálogo embutido. */
+  prices: Record<string, ModelPrice>;
+  /** ADR-0048: `[prices.aliases]` — id do proxy → chave do catálogo de `pricing.json`. */
+  priceAliases: Record<string, string>;
+  /** ADR-0048: `$HX_HOME/pricing.json` (`hx prices update`); `null` = ausente ou inválido. */
+  pricingCache: PricingCache | null;
   quota: Record<string, string>;
   /**
    * ADR-0030: `[model_families]` — glob no id do modelo → família (ordem do arquivo). Vence a
@@ -292,10 +299,26 @@ export interface Config {
   /** ADR-0044: `[integrate]` — integração determinística do run aprovado (desligada por padrão). */
   integrate: IntegrateConfig;
   /**
-   * `[naming] model` — título do run por um modelo (uma chamada curta, sem ferramentas, em
-   * paralelo à 1ª fase). Ausente (padrão) = nome determinístico derivado da tarefa, sem custo.
+   * `[naming] model` — título curto do run por um modelo (uma chamada curta, sem ferramentas, em
+   * paralelo à 1ª fase). O `hx init` e o `hx setup` o gravam com o modelo principal; ausente ou
+   * `enabled = false` = só o nome derivado da tarefa, sem custo nem chamada extra.
    */
   naming: { model?: string };
+}
+
+/**
+ * `[prices]`: cada `modelo = { input, output, ... }` (USD por 1M tokens) e a subtabela
+ * `[prices.aliases]` (id do proxy → chave do catálogo, ADR-0048), que não é um modelo.
+ */
+function pricesFromToml(raw: Record<string, unknown> | undefined): {
+  prices: Record<string, ModelPrice>;
+  priceAliases: Record<string, string>;
+} {
+  const { aliases, ...models } = raw ?? {};
+  return {
+    prices: models as Record<string, ModelPrice>,
+    priceAliases: stringMap(aliases, "[prices.aliases]"),
+  };
 }
 
 interface RawConfig {
@@ -320,7 +343,7 @@ interface RawConfig {
     max_image_bytes?: number;
     system_in_first_message?: unknown;
   };
-  prices?: Record<string, { input: number; output: number }>;
+  prices?: Record<string, unknown>;
   quota?: Record<string, string>;
   model_families?: unknown;
   model_effort?: unknown;
@@ -378,7 +401,7 @@ interface RawConfig {
   agentic?: { completion_judge?: boolean; completion_followups?: number };
   git?: { user_name?: string; user_email?: string };
   resources?: Record<string, unknown>;
-  naming?: { model?: unknown };
+  naming?: { model?: unknown; enabled?: unknown };
   context?: {
     enabled?: boolean;
     threshold_tokens?: number;
@@ -512,7 +535,8 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       maxImageBytes: raw.llm?.max_image_bytes ?? DEFAULT_MAX_IMAGE_BYTES,
       systemInFirstMessage: systemPlacement(raw.llm?.system_in_first_message),
     },
-    prices: raw.prices ?? {},
+    ...pricesFromToml(raw.prices),
+    pricingCache: readPricingCache(pricingPath(home)),
     quota: raw.quota ?? { ...DEFAULT_QUOTA },
     modelFamilies: stringMap(raw.model_families, "[model_families]"),
     modelEffort: modelEffortFromToml(raw.model_effort),
@@ -605,8 +629,10 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
     setup: setupFromToml(raw.setup),
     integrate: integrateFromToml(raw.integrate),
     naming:
-      typeof raw.naming?.model === "string" && raw.naming.model.trim()
-        ? { model: raw.naming.model.trim() }
-        : {},
+      raw.naming?.enabled === false
+        ? {}
+        : typeof raw.naming?.model === "string" && raw.naming.model.trim()
+          ? { model: raw.naming.model.trim() }
+          : {},
   };
 }

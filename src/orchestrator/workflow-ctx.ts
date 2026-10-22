@@ -4,10 +4,12 @@
 import type { buildOperations } from "../operations/factory.ts";
 import { environmentOf, withNetworkAccess, workerEnvironment } from "../prompts/run-context.ts";
 import { scopeCatalog } from "../skills/loader.ts";
+import { inlineNamedSkills, stateRoutedSkillsText } from "../skills/routing.ts";
 import { runStructured } from "../subagents/structured.ts";
 import { confineWrites } from "../tools/confine.ts";
 import { proxyPorts } from "../tools/web.ts";
 import { runGates } from "../validation/gates.ts";
+import { withWikiCatalog, withoutWikiCatalog } from "../wiki/briefing.ts";
 import { runWorker } from "../workers/runner.ts";
 import type { Ctx, Workflow, RunState as WorkflowRunState } from "../workflows/types.ts";
 import { type DesignRun, type OrchestratorWiring, joinBlocks } from "./types.ts";
@@ -26,6 +28,7 @@ export type WorkflowCtxWiring = Pick<
   | "registry"
   | "profiles"
   | "skills"
+  | "mergeInProgress"
   | "skillsTools"
   | "lspHub"
   | "images"
@@ -36,6 +39,9 @@ export type WorkflowCtxWiring = Pick<
   | "runContextFor"
   | "envSetup"
 >;
+
+/** Perfis que veem o catálogo inteiro da wiki: planejam, curam ou fazem o onboarding (P2, C2). */
+export const FULL_WIKI_PROFILES: ReadonlySet<string> = new Set(["planner", "curator", "onboarder"]);
 
 /** Ctx de um workflow: agentes e workers recebem o contexto do projeto e o `<run_context>`. */
 export function workflowCtx(
@@ -92,9 +98,36 @@ export function workflowCtx(
         correctionLoops: state.correctionLoops,
         ...(opts.handoff ? { handoff: opts.handoff } : {}),
       });
+      // P2 (C2): o contexto padrão leva o `<wiki>` enxuto quando a wiki é grande; quem precisa do
+      // mapa inteiro (planner, curator, onboarder) recebe o catálogo completo de volta.
+      const fullWiki = state.data.wikiCatalog as string | undefined;
+      const rawTail = state.data.contextTail as string | undefined;
+      const tail =
+        rawTail && fullWiki && FULL_WIKI_PROFILES.has(profileName)
+          ? withWikiCatalog(rawTail, fullWiki)
+          : rawTail;
+      // ADR-0033 (rota T): quem não tem `skill_open` (o `main`) recebe o corpo da skill que a
+      // instrução ou o handoff mandam abrir; sem isso a ordem caía numa ferramenta inexistente.
+      // Rotas de estado (STATE_ROUTES): merge parado na partida nomeia `conflitos-de-merge`, e o
+      // `--ui` com contrato aplicado nomeia `frontend-web`, para o `main` no IMPLEMENT/CORRECT; o
+      // corpo chega pelo mesmo `inlineNamedSkills`.
+      const byState = stateRoutedSkillsText(
+        {
+          profile: profileName,
+          phase: state.phase,
+          mergeInProgress: w.mergeInProgress?.() === true,
+          uiDesign: design.applied,
+        },
+        w.skills(),
+      );
+      const given = byState ? `${instruction}\n\n${byState}` : instruction;
+      const inlined = tools.get("skill_open")
+        ? ""
+        : inlineNamedSkills(`${given}\n${opts.handoff ?? ""}`, w.skills(), base.eagerSkills);
+      const task = inlined ? `${given}\n\n${inlined}` : given;
       // SPEC-0013 Q34: perfil com `output_schema` é validado aqui também (mesmo nudge e falha
       // `output_schema` do `delegate`/`spawn_team`); sem schema, `runStructured` só repassa.
-      return runStructured(runner, profile, tools, instruction, w.log, {
+      return runStructured(runner, profile, tools, task, w.log, {
         // Q41: estável → `<run_context>` → volátil (wiki, design); ver `withRunContext`.
         // ADR-0033: o contexto do run traz o catálogo padrão; este agente vê o do seu perfil.
         extraContext: joinBlocks(
@@ -104,10 +137,11 @@ export function workflowCtx(
             profile,
           ),
           runContext,
-          state.data.contextTail as string | undefined,
+          tail && opts.wiki === false ? withoutWikiCatalog(tail) : tail,
         ),
         // SPEC-0015 I1: cada execução do `main` (inclusive correção) vê as imagens da tarefa.
         ...(profileName === "main" && w.images().length ? { images: w.images() } : {}),
+        ...(opts.explorationLastCall ? { explorationLastCall: true } : {}),
       });
     },
     worker: async (name, task, opts = {}) => {
@@ -142,6 +176,8 @@ export function workflowCtx(
                 commands: capability.tools.includes("run_command")
                   ? capability.allowCommands
                   : null,
+                // P2 (C4): worker sem caminho de escrita (reader, test-runner) é só leitura.
+                ...(capability.writePaths.length === 0 ? { readOnly: true } : {}),
                 history: state.history,
                 correctionLoops: state.correctionLoops,
                 ...(opts.handoff ? { handoff: opts.handoff } : {}),

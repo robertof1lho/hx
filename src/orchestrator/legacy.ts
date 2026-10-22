@@ -7,7 +7,7 @@ import type { Runner } from "../kernel/runners.ts";
 import { buildOperations } from "../operations/factory.ts";
 import { taskBlock } from "../prompts/run-context.ts";
 import type { AgentProfile } from "../subagents/profiles.ts";
-import { type ValidationReport, runGates } from "../validation/gates.ts";
+import { type ValidationReport, runGates, validationFailureFields } from "../validation/gates.ts";
 import { agentOutcome, correctionInstruction } from "../workflows/implement.ts";
 import { llmFailureClass } from "../workflows/types.ts";
 import {
@@ -90,7 +90,11 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
           ops: buildOperations(w.cfg.projectRoot, w.cfg.operations),
           ...(w.envSetup ? { setup: w.envSetup } : {}),
         });
-        w.log.emit("validation", { summary: report.summary(), passed: report.passed });
+        w.log.emit("validation", {
+          summary: report.summary(),
+          passed: report.passed,
+          ...validationFailureFields(report),
+        });
         if (report.passed) {
           st.phase = w.cfg.reviewEnabled ? "REVIEW" : "DONE";
         } else {
@@ -140,7 +144,7 @@ export async function runLegacy(w: LegacyWiring, task: string): Promise<RunSumma
         return w.records.finishLegacy(st, "halted_budget", report);
       }
       if (e instanceof LLMError) {
-        w.log.emit("llm_error", { message: e.message });
+        w.log.emit("llm_error", { message: e.operatorMessage });
         return w.records.finishLegacy(st, "halted_llm_error", report, llmFailureClass(e.status));
       }
       throw e;

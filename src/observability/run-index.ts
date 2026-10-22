@@ -6,9 +6,12 @@
 // `hx projects rm` acrescenta `project_forgotten` (o projeto e o que está dentro dele somem de quem
 // lista); um `start` mais novo de dentro dele, ou `project_shown` (`hx projects show`), o traz de volta.
 // `run_named` do run (e `hx runs rename`) acrescenta `named`: o último nome de cada run vale.
+// O `start` grava o pid do hx: um run sem `end` cujo pid morreu (OOM, SIGKILL) é fechado com
+// `halted_killed` pelo próximo run que começa (`reapDeadRuns`), em vez de ficar "em curso".
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EventLog } from "../kernel/events.ts";
+import { pidAlive } from "../kernel/resources.ts";
 
 /** Modo do run, deduzido do evento de início. */
 const MODE_OF: Record<string, string> = {
@@ -31,7 +34,12 @@ export interface RunIndexEntry {
   /** Nome curto do run (última linha `named`); ausente em run de antes dos nomes. */
   name?: string;
   nameSource?: string;
+  /** Pid do processo do hx que gravou o `start`; ausente em run de antes do registro do pid. */
+  pid?: number;
 }
+
+/** Desfecho gravado no registro para um run cujo processo morreu sem fechar (OOM, SIGKILL). */
+export const KILLED_OUTCOME = "halted_killed";
 
 const END = new Set(["run_end", "agentic_run_end", "workflow_end", "session_end"]);
 const TASK_MAX = 120;
@@ -91,6 +99,11 @@ export function attachRunIndex(
     const mode = MODE_OF[kind];
     if (!started && mode) {
       started = true;
+      try {
+        reapDeadRuns(opts.home);
+      } catch (e) {
+        process.stderr.write(`[run-index] não fechou runs mortos: ${String(e)}\n`);
+      }
       append({
         event: "start",
         runId: log.runId,
@@ -99,6 +112,7 @@ export function attachRunIndex(
         mode,
         task: taskLine(rec.task),
         startedAt: new Date().toISOString(),
+        pid: process.pid,
       });
     } else if (started && kind === "run_named" && typeof rec.name === "string") {
       append({
@@ -227,6 +241,7 @@ export function readRunIndex(
         startedAt: String(r.startedAt ?? ""),
         endedAt: runs.get(id)?.endedAt ?? null,
         outcome: runs.get(id)?.outcome ?? null,
+        ...(typeof r.pid === "number" ? { pid: r.pid } : {}),
       });
     } else if (r.event === "cc_session" && typeof r.sessionId === "string") {
       cc.set(id, r.sessionId);
@@ -258,4 +273,38 @@ export function readRunIndex(
   return [...runs.values()]
     .filter((r) => !deleted.has(r.runId) && !hidden(r))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+/**
+ * Runs do registro que nunca fecharam e cujo processo morreu: `start` sem `end`, com pid gravado
+ * e `isAlive(pid)` falso. Run sem pid (gravado antes do pid) fica de fora: não há como saber.
+ */
+export function deadOpenRuns(
+  entries: RunIndexEntry[],
+  isAlive: (pid: number) => boolean,
+): RunIndexEntry[] {
+  return entries.filter((r) => r.endedAt === null && r.pid !== undefined && !isAlive(r.pid));
+}
+
+/**
+ * Fecha no registro (append-only: uma linha `end` por run) os runs de `deadOpenRuns`, com
+ * `outcome: "halted_killed"` e `reason: "process died"`. Devolve os runIds fechados.
+ */
+export function reapDeadRuns(home: string, isAlive: (pid: number) => boolean = pidAlive): string[] {
+  const dead = deadOpenRuns(readRunIndex(home, { includeForgotten: true }), isAlive);
+  if (!dead.length) return [];
+  const endedAt = new Date().toISOString();
+  const lines = dead.map((r) =>
+    JSON.stringify({
+      v: 1,
+      event: "end",
+      runId: r.runId,
+      outcome: KILLED_OUTCOME,
+      reason: "process died",
+      pid: r.pid,
+      endedAt,
+    }),
+  );
+  appendFileSync(runIndexPath(home), `${lines.join("\n")}\n`, "utf8");
+  return dead.map((r) => r.runId);
 }

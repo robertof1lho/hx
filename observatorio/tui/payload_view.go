@@ -205,6 +205,10 @@ func (m model) payloadInputBody(d *EventPayload, w int) []string {
 	}
 	for _, msg := range msgs {
 		out = append(out, styleHeader.Render(truncate(sanitizePayloadText(payloadMessageHeader(msg, d.ToolCalls)), w)))
+		if msg.Role == "assistant" {
+			out = append(out, foldLines(indentLines("   ", renderMarkdownLines(msg.Content, w-3)), !p.allExpanded)...)
+			continue
+		}
 		out = append(out, payloadFolded(msg.Content, w, !p.allExpanded, p.wrapOn())...)
 	}
 	return out
@@ -213,20 +217,17 @@ func (m model) payloadInputBody(d *EventPayload, w int) []string {
 // payloadFolded: conteúdo recuado em 3 colunas; com `fold`, mais de 6 linhas viram 6 +
 // "… +N linhas (enter expande)".
 func payloadFolded(content string, w int, fold, wrap bool) []string {
-	lines := wrapPayloadTextMode(content, w-3, wrap)
-	var out []string
-	hidden := 0
-	if fold && len(lines) > payloadCollapsedLines {
-		hidden = len(lines) - payloadCollapsedLines
-		lines = lines[:payloadCollapsedLines]
+	return foldLines(indentLines("   ", wrapPayloadTextMode(content, w-3, wrap)), fold)
+}
+
+// foldLines: com `fold`, mais de 6 linhas viram 6 + "… +N linhas (enter expande)".
+func foldLines(lines []string, fold bool) []string {
+	if !fold || len(lines) <= payloadCollapsedLines {
+		return lines
 	}
-	for _, l := range lines {
-		out = append(out, "   "+l)
-	}
-	if hidden > 0 {
-		out = append(out, styleDim.Render(fmt.Sprintf("   … +%d linhas (enter expande)", hidden)))
-	}
-	return out
+	hidden := len(lines) - payloadCollapsedLines
+	out := append([]string{}, lines[:payloadCollapsedLines]...)
+	return append(out, styleDim.Render(fmt.Sprintf("   … +%d linhas (enter expande)", hidden)))
 }
 
 func indentPayload(text string, w int, wrap bool) []string {
@@ -242,7 +243,8 @@ func payloadOutputBody(d *EventPayload, w int, wrap bool) []string {
 	if strings.TrimSpace(d.Output) == "" {
 		out = append(out, styleDim.Render("   (sem texto)"))
 	} else {
-		out = append(out, indentPayload(d.Output, w, wrap)...)
+		// O texto do modelo é markdown (ADR-0047): títulos, listas e código saem estilizados.
+		out = append(out, indentLines("   ", renderMarkdownLines(d.Output, w-3))...)
 	}
 	if len(d.ToolCalls) == 0 {
 		return out
@@ -276,7 +278,18 @@ func (m model) payloadToolBody(d *EventPayload, w int) []string {
 	case payloadTabOutput:
 		return append([]string{head}, result...)
 	}
-	return append(append([]string{head}, args...), result...)
+	// aba ferramentas: o card (status, duração, argumentos em chave/valor, diff, resultado)
+	card := toolCard{Tool: d.Tool, Agent: d.Event.Agent, Args: d.Args, ArgsTruncated: d.ArgsTruncated,
+		Result: d.Result, Pending: d.Pending, ResultTruncated: d.Truncated}
+	if card.Agent == "" {
+		card.Agent = m.payload.agent
+	}
+	if m.detail != nil {
+		if i := indexOfSeq(m.detail.Timeline, m.payload.seq); i >= 0 {
+			card.DurationMs = toolCallDurationMs(m.detail.Timeline, m.detail.Timeline[i])
+		}
+	}
+	return append([]string{head}, toolCardLines(card, w, m.payload.wrapOn())...)
 }
 
 func idSuffix(id string) string {

@@ -1,12 +1,16 @@
-// SPEC-0015 D2/G1/G2: empurra a branch do run e abre PR rascunho com o relatório no corpo.
+// SPEC-0015 D2/G1/G2: empurra a branch do run e abre PR (rascunho por padrão) com o relatório.
 // Toda recusa acontece ANTES de qualquer operação que toque o remoto (push, `gh pr create`).
+// ADR-0044 (emenda 2026-10-21): título e corpo vêm do `pr-writer` quando há escritor; falha
+// dele cai no texto do report.
 import { GithubError, ensureGh, firstLine, must } from "./gh.ts";
+import { type PrWriter, type WrittenText, gatherPrFacts, writeOrFallback } from "./pr-text.ts";
 import {
   type IssueRef,
   type RunReport,
   prBody,
   prTitle,
   refusalFromReport,
+  reportSummary,
   runTask,
 } from "./report.ts";
 import type { Runner } from "./runner.ts";
@@ -26,6 +30,10 @@ export interface DeliverOptions {
   remote?: string;
   /** Revalidação opcional dos portões no estado atual (o `hx pr` a usa: o run pode ser antigo). */
   gates?: () => Promise<{ passed: boolean; summary: string }>;
+  /** PR rascunho (padrão true: `hx run --pr`, `hx pr`); `[integrate] draft` decide no `pr`. */
+  draft?: boolean;
+  /** `pr-writer`: título e corpo; ausente ou falho, o texto do report. */
+  writer?: PrWriter;
 }
 
 export interface Delivered {
@@ -33,6 +41,11 @@ export interface Delivered {
   branch: string;
   base: string;
   commits: number;
+  draft: boolean;
+  /** De onde saíram título e corpo. */
+  text: "writer" | "fallback";
+  /** Por que o escritor não serviu. */
+  writerError?: string;
 }
 
 /** Tenta cada candidata a base; devolve a ref que existe e o nome da branch base. */
@@ -54,7 +67,7 @@ async function resolveBase(
 }
 
 /**
- * SPEC-0015 G1: abre o PR rascunho. Ordem: `gh` autenticado → portões verdes no report →
+ * SPEC-0015 G1: abre o PR (rascunho salvo `draft: false`). Ordem: `gh` autenticado → portões verdes no report →
  * branch dedicada (não `main`/`master`, não HEAD destacado) → há commit à frente da base →
  * portões revalidados (se pedido) → push da branch → `gh pr create --draft`.
  */
@@ -91,24 +104,43 @@ export async function openDraftPr(opts: DeliverOptions): Promise<Delivered> {
     if (!g.passed) throw new GithubError(`portões vermelhos agora (${g.summary}): PR recusado`);
   }
 
+  const draft = opts.draft !== false;
+  const task = opts.task ?? runTask(report.runDir);
+  const fallback = {
+    title: prTitle(report, {
+      ...(task ? { task } : {}),
+      ...(opts.issueTitle ? { issueTitle: opts.issueTitle } : {}),
+    }),
+    body: prBody(report, {
+      ...(task ? { task } : {}),
+      ...(opts.issue ? { issue: opts.issue } : {}),
+      draft,
+    }),
+  };
+  const written: WrittenText = opts.writer
+    ? await writeOrFallback(
+        opts.writer,
+        {
+          mode: "pr",
+          ...(task ? { task } : {}),
+          report: reportSummary(report),
+          ...(await gatherPrFacts(run, base.ref, "HEAD")),
+          ...(opts.issue ? { issue: opts.issue } : {}),
+        },
+        fallback,
+      )
+    : { text: fallback, source: "fallback" };
+  const { title, body } = written.text;
+
   // Daqui em diante toca o remoto. O destino é sempre `refs/heads/<branch>` (≠ main/master).
   await must(run, ["git", "push", "--set-upstream", remote, `HEAD:refs/heads/${branch}`]);
-  const task = opts.task ?? runTask(report.runDir);
-  const body = prBody(report, {
-    ...(task ? { task } : {}),
-    ...(opts.issue ? { issue: opts.issue } : {}),
-  });
-  const title = prTitle(report, {
-    ...(task ? { task } : {}),
-    ...(opts.issueTitle ? { issueTitle: opts.issueTitle } : {}),
-  });
   const created = await must(
     run,
     [
       "gh",
       "pr",
       "create",
-      "--draft",
+      ...(draft ? ["--draft"] : []),
       "--base",
       base.name,
       "--head",
@@ -121,5 +153,13 @@ export async function openDraftPr(opts: DeliverOptions): Promise<Delivered> {
     { stdin: body },
   );
   const url = firstLine(created.stdout.split("\n").reverse().join("\n"));
-  return { url, branch, base: base.name, commits };
+  return {
+    url,
+    branch,
+    base: base.name,
+    commits,
+    draft,
+    text: written.source,
+    ...(opts.writer && written.error ? { writerError: written.error } : {}),
+  };
 }

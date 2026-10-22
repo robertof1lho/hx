@@ -8,6 +8,7 @@ import type { OperationsConfig } from "../operations/factory.ts";
 import { describeShell } from "../operations/local.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
 import type { NetworkAccess } from "../subagents/profiles.ts";
+import { allowlistReason, parsePrefixes } from "../tools/shell.ts";
 import type { GateSpec } from "../validation/gates.ts";
 
 /** Portão do run: comando do config.toml ou checagem embutida do harness (`builtin`). */
@@ -60,6 +61,9 @@ export interface RunContext {
   permissions?: { mode: "auto"; authority: boolean; agentic: boolean };
   /** KIT X7: o run começou no meio de um `git merge` parado em conflito. */
   merge?: MergeInProgress;
+  /** P2 (C4): filho ou worker sem ferramenta de escrita (reader): `readOnlyView` corta o que
+   *  ele não usa (comandos que escrevem ou commitam, portões que não consegue rodar). */
+  readOnly?: boolean;
 }
 
 export interface MergeCommit {
@@ -149,8 +153,42 @@ export function mergeBlock(m: MergeInProgress): string {
   ].join("\n");
 }
 
+/** Ferramentas que escrevem no projeto: um perfil sem nenhuma delas é só leitura (P2, C4). */
+export const WRITE_TOOLS: readonly string[] = ["write_file", "edit_file", "commit"];
+
+/** Entradas da allowlist que escrevem no repositório ou no disco: um perfil só leitura não as vê. */
+const WRITE_COMMAND =
+  /^(?:git\s+(?:add|commit|push|pull|fetch|reset|checkout|restore|switch|stash|merge|rebase|cherry-pick|revert|rm|mv|clean|tag|branch|apply|am|init|clone)|rm|mv|cp|mkdir|rmdir|touch|chmod|chown|ln|tee|truncate)(?:\s|$)/;
+
+/**
+ * P2 (C4): o que um perfil só leitura vê de `commands` e dos portões. Os comandos que escrevem
+ * saem; um portão fica só se ele consegue rodá-lo: comando do config.toml dentro da allowlist
+ * filtrada (ou qualquer um com `any` ou no modo auto, em que comando fora da allowlist roda);
+ * portão embutido (`builtin`) e agente sem `run_command` não rodam portão nenhum. Os fatos do
+ * ambiente (backend, rede, caminhos legíveis) não mudam.
+ */
+export function readOnlyView(
+  commands: RunContext["commands"],
+  gates: readonly RunGate[],
+  auto = false,
+): { commands: RunContext["commands"]; gates: RunGate[] } {
+  if (commands === null) return { commands, gates: [] };
+  const kept =
+    commands === "any" ? commands : commands.filter((c) => !WRITE_COMMAND.test(c.trim()));
+  const prefixes = kept === "any" ? [] : parsePrefixes(kept);
+  const runnable = gates.filter(
+    (g) =>
+      g.cmd !== undefined &&
+      (kept === "any" || auto || allowlistReason(g.cmd, prefixes, "/") === null),
+  );
+  return { commands: kept, gates: runnable };
+}
+
 export function buildRunContext(c: RunContext): string {
   // As marcas vêm de `prompt-cache.ts`, que acha nelas o fim da parte estável (Q41.3).
+  const view = c.readOnly
+    ? readOnlyView(c.commands, c.gates, c.permissions !== undefined)
+    : { commands: c.commands, gates: c.gates };
   const parts = [
     RUN_CONTEXT_OPEN,
     `workflow: ${c.workflow}`,
@@ -163,9 +201,10 @@ export function buildRunContext(c: RunContext): string {
     `- writable: ${c.environment.writable}`,
     `- readable: ${c.environment.readable}`,
     ...(c.environment.shell ? [`- shell: ${c.environment.shell}`] : []),
-    commandsText(c.commands),
+    commandsText(view.commands),
     ...(c.permissions ? [autoPermissionsText(c.permissions)] : []),
-    gatesBlock(c.gates),
+    // Só leitura sem portão que consiga rodar: o bloco sai inteiro (o handoff traz a saída).
+    ...(c.readOnly && view.gates.length === 0 ? [] : [gatesBlock(view.gates)]),
     budgetBlock(c.budget),
     ...(c.merge ? [mergeBlock(c.merge)] : []),
   ];
@@ -381,7 +420,15 @@ export function describePosition(p: PositionInput): RunPosition {
         now: "write the implementation plan for <task> to the plan file the instruction names; the code stays untouched in this phase",
         next: "IMPLEMENT runs next: the implementing agent receives your plan verbatim in its context and carries it out; then the gates and the review run.",
         expects:
-          "the plan in the plan file; your final message (no tool calls) ends your turn: in Brazilian Portuguese, a two-line summary of the plan and any open question",
+          "the plan in the plan file; your final message (no tool calls) ends your turn: its first line is the status token alone (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT or BLOCKED); below it, in Brazilian Portuguese, a two-line summary of the plan and any open question",
+      };
+    // SPEC-0016 L4: DOCUMENT escreve as seções da página da feature, que é wiki (inglês).
+    case "implement:DOCUMENT":
+      return {
+        now: "write the three sections of the feature page for the change that <task> asked for; it already passed the gates and the review",
+        next: "your sections are written into the feature page for you; then ARCHIVE marks the spec implemented and the run ends.",
+        expects:
+          "your final message (no tool calls) is exactly the three sections the instruction names, in English, because the page is part of the wiki",
       };
     case "implement:CORRECT":
       return {

@@ -448,7 +448,8 @@ test("F1: model — só o próprio main na cadeia: falha fechado; família desco
     .catch((e: unknown) => e);
   expect(err).toBeInstanceOf(LLMError);
   expect((err as LLMError).message).toContain("BLOCKED");
-  expect((err as LLMError).message).toContain("modelos do implementador");
+  expect((err as LLMError).message).toContain("implementer's models");
+  expect((err as LLMError).operatorMessage).toContain("modelos do implementador");
   expect(so.seen).toEqual([]);
   const estranho = client({}, { "modelo-estranho": ["claude-opus-5"] }, { familyGuard: "model" });
   const r = await estranho.c.complete(msgs, null, "modelo-estranho", null, trace("reviewer"));
@@ -485,4 +486,48 @@ test("config: family_guard aceita model e recusa valor inválido", async () => {
   const bad = mkdtempSync(join(tmpdir(), "hx-family-bad-"));
   writeFileSync(join(bad, "config.toml"), '[models]\nmain = "claude-x"\nfamily_guard = "loose"\n');
   await expect(loadConfig(bad)).rejects.toThrow('esperado "strict", "prefer" ou "model"');
+});
+
+// I3 (auditoria de 2026-10-21): `model_family_blocked`/`degraded` saíam a cada chamada — 1.319 e
+// 914 eventos, até 171 num run. Agora uma vez por (agente, modelo) no loop do agente; um loop que
+// recomeça (iteração que não avança, como uma nova rodada de revisão) avisa de novo, porque a
+// revisão (`runJudge`) lê o `model_family_degraded` de cada rodada.
+const at = (agent: string, iteration: number) => ({ runId: "r", agent, iteration });
+const count = (events: [string, Record<string, unknown>][], type: string) =>
+  events.filter(([t]) => t === type).length;
+
+test("I3: model_family_blocked sai uma vez por (agente, modelo) ao longo de várias chamadas", async () => {
+  const { c, events } = client(
+    { "gpt-5.6-terra": 429 },
+    { "gpt-5.6-terra": ["claude-sonnet-5", "gemini-3.1-pro-low"] },
+  );
+  for (let i = 1; i <= 6; i++)
+    await c.complete(msgs, null, "gpt-5.6-terra", null, at("reviewer", i));
+  const blocked = events.filter(([t]) => t === "model_family_blocked");
+  expect(blocked.map(([, d]) => [d.agent, d.model])).toEqual([["reviewer", "claude-sonnet-5"]]);
+  // outro agente guardado com o mesmo modelo: o seu próprio aviso, uma vez
+  c.guardAgents(["reviewer", "judge-b"]);
+  for (let i = 1; i <= 3; i++)
+    await c.complete(msgs, null, "gpt-5.6-terra", null, at("judge-b", i));
+  expect(count(events, "model_family_blocked")).toBe(2);
+});
+
+test("I3: model_family_degraded (model) sai uma vez por loop; o loop que recomeça avisa de novo", async () => {
+  const { c, events } = client({}, CLAUDE_FIRST, { familyGuard: "model" });
+  for (let i = 1; i <= 5; i++) {
+    const r = await c.complete(msgs, null, "claude-opus-5-5", null, at("reviewer", i));
+    expect(r.familyDegraded).toBe(true); // a marca na resposta segue em toda chamada
+  }
+  expect(count(events, "model_family_degraded")).toBe(1);
+  // nova rodada de revisão: o loop do juiz recomeça da iteração 1
+  for (let i = 1; i <= 4; i++)
+    await c.complete(msgs, null, "claude-opus-5-5", null, at("reviewer", i));
+  expect(count(events, "model_family_degraded")).toBe(2);
+});
+
+test("I3: model_family_degraded (prefer) também sai uma vez por (agente, modelo) no loop", async () => {
+  const { c, events } = client(allOthersDown, JUDGE_CHAIN, { familyGuard: "prefer" });
+  for (let i = 1; i <= 5; i++)
+    await c.complete(msgs, null, "gpt-5.6-terra", null, at("reviewer", i));
+  expect(count(events, "model_family_degraded")).toBe(1);
 });

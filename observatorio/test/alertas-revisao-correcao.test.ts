@@ -5,10 +5,17 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Alerta, computeAlerts, listRunStats, type RunStat } from "../src/aggregates";
+import { type Alerta, type RunStat, computeAlerts, listRunStats } from "../src/aggregates";
 
 const FIX = join(import.meta.dir, "fixtures", "alertas");
-const CASOS = ["degradada", "correct-zero", "escalonamento", "reprovacoes", "com-progresso"] as const;
+const CASOS = [
+  "degradada",
+  "aceita",
+  "correct-zero",
+  "escalonamento",
+  "reprovacoes",
+  "com-progresso",
+] as const;
 const failGit = (): null => null;
 // fixtures: 2026-10-12 10:00–10:17 UTC
 const NOW = Date.parse("2026-10-12T10:20:00Z");
@@ -52,10 +59,17 @@ describe("revisao_degradada", () => {
   test("fora da janela dos alertas de run não alerta", () => {
     expect(doTipo("revisao_degradada", NOW + 7 * H)).toEqual([]);
   });
+
+  test('mesma família aceita pela config (family_guard = "model") não alerta', () => {
+    // O operador assina só Claude: revisor Claude é o caso normal, não uma degradação.
+    expect(doTipo("revisao_degradada").map((a) => a.alvo)).not.toContain("fp/aceita");
+    expect(stats.find((s) => s.runId === "aceita")?.degradacao).toBeUndefined();
+  });
 });
 
 describe("correcao_sem_progresso", () => {
-  const porRun = (): Map<string, Alerta> => new Map(doTipo("correcao_sem_progresso").map((a) => [a.alvo, a]));
+  const porRun = (): Map<string, Alerta> =>
+    new Map(doTipo("correcao_sem_progresso").map((a) => [a.alvo, a]));
 
   test("CORRECT com changed = 0", () => {
     const a = porRun().get("fp/correct-zero");

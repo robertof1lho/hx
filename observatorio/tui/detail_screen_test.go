@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -245,7 +244,7 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 			t.Fatalf("aba llm só deveria ter llm_call, veio %s", e.Kind)
 		}
 	}
-	m = pressAll(m, "[", "[", "[") // llm → tudo → modelos → erros
+	m = pressAll(m, "[", "[", "[", "[", "[", "[", "[", "[") // llm → tudo → critérios → acessos → conversa → agentes → etapas → modelos → erros
 	if m.detailTab != 5 || !strings.Contains(m.View(), "Linha do tempo — erros") {
 		t.Fatalf("[ de tudo deveria circular até erros (tab=%d)", m.detailTab)
 	}
@@ -255,9 +254,23 @@ func TestDetailTabsSwitchAndKeepSelectionBySeq(t *testing.T) {
 		}
 	}
 	for i, name := range detailTabs {
-		m = pressAll(m, fmt.Sprint(i+1))
-		if m.detailTab != i || !strings.Contains(m.View(), "Linha do tempo — "+name) {
-			t.Fatalf("tecla %d deveria abrir a aba %s (tab=%d)", i+1, name, m.detailTab)
+		m = pressAll(m, detailTabKey(i))
+		want := "Linha do tempo — " + name
+		switch i {
+		case stepsTab: // a aba "etapas" mostra os cards, não a linha do tempo
+			want = "etapa"
+		case criteriaTab: // a aba "critérios" mostra os critérios da revisão
+			want = " critérios "
+		case acessosTab: // a aba "acessos" mostra as fontes web e as permissões
+			want = "fontes web e permissões"
+		case conversaTab: // a aba "conversa" mostra o diálogo por agente (busca à parte)
+			want = " conversa "
+		}
+		if i == lanesTab { // a aba "agentes" mostra as faixas por agente
+			want = "quem trabalhou quando"
+		}
+		if m.detailTab != i || !strings.Contains(m.View(), want) {
+			t.Fatalf("tecla %s deveria abrir a aba %s (tab=%d)", detailTabKey(i), name, m.detailTab)
 		}
 	}
 
@@ -797,7 +810,7 @@ func TestDetailFooterHelpAndQuit(t *testing.T) {
 	}
 	m = pressAll(m, "?")
 	view := m.View()
-	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-7", "7 modelos", "4 fases", "3 tools", "faixa \"agora\"", "n/N", "Esc cancela"} {
+	for _, want := range []string{"Ajuda — tela de detalhe do run", "Backspace", "ctrl+d/ctrl+u", "[/], 1-9", "9 agentes", "8 etapas", "7 modelos", "4 fases", "3 tools", "faixa \"agora\"", "n/N", "Esc cancela"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("ajuda deveria conter %q:\n%s", want, view)
 		}

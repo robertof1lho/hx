@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { type Briefing, buildBriefing } from "../../src/wiki/briefing.ts";
+import { type Briefing, buildBriefing, withoutWikiCatalog } from "../../src/wiki/briefing.ts";
 import { ADR_1, type Fixture, SPEC_1, healthy, makeFixture, syncIndex } from "./fixture.ts";
 
 /** Tudo o que o briefing injeta (catálogo + pré-carga), para os testes de conteúdo. */
@@ -25,6 +25,30 @@ describe("wiki/briefing", () => {
     expect(all(b)).toContain("- SPEC-0001 [implemented] Fiação → docs/spec/SPEC-0001-fiacao.md");
     expect(all(b)).not.toContain("Texto. Implementado em SPEC-0001.");
     expect(b?.preloaded).toEqual([]);
+  });
+
+  it("K7: página sem ID não repete o título no catálogo", () => {
+    healthy(fx);
+    fx.write(
+      "docs/concepts/limitacoes.md",
+      "---\ntitle: Known limitations\ntype: concept\nstatus: current\nupdated: 2026-10-06\nsummary: s\n---\n\n# Known limitations\n\nTexto.\n",
+    );
+    syncIndex(fx);
+    const b = buildBriefing(fx.root, { task: "x" });
+    expect(b?.catalog).toContain("- [current] Known limitations → docs/concepts/limitacoes.md");
+    expect(b?.catalog).not.toContain("Known limitations [current] Known limitations");
+  });
+
+  it("K1: withoutWikiCatalog tira só o <wiki>, com o separador; o resto fica", () => {
+    healthy(fx);
+    const b = buildBriefing(fx.root, { task: "implemente a SPEC-0001" });
+    const tail = [b?.catalog, b?.preload, "<design>d</design>"].join("\n\n");
+    const out = withoutWikiCatalog(tail);
+    expect(out).not.toContain("<wiki>");
+    expect(out).not.toContain("Catalog:");
+    expect(out).toBe(`${b?.preload}\n\n<design>d</design>`);
+    expect(withoutWikiCatalog(b?.catalog ?? "")).toBe("");
+    expect(withoutWikiCatalog("sem wiki")).toBe("sem wiki");
   });
 
   it("ID citado na tarefa é lido pelo harness e entra inteiro", () => {

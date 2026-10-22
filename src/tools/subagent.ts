@@ -16,6 +16,7 @@ import {
   effectOf,
   isMutating,
 } from "./registry.ts";
+import { SELECTION_JUDGE } from "./select.ts";
 
 interface ChildRunner {
   /** Teto efetivo do runner — o que `delegate.childBudgetUsd` registra (Q15.1). */
@@ -49,6 +50,32 @@ export interface SubagentDeps {
   withEagerSkills?: (profile: AgentProfile) => AgentProfile;
   /** `<run_context>` do filho (.ai/PROMPTING.md); com ele, a tarefa vai em `<task>`. */
   runContext?: (profile: AgentProfile, tools: ToolRegistry) => string;
+  /**
+   * `<project_instructions>` (AGENTS.md) para o filho que edita arquivos do projeto; null para os
+   * demais. Abre a mensagem, antes do `<run_context>` (ordem estável → volátil, SPEC-0013 Q41).
+   */
+  projectInstructions?: (profile: AgentProfile) => string | null;
+}
+
+/**
+ * Filho que edita arquivos do projeto (implementer, test-engineer, simplifier, planner...): o loop
+ * do hx com `edit_file` (ou o registry inteiro). Só ele recebe as convenções do projeto; quem lê e
+ * relata dispensa os ~1,2k tokens. Runtimes `claude_*` leem o CLAUDE.md por conta própria.
+ */
+export function editsProjectFiles(profile: Pick<AgentProfile, "tools" | "runtime">): boolean {
+  return (
+    profile.runtime === "model" && (!profile.tools.length || profile.tools.includes("edit_file"))
+  );
+}
+
+/** Primeira mensagem do filho: instruções do projeto (quando há), `<run_context>` e `<task>`. */
+export function childMessage(
+  task: string,
+  runContext: string | undefined,
+  instructions: string | null | undefined,
+): string {
+  if (runContext === undefined) return instructions ? `${instructions}\n\n${task}` : task;
+  return [instructions, runContext, taskBlock(task)].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -64,7 +91,7 @@ export function budgetWithDeadline(b: Budget, spend: Spend, deadline?: number): 
 
 /** Anexo ao relatório de um filho que falhou: o que isso muda no desfecho do run (Q52). */
 export const FAILED_NOTE =
-  "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pendente.";
+  "This assignment is NOT done. Unless a later assignment to the same agent succeeds, the run will not end as completed; retry it with a smaller scope or report it as pending.";
 
 /**
  * Linha de status do relatório (perfil `implementer`): a 1ª linha é exatamente um destes tokens.
@@ -302,6 +329,39 @@ export function thrownReason(e: unknown): string {
   return e instanceof LLMError ? "llm_error" : "exception";
 }
 
+/**
+ * Perfis fora da lista de alvos que o modelo lê (delegate e spawn_team): `main` e `manager`
+ * são os chamadores (o registro é um só por run, então o chamador sai por nome); `onboarder` roda pelo `hx onboard`; `selection-judge` é chamado pelo
+ * próprio `spawn_team` com `select: "best"`. Continuam executáveis — só não são anunciados
+ * (medição dos runs: nenhum deles foi alvo do gerente, e a lista custava ~2,9k tokens).
+ */
+const UNLISTED_TARGETS = new Set(["main", "manager", "onboarder", SELECTION_JUDGE]);
+const TARGET_SENTENCE_MAX = 200;
+
+/** 1ª frase da `description` do perfil, cortada em palavra inteira acima de 200 caracteres. */
+export function firstSentence(description: string): string {
+  const flat = description.replace(/\s+/g, " ").trim();
+  const end = flat.search(/[.!?](\s|$)/);
+  const sentence = end === -1 ? flat : flat.slice(0, end + 1);
+  if (sentence.length <= TARGET_SENTENCE_MAX) return sentence;
+  const cut = sentence.slice(0, TARGET_SENTENCE_MAX - 1);
+  return `${cut.slice(0, cut.lastIndexOf(" ")).replace(/[\s,;:-]+$/, "")}…`;
+}
+
+/**
+ * Lista de alvos que `delegate` (e, por referência, `spawn_team`) mostra ao modelo: um perfil por
+ * linha, uma frase cada, sem os perfis de `UNLISTED_TARGETS`.
+ */
+export function targetListing(profiles: Record<string, AgentProfile>): string {
+  return (
+    Object.entries(profiles)
+      .filter(([n]) => !UNLISTED_TARGETS.has(n))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([n, p]) => `- ${n}: ${firstSentence(p.description)}`)
+      .join("\n") || "(none)"
+  );
+}
+
 export function subagentTools(deps: SubagentDeps): Tool[] {
   const { llm, log, spend, budget, depth, profiles, toolRegistry, skillsTools } = deps;
   const delegable: Record<string, AgentProfile> = {};
@@ -335,9 +395,11 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
       childBudgetUsd: (child.budget ?? childBud).maxUsd,
       childWallSeconds: (child.budget ?? childBud).maxWallSeconds,
     });
-    const message = deps.runContext
-      ? `${deps.runContext(profile, subset)}\n\n${taskBlock(task)}`
-      : task;
+    const message = childMessage(
+      task,
+      deps.runContext?.(profile, subset),
+      deps.projectInstructions?.(profile),
+    );
     const watched = watchChild(log, profile.name, subset);
     let result: ChildOutcome;
     try {
@@ -367,10 +429,7 @@ export function subagentTools(deps: SubagentDeps): Tool[] {
     return `${head}\n\n${result.inferred ? `${BLOCKED_INFERRED_NOTE}\n` : ""}${FAILED_NOTE}`;
   };
 
-  const listing =
-    Object.entries(delegable)
-      .map(([n, p]) => `- ${n}: ${p.description}`)
-      .join("\n") || "(none)";
+  const listing = targetListing(delegable);
 
   return [
     {

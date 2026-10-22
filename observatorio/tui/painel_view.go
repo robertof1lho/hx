@@ -252,6 +252,13 @@ func (m model) renderBox(i, w, h int) []string {
 		bottomRight = append(bottomRight, colorS(colLabel, "- "+fmt.Sprintf("%dms", p.interval.Milliseconds())+" +"))
 	}
 	bottom.right = strings.Join(bottomRight, dimS("─"))
+	if i == m.firstVisible() {
+		mid, comDica := taxasResumo(p.taxas, w-2, lipgloss.Width(fit(bottom.left, w-2)), lipgloss.Width(bottom.right))
+		bottom.mid = mid
+		if mid != "" && !comDica {
+			bottom.left = "" // o resumo vale mais que a dica de teclas (que está na ajuda, `?`)
+		}
+	}
 
 	if i == boxServicos || i == boxSessoes {
 		lines = windowTable(lines, pinned, sel, rows)
@@ -416,7 +423,9 @@ func (m model) painelHelpLines() []string {
 		" p            pausa/retoma a atualização",
 		" r            abre a tela de runs; Esc volta ao painel",
 		" g / a        abre a tela de gastos (relatório, resumo do LLM) / a lista de alertas",
+		" A            dashboard: ferramentas, skills, agentes e falhas (p troca o projeto)",
 		" C            sessões do Claude Code com os runs do hx que começaram; Esc volta",
+		" V            ao vivo: um card por run em andamento de todos os projetos; Enter abre o run",
 		" ³ f / s      filtra por VM/nome (Enter/Esc sai) · ordena CPU → mem → nome",
 		" ³ Enter / c  detalhe com log (Esc volta) · copia o comando ssh (OSC 52, não executa)",
 		" ⁴ Enter / !  detalhe do run (sessão hx) · alterna sessões/runs concluídos",
@@ -659,6 +668,9 @@ func (m model) proxyLines(cw int) []string {
 	if px.Motivo != "" {
 		out = append(out, wrapLines("  ", px.Motivo, cw, dimS)...)
 	}
+	if px.Shim != nil {
+		out = append(out, shimLine(*px.Shim, cw))
+	}
 	d, has := p.proxyDetail[px.Name]
 	ser := p.proxySeries[px.Name]
 	sw := clamp(cw-28, 8, 40)
@@ -690,12 +702,22 @@ func (m model) proxyLines(cw int) []string {
 		}
 		return out
 	}
-	if px.Estado == "sem chave" {
+	if len(d.ContasArquivos) > 0 {
+		out = append(out, contasArquivoLines(d.ContasArquivos, cw)...)
+	} else if px.Estado == "sem chave" {
 		out = append(out, "  "+dimS("só o log é lido (sem contas nem modelos)"))
 	}
 	if len(d.Contas) > 0 {
 		out = append(out, "", dimS("contas"))
 		for _, ct := range d.Contas {
+			if ct.LoginVencido {
+				// O comando é o que importa: o nome não ocupa a coluna inteira das outras contas.
+				nome := nomeConta(ct.Conta, d.Contas)
+				nw := min(clamp(cw-34, 8, 26), max(lipgloss.Width(nome), 8))
+				out = append(out, "  "+colorS(colBad, "✗")+" "+padRight(truncate(nome, nw), nw)+" "+
+					colorS(colBad, truncate(loginVencidoTexto(ct.LoginProvedor), max(cw-nw-5, 8))))
+				continue
+			}
 			mark, mc := "✓", colLabel
 			if ct.Indisponivel || ct.Desativada {
 				mark, mc = "✗", colBad
@@ -708,6 +730,12 @@ func (m model) proxyLines(cw int) []string {
 			name := truncate(nomeConta(ct.Conta, d.Contas), clamp(cw-34, 8, 26))
 			out = append(out, "  "+colorS(mc, mark)+" "+padRight(name, clamp(cw-34, 8, 26))+" "+
 				padRight(truncate(ct.Status, 10), 10)+fmt.Sprintf(" ✓%-5d ✗%-4d ", ct.Success, ct.Failed)+spark)
+		}
+	}
+	// Login vencido visto só no log (a conta não veio da gerência): uma linha por provedor.
+	for _, lv := range d.LoginsVencidos {
+		if lv.Origem == "log" {
+			out = append(out, "  "+colorS(colBad, "✗")+" "+colorS(colBad, truncate(loginVencidoTexto(lv.Provedor)+" (visto no log)", max(cw-4, 8))))
 		}
 	}
 	if len(d.Modelos) > 0 {
@@ -738,6 +766,60 @@ func (m model) proxyLines(cw int) []string {
 	return out
 }
 
+// shimLine: o shim do hx (ADR-0046) na porta dele; `●`/`✗` acompanham a cor (NO_COLOR legível).
+func shimLine(sh ProxyShim, cw int) string {
+	porta := fmt.Sprintf("%d", sh.Porta)
+	if sh.Estado == "ok" {
+		return "  " + dimS("shim") + " " + colorS(colLabel, "●") + " " + porta + " de pé"
+	}
+	l := "  " + dimS("shim") + " " + colorS(colBad, "✗") + " " + porta + " fora"
+	if sh.Motivo != "" {
+		if room := cw - lipgloss.Width(l) - 3; room >= 8 {
+			l += dimS(" · " + truncate(sh.Motivo, room))
+		}
+	}
+	return l
+}
+
+func loginVencidoTexto(provedor string) string {
+	if provedor == "" {
+		return "login vencido"
+	}
+	return "login vencido · hx proxy login " + provedor
+}
+
+// rótulo do provedor do `hx proxy login` (mesmos rótulos do `hx proxy status`).
+func rotuloProvedorLogin(p string) string {
+	switch p {
+	case "openai":
+		return "OpenAI"
+	case "claude":
+		return "Claude"
+	case "gemini":
+		return "Gemini"
+	}
+	return p
+}
+
+// contasArquivoLines: sem chave de gerência, as contas por provedor vêm dos NOMES do auth-dir;
+// sem estado nem uso, e o rótulo diz isso.
+func contasArquivoLines(cs []ProxyContasArquivo, cw int) []string {
+	out := []string{"", dimS(truncate("contas (arquivos do auth-dir, sem estado nem uso)", max(cw, 8)))}
+	for _, c := range cs {
+		nome := padRight(rotuloProvedorLogin(c.Provedor), 8)
+		if c.Contas > 0 {
+			txt := fmt.Sprintf("%d conta", c.Contas)
+			if c.Contas > 1 {
+				txt += "s"
+			}
+			out = append(out, "  "+colorS(colLabel, "✓")+" "+nome+" "+txt)
+			continue
+		}
+		out = append(out, "  "+dimS("—")+" "+nome+" "+dimS(truncate("sem login · hx proxy login "+c.Provedor, max(cw-13, 8))))
+	}
+	return out
+}
+
 // --- ³serviços e contêineres -------------------------------------------------------------
 
 // (servicosLines/svcView em painel_servicos.go; sessoesLines/sessView em painel_sessoes.go)
@@ -761,4 +843,70 @@ func (m model) clampScroll(box, v int) int {
 		v = 0
 	}
 	return v
+}
+
+// --- resumo de falhas (7 dias) na borda de baixo da primeira caixa ---------------------------
+
+// pctBR: a fração como porcentagem com vírgula decimal ("2,1%"); casas = 0 dá "12%".
+func pctBR(frac float64, casas int) string {
+	return strings.Replace(fmt.Sprintf("%.*f%%", casas, frac*100), ".", ",", 1)
+}
+
+// taxaItem: "nome ✗ 2,1%" (vermelho com falha, verde em 0) ou "nome –" sem denominador.
+func taxaItem(nome string, frac *float64, casas int, extra string) string {
+	if frac == nil {
+		return dimS(nome + " –")
+	}
+	sym, col := "✗", colBad
+	if *frac == 0 {
+		sym, col = "✓", colGood
+	}
+	return dimS(nome+" ") + colorS(col, sym+" "+pctBR(*frac, casas)) + dimS(extra)
+}
+
+// taxasResumo: "7d: runs ✗ 12% (3/25) · ferramentas ✗ 2,1% · LLM ✗ 0,4%" na maior forma que cabe
+// no centro da borda (inner colunas, com esquerda lw e direita rw ocupadas, como em borderRow).
+// Cada forma tenta primeiro ao lado da esquerda e depois sem ela (comDica=false: o chamador apaga a
+// esquerda). "" sem dados ou se nem a forma mínima cabe.
+func taxasResumo(t *TaxasErro, inner, lw, rw int) (resumo string, comDica bool) {
+	if t == nil {
+		return "", false
+	}
+	runs := taxaItem("runs", t.TaxaFalhaRuns, 0, "")
+	runsN := runs
+	if t.TaxaFalhaRuns != nil {
+		runsN = taxaItem("runs", t.TaxaFalhaRuns, 0, fmt.Sprintf(" (%d/%d)", t.RunsFalhos, t.RunsEncerrados))
+	}
+	sep := dimS(" · ")
+	pre := dimS(fmt.Sprintf("%dd: ", painelTaxasDias))
+	formas := []string{
+		pre + runsN + sep + taxaItem("ferramentas", t.TaxaErroFerramenta, 1, "") + sep + taxaItem("LLM", t.TaxaErroLlm, 1, ""),
+		pre + runs + sep + taxaItem("ferr", t.TaxaErroFerramenta, 1, "") + sep + taxaItem("LLM", t.TaxaErroLlm, 1, ""),
+		pre + runs,
+	}
+	for _, f := range formas {
+		// com um espaço de folga de cada lado quando cabe; senão colado nos traços
+		for _, g := range []string{" " + f + " ", f} {
+			gw := lipgloss.Width(g)
+			if midCabe(inner, lw, rw, gw) {
+				return g, true
+			}
+			if lw > 0 && midCabe(inner, 0, rw, gw) {
+				return g, false
+			}
+		}
+	}
+	return "", false
+}
+
+// midCabe: o rótulo do centro (mw colunas) sobrevive em borderRow com esquerda lw e direita rw?
+// Mesma conta de borderRow: um traço de cada lado no mínimo.
+func midCabe(inner, lw, rw, mw int) bool {
+	tail := 0
+	if rw > 0 {
+		tail = 1
+	}
+	avail := inner - lw - rw - tail
+	fill1 := max((inner-mw)/2-lw, 1)
+	return avail-fill1-mw >= 1
 }

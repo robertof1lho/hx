@@ -6,6 +6,7 @@
 // (report.json, pause.json, cc-session.json) são relidos só quando o carimbo (tamanho:mtime) muda.
 import { fsReader, type FileReader } from "../aggregates/reader.ts";
 import { ccSessionIdFromText } from "./cc-sessions.ts";
+import { applyCriteriaLine, type CriteriaState, finishCriteria, freshCriteriaState, type RunCriteria } from "./criteria.ts";
 import { freshCursor, tailJsonl, type TailCursor } from "./jsonl-tail.ts";
 import {
   applyRunLine,
@@ -19,6 +20,7 @@ import {
   type RunSummary,
 } from "./runs.ts";
 import { statePhaseFromText } from "./stage.ts";
+import { applyStepLine, finishSteps, freshStepsState, type RunStep, type StepsState } from "./steps.ts";
 import { sortTimeline, timelineEventOf, type TimelineEvent } from "./timeline.ts";
 
 /** Linhas do tempo guardadas ao mesmo tempo (o detalhe aberto e os últimos vistos). */
@@ -29,6 +31,10 @@ export interface RunCache {
   summary(runDir: string): RunSummary;
   /** Mesmo resultado de `readTimeline(runDir)`. */
   timeline(runDir: string): TimelineEvent[];
+  /** Mesmo resultado de `readSteps(runDir, opts)`; anda junto com o cursor da linha do tempo. */
+  steps(runDir: string, opts: { running: boolean; currentPhase?: string | null }): RunStep[];
+  /** Mesmo resultado de `readCriteria(runDir)`; anda junto com o cursor da linha do tempo. */
+  criteria(runDir: string): RunCriteria | null;
 }
 
 export interface RunCacheOpts {
@@ -56,6 +62,10 @@ interface SummaryEntry {
 interface TimelineEntry {
   cursor: TailCursor;
   items: { event: TimelineEvent; lineNo: number }[];
+  /** As etapas (aba "etapas" da TUI), das mesmas linhas completas. */
+  steps: StepsState;
+  /** Os critérios da revisão (aba "critérios" da TUI), das mesmas linhas completas. */
+  criteria: CriteriaState;
 }
 
 const join2 = (dir: string, name: string): string => `${dir.replace(/\/+$/, "")}/${name}`;
@@ -141,7 +151,7 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
   function timeline(runDir: string): TimelineEvent[] {
     let e = timelines.get(runDir);
     if (e === undefined) {
-      e = { cursor: freshCursor(), items: [] };
+      e = { cursor: freshCursor(), items: [], steps: freshStepsState(), criteria: freshCriteriaState() };
     } else {
       timelines.delete(runDir);
     }
@@ -156,8 +166,14 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
       timelines.delete(runDir);
       return [];
     }
-    if (step.reset) e.items = [];
+    if (step.reset) {
+      e.items = [];
+      e.steps = freshStepsState();
+      e.criteria = freshCriteriaState();
+    }
     for (const l of step.lines) {
+      applyStepLine(e.steps, l.text);
+      applyCriteriaLine(e.criteria, l.text);
       const event = timelineEventOf(l.text, l.lineNo);
       if (event !== null) e.items.push({ event, lineNo: l.lineNo });
     }
@@ -167,5 +183,17 @@ export function createRunCache(reader: FileReader = fsReader, opts: RunCacheOpts
     return sortTimeline(items);
   }
 
-  return { summary, timeline };
+  function steps(runDir: string, opts: { running: boolean; currentPhase?: string | null }): RunStep[] {
+    timeline(runDir);
+    const e = timelines.get(runDir);
+    return e === undefined ? [] : finishSteps(e.steps, opts);
+  }
+
+  function criteria(runDir: string): RunCriteria | null {
+    timeline(runDir);
+    const e = timelines.get(runDir);
+    return e === undefined ? null : finishCriteria(e.criteria);
+  }
+
+  return { summary, timeline, steps, criteria };
 }

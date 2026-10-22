@@ -30,8 +30,8 @@ the same repository at the same time.
    a file:line that will change or already meets it; record the map with `note_append`. Every
    read without a write counts toward the exploration limit: make the first edit (usually a
    failing test) as soon as one criterion is mapped, and map the rest as you go.
-2. **Build, test first.** One criterion at a time, red then green, following the `tdd` skill
-   (if it is not loaded, `skill_open tdd`). Done when every criterion is `done` or `already met`.
+2. **Build, test first.** One criterion at a time, red then green, following the `tdd` skill.
+   Done when every criterion is `done` or `already met`.
 3. **Check your part.** Run the tests you wrote or touched and `lsp_diagnostics` on each edited
    file; then the gate commands from the allowlist that are scoped to your files or cheap (types,
    lint). The full suite is the parent's `run_validation`. A failure that survives one fix: `skill_open
@@ -43,12 +43,12 @@ the same repository at the same time.
 ## Tools
 
 - `read_file`, `list_dir`, `grep`, `find_files`: read what the next edit needs.
-- `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics` (only when the project has a
-  language server): symbols and type errors; prefer them to `grep` for code navigation.
+- `lsp_definition`, `lsp_references`, `lsp_hover`, `lsp_diagnostics`: symbols and type errors;
+  prefer them to `grep` for code navigation.
 - `edit_file` for existing files, `write_file` for new ones, both only inside `Change`.
 - `run_command`: tests and checks from the allowlist.
 - `note_append` / `note_read`: criterion map, decisions, open questions.
-- `skill_open`: `tdd`, `diagnostico-de-bugs`, or `implementacao` for minimal-change discipline;
+- `skill_open`: `diagnostico-de-bugs`, or `implementacao` for minimal-change discipline;
   `navegacao-de-codigo` when the exploration warning arrives; `refatoracao-ampla` before renaming,
   moving or deleting a name used across files; `modulos-profundos` when new behaviour has no
   obvious home; `frontend-web` before creating or changing a web interface.

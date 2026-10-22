@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, type Config } from "../src/config.ts";
@@ -7,7 +7,7 @@ import { defaultStateDir, type JournalReader } from "../src/proxy/hub.ts";
 import { parseDurationMs, parseIso, parseLine, parseLog } from "../src/proxy/log.ts";
 import { windowStats } from "../src/proxy/stats.ts";
 import type { GinEntry } from "../src/proxy/types.ts";
-import { createServer } from "../src/server.ts";
+import { createServer as createServerReal } from "../src/server.ts";
 import { buildScript } from "../src/vms/script.ts";
 import type { SshRunner } from "../src/vms/types.ts";
 
@@ -17,6 +17,11 @@ const AUTH = readFileSync(join(FIX, "auth-files.json"), "utf8");
 const QUEUE = readFileSync(join(FIX, "usage-queue.json"), "utf8");
 
 const tmp = mkdtempSync(join(tmpdir(), "obs-proxy-"));
+// O `env` injetado substitui o process.env: sem HX_HOME nele, o servidor lia o registro central de
+// runs real (`~/.hx/runs/index.jsonl`) de quem roda a suíte. Todo servidor daqui tem um vazio.
+const HX_HOME_VAZIO = join(tmp, "hx-home-vazio");
+const createServer: typeof createServerReal = (cfg, semUso, deps = {}) =>
+  createServerReal(cfg, semUso, { ...deps, env: { HX_HOME: HX_HOME_VAZIO, ...(deps.env ?? {}) } });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 // 16:53:00-03:00 = 19:53:00Z, logo após a última linha da fixture (16:52:43-03:00).
@@ -76,13 +81,15 @@ async function body(app: ReturnType<typeof createServer>, path: string): Promise
 // Corpo JSON de resposta, lido de forma dinâmica nos testes (o mesmo tipo que `JSON.parse` devolve).
 type Obj = ReturnType<typeof JSON.parse>;
 
-function server(cfg: Config, spy: Spy, o: { env?: Record<string, string>; refuse?: boolean; down?: boolean; stateDir?: string; now?: () => number; ssh?: SshRunner; journal?: JournalReader } = {}) {
+function server(cfg: Config, spy: Spy, o: { env?: Record<string, string>; refuse?: boolean; down?: boolean; stateDir?: string; now?: () => number; ssh?: SshRunner; journal?: JournalReader; home?: string } = {}) {
   return createServer(cfg, undefined, {
     fetch: makeFetch(spy, o),
     env: o.env ?? { CLIPROXY_MANAGEMENT_KEY: KEY },
     stateDir: o.stateDir ?? join(tmp, "state-default"),
     journal: o.journal ?? fixtureJournal,
     now: o.now ?? (() => NOW),
+    // auth-dir hermético: a home real nunca é lida nos testes.
+    home: o.home ?? join(tmp, "home-vazia"),
     ...(o.ssh !== undefined ? { ssh: o.ssh } : {}),
   });
 }
@@ -390,7 +397,7 @@ describe("estados (critério 7)", () => {
     expect(up.motivo).toContain("falha(s) upstream");
     const five: JournalReader = async () =>
       '2026-10-05T16:52:50-03:00 h p[1]: [x] [id] [warn ] [gin_logger.go:101] 502 |  1s | 127.0.0.1 | POST    "/v1/messages"\n';
-    const app5 = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s5"), journal: five, now: () => NOW });
+    const app5 = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, listDir: () => [], stateDir: join(tmp, "s5"), journal: five, now: () => NOW });
     const d5 = (await body(app5, "/api/proxies/local")).data as Obj;
     expect(d5.estado).toBe("degradado");
     expect(d5.motivo).toContain("5xx");
@@ -401,7 +408,7 @@ describe("estados (critério 7)", () => {
       const status = i < 3 ? 400 : 200;
       return `2026-10-05T16:52:${String(10 + i)}-03:00 h p[1]: [x] [id] [info ] [gin_logger.go:103] ${status} |  1s | 127.0.0.1 | POST    "/v1/messages?beta=true"`;
     }).join("\n");
-    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s4"), journal: async () => lines, now: () => NOW });
+    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, listDir: () => [], stateDir: join(tmp, "s4"), journal: async () => lines, now: () => NOW });
     const d = (await body(app, "/api/proxies/local")).data as Obj;
     expect(d.estado).toBe("degradado");
     expect(d.motivo).toContain("4xx");
@@ -429,6 +436,7 @@ describe("estados (critério 7)", () => {
         throw new Error("boom");
       },
       env: {},
+      listDir: () => [],
       stateDir: join(tmp, "s6"),
       journal: async () => {
         throw new Error("sem journalctl");
@@ -502,6 +510,7 @@ describe("rotas /api/proxies (critério 8)", () => {
     const app = createServer(config(), undefined, {
       fetch: makeFetch(spy),
       env: {},
+      listDir: () => [],
       stateDir: join(tmp, "s7"),
       journal: async () => (reads++, JOURNAL),
       now: () => t,
@@ -521,12 +530,154 @@ describe("rotas /api/proxies (critério 8)", () => {
     // leitor fiel ao journalctl: só devolve linhas a partir de `since`
     const sinceReader: JournalReader = async (_j, since) =>
       JOURNAL.split("\n").filter((l) => (parseIso(l.split(" ")[0] ?? "") ?? 0) >= since).join("\n");
-    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "s8"), journal: sinceReader, now: () => t });
+    const app = createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, listDir: () => [], stateDir: join(tmp, "s8"), journal: sinceReader, now: () => t });
     const a = (await body(app, "/api/proxies/local")).data as Obj;
     t += 11_000;
     const b = (await body(app, "/api/proxies/local")).data as Obj;
     const total = (d: Obj): number => d.janelas.find((w: Obj) => w.janelaMin === 60).total;
     expect(total(a)).toBeGreaterThan(0);
     expect(total(b)).toBe(total(a));
+  });
+});
+
+describe("shim do hx (ADR-0046)", () => {
+  // fetch que responde o shim conforme `shim`: status HTTP ou "recusa" (sem nada na porta).
+  function shimFetch(shim: number | "recusa", urls: string[] = []) {
+    return async (input: string): Promise<Response> => {
+      urls.push(input);
+      if (input.includes("/openai/v1/models")) {
+        if (shim === "recusa") throw new Error("connect ECONNREFUSED 127.0.0.1:8788");
+        return json('{"error":"unauthorized"}', shim);
+      }
+      return json('{"data":[]}');
+    };
+  }
+  const app = (f: ReturnType<typeof shimFetch>, cfg: Config = config()) =>
+    createServer(cfg, undefined, { fetch: f, env: {}, listDir: () => [], stateDir: join(tmp, "shim"), journal: async () => "", now: () => NOW, ssh: async () => ({ code: 0, stdout: "", stderr: "" }) });
+
+  test("proxy local: 401 em /openai/v1/models = de pé na 8788; proxy de VM não é sondado", async () => {
+    const urls: string[] = [];
+    const list = (await body(app(shimFetch(401, urls)), "/api/proxies")).data as Obj;
+    expect(list[0].shim).toEqual({ estado: "ok", porta: 8788, motivo: "" });
+    expect(list[1].shim).toBeNull();
+    expect(urls.filter((u) => u.includes("/openai/v1/models"))).toEqual(["http://127.0.0.1:8788/openai/v1/models"]);
+    const d = (await body(app(shimFetch(401)), "/api/proxies/local")).data as Obj;
+    expect(d.shim.estado).toBe("ok");
+  });
+
+  test("conexão recusada = fora; 404 = outro serviço na porta", async () => {
+    const fora = (await body(app(shimFetch("recusa")), "/api/proxies/local")).data as Obj;
+    expect(fora.shim).toEqual({ estado: "fora", porta: 8788, motivo: "conexão recusada" });
+    const outro = (await body(app(shimFetch(404)), "/api/proxies/local")).data as Obj;
+    expect(outro.shim.estado).toBe("fora");
+    expect(outro.shim.motivo).toContain("outro serviço");
+  });
+
+  test("shim_url configurável: lido do toml; proxy de VM com shim_url é sondado na URL dada", async () => {
+    const file = join(tmp, "shim.toml");
+    writeFileSync(file, '[[proxies]]\nname = "planner"\nvm = "planner"\njournal = "system:cliproxy"\nshim_url = "http://10.0.0.5:9999"\nauth_dir = "~/auth"\n');
+    expect(loadConfig(file).proxies?.[0]).toMatchObject({ shimUrl: "http://10.0.0.5:9999", authDir: "~/auth" });
+    const cfg = config();
+    const planner = cfg.proxies?.[1];
+    if (planner !== undefined) planner.shimUrl = "http://10.0.0.5:9999";
+    const urls: string[] = [];
+    const list = (await body(app(shimFetch(401, urls), cfg), "/api/proxies")).data as Obj;
+    expect(list[1].shim).toEqual({ estado: "ok", porta: 9999, motivo: "" });
+    expect(urls).toContain("http://10.0.0.5:9999/openai/v1/models");
+  });
+});
+
+describe("login vencido (ADR-0045)", () => {
+  const vencida = {
+    auth_index: "a1b2c3d4e5f67890",
+    provider: "claude",
+    status: "error",
+    status_message: '{"error":{"type":"auth_unavailable","message":"no auth available"}}',
+    disabled: false,
+    unavailable: true,
+    success: 1,
+    failed: 7,
+    email: "pessoa@exemplo.invalid",
+  };
+  test("conta com auth_unavailable: login vencido · hx proxy login claude", async () => {
+    const app = createServer(config(), undefined, {
+      fetch: async (u) => json(u.includes("auth-files") ? JSON.stringify({ files: [vencida] }) : "{}"),
+      env: { CLIPROXY_MANAGEMENT_KEY: KEY },
+      stateDir: join(tmp, "lv1"),
+      journal: async () => "",
+      now: () => NOW,
+    });
+    const d = (await body(app, "/api/proxies/local")).data as Obj;
+    expect(d.contas[0]).toMatchObject({ loginVencido: true, loginProvedor: "claude" });
+    expect(d.loginsVencidos).toEqual([{ provedor: "claude", comando: "hx proxy login claude", origem: "conta" }]);
+    expect(d.estado).toBe("degradado");
+    expect(d.motivo).toContain("Claude (login vencido · hx proxy login claude)");
+  });
+
+  test("conta codex com token vencido aponta hx proxy login openai; conta saudável não", async () => {
+    const codex = { ...vencida, provider: "codex", status_message: "oauth token has expired" };
+    const app = createServer(config(), undefined, {
+      fetch: async (u) => json(u.includes("auth-files") ? JSON.stringify({ files: [JSON.parse(AUTH).files[0], codex] }) : "{}"),
+      env: { CLIPROXY_MANAGEMENT_KEY: KEY },
+      stateDir: join(tmp, "lv2"),
+      journal: async () => "",
+      now: () => NOW,
+    });
+    const d = (await body(app, "/api/proxies/local")).data as Obj;
+    expect(d.contas.map((c: Obj) => c.loginVencido)).toEqual([false, true]);
+    expect(d.loginsVencidos.map((v: Obj) => v.comando)).toEqual(["hx proxy login openai"]);
+  });
+
+  test("falha upstream recente com token vencido no log marca o provedor; antiga não", async () => {
+    const falha = (hora: string) =>
+      `2026-10-05T${hora}-03:00 h p[1]: [x] [id] [warn ] [conductor_execution.go:1957] upstream execution failed: provider=claude model=claude-sonnet-5 auth=provider=claude duration=1s err=503 auth_unavailable: no auth available`;
+    const mk = (linha: string, dir: string) =>
+      createServer(config(), undefined, { fetch: makeFetch(newSpy()), env: {}, listDir: () => [], stateDir: join(tmp, dir), journal: async () => linha, now: () => NOW });
+    const d = (await body(mk(falha("16:50:00"), "lv3"), "/api/proxies/local")).data as Obj;
+    expect(d.loginsVencidos).toEqual([{ provedor: "claude", comando: "hx proxy login claude", origem: "log" }]);
+    expect(d.motivo).toContain("login vencido: hx proxy login claude");
+    const velha = (await body(mk(falha("16:20:00"), "lv4"), "/api/proxies/local")).data as Obj;
+    expect(velha.loginsVencidos).toEqual([]);
+  });
+});
+
+describe("contas pelo auth-dir sem chave de gerência", () => {
+  test("conta por provedor pelos nomes; conteúdo nunca lido (arquivo sem permissão de leitura)", async () => {
+    const dir = join(tmp, "auth-dir");
+    mkdirSync(dir, { recursive: true });
+    const segredo = "TOKEN-SECRETO-NAO-LER";
+    for (const n of ["codex-pessoa@exemplo.invalid.json", "claude-a@exemplo.invalid.json", "claude-b@exemplo.invalid.json", "outro-x.json", "codex-lixo.txt"]) {
+      writeFileSync(join(dir, n), segredo);
+      chmodSync(join(dir, n), 0o000);
+    }
+    const cfg = config({ key_env: false });
+    const local = cfg.proxies?.[0];
+    if (local !== undefined) local.authDir = dir;
+    const app = createServer(cfg, undefined, { fetch: makeFetch(newSpy()), env: {}, stateDir: join(tmp, "ad1"), journal: async () => "", now: () => NOW });
+    const r = await body(app, "/api/proxies/local");
+    const d = r.data as Obj;
+    expect(d.estado).toBe("sem chave");
+    expect(d.contasArquivos).toEqual([
+      { provedor: "openai", prefixo: "codex", contas: 1 },
+      { provedor: "claude", prefixo: "claude", contas: 2 },
+      { provedor: "gemini", prefixo: "antigravity", contas: 0 },
+    ]);
+    expect(d.motivo).toContain("auth-dir");
+    expect(r.text).not.toContain(segredo);
+    expect(r.text).not.toContain("exemplo.invalid");
+  });
+
+  test("~ expande pela home injetada; pasta ausente = nenhum login; proxy de VM e proxy com chave não listam", async () => {
+    const home = join(tmp, "home-ad");
+    mkdirSync(join(home, ".cli-proxy-api"), { recursive: true });
+    writeFileSync(join(home, ".cli-proxy-api", "antigravity-x.json"), "{}");
+    const d = (await body(server(config(), newSpy(), { env: {}, journal: async () => "", home }), "/api/proxies/local")).data as Obj;
+    expect(d.contasArquivos.find((c: Obj) => c.provedor === "gemini").contas).toBe(1);
+    const vazio = (await body(server(config(), newSpy(), { env: {}, journal: async () => "", home: join(tmp, "nao-existe") }), "/api/proxies/local")).data as Obj;
+    expect(vazio.contasArquivos.map((c: Obj) => c.contas)).toEqual([0, 0, 0]);
+    const pl = (await body(server(config(), newSpy(), { env: {}, journal: async () => "", home, ssh: async () => ({ code: 0, stdout: "", stderr: "" }) }), "/api/proxies/planner")).data as Obj;
+    expect(pl.contasArquivos).toEqual([]);
+    const comChave = (await body(server(config(), newSpy(), { journal: async () => "", home }), "/api/proxies/local")).data as Obj;
+    expect(comChave.contasArquivos).toEqual([]);
   });
 });

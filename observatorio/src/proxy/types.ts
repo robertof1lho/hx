@@ -16,6 +16,36 @@ export interface ProxyConfig {
   keyEnv?: string;
   // true: o observatório é o único consumidor da fila (leitura destrutiva).
   usageQueue: boolean;
+  // Base do shim do hx (`hx shim serve`, ADR-0046). Ausente: http://127.0.0.1:8788 só no proxy
+  // local em 127.0.0.1/localhost; proxy de VM sem `shim_url` não é sondado.
+  shimUrl?: string;
+  // auth-dir do CLIProxy (só os NOMES dos arquivos são lidos). Ausente: ~/.cli-proxy-api no proxy
+  // local; proxy de VM sem `auth_dir` não tem contas por arquivo.
+  authDir?: string;
+}
+
+export interface ShimStatus {
+  estado: "ok" | "fora";
+  porta: number;
+  // Por que está fora (conexão recusada, outro serviço na porta); "" quando ok.
+  motivo: string;
+}
+
+// Contas por provedor do hx contadas pelos nomes dos arquivos do auth-dir (sem estado nem uso).
+export interface ContasArquivo {
+  // Provedor do `hx proxy login`: openai | claude | gemini.
+  provedor: string;
+  // Prefixo dos arquivos (`codex`, `claude`, `antigravity`).
+  prefixo: string;
+  contas: number;
+}
+
+// Provedor com login vencido e o comando que resolve.
+export interface LoginVencido {
+  provedor: string;
+  comando: string;
+  // "conta": estado da conta na gerência; "log": falha upstream recente no journal.
+  origem: "conta" | "log";
 }
 
 export type ProxyEstado = "ok" | "degradado" | "fora" | "chave recusada" | "sem chave";
@@ -77,6 +107,10 @@ export interface Account {
   failed: number;
   serie: { janela: string; success: number; failed: number }[];
   ultimaRenovacao: string | null;
+  // Token OAuth vencido (regex de login do hx): o remédio é `hx proxy login <loginProvedor>`.
+  loginVencido: boolean;
+  // Provedor do `hx proxy login` (openai | claude | gemini); "" quando o hx não loga nele.
+  loginProvedor: string;
 }
 
 export interface UsageRecord {

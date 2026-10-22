@@ -72,3 +72,10 @@ The catalog becomes **per profile**:
   memory in the middle of the work.
 - **Trigger to revisit:** traces with `skill_open` of C skills in ≥ 3 runs (route C starts to
   count), or an eval showing a gain from an eager skill only on some of the models.
+
+> **Amendment (2026-10-21) — routing table and inline delivery.** Route T now has a data table,
+> `src/skills/routing.ts`: the IMPLEMENT instruction names `refatoracao-ampla` when the task asks for a
+> rename, move or retype across files (verb and breadth must both match; ambiguous text fires
+> nothing); `ci-vermelho` and `diagnostico-de-bugs` stay where they were. A profile without
+> `skill_open` (`main`) could not follow "call skill_open", so the workflow appends the body of each
+> skill a route line names (`inlineNamedSkills`); eager skills are not repeated.

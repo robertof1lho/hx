@@ -1,21 +1,29 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  type Aggregates,
+  type Alerta,
+  type FileReader,
+  type RunStat,
   computeAggregates,
   computeAlerts,
   createAggCache,
   errorKey,
-  listRunStats,
-  type Aggregates,
-  type Alerta,
-  type FileReader,
   fsReader,
-  type RunStat,
+  listRunStats,
 } from "../src/aggregates";
-import { loadConfig, type Config } from "../src/config.ts";
-import { createServer, type Handler } from "../src/server.ts";
+import { type Config, loadConfig } from "../src/config.ts";
+import { type Handler, createServer } from "../src/server.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "runs-reais");
 const failGit = (): null => null;
@@ -89,13 +97,19 @@ describe("computeAggregates sobre as fixtures reais", () => {
   test("dia/modelo/papel/projeto batem com a soma independente dos llm_call", () => {
     const calls = [...callsOf(realRun), ...callsOf(agenticoFile), ...callsOf(payloadFile)];
     expect(calls.length).toBeGreaterThan(10);
-    const agg = computeAggregates([{ name: "fix", root: fixRoot }], { dias: 7, now: NOW, git: failGit });
+    const agg = computeAggregates([{ name: "fix", root: fixRoot }], {
+      dias: 7,
+      now: NOW,
+      git: failGit,
+    });
 
     expect(agg.porDia.length).toBe(7);
     expect(agg.porDia[6]?.dia).toBe("2026-10-05");
     expect(agg.porDia[0]?.dia).toBe("2026-09-29");
 
-    const sumBy = (key: (c: Call) => string): Map<string, { n: number; usd: number; tok: number }> => {
+    const sumBy = (
+      key: (c: Call) => string,
+    ): Map<string, { n: number; usd: number; tok: number }> => {
       const m = new Map<string, { n: number; usd: number; tok: number }>();
       for (const c of calls) {
         const a = m.get(key(c)) ?? { n: 0, usd: 0, tok: 0 };
@@ -128,7 +142,9 @@ describe("computeAggregates sobre as fixtures reais", () => {
       expect(m.usd).toBeCloseTo(exp?.usd ?? -1, 9);
       expect(m.tokens).toBe(exp?.tok ?? -1);
       const inSum = calls.filter((c) => c.model === m.modelo).reduce((s, c) => s + c.inTokens, 0);
-      const cached = calls.filter((c) => c.model === m.modelo).reduce((s, c) => s + c.cachedTokens, 0);
+      const cached = calls
+        .filter((c) => c.model === m.modelo)
+        .reduce((s, c) => s + c.cachedTokens, 0);
       expect(m.cacheHitRate).toBeCloseTo(inSum > 0 ? cached / inSum : 0, 9);
       expect(m.duracaoMediaMs).toBeNull(); // fixtures sem durationMs
     }
@@ -149,7 +165,11 @@ describe("computeAggregates sobre as fixtures reais", () => {
   });
 
   test("a raiz de fixtures sem git usa só a raiz e dados fora da janela somem", () => {
-    const agg = computeAggregates([{ name: "real", root: FIX }], { dias: 7, now: NOW, git: failGit });
+    const agg = computeAggregates([{ name: "real", root: FIX }], {
+      dias: 7,
+      now: NOW,
+      git: failGit,
+    });
     const exp = callsOf(realRun).reduce((s, c) => s + c.usd, 0);
     expect(agg.porProjeto[0]?.usd).toBeCloseTo(exp, 9);
     const late = computeAggregates([{ name: "real", root: FIX }], {
@@ -168,7 +188,10 @@ describe("computeAggregates sobre as fixtures reais", () => {
     const real = stats.find((s) => s.runId === "r-real");
     expect(real?.ended).toBe(true);
     expect(real?.outcome).toBe("completed");
-    expect(real?.usd).toBeCloseTo(callsOf(realRun).reduce((s, c) => s + c.usd, 0), 9);
+    expect(real?.usd).toBeCloseTo(
+      callsOf(realRun).reduce((s, c) => s + c.usd, 0),
+      9,
+    );
     expect(real?.startedAt).toBe(1791155340960);
     const pay = stats.find((s) => s.runId === "r-payload");
     expect(pay?.ended).toBe(false);
@@ -185,9 +208,24 @@ describe("errosFrequentes", () => {
     const ts = NOW / 1000 - 100;
     const lines = [
       { ts, kind: "run_start" },
-      { ts, kind: "tool_call", tool: "run_command", result: "ERROR: arquivo src/a.ts linha 12 não existe" },
-      { ts, kind: "tool_call", tool: "run_command", result: "ERROR: arquivo test/b.ts linha 345 não existe" },
-      { ts, kind: "tool_call", tool: "run_command", result: "ERROR: arquivo x/c.ts linha 7 não existe" },
+      {
+        ts,
+        kind: "tool_call",
+        tool: "run_command",
+        result: "ERROR: arquivo src/a.ts linha 12 não existe",
+      },
+      {
+        ts,
+        kind: "tool_call",
+        tool: "run_command",
+        result: "ERROR: arquivo test/b.ts linha 345 não existe",
+      },
+      {
+        ts,
+        kind: "tool_call",
+        tool: "run_command",
+        result: "ERROR: arquivo x/c.ts linha 7 não existe",
+      },
       { ts, kind: "tool_call", tool: "write_file", result: "BLOCKED: fora do escopo" },
       { ts, kind: "tool_call", tool: "write_file", result: "ok" },
       { ts, kind: "llm_error", message: "timeout após 30s" },
@@ -211,11 +249,17 @@ describe("errosFrequentes", () => {
   });
 
   test("a chave é cortada em ~60 caracteres", () => {
-    expect(errorKey("ERROR", "t", "palavra ".repeat(30)).split("|")[2]?.length).toBeLessThanOrEqual(60);
+    expect(errorKey("ERROR", "t", "palavra ".repeat(30)).split("|")[2]?.length).toBeLessThanOrEqual(
+      60,
+    );
   });
 
   test("fixtures reais (sem ERROR/BLOCKED/llm_error) não geram grupos", () => {
-    const agg = computeAggregates([{ name: "fix", root: fixRoot }], { dias: 7, now: NOW, git: failGit });
+    const agg = computeAggregates([{ name: "fix", root: fixRoot }], {
+      dias: 7,
+      now: NOW,
+      git: failGit,
+    });
     expect(agg.errosFrequentes).toEqual([]);
   });
 });
@@ -228,7 +272,15 @@ describe("leitura incremental e sem payload", () => {
     const file = join(run, "events.jsonl");
     const base = NOW / 1000 - 50;
     const l1 = JSON.stringify({ ts: base, kind: "run_start" });
-    const l2 = JSON.stringify({ ts: base + 1, kind: "llm_call", agent: "a", model: "m", inTokens: 10, outTokens: 5, usd: 0.5 });
+    const l2 = JSON.stringify({
+      ts: base + 1,
+      kind: "llm_call",
+      agent: "a",
+      model: "m",
+      inTokens: 10,
+      outTokens: 5,
+      usd: 0.5,
+    });
     writeFileSync(file, `${l1}\n${l2}\n`);
     const reader = spyReader();
     const opts = { dias: 2, now: NOW, git: failGit, reader, cache: createAggCache() };
@@ -241,8 +293,24 @@ describe("leitura incremental e sem payload", () => {
     computeAggregates([{ name: "p", root: dir }], opts);
     expect(evReads()).toHaveLength(1); // sem mudança: não relê
 
-    const l3 = JSON.stringify({ ts: base + 2, kind: "llm_call", agent: "a", model: "m", inTokens: 1, outTokens: 1, usd: 0.25 });
-    const l4 = JSON.stringify({ ts: base + 3, kind: "llm_call", agent: "a", model: "m", inTokens: 1, outTokens: 1, usd: 1 });
+    const l3 = JSON.stringify({
+      ts: base + 2,
+      kind: "llm_call",
+      agent: "a",
+      model: "m",
+      inTokens: 1,
+      outTokens: 1,
+      usd: 0.25,
+    });
+    const l4 = JSON.stringify({
+      ts: base + 3,
+      kind: "llm_call",
+      agent: "a",
+      model: "m",
+      inTokens: 1,
+      outTokens: 1,
+      usd: 1,
+    });
     const firstSize = Buffer.byteLength(`${l1}\n${l2}\n`);
     appendFileSync(file, `${l3}\n${l4.slice(0, 20)}`); // última linha incompleta
     const a2 = computeAggregates([{ name: "p", root: dir }], opts);
@@ -264,7 +332,17 @@ describe("leitura incremental e sem payload", () => {
     const big = "x".repeat(5000);
     const secret = "PAYLOAD-LLM " + big;
     const lines = [
-      { ts, kind: "llm_call", agent: "a", model: "m", inTokens: 1, outTokens: 1, usd: 0.1, input: [{ content: secret }], output: secret },
+      {
+        ts,
+        kind: "llm_call",
+        agent: "a",
+        model: "m",
+        inTokens: 1,
+        outTokens: 1,
+        usd: 0.1,
+        input: [{ content: secret }],
+        output: secret,
+      },
       { ts, kind: "tool_call", tool: "run_command", result: "ERROR: " + big },
     ];
     writeFileSync(join(run, "events.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
@@ -276,8 +354,13 @@ describe("leitura incremental e sem payload", () => {
     // Sem payload: ~2 KB são as linhas por dia de taxas/aprovação da janela de 2 dias.
     expect(json.length).toBeLessThan(3000);
     // fixtures: o JSON agregado é minúsculo frente aos ~400 KB de payload
-    const fixAgg = computeAggregates([{ name: "fix", root: fixRoot }], { dias: 7, now: NOW, git: failGit });
-    expect(JSON.stringify(fixAgg).length).toBeLessThan(5000);
+    const fixAgg = computeAggregates([{ name: "fix", root: fixRoot }], {
+      dias: 7,
+      now: NOW,
+      git: failGit,
+    });
+    // (com as tabelas por agente e a falha por projeto/skill; o payload segue fora, ver acima)
+    expect(JSON.stringify(fixAgg).length).toBeLessThan(7000);
   });
 });
 
@@ -306,29 +389,70 @@ describe("computeAlerts", () => {
   });
 
   test("falha refeita depois e concluída (mesma tarefa) não alerta; refeita ainda falhando, alerta", () => {
-    const falhou = run({ runId: "r1", ended: true, outcome: "halted_no_progress", failureClass: "agent", startedAt: T - 3 * H, lastEventAt: T - 2 * H });
-    const refeita = run({ runId: "r2", ended: true, outcome: "completed", startedAt: T - H, lastEventAt: T - 30 * MIN });
+    const falhou = run({
+      runId: "r1",
+      ended: true,
+      outcome: "halted_no_progress",
+      failureClass: "agent",
+      startedAt: T - 3 * H,
+      lastEventAt: T - 2 * H,
+    });
+    const refeita = run({
+      runId: "r2",
+      ended: true,
+      outcome: "completed",
+      startedAt: T - H,
+      lastEventAt: T - 30 * MIN,
+    });
     expect(computeAlerts({ ...base, runs: [falhou, refeita] })).toEqual([]);
     const outraTarefa = { ...refeita, tarefa: "Tarefa F4: evals" };
-    expect(computeAlerts({ ...base, runs: [falhou, outraTarefa] }).map((a) => a.tipo)).toEqual(["run_falhou"]);
+    expect(computeAlerts({ ...base, runs: [falhou, outraTarefa] }).map((a) => a.tipo)).toEqual([
+      "run_falhou",
+    ]);
     const refeitaFalhou = { ...refeita, outcome: "halted_llm_error" };
-    expect(computeAlerts({ ...base, runs: [falhou, refeitaFalhou] }).map((a) => a.alvo)).toEqual(["p/r1", "p/r2"]);
+    expect(computeAlerts({ ...base, runs: [falhou, refeitaFalhou] }).map((a) => a.alvo)).toEqual([
+      "p/r1",
+      "p/r2",
+    ]);
   });
 
   test("run sem fim e mudo há mais de 24 h vira abandonado (atenção), não parado para sempre", () => {
     const a = computeAlerts({ ...base, runs: [run({ lastEventAt: T - 25 * H })] });
     expect(a).toEqual([
-      { nivel: "atencao", tipo: "run_abandonado", alvo: "p/r1", motivo: "sem run_end e sem eventos há 25 h (processo morto?)", desde: new Date(T - 25 * H).toISOString() },
+      {
+        nivel: "atencao",
+        tipo: "run_abandonado",
+        alvo: "p/r1",
+        motivo: "sem run_end e sem eventos há 25 h (processo morto?)",
+        desde: new Date(T - 25 * H).toISOString(),
+      },
     ]);
   });
 
   test("run pausado (hx pause) não vira parado nem abandonado, por mais longa que seja a pausa", () => {
-    const runs = [run({ lastEventAt: T - 25 * H, paused: true }), run({ runId: "r2", lastEventAt: T - 31 * MIN, paused: true })];
+    const runs = [
+      run({ lastEventAt: T - 25 * H, paused: true }),
+      run({ runId: "r2", lastEventAt: T - 31 * MIN, paused: true }),
+    ];
     expect(computeAlerts({ ...base, runs })).toEqual([]);
   });
 
   test("proxy degradado pela conta sem cota vira UM alerta, não dois", () => {
-    const proxies = [{ name: "local", estado: "degradado", motivo: "conta(s) indisponível(is): codex#1 (error)", contas: [{ conta: "codex#1", status: "error", mensagem: '{"type":"usage_limit_reached"}', indisponivel: true }] }];
+    const proxies = [
+      {
+        name: "local",
+        estado: "degradado",
+        motivo: "conta(s) indisponível(is): codex#1 (error)",
+        contas: [
+          {
+            conta: "codex#1",
+            status: "error",
+            mensagem: '{"type":"usage_limit_reached"}',
+            indisponivel: true,
+          },
+        ],
+      },
+    ];
     const a = computeAlerts({ ...base, proxies });
     expect(a.map((x) => x.tipo)).toEqual(["proxy"]);
     expect(a[0]?.motivo).toContain("usage_limit_reached");
@@ -336,39 +460,103 @@ describe("computeAlerts", () => {
 
   test("tudo normal: nenhum alerta", () => {
     const vms = [{ name: "v", estado: "ok", motivo: "" }];
-    const proxies = [{ name: "px", estado: "ok", motivo: "", contas: [{ conta: "a", status: "active", mensagem: "", indisponivel: false }] }];
-    expect(computeAlerts({ ...base, runs: [run({}), run({ runId: "r2", ended: true, outcome: "completed" })], vms, proxies })).toEqual([]);
+    const proxies = [
+      {
+        name: "px",
+        estado: "ok",
+        motivo: "",
+        contas: [{ conta: "a", status: "active", mensagem: "", indisponivel: false }],
+      },
+    ];
+    expect(
+      computeAlerts({
+        ...base,
+        runs: [run({}), run({ runId: "r2", ended: true, outcome: "completed" })],
+        vms,
+        proxies,
+      }),
+    ).toEqual([]);
   });
 
   test("run_parado: > 30 min sem evento dispara; 30 min ou run terminado não", () => {
     const a = computeAlerts({ ...base, runs: [run({ lastEventAt: T - 31 * MIN })] });
     expect(a).toEqual([
-      { nivel: "atencao", tipo: "run_parado", alvo: "p/r1", motivo: "sem eventos há 31 min", desde: new Date(T - 31 * MIN).toISOString() },
+      {
+        nivel: "atencao",
+        tipo: "run_parado",
+        alvo: "p/r1",
+        motivo: "sem eventos há 31 min",
+        desde: new Date(T - 31 * MIN).toISOString(),
+      },
     ]);
     expect(computeAlerts({ ...base, runs: [run({ lastEventAt: T - 30 * MIN })] })).toEqual([]);
-    expect(computeAlerts({ ...base, runs: [run({ lastEventAt: T - 3 * H, ended: true, outcome: "completed" })] })).toEqual([]);
+    expect(
+      computeAlerts({
+        ...base,
+        runs: [run({ lastEventAt: T - 3 * H, ended: true, outcome: "completed" })],
+      }),
+    ).toEqual([]);
   });
 
   test("run_falhou: halted_/failed_ nas últimas 24 h dispara; fora da janela ou completed não", () => {
-    const f = run({ ended: true, outcome: "halted_budget", failureClass: "orcamento", lastEventAt: T - 2 * H });
-    const a = computeAlerts({ ...base, runs: [f, run({ runId: "r2", ended: true, outcome: "failed_gate", failureClass: "gate", lastEventAt: T - 3 * H })] });
+    const f = run({
+      ended: true,
+      outcome: "halted_budget",
+      failureClass: "orcamento",
+      lastEventAt: T - 2 * H,
+    });
+    const a = computeAlerts({
+      ...base,
+      runs: [
+        f,
+        run({
+          runId: "r2",
+          ended: true,
+          outcome: "failed_gate",
+          failureClass: "gate",
+          lastEventAt: T - 3 * H,
+        }),
+      ],
+    });
     expect(a.map((x) => [x.nivel, x.tipo, x.alvo])).toEqual([
       ["critico", "run_falhou", "p/r2"],
       ["critico", "run_falhou", "p/r1"],
     ]);
     expect(a[1]?.motivo).toContain("halted_budget");
     expect(a[1]?.motivo).toContain("orcamento");
-    expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 25 * H })] })).toEqual([]);
+    expect(
+      computeAlerts({
+        ...base,
+        runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 25 * H })],
+      }),
+    ).toEqual([]);
     // janela de 6 h (2026-10-05): falha de 7 h atrás já é histórico, fica na tela de runs
-    expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 7 * H })] })).toEqual([]);
-    expect(computeAlerts({ ...base, runs: [run({ ended: true, outcome: "completed", lastEventAt: T - H })] })).toEqual([]);
+    expect(
+      computeAlerts({
+        ...base,
+        runs: [run({ ended: true, outcome: "halted_x", lastEventAt: T - 7 * H })],
+      }),
+    ).toEqual([]);
+    expect(
+      computeAlerts({
+        ...base,
+        runs: [run({ ended: true, outcome: "completed", lastEventAt: T - H })],
+      }),
+    ).toEqual([]);
   });
 
   test("run_falhou: halted_needs_authority diz que falta autoridade, não que o agente errou", () => {
-    const r = run({ ended: true, outcome: "halted_needs_authority", failureClass: "config", lastEventAt: T - H });
+    const r = run({
+      ended: true,
+      outcome: "halted_needs_authority",
+      failureClass: "config",
+      lastEventAt: T - H,
+    });
     const [a] = computeAlerts({ ...base, runs: [r] });
     expect(a).toMatchObject({ nivel: "critico", tipo: "run_falhou", alvo: "p/r1" });
-    expect(a?.motivo).toBe("halted_needs_authority (config): a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report");
+    expect(a?.motivo).toBe(
+      "halted_needs_authority (config): a correção precisa de autoridade (gerente ou operador); veja needsAuthority no report",
+    );
   });
 
   test("run_falhou: halted_needs_authority cita os caminhos bloqueados primeiro (até 5, +N)", () => {
@@ -383,7 +571,13 @@ describe("computeAlerts", () => {
     expect(a?.motivo).toBe(
       "halted_needs_authority (config): bloqueado sem autoridade: docs/adr/ADR-0009-x.md, .hx/config.toml (precisa do gerente ou do operador)",
     );
-    const muitos = run({ ended: true, outcome: "halted_needs_authority", failureClass: null, lastEventAt: T - H, bloqueados: ["a", "b", "c", "d", "e", "f", "g"] });
+    const muitos = run({
+      ended: true,
+      outcome: "halted_needs_authority",
+      failureClass: null,
+      lastEventAt: T - H,
+      bloqueados: ["a", "b", "c", "d", "e", "f", "g"],
+    });
     expect(computeAlerts({ ...base, runs: [muitos] })[0]?.motivo).toContain(": a, b, c, d, e +2 (");
   });
 
@@ -398,7 +592,11 @@ describe("computeAlerts", () => {
     );
     writeFileSync(
       join(dir, "report.json"),
-      JSON.stringify({ outcome: "halted_needs_authority", failureClass: "config", needsAuthority: { targets: ["docs/adr/ADR-0009-x.md"], why: "unchanged", reason: "r" } }),
+      JSON.stringify({
+        outcome: "halted_needs_authority",
+        failureClass: "config",
+        needsAuthority: { targets: ["docs/adr/ADR-0009-x.md"], why: "unchanged", reason: "r" },
+      }),
     );
     const runs = listRunStats([{ name: "auth", root: proj }], { git: failGit });
     expect(runs[0]?.bloqueados).toEqual(["docs/adr/ADR-0009-x.md"]);
@@ -408,7 +606,16 @@ describe("computeAlerts", () => {
 
   test("proxy: fora/chave recusada críticos, degradado atenção, ok nada", () => {
     const px = (name: string, estado: string) => ({ name, estado, motivo: "m" });
-    const a = computeAlerts({ ...base, proxies: [px("a", "degradado"), px("b", "fora"), px("c", "chave recusada"), px("d", "ok"), px("e", "sem chave")] });
+    const a = computeAlerts({
+      ...base,
+      proxies: [
+        px("a", "degradado"),
+        px("b", "fora"),
+        px("c", "chave recusada"),
+        px("d", "ok"),
+        px("e", "sem chave"),
+      ],
+    });
     expect(a.map((x) => [x.nivel, x.tipo, x.alvo])).toEqual([
       ["critico", "proxy", "b"],
       ["critico", "proxy", "c"],
@@ -422,7 +629,10 @@ describe("computeAlerts", () => {
       { conta: "y", status: "error", mensagem: "429 usage_limit_reached", indisponivel: true },
       { conta: "z", status: "active", mensagem: "", indisponivel: false },
     ];
-    const a = computeAlerts({ ...base, proxies: [{ name: "px", estado: "ok", motivo: "", contas }] });
+    const a = computeAlerts({
+      ...base,
+      proxies: [{ name: "px", estado: "ok", motivo: "", contas }],
+    });
     expect(a.map((x) => [x.nivel, x.tipo, x.alvo])).toEqual([
       ["atencao", "proxy_conta", "px/x"],
       ["atencao", "proxy_conta", "px/y"],
@@ -431,7 +641,10 @@ describe("computeAlerts", () => {
 
   test("vm: inacessível crítico, degradada atenção, ok nada", () => {
     const vm = (name: string, estado: string) => ({ name, estado, motivo: "m" });
-    const a = computeAlerts({ ...base, vms: [vm("a", "degradada"), vm("b", "inacessível"), vm("c", "ok")] });
+    const a = computeAlerts({
+      ...base,
+      vms: [vm("a", "degradada"), vm("b", "inacessível"), vm("c", "ok")],
+    });
     expect(a.map((x) => [x.nivel, x.tipo, x.alvo])).toEqual([
       ["critico", "vm", "b"],
       ["atencao", "vm", "a"],
@@ -441,14 +654,21 @@ describe("computeAlerts", () => {
   test("gasto_dia: acima do limite dispara; igual ou abaixo não", () => {
     const a = computeAlerts({ ...base, usdHoje: 20.5 });
     expect(a).toHaveLength(1);
-    expect(a[0]).toMatchObject({ nivel: "atencao", tipo: "gasto_dia", desde: new Date(T).toISOString() });
+    expect(a[0]).toMatchObject({
+      nivel: "atencao",
+      tipo: "gasto_dia",
+      desde: new Date(T).toISOString(),
+    });
     expect(computeAlerts({ ...base, usdHoje: 20 })).toEqual([]);
   });
 
   test("ordem: crítico antes de atenção, depois por desde", () => {
     const a = computeAlerts({
       ...base,
-      runs: [run({ runId: "p2", lastEventAt: T - 60 * MIN }), run({ runId: "p1", lastEventAt: T - 90 * MIN })],
+      runs: [
+        run({ runId: "p2", lastEventAt: T - 60 * MIN }),
+        run({ runId: "p1", lastEventAt: T - 90 * MIN }),
+      ],
       vms: [{ name: "v", estado: "inacessível", motivo: "" }],
     });
     expect(a.map((x) => x.alvo)).toEqual(["v", "p/p1", "p/p2"]);
@@ -490,9 +710,18 @@ describe("config [otel]", () => {
 
 describe("rotas /api/aggregates e /api/alerts", () => {
   const fixCfg = (): Config => ({ port: 0, projects: [{ name: "fix", root: fixRoot }] });
+  // HX_HOME vazio: sem ele o servidor lê o registro real de runs da máquina (~/.hx/runs/index.jsonl)
+  // e o tempo do teste passa a depender de quantos runs o operador tem.
+  const semRegistro = join(root, "hx-home-vazio");
   const app = (config: Config): Handler =>
-    createServer(config, undefined, { sessions: { git: failGit }, now: () => NOW, ssh: async () => ({ code: 255, stdout: "", stderr: "x" }) });
-  const get = async (h: Handler, path: string): Promise<unknown> => (await h.fetch(new Request(`http://localhost${path}`))).json();
+    createServer(config, undefined, {
+      sessions: { git: failGit },
+      now: () => NOW,
+      env: { HX_HOME: semRegistro },
+      ssh: async () => ({ code: 255, stdout: "", stderr: "x" }),
+    });
+  const get = async (h: Handler, path: string): Promise<unknown> =>
+    (await h.fetch(new Request(`http://localhost${path}`))).json();
 
   test("/api/aggregates?dias=7 devolve porDia com 7 entradas; sem dias ou inválido volta a 10; 1..90", async () => {
     const h = app(fixCfg());
@@ -500,6 +729,7 @@ describe("rotas /api/aggregates e /api/alerts", () => {
     expect(agg.porDia).toHaveLength(7);
     expect(agg.porDia.at(-1)?.dia).toBe("2026-10-05");
     expect(Object.keys(agg).sort()).toEqual([
+      "agentes",
       "aprovacaoPrimeira",
       "bloqueiosPorMotivo",
       "classesDeFalha",
@@ -542,22 +772,45 @@ describe("rotas /api/aggregates e /api/alerts", () => {
   test("/api/alerts: conta de proxy com usage_limit_reached (vinda de detail) gera proxy_conta", async () => {
     const auth = JSON.stringify({
       files: [
-        { auth_index: "a1", provider: "codex", status: "error", status_message: "usage_limit_reached", unavailable: true },
-        { auth_index: "b2", provider: "claude", status: "ready", status_message: "ok", unavailable: false },
+        {
+          auth_index: "a1",
+          provider: "codex",
+          status: "error",
+          status_message: "usage_limit_reached",
+          unavailable: true,
+        },
+        {
+          auth_index: "b2",
+          provider: "claude",
+          status: "ready",
+          status_message: "ok",
+          unavailable: false,
+        },
       ],
     });
     const cfg: Config = {
       port: 0,
       projects: [],
-      proxies: [{ name: "px", url: "http://127.0.0.1:1", journal: { scope: "user", unit: "cliproxy" }, keyEnv: "K", usageQueue: false }],
+      proxies: [
+        {
+          name: "px",
+          url: "http://127.0.0.1:1",
+          journal: { scope: "user", unit: "cliproxy" },
+          keyEnv: "K",
+          usageQueue: false,
+        },
+      ],
     };
     const h = createServer(cfg, undefined, {
       now: () => NOW,
-      env: { K: "chave" },
+      env: { K: "chave", HX_HOME: semRegistro },
       stateDir: join(root, "px-state"),
       journal: async () => "",
       fetch: async (u) =>
-        new Response(u.includes("/auth-files") ? auth : "{}", { status: 200, headers: { "content-type": "application/json" } }),
+        new Response(u.includes("/auth-files") ? auth : "{}", {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
     });
     const alerts = (await get(h, "/api/alerts")) as Alerta[];
     // A conta sem cota é o motivo do "degradado": um alerta só, que nomeia a conta (2026-10-05).
@@ -570,8 +823,13 @@ describe("rotas /api/aggregates e /api/alerts", () => {
 
   test("/api/alerts: VM inacessível e limite de gasto baixo geram alertas", async () => {
     const vm = { name: "v1", ssh: "host", projects: [] };
-    const alerts = (await get(app({ ...fixCfg(), vms: [vm], alertas: { usdDia: 0 } }), "/api/alerts")) as Alerta[];
-    expect(alerts.some((a) => a.tipo === "vm" && a.nivel === "critico" && a.alvo === "v1")).toBe(true);
+    const alerts = (await get(
+      app({ ...fixCfg(), vms: [vm], alertas: { usdDia: 0 } }),
+      "/api/alerts",
+    )) as Alerta[];
+    expect(alerts.some((a) => a.tipo === "vm" && a.nivel === "critico" && a.alvo === "v1")).toBe(
+      true,
+    );
     expect(alerts.some((a) => a.tipo === "gasto_dia")).toBe(true);
   });
 });

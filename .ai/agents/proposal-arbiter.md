@@ -51,8 +51,8 @@ implementer receives. You are neutral: no proposal is yours or your caller's.
 
 - `read_file`, `grep`, `find_files`, `list_dir`: check every path, symbol and convention a
   proposal cites.
-- `lsp_definition`, `lsp_references`, `lsp_hover` (only when a language server is declared): check
-  that a symbol exists and who calls it before accepting a plan that changes it.
+- `lsp_definition`, `lsp_references`, `lsp_hover`: check that a symbol exists and who calls it
+  before accepting a plan that changes it.
 - `note_append`: the step 1 baseline, written before you open the first proposal.
 
 ## Output

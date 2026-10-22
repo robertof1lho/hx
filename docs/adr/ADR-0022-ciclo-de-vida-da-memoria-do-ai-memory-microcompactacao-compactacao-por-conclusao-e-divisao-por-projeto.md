@@ -1,6 +1,6 @@
 # ADR-0022: Lifecycle of ai-memory's memory: microcompaction, compaction on completion and per-project split
 
-- **Status:** accepted (amended on 2026-10-05: delete history only with the operator's consent)
+- **Status:** accepted (amended on 2026-10-05: delete history only with the operator's consent; amended on 2026-10-19: the operator's notebook and `hx memory status`/`manutencao`)
 - **Date:** 2026-10-05
 - **Related:** ADR-0007, ADR-0011, ADR-0021
 
@@ -93,3 +93,34 @@ on its own.
 - Triggers to revisit: the VM database passing 50 MB in a month; ai-memory gaining pruning per
   event or a per-project quota; or LLM consolidation being turned on (it changes what the page keeps and,
   therefore, how much of the raw data is still worth keeping).
+
+## Amendment of 2026-10-19: the notebook, and maintenance in hx itself
+
+Measurement on the operator's notebook (ai-memory 2.4.0, read-only): the database had grown to 179 MB
+plus a 71 MB WAL, from 110 MB on 2026-10-05. It held 111,928 observations, and `post-tool-use` alone
+was 48 thousand rows and 55 MB, 90% of the observation volume. The decision above had been applied
+only on the VM. On the notebook the config still had `cold_threshold = 0.20` (the scheduled sweep
+could evict pages without consent), `hard_delete_after_days = 180` and
+`routing.mid_session = "follow-cwd"`. No maintenance timer existed there.
+
+- **Source cut on a machine with interactive Claude Code:** drop only the ai-memory `PostToolUse`
+  hook, which records each tool's full output. Keep `PreToolUse`, so a session still records which
+  tools ran. The VM drops both, because it has no interactive Claude Code.
+- **Maintenance moves into hx**, so it works on any machine and not only through the VM wizard's
+  script:
+  - `hx memory status` is read-only. It opens the database in read-only mode and reports size, WAL,
+    volume per kind, age and project. It checks the config against this ADR and flags the
+    `PostToolUse` hook in the Claude Code profiles.
+  - `hx memory manutencao` makes a backup with rotation (`$HX_HOME/memory/backups`, keeping 7). It
+    writes a `forget-sweep --dry-run` report (`$HX_HOME/memory/relatorios`) and runs
+    `compact --confirm` only above 200 MB reclaimable. It goes through the ai-memory CLI and deletes
+    no history.
+  - `hx memory manutencao --instalar` writes the daily systemd user timer `hx-memoria.timer`.
+- Deleting history is still only `hx memory prune --yes`.
+- **Still open:**
+  - Consented pruning that actually frees space. With `observation_retention_days = 0` the sweep
+    prunes nothing, and on 2026-10-05 a temporary grace period still pruned 0. This needs a test on
+    a backup before it is offered.
+  - ai-memory's server-side "capture policy", which `status` reports as `dropped … (capture policy)`.
+    It could replace the hook cut if it can drop or truncate `post-tool-use` bodies. Its config keys
+    were not found in the 2.4.0 template.

@@ -38,12 +38,12 @@ const CASES: { task: string; name: string; source: string }[] = [
   },
   {
     task: "# T56: labels for Valor and Aporte in each position of 'Atualizar mês'\n\n## Goal\nIn the 'Atualizar mês' modal, the second line of each position block shows small labels.\n\n## Context\n- T55 made each position a two-line block",
-    name: "T56: labels for Valor and Aporte in each…",
+    name: "T56: labels for Valor and Aporte in each",
     source: "text",
   },
   {
     task: "## Goal\nGive every hx run a short human-readable **name** (like Claude Code titles its sessions), stored with the run. When done: checks green.\n\n## Context\n- Read `AGENTS.md`.",
-    name: "Give every hx run a short human-readable name…",
+    name: "Give every hx run a short human-readable name",
     source: "goal",
   },
   {
@@ -53,7 +53,7 @@ const CASES: { task: string; name: string; source: string }[] = [
   },
   {
     task: "corrige o bug do parser de TOML que quebra com chave entre aspas",
-    name: "corrige o bug do parser de TOML que quebra com…",
+    name: "corrige o bug do parser de TOML que quebra",
     source: "text",
   },
   {
@@ -83,7 +83,12 @@ test("todo nome é uma linha só, com no máximo RUN_NAME_MAX caracteres", () =>
     expect([...name].length).toBeLessThanOrEqual(RUN_NAME_MAX);
     expect(name.length).toBeGreaterThan(0);
   }
-  expect(clipRunName("x".repeat(300))).toBe(`${"x".repeat(RUN_NAME_MAX - 1)}…`);
+  expect(clipRunName("x".repeat(300))).toBe("x".repeat(RUN_NAME_MAX));
+  // sem reticências e sem palavra solta no fim: o nome faz sentido sozinho
+  expect(clipRunName("Limite mensal na categoria de gastos fixos da família toda", 40)).toBe(
+    "Limite mensal na categoria de gastos",
+  );
+  expect(clipRunName("Search the docs for the", 18)).toBe("Search the docs");
   expect(clipRunName("Título curto.")).toBe("Título curto");
 });
 

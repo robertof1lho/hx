@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 // Run 20261009T002344-b53543 (finance-plan, 2026-10-09): o juiz pediu gpt-5.6-terra; o proxy deu
 // 429 `model_cooldown` para os dois Gemini da cadeia (RESOURCE_EXHAUSTED aninhado, "Resets in
 // 157h…") e o cliente os repediu em TODA chamada — 14 vezes. A cota volta em dias.
-import { parseResetTime, quotaExhausted, resetSeconds } from "../../src/kernel/cooldown.ts";
+import {
+  exhaustedProviderOf,
+  parseResetTime,
+  providerQuotaExhausted,
+  quotaExhausted,
+  resetSeconds,
+} from "../../src/kernel/cooldown.ts";
 import { LLMClient, LLMError } from "../../src/kernel/llm.ts";
 
 const codexCooldown = (reset: number) =>
@@ -153,7 +159,8 @@ test("C2: todos os modelos da cadeia em cooldown — falha sem chamar o proxy", 
   const err = await c.complete(msgs).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(LLMError);
   expect((err as LLMError).status).toBe(429);
-  expect((err as LLMError).message).toContain("sem cota");
+  expect((err as LLMError).message).toContain("no quota");
+  expect((err as LLMError).operatorMessage).toContain("sem cota");
   expect(f.seen).toEqual(["terra", "gemini-a"]);
 });
 
@@ -193,4 +200,140 @@ test("R4: unavailable() consulta a memória de cota até o reset, sem model_cool
   expect(events).not.toContain("model_cooldown_skip");
   now += 6 * 3600_000 + 1; // teto de 6 h por processo
   expect(c.unavailable("gemini-3-flash")).toBe(false);
+});
+
+// I2 (auditoria de 329 runs, 2026-10-21): depois do 429 de cota do `gemini-3.1-pro-low` ("Resets
+// in 157h"), a cadeia pedia o `gemini-pro-agent` — mesmo provedor, mesma conta — e levava 429 de
+// novo (69 vezes em 51 runs). O 429 de cota esfria o provedor inteiro (pelo `[quota]`).
+const QUOTA_MAP = { "gpt-*": "codex", "claude-*": "claude", "gemini-*": "gemini" };
+const GEMINI_CHAIN = { "gemini-3.1-pro-low": ["gemini-pro-agent", "gpt-oss-120b-medium"] };
+
+test("I2: providerQuotaExhausted — cota com reset ou com provedor nomeado; 429 comum não", () => {
+  expect(providerQuotaExhausted(429, geminiNested())).toBe(true); // Resets in 157h
+  expect(providerQuotaExhausted(429, codexCooldown(60))).toBe(true);
+  const viaProvider =
+    '{"error":{"code":"model_cooldown","message":"All credentials for model gemini-pro-agent are cooling down via provider antigravity"}}';
+  expect(providerQuotaExhausted(429, viaProvider)).toBe(true);
+  expect(exhaustedProviderOf(viaProvider)).toBe("antigravity");
+  expect(providerQuotaExhausted(429, '{"error":{"code":"model_cooldown"}}')).toBe(false);
+  expect(providerQuotaExhausted(429, "rate limit exceeded, cooling down")).toBe(false);
+  expect(providerQuotaExhausted(503, geminiNested())).toBe(false);
+  expect(exhaustedProviderOf(geminiNested())).toBeNull();
+});
+
+test("I2: 429 de cota num modelo esfria todos do provedor até o reset; a cadeia os pula", async () => {
+  const f = fake({ "gemini-3.1-pro-low": geminiNested(), "gemini-pro-agent": geminiNested() });
+  const events: [string, Record<string, unknown>][] = [];
+  let now = 1_000_000;
+  const c = new LLMClient({
+    defaultModel: "gemini-3.1-pro-low",
+    fallbackModels: GEMINI_CHAIN,
+    quotaMap: QUOTA_MAP,
+    transport: f.transport,
+    now: () => now,
+    onEvent: (t, d) => events.push([t, d]),
+  });
+  const r = await c.complete(msgs, null, null, null, {
+    runId: "r",
+    agent: "reviewer",
+    iteration: 1,
+  });
+  expect(r.model).toBe("gpt-oss-120b-medium");
+  // o gemini-pro-agent nunca vai ao fio: o provedor gemini esfriou com o 1º 429
+  expect(f.seen).toEqual(["gemini-3.1-pro-low", "gpt-oss-120b-medium"]);
+  const cooled = events.filter(([t]) => t === "provider_cooldown");
+  expect(cooled).toHaveLength(1);
+  expect(cooled[0]?.[1]).toMatchObject({
+    provider: "gemini",
+    model: "gemini-3.1-pro-low",
+    status: 429,
+    agent: "reviewer",
+    until: new Date(1_000_000 + 6 * 3600_000).toISOString(), // reset de 157 h, teto de 6 h
+  });
+  expect(c.unavailable("gemini-pro-agent")).toBe(true);
+  expect(c.unavailable("gemini-2.5-flash")).toBe(true); // todo modelo do provedor
+  expect(c.unavailable("gpt-oss-120b-medium")).toBe(false);
+  for (let i = 0; i < 3; i++) await c.complete(msgs);
+  expect(f.seen.filter((m) => m.startsWith("gemini"))).toEqual(["gemini-3.1-pro-low"]);
+  // cadeia só de modelos do provedor esfriado: falha sem chamar o proxy
+  const err = await c.complete(msgs, null, "gemini-pro-agent").catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(LLMError);
+  expect((err as LLMError).status).toBe(429);
+  expect(events.filter(([t]) => t === "provider_cooldown")).toHaveLength(1);
+  // passado o reset (teto), o provedor volta à cadeia
+  now += 6 * 3600_000 + 1;
+  expect(c.unavailable("gemini-pro-agent")).toBe(false);
+  await c.complete(msgs, null, "gemini-pro-agent").catch(() => null);
+  expect(f.seen.at(-1)).toBe("gemini-pro-agent");
+});
+
+test("I2: provedor nomeado sem reset esfria o provedor pela janela padrão (15 min)", async () => {
+  const via =
+    '{"error":{"code":"model_cooldown","message":"All credentials for model gemini-3.1-pro-low are cooling down via provider antigravity"}}';
+  const f = fake({ "gemini-3.1-pro-low": via });
+  const events: [string, Record<string, unknown>][] = [];
+  let now = 1_000_000;
+  const c = new LLMClient({
+    defaultModel: "gemini-3.1-pro-low",
+    fallbackModels: GEMINI_CHAIN,
+    quotaMap: QUOTA_MAP,
+    transport: f.transport,
+    now: () => now,
+    onEvent: (t, d) => events.push([t, d]),
+  });
+  await c.complete(msgs);
+  expect(f.seen).toEqual(["gemini-3.1-pro-low", "gpt-oss-120b-medium"]);
+  expect(events.find(([t]) => t === "provider_cooldown")?.[1]).toMatchObject({
+    provider: "gemini",
+    proxyProvider: "antigravity",
+    until: new Date(1_000_000 + 15 * 60_000).toISOString(),
+  });
+  now += 15 * 60_000 + 1;
+  expect(c.unavailable("gemini-pro-agent")).toBe(false);
+});
+
+test("I2: 429 comum (rate limit, sem reset nem provedor) não esfria o provedor", async () => {
+  const f = fake({
+    "gemini-3.1-pro-low": "rate limit exceeded, cooling down",
+    "gemini-pro-agent": "ok",
+  });
+  const events: [string, Record<string, unknown>][] = [];
+  const c = new LLMClient({
+    defaultModel: "gemini-3.1-pro-low",
+    fallbackModels: GEMINI_CHAIN,
+    quotaMap: QUOTA_MAP,
+    transport: f.transport,
+    onEvent: (t, d) => events.push([t, d]),
+  });
+  const r = await c.complete(msgs);
+  expect(r.model).toBe("gemini-pro-agent");
+  expect(f.seen).toEqual(["gemini-3.1-pro-low", "gemini-pro-agent"]);
+  expect(events.some(([t]) => t === "provider_cooldown")).toBe(false);
+  // e o model_cooldown sem reset nem provedor fica só no modelo (como antes)
+  const g = fake({ "gemini-3.1-pro-low": '{"error":{"code":"model_cooldown"}}' });
+  const d = new LLMClient({
+    defaultModel: "gemini-3.1-pro-low",
+    fallbackModels: GEMINI_CHAIN,
+    quotaMap: QUOTA_MAP,
+    transport: g.transport,
+  });
+  await d.complete(msgs);
+  expect(g.seen).toEqual(["gemini-3.1-pro-low", "gemini-pro-agent"]);
+  expect(d.unavailable("gemini-3.1-pro-low")).toBe(true);
+  expect(d.unavailable("gemini-pro-agent")).toBe(false);
+});
+
+test("I2: modelo sem provedor no [quota] fica só ele lembrado", async () => {
+  const f = fake({ terra: codexCooldown(3600) });
+  const events: [string, Record<string, unknown>][] = [];
+  const c = new LLMClient({
+    defaultModel: "terra",
+    fallbackModels: { terra: ["terra-mini", "oss"] },
+    quotaMap: QUOTA_MAP,
+    transport: f.transport,
+    onEvent: (t, d) => events.push([t, d]),
+  });
+  await c.complete(msgs);
+  expect(f.seen).toEqual(["terra", "terra-mini"]);
+  expect(events.some(([t]) => t === "provider_cooldown")).toBe(false);
 });

@@ -1,7 +1,9 @@
 // Runs ativos do hx: `.ai/runs/<runId>/events.jsonl` de cada worktree de cada projeto, lidos de forma
 // incremental. Ativo = sem `run_end`/`agentic_run_end` e com atividade recente (HX_STALE_S).
 import { basename } from "node:path";
-import { deriveTask, listWorktrees, type GitRunner } from "../sources/runs.ts";
+import { deriveTask, listWorktrees, pausedFromText, type GitRunner } from "../sources/runs.ts";
+import { deriveRunName } from "../sources/run-name.ts";
+import { deriveStage, type RunStage, statePhaseFromText } from "../sources/stage.ts";
 import { createTailer } from "./tail.ts";
 import { addUsage, newUsage, rates, touch, type Usage } from "./usage.ts";
 import { projectsOf, type SessionFs, type SessionProjects, type Tokens } from "./types.ts";
@@ -15,21 +17,43 @@ export interface HxRunData {
   worktree: string;
   branch: string | null;
   tarefa: string;
+  /** Nome curto do run: último `run_named`; sem ele, o derivado da tarefa (como no RunSummary). */
+  name: string;
   unit: string | null;
   cgroup: boolean | null;
   usage: Usage;
   usd: number;
   tokensPorMin: number;
   usdPorMin: number;
+  /** Etapa atual (`▶ etapa (agente)`, mesma regra do `RunSummary.stage`); null com o run pausado. */
+  stage: RunStage | null;
+  /** Fases concluídas (`phase_done`) e o `ok` de cada uma: o mini-trilho do painel. */
+  phases: string[];
+  phaseOk: boolean[];
+  /** `pause.json` com `paused: true` (`hx pause`). */
+  paused: boolean;
 }
 
 interface RunState {
   tarefa: string;
+  /** Texto bruto da tarefa (para o nome derivado) e o último `run_named`. */
+  taskRaw: string;
+  named: string | null;
   unit: string | null;
   cgroup: boolean | null;
   ended: boolean;
   usd: number;
   usage: Usage;
+  phases: string[];
+  phaseOk: boolean[];
+  /** Entradas da etapa (`stage.ts`), como no `RunEventsState` de runs.ts. */
+  phaseNext: string | null;
+  agentStart: string | null;
+  llmAgent: string | null;
+}
+
+function textOrNull(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
 }
 
 function toMs(ts: unknown): number | null {
@@ -46,7 +70,21 @@ function n(v: unknown): number {
 }
 
 function fresh(): RunState {
-  return { tarefa: "", unit: null, cgroup: null, ended: false, usd: 0, usage: newUsage() };
+  return {
+    tarefa: "",
+    taskRaw: "",
+    named: null,
+    unit: null,
+    cgroup: null,
+    ended: false,
+    usd: 0,
+    usage: newUsage(),
+    phases: [],
+    phaseOk: [],
+    phaseNext: null,
+    agentStart: null,
+    llmAgent: null,
+  };
 }
 
 function applyLine(st: RunState, line: string): void {
@@ -63,7 +101,13 @@ function applyLine(st: RunState, line: string): void {
   switch (e.kind) {
     case "run_start":
     case "agentic_run_start":
-      if (typeof e.task === "string") st.tarefa = deriveTask(e.task);
+      if (typeof e.task === "string") {
+        st.tarefa = deriveTask(e.task);
+        st.taskRaw = e.task;
+      }
+      break;
+    case "run_named":
+      if (typeof e.name === "string" && e.name.trim() !== "") st.named = e.name;
       break;
     case "run_end":
     case "agentic_run_end":
@@ -72,6 +116,16 @@ function applyLine(st: RunState, line: string): void {
     case "resources_admitted":
       if (typeof e.unit === "string" && e.unit !== "") st.unit = e.unit;
       if (typeof e.cgroup === "boolean") st.cgroup = e.cgroup;
+      break;
+    case "phase_done":
+      if (typeof e.phase === "string") {
+        st.phases.push(e.phase);
+        st.phaseOk.push(e.ok !== false);
+      }
+      st.phaseNext = textOrNull(e.next);
+      break;
+    case "agent_start":
+      st.agentStart = textOrNull(e.agent);
       break;
     case "llm_call": {
       const t: Tokens = {
@@ -82,6 +136,7 @@ function applyLine(st: RunState, line: string): void {
       };
       const usd = n(e.usd);
       st.usd += usd;
+      st.llmAgent = textOrNull(e.agent);
       addUsage(st.usage, ms, typeof e.model === "string" ? e.model : null, t, usd);
       break;
     }
@@ -126,18 +181,34 @@ export function createHxCollector(fs: SessionFs, projects: SessionProjects, git:
             const last = state.usage.lastMs;
             if (state.ended || last === null || nowMs - last > HX_STALE_S * 1000) continue;
             const r = rates(state.usage, nowMs);
+            // state.json e pause.json são pequenos e mudam sem evento: relidos a cada coleta (cache de 10 s).
+            const runDir = `${runsDir}/${runId}`;
+            const paused = pausedFromText(fs.readText(`${runDir}/pause.json`));
+            const stage = paused
+              ? null
+              : deriveStage({
+                  phaseNext: state.phaseNext,
+                  statePhase: statePhaseFromText(fs.readText(`${runDir}/state.json`)),
+                  agentStart: state.agentStart,
+                  llmAgent: state.llmAgent,
+                });
             out.push({
               runId,
               projeto: project.name,
               worktree: basename(wt.path),
               branch: wt.branch,
               tarefa: state.tarefa,
+              name: state.named ?? (deriveRunName(state.taskRaw).name || state.tarefa),
               unit: state.unit,
               cgroup: state.cgroup,
               usage: state.usage,
               usd: state.usd,
               tokensPorMin: r.tokensPorMin,
               usdPorMin: r.usdPorMin,
+              stage,
+              phases: [...state.phases],
+              phaseOk: [...state.phaseOk],
+              paused,
             });
           }
         }

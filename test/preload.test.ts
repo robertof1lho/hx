@@ -129,3 +129,24 @@ test("a",()=>{mkdtempSync(join(topo,"x-"));console.log("BASE="+process.env.HX_TE
     rmSync(real, { recursive: true, force: true });
   }
 }
+
+test("preload isola HX_HOME dentro do base, mesmo com um HX_HOME herdado", async () => {
+  const base = process.env.HX_TEST_TMP_BASE ?? "";
+  expect(process.env.HX_HOME).toBe(join(base, "hx-home"));
+  if (process.env.HX_TEST_INNER_HXHOME) return; // a execução aninhada abaixo só confere a linha acima
+  const p = Bun.spawn(
+    [process.execPath, "test", "test/preload.test.ts", "-t", "preload isola HX_HOME"],
+    {
+      cwd: join(import.meta.dir, ".."),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, HX_HOME: "/home/operador/.hx", HX_TEST_INNER_HXHOME: "1" },
+    },
+  );
+  const [out, err, code] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+    p.exited,
+  ]);
+  expect({ code, saida: `${out}${err}`.slice(-2000) }).toMatchObject({ code: 0 });
+}, 30_000);

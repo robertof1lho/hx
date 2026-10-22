@@ -356,10 +356,10 @@ func (m model) renderGastos() string {
 		footer = " Esc volta ─ j/k ↵ abre ─ ←/→ período ─ q sai"
 	case m.rel.agregados:
 		lines = m.agregadosLines(w)
-		footer = " Esc volta ─ j/k PgUp/PgDn rola ─ r atualiza ─ t relatório ─ a alertas ─ q sai"
+		footer = " Esc volta ─ j/k PgUp/PgDn rola ─ p escopo (" + m.gastos.escopoAgregados() + ") ─ r atualiza ─ a alertas ─ q sai"
 	default:
 		lines, _ = m.gastosLayout()
-		footer = " Esc volta ─ ←/→ período ─ b referência do delta ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ t últimos 10 dias ─ q sai"
+		footer = " Esc volta ─ ←/→ período ─ b referência do delta ─ r/clique resumo (R força) ─ h histórico ─ j/k ↵ run ─ A dashboard ─ q sai"
 	}
 	if m.rel.nota != "" {
 		footer = " " + m.rel.nota
@@ -380,14 +380,14 @@ func (m model) renderGastos() string {
 	return m.centered(lines)
 }
 
-// agregadosLines: a tela dos últimos 10 dias (`t`), com os dados de /api/aggregates, a partir da
+// agregadosLines: o dashboard dos últimos 10 dias (`A`), com os dados de /api/aggregates, a partir da
 // linha `gastos.scroll` (j/k), com o teto que ainda enche a tela.
 func (m model) agregadosLines(w int) []string {
 	switch {
 	case m.gastos.err != nil && !m.gastos.loaded:
 		return m.agregadosBox("gastos", "", []string{" " + colorS(colBad, "erro: "+truncate(m.gastos.err.Error(), w-14))}, w)
 	case !m.gastos.loaded:
-		return m.agregadosBox("gastos", "", []string{" carregando…"}, w)
+		return m.agregadosBox("gastos — "+m.gastos.escopoAgregados(), "", []string{" carregando…"}, w)
 	}
 	var lines []string
 	for _, b := range m.gastosBoxes(w) {

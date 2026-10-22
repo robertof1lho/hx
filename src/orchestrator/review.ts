@@ -28,6 +28,7 @@ import {
   REVIEW_NOTES_MAX,
   type ReviewPanel,
   type ReviewVerdict,
+  withRunContext,
 } from "./types.ts";
 
 /** O que a revisão usa do orquestrador (lido na hora da chamada: perfis e orçamento mudam). */
@@ -42,6 +43,7 @@ export type ReviewHost = Pick<
   | "runnerFor"
   | "budgetFor"
   | "runContextFor"
+  | "contextBlock"
   | "llm"
 >;
 
@@ -88,11 +90,19 @@ async function runJudge(
       degraded = String(rec.model ?? "") || degraded;
   });
   try {
-    const res = await child.run(profile, subset, message, { extraContext: runContext });
+    // AGENTS.md e CONTEXT.md (os padrões que o revisor promete aplicar) na parte estável, antes
+    // do `<run_context>`; o diff vem depois, na mensagem — o prefixo fica em cache.
+    const extraContext = withRunContext(reviewerContext(host, profile), runContext);
+    const res = await child.run(profile, subset, message, { extraContext });
     return { res, degraded };
   } finally {
     stop();
   }
+}
+
+/** Contexto do projeto para o revisor: o mesmo dos agentes de fase, catálogo filtrado para ele. */
+function reviewerContext(host: ReviewHost, profile: AgentProfile) {
+  return host.contextBlock(undefined, undefined, undefined, profile);
 }
 
 /**
@@ -184,6 +194,8 @@ export async function reviewChange(
   task: string,
   design?: DesignRun,
   extra?: string,
+  /** Commit do início do run: o diff parte dele, para os commits feitos no run entrarem (D4). */
+  runBase?: string,
 ): Promise<ReviewVerdict> {
   const base = host.profiles().reviewer;
   if (!base)
@@ -213,7 +225,7 @@ export async function reviewChange(
   // sem isso o revisor gastava > 20 `run_command` procurando o diff.
   const ops = buildOperations(host.cfg.projectRoot, host.cfg.operations);
   // Auditoria Q23: arquivos novos entram no diff; git com falha vira aviso + evento.
-  const repo = await repoDiff((cmd) => ops.run(cmd, host.cfg.operations.timeout));
+  const repo = await repoDiff((cmd) => ops.run(cmd, host.cfg.operations.timeout), runBase);
   if (repo.error) host.log.emit("review_diff_unavailable", { error: repo.error });
   const diff = formatDiff(repo);
   // Q57.3: arquivos novos listados à parte, para o revisor recusar os que sobram.
@@ -376,7 +388,7 @@ export async function reviewDiff(
     },
   });
   const res = await child.run(profile, subset, reviewRequest(task, [formatDiff(diff)]), {
-    extraContext: runContext,
+    extraContext: withRunContext(reviewerContext(host, profile), runContext),
   });
   const verdict = parseVerdict(res.output);
   if (!res.ok || INCONCLUSIVE.has(res.reason)) {

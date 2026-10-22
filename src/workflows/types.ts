@@ -88,6 +88,16 @@ export interface Ctx {
        * encadear nem redirecionar). Ausente = `run_command` bloqueado na fase confinada.
        */
       commands?: string[];
+      /**
+       * D1 (auditoria de desfechos): no limite de exploração sem nenhuma escrita, o agente ganha
+       * um turno a mais para escrever (IMPLEMENT/CORRECT). Ausente = encerra no limite.
+       */
+      explorationLastCall?: boolean;
+      /**
+       * `false` tira o catálogo `<wiki>` do contexto: agente que não escreve nem cita páginas
+       * (passes de revisão, REPRODUCE, SIMPLIFY). Ausente = com catálogo, quando há wiki.
+       */
+      wiki?: boolean;
     },
   ): Promise<AgentResult>;
   /** `model` sobrescreve o modelo do perfil do worker (ex.: modelo forte ao escalar). */
@@ -152,6 +162,8 @@ export function failureClassOf(outcome: string): FailureClass | undefined {
     return "budget";
   if (outcome === "halted_user") return "user";
   if (outcome === "halted_resources") return "env";
+  // p2-oom: o registro fecha o run cujo processo morreu (OOM, máquina desligada) — ambiente.
+  if (outcome === "halted_killed") return "env";
   // SPEC-0013 Q51 (A37): nada se moveu no run — processo, ferramenta ou provedor travado.
   if (outcome === "halted_idle") return "env";
   // Emenda ADR-0024: a correção depende de autoridade que o run não tem (sem gerente, `main`

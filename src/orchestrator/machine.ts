@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, globalConfigDir, remapProfileModels } from "../config/index.ts";
+import type { PrText, PrWriterInput } from "../github/pr-text.ts";
 import { attachDeclarativeHooks } from "../hooks/declarative.ts";
 import { loadHooks } from "../hooks/loader.ts";
 import { HookRegistry } from "../hooks/registry.ts";
@@ -19,7 +20,7 @@ import { IDLE_ABORT_REASON, watchIdle } from "../kernel/idle.ts";
 import { type ImageAttachment, imageMeta } from "../kernel/images.ts";
 import { LLMClient } from "../kernel/llm.ts";
 import { type AgentLike, AgentLoop } from "../kernel/loop.ts";
-import { DEFAULT_MAIN_MODEL, selectExecutorModel } from "../kernel/models.ts";
+import { DEFAULT_MAIN_MODEL, type ModelPrice, selectExecutorModel } from "../kernel/models.ts";
 import { PauseGate } from "../kernel/pause-gate.ts";
 import { mergeProcessInfo, pauseClock, procStartOf } from "../kernel/pause.ts";
 import type { PreflightResult } from "../kernel/preflight.ts";
@@ -36,6 +37,12 @@ import { aiJailVersion, jailAvailable, jailVersionStatus } from "../operations/j
 import { AutoPolicy, authorizeTool } from "../permissions/auto.ts";
 import type { PermissionMode } from "../permissions/mode.ts";
 import {
+  addModelPrice,
+  configuredModels,
+  effectiveContextWindows,
+  effectivePrices,
+} from "../pricing/resolve.ts";
+import {
   type MergeInProgress,
   ONBOARD_GATES,
   type RunContext,
@@ -43,6 +50,7 @@ import {
   SPEC_GATES,
   type TeamIsolation,
   WIKI_GATE,
+  WRITE_TOOLS,
   buildRunContext,
   childPosition,
   configGates,
@@ -66,9 +74,11 @@ import { onboardWorkflow } from "../workflows/onboard.ts";
 import { WorkflowRegistry, loadProjectWorkflows } from "../workflows/registry.ts";
 import {
   assertRunId,
+  checkOrigin,
   checkResumeOrigin,
   createRunState,
   exceptionClass,
+  loadAgenticResume,
   loadResumeState,
   markPriorHistory,
   resumeHandoff,
@@ -84,13 +94,14 @@ import type {
   RunState as WorkflowRunState,
   WorkflowSummary,
 } from "../workflows/types.ts";
-import { runManager } from "./agentic-run.ts";
+import { type AgenticResume, agenticResumeHandoff, runManager } from "./agentic-run.ts";
 import { startExporters } from "./exporters.ts";
 import { type RepoDiff, interruptedToolCall, interruptedToolNote } from "./handoff.ts";
 import { ensureInitialCommit } from "./initial-commit.ts";
 import { type ManagerSession, openManagerSession } from "./interactive.ts";
 import { runLegacy } from "./legacy.ts";
 import { readMergeInProgress } from "./merge-in-progress.ts";
+import { writePrText } from "./pr-writer.ts";
 import { ProjectContext } from "./project-context.ts";
 import { availableModels, proxyPreflight } from "./proxy.ts";
 import { reviewChange, reviewDiff } from "./review.ts";
@@ -203,6 +214,10 @@ export class Orchestrator {
   private readonly interruption = new AbortController();
   readonly hooks: HookRegistry;
   llm: AgentLike;
+  /** ADR-0048: tabela de preços do LLMClient ([prices] + pricing.json dos modelos em uso). */
+  private readonly priceTable: Record<string, ModelPrice>;
+  /** ADR-0048: janela por modelo para o medidor (`[model_catalog]` > pricing.json). */
+  readonly contextWindows: Record<string, number>;
   /** Quantas sessões interativas este processo já abriu (sessionId distinto). */
   private sessionCount = 0;
   skills: Record<string, Skill>;
@@ -327,6 +342,14 @@ export class Orchestrator {
     if (selection) this.log.emit("model_selected", { ...selection });
     // SPEC-0014 G4: `[models.profiles]` remapeia o modelo de um perfil sem copiar o arquivo.
     this.profiles = remapProfileModels(loadProfiles(cfg.agentsDirs), cfg.modelProfiles);
+    // ADR-0048: preço e janela de cada modelo em uso — [prices] > pricing.json > embutido.
+    const knownModels = configuredModels(cfg, [
+      selection?.model ?? "",
+      DEFAULT_MAIN_MODEL,
+      ...Object.values(this.profiles).map((p) => p.model ?? ""),
+    ]);
+    this.priceTable = effectivePrices(knownModels, cfg);
+    this.contextWindows = effectiveContextWindows(knownModels, cfg.modelCatalog, cfg);
     this.llm = new LLMClient({
       baseUrl: cfg.llm.baseUrl,
       apiKey: process.env[cfg.llm.apiKeyEnv] ?? "",
@@ -335,7 +358,7 @@ export class Orchestrator {
       systemInFirstMessage: cfg.llm.systemInFirstMessage,
       defaultModel: selection?.model ?? cfg.models.main ?? DEFAULT_MAIN_MODEL,
       fallbackModels: cfg.fallbackModels,
-      prices: cfg.prices,
+      prices: this.priceTable,
       quotaMap: cfg.quota,
       modelEffort: cfg.modelEffort,
       timeout: cfg.llm.timeoutS * 1000,
@@ -444,12 +467,14 @@ export class Orchestrator {
       workerDeps: this.workerDeps,
       context: this.context,
       records: this.records,
+      contextWindows: this.contextWindows,
       ...(this.envSetup ? { envSetup: this.envSetup } : {}),
       budget: () => this.budget,
       llm: () => this.llm,
       registry: () => this.registry,
       profiles: () => this.profiles,
       skills: () => this.skills,
+      mergeInProgress: () => this.merge !== null,
       skillsTools: () => this.skillsToolsList,
       lspHub: () => this.lspHub,
       images: () => this.images,
@@ -579,6 +604,7 @@ export class Orchestrator {
       // Trilha R8: o agente para (reason `interrupted`) e a tool em curso recebe o abort.
       cancel: this.interruption.signal,
       compaction: this.cfg.compaction,
+      contextWindows: this.contextWindows,
       // Q55: o modo auto vale para o agente principal, o gerente, os filhos e os workers.
       ...(this.autoPolicy
         ? { permissions: opts.worker ? this.autoPolicy.withAllowlist([]) : this.autoPolicy }
@@ -634,6 +660,8 @@ export class Orchestrator {
   private setContext(state: WorkflowRunState, blocks: ContextBlocks): void {
     state.data.context = blocks.stable;
     state.data.contextTail = blocks.volatile;
+    // P2 (C2): o `<wiki>` inteiro, para os perfis que precisam do mapa (workflow-ctx).
+    state.data.wikiCatalog = blocks.wikiCatalog;
   }
 
   // ---------- <run_context> (.ai/PROMPTING.md) ----------
@@ -696,6 +724,7 @@ export class Orchestrator {
         : {}),
       ...(handoff ? { handoff } : {}),
       ...(this.merge ? { merge: this.merge } : {}),
+      ...(o.readOnly ? { readOnly: true } : {}),
     });
   }
 
@@ -716,6 +745,9 @@ export class Orchestrator {
       tools,
       budget: this.budgetFor({ fraction }),
       position: childPosition(kind, parent, isolation),
+      // P2 (C4): filho sem ferramenta que escreve (reader, researcher) não vê comandos de escrita
+      // nem portões que não roda. As fases do workflow (reviewer, oracle) citam os portões e ficam.
+      ...(WRITE_TOOLS.some((t) => tools.get(t)) ? {} : { readOnly: true }),
     });
     this.position = parent; // o filho não muda a posição do pai
     return text;
@@ -1100,9 +1132,53 @@ export class Orchestrator {
   // pesquisar, delegar, validar, revisar e commitar. A única garantia que continua
   // em código é a que o `commit` tool impõe por construção. O `Budget` aqui é uma
   // rede de segurança de último recurso (`[budget_agentic]`), não governança de fluxo.
+  /**
+   * Emenda Q48/OOM: `hx resume <runId>` de um run `--agentic` que morreu (OOM, SIGKILL). Não há
+   * fase para retomar: relança o gerente com a mesma tarefa, na mesma árvore, num run novo, com
+   * o handoff (onde morreu, os commits já feitos, o diff pendente) e o spend somado. Raiz
+   * diferente recusa; HEAD diferente do último checkpoint recusa sem `force` (Trilha S4).
+   */
+  async resumeAgentic(
+    originRunId: string,
+    resumeOpts: { force?: boolean } = {},
+  ): Promise<AgenticSummary> {
+    assertRunId(originRunId);
+    const { checkpoint: ck, spend } = loadAgenticResume(join(this.cfg.runsDir, originRunId));
+    const warning = checkOrigin(
+      originRunId,
+      { root: ck.root, head: ck.head },
+      runOrigin(this.cfg.projectRoot),
+      this.log,
+      resumeOpts.force === true,
+    );
+    if (warning) this.warnings.push(warning);
+    seedSpend(this.spend, spend);
+    this.records.resumedFrom = originRunId;
+    const ops = buildOperations(this.cfg.projectRoot, this.cfg.operations);
+    const base = await agenticResumeHandoff(
+      async (cmd) => {
+        const r = await ops.run(cmd, this.cfg.operations.timeout);
+        return { exitCode: r.exitCode, stdout: r.stdout, stderr: r.stderr };
+      },
+      originRunId,
+      ck,
+    );
+    // SPEC-0015 R1 (D11): a chamada de ferramenta que ficou sem resultado no run de origem.
+    const originEvents = join(this.cfg.runsDir, originRunId, "events.jsonl");
+    const pending = existsSync(originEvents)
+      ? interruptedToolCall(readFileSync(originEvents, "utf8"))
+      : null;
+    if (pending)
+      this.log.emit("resume_interrupted_tool", { agent: pending.agent, tool: pending.tool });
+    const handoff = pending ? `${base}\n\n${interruptedToolNote(pending)}` : base;
+    return this.runAgentic(ck.task, {
+      resume: { from: originRunId, handoff, baseCommit: ck.baseCommit, commits: ck.commits },
+    });
+  }
+
   async runAgentic(
     task: string,
-    opts: { images?: ImageAttachment[] } = {},
+    opts: { images?: ImageAttachment[]; resume?: AgenticResume } = {},
   ): Promise<AgenticSummary> {
     if (!this.profiles.manager) {
       throw new Error(`perfil 'manager' não encontrado em ${this.cfg.agentsDir}/manager.md`);
@@ -1120,12 +1196,15 @@ export class Orchestrator {
     this.log.emit("agentic_run_start", {
       runId: this.runId,
       task,
+      ...(opts.resume ? { resumedFrom: opts.resume.from } : {}),
       safetyNet: { ...this.cfg.budgetAgentic },
       ...this.imagesField(),
     });
     this.startNaming(task);
     this.noteGatesEmpty("agentic");
     this.ensureInitialCommit("agentic");
+    // KIT X7 também no `--agentic`: `<merge_in_progress>` e a rota de `conflitos-de-merge`.
+    this.merge = readMergeInProgress(this.cfg.projectRoot);
     if (this.eagerPreflight()) return this.records.finishAgentic("halted_config", 0);
     if (this.resources && !admitRun(this.resources, (kind, f) => this.log.emit(kind, f))) {
       return this.records.finishAgentic("halted_resources", 0);
@@ -1140,6 +1219,7 @@ export class Orchestrator {
         tools,
         signal: this.interruption.signal,
         ...(this.resources ? { resources: this.resources } : {}),
+        ...(opts.resume ? { resume: opts.resume } : {}),
       });
     } finally {
       disarmIdle();
@@ -1165,6 +1245,11 @@ export class Orchestrator {
 
   setDefaultModel(model: string): void {
     this.cfg.models.main = model;
+    // ADR-0048: o modelo novo entra na tabela que o LLMClient consulta (mesmo objeto).
+    addModelPrice(this.priceTable, model, this.cfg);
+    if (this.contextWindows[model] === undefined) {
+      Object.assign(this.contextWindows, effectiveContextWindows([model], {}, this.cfg));
+    }
     this.llm.defaultModel = model;
     // `openSession`/`runAgentic` constroem o perfil a partir de `profiles.manager`
     // e o `AgentLoop` resolve `profile.model || this.llm.defaultModel`. Se o
@@ -1176,7 +1261,7 @@ export class Orchestrator {
   }
 
   private review(task: string, design?: DesignRun, extra?: string): Promise<ReviewVerdict> {
-    return reviewChange(this.wiring, task, design, extra);
+    return reviewChange(this.wiring, task, design, extra, this.records.baseCommit);
   }
 
   /**
@@ -1188,6 +1273,14 @@ export class Orchestrator {
     diff: RepoDiff,
   ): Promise<{ approved: boolean | null; notes: string; status: string }> {
     return reviewDiff(this.wiring, task, diff);
+  }
+
+  /**
+   * ADR-0044 (emenda 2026-10-21): título e corpo da entrega pelo `pr-writer`. Lança na falha;
+   * a entrega (`writeOrFallback`) cai no texto do report.
+   */
+  writePr(input: PrWriterInput): Promise<PrText> {
+    return writePrText(this.wiring, input);
   }
 
   /** SPEC-0013 Q08: preflight do proxy (pulado com LLM falso). */

@@ -44,6 +44,7 @@ selection-judge       = "claude-opus-5-5"
 silent-failure-hunter = "claude-opus-5-5"
 reader                = "claude-haiku-4-5-20251001"
 researcher            = "claude-haiku-4-5-20251001"
+pr-writer             = "claude-haiku-4-5-20251001"
 
 # Fallback em 429 (cota/cooldown do provedor), 5xx ou timeout: o LLMClient tenta, em ordem, as
 # alternativas do modelo PEDIDO e, esgotadas, a cadeia própria do último que falhou
@@ -62,7 +63,8 @@ claude-haiku-4-5-20251001 = ["claude-sonnet-5-5", "claude-sonnet-5", "gpt-oss-12
 # Cadeias dos modelos padrão dos perfis do produto (gpt-5.6-terra nos juízes, gpt-oss na leitura),
 # mantidas por completude: valem se um perfil voltar a pedir esses modelos. O gpt-5.5 não entra
 # (divide a cota Codex com o terra); o gemini-3-flash fica fora da cadeia do juiz (ADR-0043).
-"gpt-5.6-terra" = ["gemini-3.1-pro-low", "gemini-pro-agent", "claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
+# (2026-10-21: gemini-3.1-pro-low e gemini-pro-agent saíram — o CLIProxy não os serve mais desde 13–14/10.)
+"gpt-5.6-terra" = ["claude-opus-5-5", "claude-opus-5", "claude-haiku-4-5-20251001"]
 # O gpt-oss é instável no provedor (timeouts e 400 intermitente em 2026-10-04).
 gpt-oss-120b-medium = ["gemini-3-flash", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-4-5-20251001"]
 
@@ -79,17 +81,21 @@ gpt-oss-120b-medium = ["gemini-3-flash", "claude-sonnet-5-5", "claude-sonnet-5",
 # só os avisos e o max_usd de backstop. US$ por 1.000.000 de tokens. Parcial:
 # só os modelos que você usa de fato. Modelo ausente → custo estimado 0.
 [prices]
-"gpt-5.5"                    = { input = 1.25, output = 10.0 }
-"gpt-5.6-terra"              = { input = 2.50, output = 20.0 }
-"claude-sonnet-5"            = { input = 2.0, output = 10.0 }   # fallback; preço oficial 2026-09-25
-"claude-haiku-4-5-20251001" = { input = 1.0, output = 5.0 }    # teste Fase 1
-"claude-3-5-haiku-20241022" = { input = 0.80, output = 4.0 }
+# Vazio de propósito (2026-10-21, ADR-0048): os preços vêm do catálogo do LiteLLM em
+# $HX_HOME/pricing.json, atualizado toda semana pelo hx-precos.timer (`hx prices status` mostra a
+# origem de cada um). Declare aqui só a correção de um modelo que o catálogo erre ou não tenha;
+# nome que não bate vai em [prices.aliases] ("<id do proxy>" = "<chave do catálogo>").
 
 # Qual cota de assinatura cada modelo consome. Glob no id (primeiro match vence).
 [quota]
 "gpt-*"    = "codex"
 "claude-*" = "claude"
 "gemini-*" = "gemini"
+
+# Esforço de raciocínio por modelo (ADR-0042). O low do Sonnet 5.5 veio do hx eval observatorio
+# --agentic (k=3, 2026-10-21): 12/18 com low contra 10/17 no padrão.
+[model_effort]
+"claude-sonnet-5-5" = "low"
 
 # Família de cada modelo (ADR-0030), para a guarda `avoid_family: implementer` dos juízes. Sem
 # entrada, vem do prefixo do id: claude-* anthropic; gpt-*/codex-*/o<N>* openai; gemini-* google.

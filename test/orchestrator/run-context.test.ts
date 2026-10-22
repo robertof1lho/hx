@@ -233,3 +233,75 @@ test("ADR-0033: sem `skills:`, o catálogo do perfil deixa de fora as skills de 
   expect(manager).toContain("- minha: Use when minha.");
   expect(manager).not.toContain("- op:");
 });
+
+test("P2 (C4): filho só leitura do delegate não vê git commit nem portão que não roda", async () => {
+  const dir = projeto();
+  writeFileSync(
+    join(dir, ".ai", "agents", "reader.md"),
+    "---\nname: reader\ndescription: leitor\ntools: read_file, run_command\n---\nprompt de reader\n",
+  );
+  writeFileSync(
+    join(dir, "config.toml"),
+    [
+      "[operations]",
+      'backend = "local"',
+      "[tools]",
+      'allow_commands = ["bun test", "git status", "git commit"]',
+      "[[validation.gates]]",
+      'name = "testes"',
+      'cmd = "test -f feito.txt"',
+      "",
+    ].join("\n"),
+  );
+  const fake = new FakeLLM([
+    reply({
+      toolCalls: [
+        {
+          id: "d1",
+          name: "delegate",
+          arguments: JSON.stringify({ agent: "reader", task: "ache o loop" }),
+        },
+      ],
+    }),
+    reply({ content: "DONE\nsrc/loop.ts:1" }),
+    reply({ content: "pronto" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  const s = await orch.runAgentic("investigue");
+  expect(s.outcome).toBe("completed");
+  const [, child] = fake.firstUser;
+  expect(child).toContain("subagent that manager started with delegate");
+  expect(child).toContain("- bun test");
+  expect(child).not.toContain("git commit");
+  expect(child).not.toContain("<validation_gates>\n");
+  expect(child).toContain("- backend: local");
+});
+
+test("P2 (C1): rename em muitos arquivos → IMPLEMENT nomeia refatoracao-ampla e o main recebe o corpo", async () => {
+  const dir = projeto();
+  mkdirSync(join(dir, ".ai", "skills", "refatoracao-ampla"), { recursive: true });
+  writeFileSync(
+    join(dir, ".ai", "skills", "refatoracao-ampla", "SKILL.md"),
+    "---\nname: refatoracao-ampla\ndescription: rename across files\n---\nCORPO-DA-REFATORACAO\n",
+  );
+  const fake = new FakeLLM([
+    reply({ toolCalls: [write("1", "feito.txt")] }),
+    reply({ content: "feito" }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch = await orchWith(dir, fake);
+  await orch.run("Rename feito to pronto across all files");
+  const main = fake.firstUser[0] ?? "";
+  expect(main).toContain('- Before editing, call skill_open("refatoracao-ampla") and follow it:');
+  // o main não tem skill_open: o corpo vem junto da instrução
+  expect(main).toContain('<skill name="refatoracao-ampla">\nCORPO-DA-REFATORACAO\n</skill>');
+
+  const plain = new FakeLLM([
+    reply({ toolCalls: [write("1", "feito.txt")] }),
+    reply({ content: "feito" }),
+    reply({ content: "APPROVED\nok" }),
+  ]);
+  const orch2 = await orchWith(projeto(), plain);
+  await orch2.run("crie feito.txt");
+  expect(plain.firstUser[0] ?? "").not.toContain("skill_open(");
+});

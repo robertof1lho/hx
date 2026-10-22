@@ -152,3 +152,15 @@ test("ADR-0033: scopeCatalog troca o bloco do contexto pelo do perfil, ou o tira
   expect(scopeCatalog("sem catálogo", KIT, COM_SKILL)).toBe("sem catálogo");
   expect(catalog(visibleSkills(KIT))).not.toContain("hx-orientation");
 });
+
+test("K3: as eager do perfil não se repetem no catálogo dele; catálogo vazio some", () => {
+  const viewer = { ...COM_SKILL, eagerSkills: ["tdd"] };
+  expect(Object.keys(visibleSkills(KIT, viewer))).toEqual(["wiki"]);
+  expect(catalogBlock(KIT, viewer)).not.toContain("- tdd:");
+  // só a eager listada em `skills:` (o researcher): nada a listar, sem bloco
+  const so = { ...COM_SKILL, skills: ["tdd"], eagerSkills: ["tdd"] };
+  expect(catalogBlock(KIT, so)).toBe("");
+  expect(scopeCatalog(`a\n\n${catalogBlock(KIT)}\n\nb`, KIT, so)).toBe("a\n\nb");
+  // sem perfil, o bloco padrão sai sempre (é o que scopeCatalog troca)
+  expect(catalogBlock({})).toContain("(no skills available)");
+});

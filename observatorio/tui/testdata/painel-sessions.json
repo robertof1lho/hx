@@ -95,6 +95,7 @@
       "worktree": "obs",
       "branch": null,
       "tarefa": "Painel btop",
+      "name": "painel btop curto",
       "modelos": [
         "claude-opus-5-5",
         "claude-sonnet-5"
@@ -110,6 +111,21 @@
       },
       "tokensPorMin": 220,
       "usd": 0.75,
+      "stage": {
+        "stage": "validate",
+        "agent": "validator"
+      },
+      "phases": [
+        "implement",
+        "validate",
+        "correct"
+      ],
+      "phaseOk": [
+        true,
+        false,
+        true
+      ],
+      "paused": false,
       "recursos": {
         "cpuPct": 30,
         "memMb": 147.62890625,

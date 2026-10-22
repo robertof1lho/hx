@@ -24,11 +24,12 @@ import { noteTools } from "../tools/notes.ts";
 import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
-import { subagentTools } from "../tools/subagent.ts";
-import { teamTools } from "../tools/team.ts";
+import { editsProjectFiles, subagentTools } from "../tools/subagent.ts";
+import { CONFLICT_SKILL, teamTools } from "../tools/team.ts";
 import { type WebAccessLedger, proxyPorts, webTools } from "../tools/web.ts";
 import { noGates, runGates } from "../validation/gates.ts";
 import { type EnvSetup, setupNote } from "../validation/setup.ts";
+import { ProjectContext } from "./project-context.ts";
 
 export interface RunToolsDeps {
   cfg: Config;
@@ -102,6 +103,12 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
       reg.add(t);
   }
   const skillsList = skillTools(d.skills, d.cfg.projectRoot);
+  // Filho de delegate/spawn_team que edita arquivos recebe o AGENTS.md (só `<run_context>` e
+  // `<task>` chegavam: o implementer escrevia código sem as convenções). Sem catálogo da wiki nem
+  // CONTEXT.md: o vocabulário vem na tarefa do pai e o arquivo está a um `read_file`.
+  const instructions = new ProjectContext(d.cfg, d.log);
+  const projectInstructions = (p: AgentProfile): string | null =>
+    editsProjectFiles(p) ? instructions.instructionsDoc() : null;
   for (const t of skillsList) reg.add(t);
   for (const t of subagentTools({
     llm: d.llm,
@@ -116,10 +123,13 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
       d.runnerFor(p, depth, { fraction: frac, deadline }),
     withEagerSkills: d.withEagerSkills,
     runContext: (p, tools) => d.childRunContext(p, tools, "delegate"),
+    projectInstructions,
   })) {
     reg.add(t);
   }
   for (const t of agenticTools(d.cfg, d.log, setup ? { setup } : {})) reg.add(t);
+  // `conflitos-de-merge` vai com o 1º `CONFLICT:` do `spawn_team` (o gerente não tem `skill_open`).
+  const conflictSkill = d.skills[CONFLICT_SKILL];
   for (const t of teamTools({
     log: d.log,
     budget: d.budget,
@@ -131,6 +141,8 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
       d.runnerFor(p, depth, { fraction: frac, deadline }),
     withEagerSkills: d.withEagerSkills,
     runContext: (p, tools, isolation) => d.childRunContext(p, tools, "team", isolation),
+    projectInstructions,
+    ...(conflictSkill ? { conflictProcedure: conflictSkill.body } : {}),
     // Q30: isolamento por worktree só com backend local (o worktree vive em tmpdir,
     // fora do que ssh/container/jail enxergam). As ferramentas do filho ficam presas
     // ao worktree (Sandbox com realpath), com a mesma política de shell do pai;

@@ -33,6 +33,16 @@ func (m model) renderDetailScreen() string {
 		body = styleFailed.Render(truncate("erro ao carregar detalhe: "+m.detailErr.Error(), m.width))
 	case m.detail == nil || m.detailFor != m.currentRunID():
 		body = "carregando…"
+	case m.detailTab == stepsTab:
+		body = m.renderStepsBody()
+	case m.detailTab == lanesTab:
+		body = m.renderLanesBody()
+	case m.detailTab == criteriaTab:
+		body = m.renderCriteriaBody()
+	case m.detailTab == acessosTab:
+		body = m.renderAcessosBody()
+	case m.detailTab == conversaTab:
+		body = m.renderConversaBody()
 	case m.width < narrowWidth:
 		body = m.renderDetailNarrowBody()
 	default:
@@ -79,8 +89,26 @@ func (m model) renderDetailHeader() string {
 		metrics = fmt.Sprintf("  %s %s · %s · %s · %s",
 			runSymbol(r, stalled), runLabel(r, stalled),
 			formatDuration(r.ElapsedS), formatUSD(r.UsdEquivalent), formatTokens(r.Tokens))
+		// A branch do checkout do run (o principal ou um worktree), quando a API a manda.
+		if m.detail != nil && m.detailFor == r.RunID {
+			if b := m.detail.Summary.Branch; b != nil && *b != "" {
+				metrics += styleDim.Render(" · ⎇ " + *b)
+			}
+
+		}
 	}
 	prefix := "observatório › " + p.Name + " › "
+	// Pico de uso do contexto entre as chamadas do run, na cor do limiar; só quando cabe sem
+	// espremer o nome do run abaixo de contextPeakMinTask colunas.
+	if hasRun && m.detail != nil && m.detailFor == r.RunID {
+		if pk, ok := contextPeak(m.detail.Timeline); ok {
+			peak := " · " + contextStyle(pk.Pct).Render(contextPeakLabel(pk))
+			room := m.width - lipgloss.Width(prefix) - lipgloss.Width(metrics) - lipgloss.Width(status) - 1
+			if room-lipgloss.Width(peak) >= contextPeakMinTask {
+				metrics += peak
+			}
+		}
+	}
 	avail := m.width - lipgloss.Width(prefix) - lipgloss.Width(metrics) - lipgloss.Width(status) - 1
 	if avail < 4 {
 		avail = 4
@@ -102,7 +130,7 @@ func (m model) renderDetailHeader() string {
 }
 
 func (m model) renderDetailFooter() string {
-	keys := "Esc voltar · Enter/i E/S · j/k · g/G · ctrl+d/u · [/] 1-7 abas (4 fases · 7 modelos) · Tab foco · Enter grupo · n/N erros · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? ajuda · q sair"
+	keys := "j/k · Enter/i · [/] 1-9 c a 0 abas (8 etapas · 9 agentes · c conversa · a acessos · 0 critérios) · Tab foco · Enter grupo · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	if lipgloss.Width(keys) > m.width { // versão compacta: mantém `q sair` visível
 		keys = "Esc · j/k · ctrl+d/u · [/] abas · Tab foco · n/N · / filtrar · p pausa · d apaga · y copiar · Y copiar tudo · ? · q sair"
 	}
@@ -340,31 +368,55 @@ func (m model) renderDetailTimelinePanel(width, rows int) string {
 			b.WriteString(l + "\n")
 		}
 	}
-	events := m.currentDetailEvents()
-	if len(events) == 0 {
+	list := m.currentDetailRows()
+	if len(list) == 0 {
 		b.WriteString(styleDim.Render("(nenhum evento nesta aba/filtro)"))
 		return strings.TrimRight(b.String(), "\n")
 	}
-	idx := m.detailSelectedIndex(events)
+	idx := m.detailSelectedIndex(list)
 	used := strings.Count(b.String(), "\n")
 	visible := rows - used
 	if visible < 1 {
 		visible = 1
 	}
-	start, end := 0, len(events)
-	if len(events) > visible {
+	start, end := 0, len(list)
+	if len(list) > visible {
 		start = idx - visible/2
 		if start < 0 {
 			start = 0
 		}
-		if start+visible > len(events) {
-			start = len(events) - visible
+		if start+visible > len(list) {
+			start = len(list) - visible
 		}
 		end = start + visible
 	}
+	var grouping timelineGrouping
+	collapsed := m.collapsedGroups()
 	for i := start; i < end; i++ {
-		e := events[i]
+		r := list[i]
+		if r.Sep {
+			if grouping.Groups == nil {
+				grouping = m.detailGrouping()
+			}
+			g := grouping.Groups[r.Group]
+			line := separatorText(g, grouping.Total, r.Count, collapsed[r.Group], width)
+			switch {
+			case i == idx:
+				line = styleSelected.Render(padRight(line, width))
+			case g.Status == "failed":
+				line = styleFailed.Render(line)
+			default:
+				line = styleDim.Render(line)
+			}
+			b.WriteString(line + "\n")
+			continue
+		}
+		e := r.Event
 		line := formatDetailEventLine(e, width)
+		if m.detailTab == detailTabIndex("llm") {
+			// Aba "llm": coluna de uso do contexto; colorida só fora da seleção e de erro.
+			line = formatLLMEventLine(e, width, i != idx && !isErrorEvent(e))
+		}
 		switch {
 		case i == idx:
 			line = styleSelected.Render(padRight(line, width))
@@ -397,6 +449,15 @@ func (m model) renderDetailEventPanel(width, rows int) string {
 	var b strings.Builder
 	b.WriteString(styleTitle.Render(truncate("Evento", width)) + "\n")
 	e, ok := m.currentDetailEvent()
+	if ok && e.Kind == "tool_call" && detailTabs[m.detailTab] == "tools" {
+		return m.renderToolCardPanel(e, width, rows)
+	}
+	if r, isRow := m.currentDetailRow(); !ok && isRow && r.Sep {
+		g := m.detailGrouping()
+		b.WriteString(truncate(groupLabel(g.Groups[r.Group], g.Total), width) + "\n")
+		b.WriteString(styleDim.Render(truncate(plural(r.Count, "evento recolhido", "eventos recolhidos")+" · z ou Enter expande", width)))
+		return strings.TrimRight(b.String(), "\n")
+	}
 	if !ok {
 		b.WriteString(styleDim.Render("(nenhum evento selecionado)"))
 		return strings.TrimRight(b.String(), "\n")

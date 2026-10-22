@@ -42,6 +42,9 @@ type painelState struct {
 	vmSeries  map[string]VmSeries
 	vmErr     map[string]error
 
+	// serviços desta máquina (GET /api/local); nil = ainda não chegou ou falhou.
+	local *LocalSnapshot
+
 	proxies       []ProxySummary
 	proxiesLoaded bool
 	proxiesErr    error
@@ -69,6 +72,13 @@ type painelState struct {
 	alerts       []Alert
 	alertsLoaded bool
 	alertsErr    error
+
+	// taxas: `taxasErro.total` de /api/aggregates (geral, painelTaxasDias dias), resumido na borda
+	// de baixo da primeira caixa visível; nil enquanto não carregou ou no erro (o resumo some).
+	// taxasPedido: último pedido feito pelo tick (o primeiro sai no Init); no máximo um a cada
+	// painelTaxasGap.
+	taxas       *TaxasErro
+	taxasPedido time.Time
 
 	// footer: mensagem (comando copiado, aviso) mostrada na borda de baixo da caixa focada.
 	footer    string
@@ -107,6 +117,11 @@ type vmDetailMsg struct {
 	detail VmDetail
 	series VmSeries
 	err    error
+}
+
+type localMsg struct {
+	snap LocalSnapshot
+	err  error
 }
 
 type proxiesMsg struct {
@@ -182,6 +197,13 @@ func fetchVmCmd(c *Client, name string) tea.Cmd {
 	}
 }
 
+func fetchLocalCmd(c *Client) tea.Cmd {
+	return func() tea.Msg {
+		s, err := c.Local()
+		return localMsg{snap: s, err: err}
+	}
+}
+
 func fetchProxiesCmd(c *Client) tea.Cmd {
 	return func() tea.Msg {
 		ps, err := c.Proxies()
@@ -223,9 +245,56 @@ func (m model) painelNow() time.Time {
 
 func (m model) painelInitCmds() []tea.Cmd {
 	return []tea.Cmd{
-		fetchVmsCmd(m.client), fetchProxiesCmd(m.client), fetchSessionsCmd(m.client),
-		fetchProjectsCmd(m.client), fetchAlertsCmd(m.client), tickEvery(m.painel.interval),
+		fetchVmsCmd(m.client), fetchLocalCmd(m.client), fetchProxiesCmd(m.client), fetchSessionsCmd(m.client),
+		fetchProjectsCmd(m.client), fetchAlertsCmd(m.client), fetchPainelTaxasCmd(m.client),
+		tickEvery(m.painel.interval),
 	}
+}
+
+// painelTaxasDias / painelTaxasGap: a janela do resumo de falhas do painel e o intervalo mínimo
+// entre dois pedidos (o agregado lê os eventos de todos os runs; não vale pedir a cada tick).
+const (
+	painelTaxasDias = 7
+	painelTaxasGap  = 60 * time.Second
+)
+
+// painelTaxasMsg: resposta de /api/aggregates?dias=7 para o resumo do painel. Mensagem própria para
+// não pisar no estado do dashboard (`A`, 10 dias e escopo por projeto).
+type painelTaxasMsg struct {
+	taxas TaxasErro
+	err   error
+}
+
+func fetchPainelTaxasCmd(c *Client) tea.Cmd {
+	return func() tea.Msg {
+		a, err := c.Aggregates(painelTaxasDias)
+		return painelTaxasMsg{taxas: a.TaxasErro.Total, err: err}
+	}
+}
+
+// onPainelTaxas: erro apaga o resumo (some da borda); sucesso o substitui.
+func (m model) onPainelTaxas(msg painelTaxasMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.painel.taxas = nil
+		return m, nil
+	}
+	t := msg.taxas
+	m.painel.taxas = &t
+	return m, nil
+}
+
+// taxasDevidas: o tick pede de novo o resumo de falhas? O primeiro tick só marca a hora (o pedido
+// inicial saiu no Init); depois, no máximo um a cada painelTaxasGap.
+func (p *painelState) taxasDevidas(now time.Time) bool {
+	if p.taxasPedido.IsZero() {
+		p.taxasPedido = now
+		return false
+	}
+	if now.Sub(p.taxasPedido) < painelTaxasGap {
+		return false
+	}
+	p.taxasPedido = now
+	return true
 }
 
 // --- Update ------------------------------------------------------------------------------
@@ -246,6 +315,15 @@ func (m model) onVms(msg vmsMsg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, fetchVmCmd(m.client, v.Name))
 	}
 	return m, tea.Batch(cmds...)
+}
+
+// onLocal: falha mantém o último snapshot (a caixa ³ não pisca a cada erro passageiro).
+func (m model) onLocal(msg localMsg) (tea.Model, tea.Cmd) {
+	if msg.err == nil {
+		s := msg.snap
+		m.painel.local = &s
+	}
+	return m, nil
 }
 
 func (m model) onVmDetail(msg vmDetailMsg) (tea.Model, tea.Cmd) {
@@ -313,7 +391,10 @@ func (m model) onPainelTick() (tea.Model, tea.Cmd) {
 	}
 	if m.painel.lastSlowFetch.IsZero() || now.Sub(m.painel.lastSlowFetch) >= gap {
 		m.painel.lastSlowFetch = now
-		cmds = append(cmds, fetchVmsCmd(m.client), fetchProxiesCmd(m.client))
+		cmds = append(cmds, fetchVmsCmd(m.client), fetchLocalCmd(m.client), fetchProxiesCmd(m.client))
+	}
+	if m.painel.taxasDevidas(now) {
+		cmds = append(cmds, fetchPainelTaxasCmd(m.client))
 	}
 	return m, tea.Batch(cmds...)
 }
@@ -446,10 +527,14 @@ func (m model) onPainelKey(key string) (tea.Model, tea.Cmd) {
 		return m.openEvals()
 	case "g":
 		return m.openGastos()
+	case "A":
+		return m.openAgregados()
 	case "a":
 		return m.openAlertas()
 	case "C":
 		return m.openCC()
+	case "V":
+		return m.openAoVivo()
 	}
 	return m, nil
 }

@@ -91,18 +91,21 @@ func TestGastosAbreComGEVoltaComEsc(t *testing.T) {
 		t.Fatalf("g deveria abrir gastos, screen=%v", m.screen)
 	}
 	if _, ok := runCmd(cmd).(tea.BatchMsg); !ok {
-		t.Fatalf("g deveria buscar relatório, resumo e agregados num lote")
+		t.Fatalf("g deveria buscar relatório e resumo num lote")
 	}
-	// Os agregados dos últimos 10 dias ficam na mesma tela, com `t`.
+	// Os agregados dos últimos 10 dias ficam no dashboard, que `A` abre também de Gastos.
+	m, _ = press1(m, "A")
 	m = apply1(m, runCmd(fetchAggregatesCmd(m.client)))
-	m, _ = press1(m, "t")
 	v := m.View()
 	for _, want := range []string{"claude-opus-4-1", "por papel", "implementer", "—", "validation_failed", "ECONNRESET", "total US$106.95", "10-05"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("gastos sem %q:\n%s", want, v)
 		}
 	}
-	m, _ = press1(m, "esc") // fecha os agregados
+	m, _ = press1(m, "esc") // fecha o dashboard: volta a Gastos
+	if m.screen != screenGastos || m.rel.agregados {
+		t.Fatalf("Esc no dashboard aberto de Gastos volta a Gastos, screen=%v agregados=%v", m.screen, m.rel.agregados)
+	}
 	m, _ = press1(m, "esc")
 	if m.screen != screenPainel {
 		t.Fatalf("Esc deveria voltar ao painel, screen=%v", m.screen)
@@ -245,7 +248,7 @@ func TestAgregadosLarguras(t *testing.T) {
 func TestGastosCarregandoEErro(t *testing.T) {
 	m := agModel(t, "testdata/alerts.json", 90, 30)
 	m, _ = press1(m, "g")
-	m, _ = press1(m, "t")
+	m, _ = press1(m, "A")
 	if !strings.Contains(m.View(), "carregando") {
 		t.Errorf("esperava 'carregando'")
 	}

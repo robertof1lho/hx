@@ -350,8 +350,10 @@ function isTextual(contentType: string): "html" | "text" | null {
 /** As duas ferramentas de internet; o registry só as entrega a perfil `network: open`. */
 export function webTools(o: WebOptions = {}): Tool[] {
   const maxChars = o.maxChars ?? DEFAULT_MAX_CHARS;
-  const record = (fields: Record<string, unknown>) => {
-    o.log?.emit("web_access", { ...(o.eventFields ?? {}), ...fields });
+  const record = (fields: Record<string, unknown>, ctx: ToolContext | undefined) => {
+    // O agente da chamada (o observatório mostra quem acessou); o worker sobrescreve com eventFields.
+    const who = ctx?.agent ? { agent: ctx.agent } : {};
+    o.log?.emit("web_access", { ...who, ...(o.eventFields ?? {}), ...fields });
     o.ledger?.add(fields);
   };
 
@@ -370,28 +372,34 @@ export function webTools(o: WebOptions = {}): Tool[] {
         throw new WebError("error", `HTTP ${page.status} from ${page.url}`, page.status);
       }
       const out = render(page);
-      record({
-        tool,
-        ...target,
-        finalUrl: page.url,
-        status: page.status,
-        bytes: page.bytes,
-        ms: ms(),
-        redirects: page.redirects,
-        outcome: "ok",
-      });
+      record(
+        {
+          tool,
+          ...target,
+          finalUrl: page.url,
+          status: page.status,
+          bytes: page.bytes,
+          ms: ms(),
+          redirects: page.redirects,
+          outcome: "ok",
+        },
+        ctx,
+      );
       return out;
     } catch (e) {
       const err = e instanceof WebError ? e : new WebError("error", String(e));
-      record({
-        tool,
-        ...target,
-        status: err.status,
-        bytes: 0,
-        ms: ms(),
-        outcome: err.kind,
-        reason: err.message,
-      });
+      record(
+        {
+          tool,
+          ...target,
+          status: err.status,
+          bytes: 0,
+          ms: ms(),
+          outcome: err.kind,
+          reason: err.message,
+        },
+        ctx,
+      );
       return `${err.kind === "blocked" ? "BLOCKED" : "ERROR"}: ${tool}: ${err.message}`;
     }
   }

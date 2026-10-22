@@ -1,6 +1,7 @@
 // `hx doctor`: problemas em português simples, cada um com UMA ação concreta, e a disponibilidade
 // dos modelos em uso (sondagem). A forma técnica (chave de config, status HTTP) fica no `--json`
 // e no `--verbose`; a linha simples é a que o operador lê.
+import { reloginCommand } from "../kernel/cooldown.ts";
 import { endpointName } from "../kernel/endpoint.ts";
 import type { FamilyGuardMode } from "../kernel/model-family.ts";
 import { type ChainAdvice, type ModelProbe, formatReset } from "../kernel/model-probe.ts";
@@ -81,11 +82,13 @@ export function probeText(p: ModelProbe, verbose = false): string {
   const base =
     p.status === "sem cota"
       ? `sem cota${p.resetAt !== undefined ? ` até ${formatReset(p.resetAt)}` : ""}`
-      : p.status === "não servido"
-        ? "não servido pelo endpoint"
-        : p.status === "erro"
-          ? `erro (${/^sem resposta|^falha de conexão/.test(p.detail) ? p.detail : "o endpoint respondeu com falha"})`
-          : "ok";
+      : p.status === "sem login"
+        ? `login da conta venceu no CLIProxy — rode \`${reloginCommand(p.model)}\``
+        : p.status === "não servido"
+          ? "não servido pelo endpoint"
+          : p.status === "erro"
+            ? `erro (${/^sem resposta|^falha de conexão/.test(p.detail) ? p.detail : "o endpoint respondeu com falha"})`
+            : "ok";
   return verbose && p.status !== "ok" ? `${base} [${p.detail}]` : base;
 }
 

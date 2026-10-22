@@ -11,6 +11,11 @@
       "VALIDATE",
       "REVIEW"
     ],
+    "phaseOk": [
+      true,
+      true,
+      true
+    ],
     "usdEquivalent": 0.410885,
     "tokens": 152800,
     "cacheHitRate": 0.7648699371182043,
@@ -581,5 +586,116 @@
       "detail": "outcome=completed",
       "phase": "DONE"
     }
-  ]
+  ],
+  "steps": [
+    {
+      "index": 1,
+      "name": "IMPLEMENT",
+      "kind": "phase",
+      "status": "ok",
+      "start": "2026-10-04T23:09:00.960Z",
+      "end": "2026-10-04T23:11:04.300Z",
+      "durationMs": 123340,
+      "next": "VALIDATE",
+      "loopBack": false,
+      "agents": [
+        "main"
+      ],
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "llmCalls": 8,
+      "toolCalls": 24,
+      "errors": 0,
+      "firstError": null,
+      "inTokens": 93676,
+      "outTokens": 14520,
+      "usd": 0.297843,
+      "gates": [],
+      "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
+      "review": null,
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
+    },
+    {
+      "index": 2,
+      "name": "VALIDATE",
+      "kind": "phase",
+      "status": "ok",
+      "start": "2026-10-04T23:11:04.300Z",
+      "end": "2026-10-04T23:11:06.100Z",
+      "durationMs": 1800,
+      "next": "REVIEW",
+      "loopBack": false,
+      "agents": [],
+      "models": [],
+      "llmCalls": 0,
+      "toolCalls": 0,
+      "errors": 0,
+      "firstError": null,
+      "inTokens": 0,
+      "outTokens": 0,
+      "usd": 0,
+      "gates": [
+        {
+          "name": "testes",
+          "status": "ok"
+        },
+        {
+          "name": "tipos",
+          "status": "ok"
+        }
+      ],
+      "validationPassed": true,
+      "failure": null,
+      "fixedGates": [],
+      "review": null,
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
+    },
+    {
+      "index": 3,
+      "name": "REVIEW",
+      "kind": "phase",
+      "status": "ok",
+      "start": "2026-10-04T23:11:06.100Z",
+      "end": "2026-10-04T23:11:58.240Z",
+      "durationMs": 52140,
+      "next": "DONE",
+      "loopBack": false,
+      "agents": [
+        "reviewer"
+      ],
+      "models": [
+        "claude-sonnet-5"
+      ],
+      "llmCalls": 4,
+      "toolCalls": 10,
+      "errors": 0,
+      "firstError": null,
+      "inTokens": 40067,
+      "outTokens": 4537,
+      "usd": 0.113042,
+      "gates": [],
+      "validationPassed": null,
+      "failure": null,
+      "fixedGates": [],
+      "review": {
+        "judges": [],
+        "criteria": null,
+        "approved": true
+      },
+      "correction": null,
+      "depth": 0,
+      "parent": null,
+      "parallel": null
+    }
+  ],
+  "criteria": null
 }

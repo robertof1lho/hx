@@ -342,6 +342,10 @@ main = "${DEFAULT_MAIN_MODEL}"
 # família do main e marca o run como julgamento sem independência; "strict" para o run (ADR-0030).
 family_guard = "prefer"
 
+# Esforço de raciocínio por modelo (ADR-0042): no Sonnet 5.5, low não perdeu acerto no hx eval.
+[model_effort]
+"claude-sonnet-5-5" = "low"
+
 # Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
 # em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
 # dele; a dos juízes (gpt-5.6-terra) só cai na família do main com family_guard = "prefer".
@@ -376,6 +380,9 @@ export function applyProviderToConfig(text: string, provider: ProviderSetup): st
   if (provider.model) {
     out = setKey(out, "models", "main", tomlString(provider.model));
     out = setKey(out, "models", "panel_reviewer", "[]");
+    // Título curto dos runs: só quando o projeto ainda não escolheu um modelo de nome.
+    if (!/^\[naming\][^[]*^\s*model\s*=/m.test(out))
+      out = setKey(out, "naming", "model", tomlString(provider.model));
     const lines = profileLines(provider);
     if (lines.length) out = replaceTable(out, "models.profiles", lines, "models");
   }
@@ -405,7 +412,12 @@ ${table}
 # Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
 # em ordem; o \`hx doctor\` mostra qual modelo responde agora. Nome com ponto precisa de aspas.
 # [fallback_models]
-# ${tomlString(main)} = ["<outro modelo do provedor>"]`;
+# ${tomlString(main)} = ["<outro modelo do provedor>"]
+
+# Título curto de cada run na lista (uma chamada curta por run, sem ferramentas); um modelo barato
+# basta. Sem esta seção fica só o nome derivado da tarefa.
+[naming]
+model = ${tomlString(main)}`;
 }
 
 /**
@@ -486,6 +498,16 @@ log_payloads = true
 # test_paths = ["test/**"]       # onde o REPRODUCE pode escrever (padrão: test/, tests/, *.test.*…)
 # simplify = true                # SIMPLIFY: simplifier depois do VALIDATE verde; vermelho desfaz
 # review_passes = ["security", "silent-failure"]   # passes extra no REVIEW, quando o diff casa
+
+# Entrega automática de um run aprovado (ADR-0044), desligada por padrão; \`hx run --integrate\`
+# liga para um run. Só com portões verdes e revisão aprovada; quem empurra é o hx, nunca um agente.
+# [integrate]
+# enabled = true
+# target = "main"      # branch que recebe o trabalho
+# remote = "origin"
+# delivery = "push"    # "push": merge --no-ff e push do target | "pr": push da branch do run e PR
+# draft = false        # só com delivery = "pr": abre o PR como rascunho
+# cleanup = true       # depois do push: remove o worktree e a branch do run
 
 ${gatesSection(stack)}${lspSection(stack)}`;
 }
