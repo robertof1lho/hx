@@ -139,7 +139,7 @@ it goes stale with every merge.
   `test/workers/wiki-curator.test.ts`, R4).
 - **Skill kit** (`pesquisas/skills/`, 2026-10-08; 27 skills in `.ai/skills/`). Development: `implementacao`, `tdd`,
   `diagnostico-de-bugs`, `conflitos-de-merge`, `modulos-profundos`, `revisao-dois-eixos`, `navegacao-de-codigo`,
-  `refatoracao-ampla`, `ci-vermelho`. Planning and knowledge: `planejamento`, `orquestracao-de-time`,
+  `refatoracao-ampla`, `ci-vermelho`, `frontend-web` (UI: design contract, visual craft, Motion). Planning and knowledge: `planejamento`, `orquestracao-de-time`,
   `modelo-de-dominio`, `pesquisa-com-evidencias`, `wiki`, `adr`. Operator (`audience: operator`, outside the run's
   catalog): `hx-orientation` (entry point), `hx-choosing-flows`, `hx-writing-prompts`, `hx-creating-agents`,
   `hx-authoring-workflows` (deterministic workflows a project defines), `hx-observing-runs`, `hx-delivering-work`,
@@ -148,7 +148,7 @@ it goes stale with every merge.
   `hx init` writes tells it to offer it).
 - **How the skill reaches the agent** (ADR-0033): eager (`eager_skills`), named in the task by code
   (CORRECT: `diagnostico-de-bugs` on the 2nd failure of the same gate; `hx fix-ci`: `ci-vermelho`; IMPLEMENT:
-  `refatoracao-ampla` for a rename/move/retype across files, table in `src/skills/routing.ts`; a profile without `skill_open`, like `main`, gets the named skill's body inline) or, less reliably, profile body and catalog.
+  `refatoracao-ampla` for a rename/move/retype across files; by run state: `conflitos-de-merge` on a stopped merge, `frontend-web` on `hx run --ui` with the design contract applied; table in `src/skills/routing.ts`; a profile without `skill_open`, like `main`, gets the named skill's body inline) or, less reliably, profile body and catalog.
   `<available_skills>` is per profile: `skills:` in the frontmatter (today `planner`, `researcher`,
   `curator`), without the operator ones by default, and none for a profile without `skill_open`.
 - **`run_inspect`** (`manager` profile) and **`hx_inspect`** (MCP): the run's trace by agent, child,

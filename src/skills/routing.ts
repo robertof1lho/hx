@@ -38,8 +38,9 @@ export const TASK_ROUTES: readonly SkillRoute[] = [
 ];
 
 /**
- * Rotas disparadas pelo estado do run, não pelo texto: o perfil, a fase e o merge parado na partida
- * (a mesma condição do `<merge_in_progress>`, KIT X7). Quem resolve um merge é o `main` no
+ * Rotas disparadas pelo estado do run, não pelo texto: o perfil, a fase e um gatilho de estado —
+ * o merge parado na partida (a mesma condição do `<merge_in_progress>`, KIT X7) ou o contrato de
+ * design aplicado num `hx run --ui` (SPEC-0012). Quem resolve um merge é o `main` no
  * IMPLEMENT/CORRECT ou o `manager` no `--agentic` (fase `RUN`); nenhum dos dois tem `skill_open`,
  * então o corpo chega por `inlineNamedSkills`.
  */
@@ -47,13 +48,15 @@ export interface StateSignals {
   profile: string;
   phase: string;
   mergeInProgress: boolean;
+  /** `hx run --ui` com o contrato `.ai/design.md` aplicado. */
+  uiDesign?: boolean;
 }
 
 export interface StateRoute {
   skill: string;
   follow: string;
-  /** Só dispara com um merge/rebase/cherry-pick parado na partida do run. */
-  mergeInProgress: true;
+  /** O sinal de estado que precisa ser verdadeiro para a rota disparar. */
+  when: "mergeInProgress" | "uiDesign";
   /** Perfil → fases em que a rota vale. */
   at: Readonly<Record<string, readonly string[]>>;
 }
@@ -63,8 +66,15 @@ export const STATE_ROUTES: readonly StateRoute[] = [
     skill: "conflitos-de-merge",
     follow:
       "quote each side's constraints first, check every one against the merged tree (files that merged cleanly included), and keep frozen files byte for byte",
-    mergeInProgress: true,
+    when: "mergeInProgress",
     at: { main: ["IMPLEMENT", "CORRECT"], manager: ["RUN"] },
+  },
+  {
+    skill: "frontend-web",
+    follow:
+      "fix the direction from the design contract before writing code, build every state, and verify with its checklist; the contract overrides the skill's defaults",
+    when: "uiDesign",
+    at: { main: ["IMPLEMENT", "CORRECT"] },
   },
 ];
 
@@ -81,7 +91,7 @@ export function stateRoutedSkillsText(
   const fired = routes.filter(
     (r, i) =>
       routes.findIndex((o) => o.skill === r.skill) === i &&
-      r.mergeInProgress === signals.mergeInProgress &&
+      signals[r.when] === true &&
       (r.at[signals.profile] ?? []).includes(signals.phase) &&
       available[r.skill] !== undefined,
   );

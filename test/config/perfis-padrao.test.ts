@@ -98,6 +98,7 @@ test("PP.6: as skills padrão existem em todo projeto", async () => {
     "conflitos-de-merge",
     "tdd",
     "wiki",
+    "frontend-web",
   ])
     expect(skills).toContain(nome);
 });

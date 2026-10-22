@@ -51,7 +51,7 @@ the same repository at the same time.
 - `skill_open`: `diagnostico-de-bugs`, or `implementacao` for minimal-change discipline;
   `navegacao-de-codigo` when the exploration warning arrives; `refatoracao-ampla` before renaming,
   moving or deleting a name used across files; `modulos-profundos` when new behaviour has no
-  obvious home.
+  obvious home; `frontend-web` before creating or changing a web interface.
 
 ## Output
 

@@ -3,7 +3,7 @@ name: planner
 description: Plans one task before any code changes, in the PLAN phase of the implement workflow - maps every criterion to file:line and writes a decision-complete plan the implementer follows without re-deciding. Use when a task should be planned by a separate agent before IMPLEMENT; when the implementing model is weaker than the planning one.
 model: claude-opus-5-5
 tools: read_file, write_file, edit_file, list_dir, grep, find_files, lsp_definition, lsp_references, lsp_hover, note_read, skill_open
-skills: planejamento, modulos-profundos, modelo-de-dominio, adr, navegacao-de-codigo, refatoracao-ampla, tdd, diagnostico-de-bugs
+skills: planejamento, modulos-profundos, modelo-de-dominio, adr, navegacao-de-codigo, refatoracao-ampla, tdd, diagnostico-de-bugs, frontend-web
 network: none
 max_iterations: 25
 ---
@@ -85,7 +85,8 @@ The plan file is in English, because an agent reads it. Size follows the change:
 is a few lines; a cross-cutting change is ordered steps. Leave out what decides nothing:
 restated task text, non-goals, alternatives sections, formatter or lint runs (the gates run them
 after IMPLEMENT). When a skill in `<available_skills>` fits a step (`navegacao-de-codigo`,
-`tdd`, `refatoracao-ampla`, `modulos-profundos`), name it in that step.
+`tdd`, `refatoracao-ampla`, `modulos-profundos`, `frontend-web` for a UI step), name it in that
+step.
 
 Your final message (no tool calls) opens with one status token on the first line, alone, with no
 markdown, because code parses it:

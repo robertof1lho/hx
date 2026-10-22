@@ -108,13 +108,15 @@ export function workflowCtx(
           : rawTail;
       // ADR-0033 (rota T): quem não tem `skill_open` (o `main`) recebe o corpo da skill que a
       // instrução ou o handoff mandam abrir; sem isso a ordem caía numa ferramenta inexistente.
-      // Rota de estado: run que começou num merge parado nomeia `conflitos-de-merge` para o `main`
-      // no IMPLEMENT/CORRECT (STATE_ROUTES); o corpo chega pelo mesmo `inlineNamedSkills`.
+      // Rotas de estado (STATE_ROUTES): merge parado na partida nomeia `conflitos-de-merge`, e o
+      // `--ui` com contrato aplicado nomeia `frontend-web`, para o `main` no IMPLEMENT/CORRECT; o
+      // corpo chega pelo mesmo `inlineNamedSkills`.
       const byState = stateRoutedSkillsText(
         {
           profile: profileName,
           phase: state.phase,
           mergeInProgress: w.mergeInProgress?.() === true,
+          uiDesign: design.applied,
         },
         w.skills(),
       );

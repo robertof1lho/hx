@@ -151,6 +151,31 @@ test("F41: hx run --ui carrega o contrato inteiro (≤ 32 KiB) antes de planejar
   expect(firstText).not.toContain("design_available");
 }, 15_000);
 
+function comSkillDeUI(dir: string): string {
+  mkdirSync(join(dir, ".ai", "skills", "frontend-web"), { recursive: true });
+  writeFileSync(
+    join(dir, ".ai", "skills", "frontend-web", "SKILL.md"),
+    "---\nname: frontend-web\ndescription: UI craft.\n---\ncorpo\n",
+  );
+  return dir;
+}
+
+test("ADR-0033: hx run --ui com contrato aplicado nomeia a skill frontend-web; run comum não", async () => {
+  const rota = "follow it: fix the direction from the design contract";
+  const ui = await orchFor(comSkillDeUI(projeto({ design: validDesign() })));
+  await ui.orch.run("tarefa", { ui: true });
+  expect(ui.spy.text("fake/coder")).toContain(rota);
+  const comum = await orchFor(comSkillDeUI(projeto({ design: validDesign() })));
+  await comum.orch.run("tarefa");
+  expect(comum.spy.text("fake/coder")).not.toContain(rota);
+}, 15_000);
+
+test("ADR-0033: sem a skill frontend-web no catálogo, o run --ui não a nomeia", async () => {
+  const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
+  await orch.run("tarefa", { ui: true });
+  expect(spy.text("fake/coder")).not.toContain("frontend-web");
+}, 15_000);
+
 test("F43/F44: reviewer de UI recebe contrato + checklist; report registra aplicação e veredito", async () => {
   const { orch, spy } = await orchFor(projeto({ design: validDesign() }));
   const s = await orch.run("tarefa", { ui: true });

@@ -58,7 +58,27 @@ test("rota de estado: só com merge parado, só main IMPLEMENT/CORRECT e manager
   expect(
     stateRoutedSkillsText({ profile: "main", phase: "IMPLEMENT", mergeInProgress: true }, {}),
   ).toBe("");
-  expect(STATE_ROUTES.map((r) => r.skill)).toEqual(["conflitos-de-merge"]);
+  expect(STATE_ROUTES.map((r) => r.skill)).toEqual(["conflitos-de-merge", "frontend-web"]);
+});
+
+test("rota de estado: --ui com contrato aplicado nomeia frontend-web só ao main no IMPLEMENT/CORRECT", () => {
+  const ui = {
+    "frontend-web": SKILLS["conflitos-de-merge"],
+    "conflitos-de-merge": SKILLS["conflitos-de-merge"],
+  };
+  const on = (profile: string, phase: string, uiDesign: boolean, mergeInProgress = false) =>
+    stateRoutedSkillsText({ profile, phase, mergeInProgress, uiDesign }, ui);
+  for (const ph of ["IMPLEMENT", "CORRECT"]) {
+    const text = on("main", ph, true);
+    expect(text).toContain('Before editing, call skill_open("frontend-web")');
+    expect(text).not.toContain("conflitos-de-merge");
+  }
+  expect(on("main", "IMPLEMENT", false)).toBe("");
+  expect(on("manager", "RUN", true)).toBe("");
+  expect(on("main", "PLAN", true)).toBe("");
+  // os dois gatilhos juntos: as duas skills, na ordem da tabela
+  const both = on("main", "IMPLEMENT", true, true);
+  expect(both.indexOf("conflitos-de-merge")).toBeLessThan(both.indexOf("frontend-web"));
 });
 
 async function mainMessages(phases: string[], merge: boolean, skills = SKILLS) {
