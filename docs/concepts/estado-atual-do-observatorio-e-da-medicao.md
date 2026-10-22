@@ -4,14 +4,14 @@ type: concept
 status: current
 updated: 2026-10-20
 confidence: high
-summary: What hx's observatório and measurement do today (release 0.5.0): observatório changes of 2026-10-12 and of 0.5.0, eval suites, baselines and measured open items.
+summary: What hx's observatório and measurement do today (release 0.6.0): observatório changes of 2026-10-12, 0.5.0 and 0.6.0, eval suites, baselines and measured open items.
 sources: docs/concepts/estado-atual-do-hx.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, observatorio/src/sources/run-cache.ts
 ---
 
 # Current state of the observatório and of measurement
 
 Subpage of [Current state of hx](estado-atual-do-hx.md), split off so the main page fits within
-the wiki's size limit. Base: the `0.5.0` release (2026-10-20).
+the wiki's size limit. Base: the `0.6.0` release (2026-10-22).
 
 ## Observatório
 
@@ -60,6 +60,12 @@ the wiki's size limit. Base: the `0.5.0` release (2026-10-20).
     markdown with glamour ([ADR-0047](../adr/ADR-0047-render-model-markdown-in-the-observatorio-tui-with-glamour.md)).
   - **"acessos" tab** (`a`): web sources (per domain, with the calling agent) and the
     authorizations and blocks of the `auto` mode and the permission floor.
+
+- **Observatório, changes in 0.6.0** (2026-10-20…22): the run detail's timeline is split by
+  workflow phase (PLAN, IMPLEMENT, …; `{`/`}` jump, `z` collapses), plus a "conversa" tab with the
+  models' text rendered as markdown, an "acessos" tab (web access per agent), tool cards with a
+  coloured diff and context use per call with the run's peak. A Claude reviewer accepted by
+  `family_guard = "model"` no longer raises the family alert.
 
 ## Measurement
 

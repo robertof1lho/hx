@@ -4,16 +4,15 @@ type: concept
 status: current
 updated: 2026-10-21
 confidence: high
-summary: What hx does today (release 0.5.0, 2026-10-20), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it.
+summary: What hx does today (release 0.6.0, 2026-10-22), each capability with the SPEC-0013 item, the ADR, the file or the test that backs it.
 sources: docs/adr/ADR-0042-esforco-de-raciocinio-por-modelo-model-effort-e-effort-no-llm-call.md, docs/adr/ADR-0039-observatorio-vive-no-repositorio-do-hx-pausar-continuar-e-apagar-runs.md, docs/spec/SPEC-0013-veracidade-medicao-e-robustez.md, docs/adr/ADR-0026-piso-embutido-de-perfis-e-skills-e-padrao-de-repositorio-do-hx-init.md, docs/adr/ADR-0009-abstracao-de-operacoes.md, docs/adr/ADR-0016-workers-com-capacidades-declarativas.md, docs/adr/ADR-0024-modo-de-permissao-auto-agentes-decidem-dentro-do-jail-e-de-um-piso-deterministico.md, docs/adr/ADR-0025-mcp-do-hx-como-plano-de-controle-assincrono-fora-do-jail.md, docs/adr/ADR-0018-hx-como-executavel-portatil.md, .hx/config.toml, src/config/index.ts, src/operations/jail.ts, src/kernel/llm.ts, .ai/agents/reviewer.md, .hx/workers.toml
 ---
 
 # Current state of hx
 
-Base: the `0.5.0` release (2026-10-20): `v0.4.2` plus the managed model stack, the observatório
-panels and dashboards, memory maintenance and the operator skills of 2026-10-15…20. Each bullet
-cites the SPEC-0013 item and where to check it. What changes after this goes here, not in a
-separate file; the chronology is in [History of hx](historia-do-hx.md).
+Base: the `0.6.0` release (2026-10-22): `0.5.0` plus the run-error and prompt audit of 2026-10-20…22 (delivered work
+no longer a failure, OOM spares hx, agentic resume, skills routed by code, push-or-PR delivery, weekly prices, `low`
+effort on Sonnet 5.5). Each bullet cites where to check it; the chronology is in [History of hx](historia-do-hx.md).
 
 To check for yourself: `bun run check` (tests, `tsc`, biome, `wiki lint`) and
 `bun --env-file=.env run src/cli.ts doctor` (wiring, backend/ai-jail, workers, skills,
@@ -191,9 +190,9 @@ Eval suites, baselines, per-skill evals and measured open items: [Current state 
 
 ## Distribution
 
-- **`0.5.0`** (2026-10-20) is the version in `package.json`. GitHub Actions is blocked by billing since 2026-10-14:
-  `v0.4.2` reached the `hx-releases` mirror but not npm (npm is at `0.4.1`), and the Windows/ssh e2e have no CI.
-  Until billing is fixed, releases go out through `scripts/release-manual.sh`
+- **`0.6.0`** (2026-10-22) is the version in `package.json`; `0.5.0` is on npm and on the `hx-releases`
+  mirror. GitHub Actions is blocked by billing since 2026-10-14, so releases go out through
+  `scripts/release-manual.sh` (`build` → `github` → `mirror` → `npm`), and the Windows/ssh e2e have no CI
   ([Publishing a stable release](publicar-uma-release-estavel.md)).
 - **`~/.local/bin/hx-exe`**: `bun run install:local` (and the `post-merge` hook on `main`) recompiles and swaps it
   atomically ([Installing the local hx after a merge](instalar-o-hx-local-depois-do-merge.md)).
