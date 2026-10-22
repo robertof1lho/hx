@@ -51,6 +51,7 @@ export class ContainerOperations implements Operations {
         timeout: this.timeoutS * 1000,
         killSignal: "SIGKILL",
         env: process.env,
+        windowsHide: true,
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -116,6 +117,7 @@ export class ContainerOperations implements Operations {
       stderr: "pipe",
       env: process.env,
       detached: true,
+      windowsHide: true,
     });
     return awaitProc(proc, timeoutS, () => killGroup(proc), signal);
   }

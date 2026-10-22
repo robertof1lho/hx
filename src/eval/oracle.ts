@@ -18,6 +18,7 @@ export async function runOracle(
     env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [out, err, exit] = await Promise.all([
     new Response(proc.stdout).text(),

@@ -230,6 +230,7 @@ function gitBranch(root: string): string | null {
   const r = Bun.spawnSync(["git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD"], {
     stdout: "pipe",
     stderr: "ignore",
+    windowsHide: true,
   });
   const name = r.exitCode === 0 ? r.stdout.toString().trim() : "";
   return name && name !== "HEAD" ? name : null;

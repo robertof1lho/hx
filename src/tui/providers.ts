@@ -306,6 +306,7 @@ export class AiUsagebarProvider implements UsageProvider {
         stdout: "pipe",
         stderr: "ignore",
         env: process.env,
+        windowsHide: true,
       });
       timer = setTimeout(() => proc.kill(), 8_000);
       const text = await new Response(proc.stdout).text();

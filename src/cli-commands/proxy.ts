@@ -20,15 +20,19 @@ import {
   loginProvider,
   providerOf,
   proxyPaths,
+  proxyUp,
+  startProxyBackground,
   statusLines,
   systemctl,
 } from "./cliproxy.ts";
+import { spawnDetached } from "./endpoint-start.ts";
 import {
   SHIM_UNIT,
   ensureShim,
   findUpstreamKey,
   shimPaths,
   shimStatusLines,
+  startShimBackground,
 } from "./shim-service.ts";
 
 export const PROXY_USAGE =
@@ -114,8 +118,25 @@ export async function proxyCommand(
     case "down":
     case "restart": {
       if (!(await hasSystemd(proxy))) {
-        err("hx proxy: sem systemd de usuário aqui; suba o CLIProxy e o `hx shim serve` à mão");
-        return 1;
+        // Sem systemd o `up` sobe em segundo plano o que estiver fora do ar (endpoint-start.ts);
+        // parar e reiniciar ficam com o operador.
+        if (sub !== "up" || !proxy.spawnDetached) {
+          err("hx proxy: sem systemd de usuário aqui; suba o CLIProxy e o `hx shim serve` à mão");
+          return 1;
+        }
+        let ok = true;
+        if (existsSync(paths.bin) && !(await proxyUp(proxy))) {
+          const r = await startProxyBackground(proxy, paths);
+          (r.ok ? out : err)(`${r.ok ? "✓" : "✗"} ${r.message}`);
+          ok &&= r.ok;
+        }
+        if (existsSync(shim.config)) {
+          const r = await startShimBackground(proxy, shim, { hx: deps.hx, hxHome: deps.hxHome });
+          (r.ok ? out : err)(`${r.ok ? "✓" : "✗"} ${r.message}`);
+          ok &&= r.ok;
+        }
+        await showStatus();
+        return ok ? 0 : 1;
       }
       const list = units();
       if (!list.length) {
@@ -182,7 +203,12 @@ export function realProxyDeps(): ProxyDeps {
     fetch: (url) => fetch(url, { signal: AbortSignal.timeout(120_000) }),
     run: async (cmd) => {
       try {
-        const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+        const p = Bun.spawn(cmd, {
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin: "ignore",
+          windowsHide: true,
+        });
         const [stdout, stderr, code] = await Promise.all([
           new Response(p.stdout).text(),
           new Response(p.stderr).text(),
@@ -196,10 +222,22 @@ export function realProxyDeps(): ProxyDeps {
     interactive: async (cmd, cwd, opts) => {
       const filter = opts?.filter;
       if (!filter) {
-        const p = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        const p = Bun.spawn(cmd, {
+          cwd,
+          stdin: "inherit",
+          stdout: "inherit",
+          stderr: "inherit",
+          windowsHide: true,
+        });
         return p.exited;
       }
-      const p = Bun.spawn(cmd, { cwd, stdin: "inherit", stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawn(cmd, {
+        cwd,
+        stdin: "inherit",
+        stdout: "pipe",
+        stderr: "pipe",
+        windowsHide: true,
+      });
       const pump = async (stream: ReadableStream<Uint8Array>) => {
         const decoder = new TextDecoder();
         let rest = "";
@@ -232,5 +270,6 @@ export function realProxyDeps(): ProxyDeps {
     },
     sleep: (ms) => Bun.sleep(ms),
     embedded: embeddedCliproxy,
+    spawnDetached,
   };
 }

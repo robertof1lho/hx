@@ -36,6 +36,12 @@ process.env.HX_HOME = join(base, "hx-home");
 // SPEC-0013 Q48: a suíte sobe vários `hx run`/`hx check` em paralelo (e roda enquanto o operador
 // tem um run aberto); a trava de um run por máquina fica para os testes que a exercitam.
 process.env.HX_ALLOW_PARALLEL ??= "1";
+// ADR-0048: o `hx run` renova o pricing.json sozinho; na suíte, nunca rede (os testes da
+// renovação injetam um fetch falso).
+process.env.HX_NO_PRICES_REFRESH = "1";
+// ADR-0046 (emenda 2026-10-22): sem systemd o hx sobe o proxy e o shim sozinho; na suíte, nunca
+// processo de verdade (os testes do autostart injetam o próprio env).
+process.env.HX_NO_AUTOSTART = "1";
 
 // Bun.spawn/spawnSync herdam o env *original* do processo, não as mudanças em
 // process.env; sem env explícito, injeta o process.env atual (com TMPDIR novo).

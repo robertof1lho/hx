@@ -59,7 +59,10 @@ export function startWikiRun(root: string, spec: string | null | undefined): Wik
 
 function head(root: string): string | null {
   try {
-    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: root });
+    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], {
+      cwd: root,
+      windowsHide: true,
+    });
     const sha = r.stdout.toString().trim();
     return r.exitCode === 0 && sha !== "" ? sha : null;
   } catch {

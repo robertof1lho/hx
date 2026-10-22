@@ -327,7 +327,8 @@ function llmSection(provider?: ProviderSetup): string {
     : '# base_url = "http://127.0.0.1:8317/v1"';
   return `[llm]
 ${baseUrl}
-api_key_env = ${tomlString(provider?.llmKeyEnv ?? "HX_PROXY_KEY")}`;
+api_key_env = ${tomlString(provider?.llmKeyEnv ?? "HX_PROXY_KEY")}
+# start_cmd = "..."  # comando que sobe o endpoint quando ele não responde (o hx o roda em segundo plano)`;
 }
 
 /** \`[models]\` e \`[fallback_models]\` do setup do autor (CLIProxy com Claude, Codex e Gemini). */

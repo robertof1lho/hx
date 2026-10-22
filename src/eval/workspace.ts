@@ -7,7 +7,12 @@ import { copyNodeModules } from "../operations/worktree.ts";
 import type { EvalCase, Workspaces } from "./types.ts";
 
 async function git(args: string[], cwd?: string): Promise<void> {
-  const proc = Bun.spawn(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["git", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  });
   const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`git ${args.join(" ")} falhou (${code}): ${err.trim()}`);
 }
@@ -40,6 +45,7 @@ async function bunInstall(work: string): Promise<void> {
     cwd: work,
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(`bun install falhou em ${work} (${code}): ${err.trim()}`);

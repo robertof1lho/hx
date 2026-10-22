@@ -255,7 +255,12 @@ export interface RunListItem {
 }
 
 function git(cwd: string, args: string[]): string {
-  const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "ignore" });
+  const p = Bun.spawnSync(["git", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "ignore",
+    windowsHide: true,
+  });
   return p.exitCode === 0 ? p.stdout.toString() : "";
 }
 

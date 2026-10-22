@@ -65,7 +65,11 @@ export function aiJailVersion(path: string = process.env.PATH ?? ""): string | n
   const bin = aiJailPath(path);
   if (!bin) return null;
   try {
-    const r = Bun.spawnSync([bin, "--version"], { stdout: "pipe", stderr: "pipe" });
+    const r = Bun.spawnSync([bin, "--version"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+    });
     return parseAiJailVersion(`${r.stdout.toString()}${r.stderr.toString()}`);
   } catch {
     return null;
@@ -156,7 +160,7 @@ export function gitMountPlan(root: string): GitMountPlan {
     for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) delete env[k];
     const p = Bun.spawnSync(
       ["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir"],
-      { stdout: "pipe", stderr: "ignore", env, timeout: 5000 },
+      { stdout: "pipe", stderr: "ignore", env, timeout: 5000, windowsHide: true },
     );
     if (p.exitCode !== 0) return NO_GIT;
     const [commonRaw, gitdirRaw] = p.stdout.toString().trim().split("\n");
@@ -517,6 +521,7 @@ export class JailOperations implements Operations {
           killSignal: "SIGKILL",
           env: launch.env,
           cwd: launch.cwd,
+          windowsHide: true,
         }),
       );
       if (p.exitedDueToTimeout) {
@@ -623,6 +628,7 @@ export class JailOperations implements Operations {
           env: launch.env,
           cwd: launch.cwd,
           detached: true,
+          windowsHide: true,
         }),
       );
       return await awaitProc(proc, timeoutS, () => killGroup(proc), signal);

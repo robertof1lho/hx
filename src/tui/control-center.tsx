@@ -62,6 +62,7 @@ async function gitBranch(root: string): Promise<string | null> {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     const [exitCode, output] = await Promise.all([
       p.exited,

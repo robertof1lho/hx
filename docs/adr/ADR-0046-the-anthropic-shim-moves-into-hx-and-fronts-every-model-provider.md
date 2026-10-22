@@ -75,3 +75,16 @@ except the CLI. It keeps the zero-dependency rule.
   `shim.service`, then run `hx proxy install`.
 - Revisit if the shim gains a generic upstream list (then "Other provider" can always go through
   it), or if a second machine needs the shim without hx.
+
+## Amendment (2026-10-22): starting the stack without systemd
+A Windows 11 report (0.6.0) showed `hx setup` pointing hx at the shim while nothing listened on
+`127.0.0.1:8788`: the shim and CLIProxy only ran as systemd user services. Without a user systemd
+(Windows, macOS, Linux without a user session), hx now starts them itself, on demand: `hx setup`,
+`hx proxy up`, and the start of `hx run`, `hx resume` and `hx doctor` check `GET <base_url>/models`;
+when the connection is refused or times out (a 401 or 5xx counts as up) and `base_url` is the managed
+shim or CLIProxy, hx spawns CLIProxy (if installed and down) and then `hx shim serve`, detached, with
+no console window, logs in `$HX_HOME/logs/`, and waits for them. With systemd nothing changes; the
+services stay systemd's. `HX_NO_AUTOSTART=1` turns this off. For an endpoint the user manages,
+`[llm] start_cmd` declares the command hx runs (through the platform shell, in the background, log
+in `$HX_HOME/logs/start-cmd.log`, up to ~20 s of wait) when its own endpoint does not respond.
+Implementation: `src/cli-commands/endpoint-start.ts`.

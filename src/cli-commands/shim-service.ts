@@ -10,7 +10,9 @@ import {
   CLIPROXY_PORT,
   CLIPROXY_UNIT,
   type ProxyDeps,
+  type StepResult,
   envFileValue,
+  envFileVars,
   hasSystemd,
   proxyKeyWorks,
   systemctl,
@@ -131,6 +133,42 @@ async function shimUp(deps: ProxyDeps, key: string): Promise<boolean> {
   return (await deps.probe(`${shimBaseUrl()}/models`, key)) === 200;
 }
 
+/**
+ * Sem systemd: sobe `hx shim serve` solto do hx e sem janela, com o mesmo ambiente da unit
+ * (`HX_HOME` e as chaves do `shim.env`) e o log em `$HX_HOME/logs/shim.log`, e espera o shim
+ * responder com a chave do hx.
+ */
+export async function startShimBackground(
+  deps: ProxyDeps,
+  paths: ShimPaths,
+  opts: { hx: readonly string[]; hxHome: string },
+  waitMs = 15_000,
+): Promise<StepResult> {
+  if (!deps.spawnDetached)
+    return { ok: false, message: "este hx não sabe subir o shim em segundo plano" };
+  const key = envFileValue(paths.env, "HX_PROXY_KEY");
+  if (!key)
+    return { ok: false, message: `sem a chave do shim em ${paths.env} (rode \`hx setup\`)` };
+  if (await shimUp(deps, key)) return { ok: true, message: `shim respondendo em ${shimBaseUrl()}` };
+  const log = join(opts.hxHome, "logs", "shim.log");
+  const err = deps.spawnDetached([...opts.hx, "shim", "serve"], {
+    log,
+    cwd: opts.hxHome,
+    env: { ...envFileVars(paths.env), HX_HOME: opts.hxHome },
+    detached: true,
+  });
+  if (err) return { ok: false, message: `não consegui subir o shim: ${err}` };
+  for (let t = 0; t <= waitMs; t += 500) {
+    if (await shimUp(deps, key))
+      return {
+        ok: true,
+        message: `shim de pé em segundo plano em ${shimBaseUrl()} (log em ${log})`,
+      };
+    await deps.sleep(500);
+  }
+  return { ok: false, message: `o shim subiu mas não responde em ${shimBaseUrl()} (veja ${log})` };
+}
+
 export interface ShimEnsureResult {
   ok: boolean;
   lines: string[];
@@ -158,11 +196,15 @@ export async function ensureShim(
   if (opts.upstreamKey) upsertEnvFile(paths.env, UPSTREAM_KEY_ENV, opts.upstreamKey);
   lines.push(`✓ chaves do shim em ${paths.env} (0600)`);
   if (!(await hasSystemd(deps))) {
-    lines.push(
-      (await shimUp(deps, key))
-        ? `✓ shim respondendo em ${shimBaseUrl()}`
-        : "⚠ sem systemd de usuário: suba o shim você mesmo (hx shim serve)",
-    );
+    // Sem systemd: o hx sobe o shim sozinho (e de novo, sob demanda, a cada run: endpoint-start.ts).
+    if (await shimUp(deps, key)) lines.push(`✓ shim respondendo em ${shimBaseUrl()}`);
+    else if (!deps.spawnDetached)
+      lines.push("⚠ sem systemd de usuário: suba o shim você mesmo (hx shim serve)");
+    else {
+      const r = await startShimBackground(deps, paths, opts);
+      lines.push(`${r.ok ? "✓" : "✗"} ${r.message}`);
+      return { ok: r.ok, lines, key };
+    }
     return { ok: true, lines, key };
   }
   const legacy = (await systemctl(deps, "is-active", LEGACY_SHIM_UNIT)).stdout.trim();

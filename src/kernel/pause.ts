@@ -261,7 +261,7 @@ export interface FreezeDeps {
 
 function defaultExec(argv: string[]): { exitCode: number; stderr: string } {
   try {
-    const p = Bun.spawnSync(argv, { stdout: "ignore", stderr: "pipe" });
+    const p = Bun.spawnSync(argv, { stdout: "ignore", stderr: "pipe", windowsHide: true });
     return { exitCode: p.exitCode ?? -1, stderr: p.stderr.toString() };
   } catch (e) {
     return { exitCode: -1, stderr: String(e) };

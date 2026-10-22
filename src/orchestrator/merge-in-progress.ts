@@ -19,6 +19,7 @@ function git(root: string, args: string[]): string | null {
       stderr: "pipe",
       env,
       timeout: 30_000,
+      windowsHide: true,
     });
     return p.exitCode === 0 ? p.stdout.toString() : null;
   } catch {

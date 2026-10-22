@@ -172,6 +172,7 @@ const realSpawn: Spawn = async (argv, cwd, env) => {
     stdin: "inherit",
     stdout: "inherit",
     stderr: "inherit",
+    windowsHide: true,
   });
   return await child.exited;
 };

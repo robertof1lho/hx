@@ -112,6 +112,7 @@ function foreignCommits(root: string): number {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     if (r.exitCode !== 0) return 0;
     out = r.stdout.toString();

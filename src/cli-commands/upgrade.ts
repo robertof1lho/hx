@@ -94,7 +94,11 @@ export async function upgradeHarness(
       // Os portões do próprio projeto, pelo mesmo hx: `bun run check` exigiria Bun e um script
       // `check` no package.json de quem usa o executável.
       const [cmd = process.execPath, ...args] = selfCommand();
-      const res = spawnSync(cmd, [...args, "check"], { cwd: projectRoot, stdio: "pipe" });
+      const res = spawnSync(cmd, [...args, "check"], {
+        cwd: projectRoot,
+        stdio: "pipe",
+        windowsHide: true,
+      });
       if (res.status === 0) {
         console.log("   ✓ Testes passaram");
       } else {

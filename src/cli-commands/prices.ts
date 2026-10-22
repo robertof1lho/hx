@@ -1,6 +1,6 @@
 // hx prices update [--instalar] · hx prices status [--json] — ADR-0048: preços e janelas de
 // contexto do catálogo público (LiteLLM) em `$HX_HOME/pricing.json`, atualizado por timer semanal.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Config, remapProfileModels } from "../config/index.ts";
@@ -11,6 +11,7 @@ import {
   type PricingCache,
   cacheAgeDays,
   pricingPath,
+  readPricingCache,
   updatePricing,
 } from "../pricing/cache.ts";
 import { matchModel } from "../pricing/catalog.ts";
@@ -79,6 +80,81 @@ export function pricingCacheWarning(cache: PricingCache | null, now: Date): stri
     return `pricing.json com ${Math.floor(age)} dias (> ${PRICING_STALE_DAYS}): rode hx prices update (ou hx prices update --instalar)`;
   }
   return null;
+}
+
+/** Idade a partir da qual o `hx run` renova o cache sozinho (a cadência do timer semanal). */
+export const PRICING_REFRESH_DAYS = 7;
+/** Intervalo mínimo entre tentativas automáticas: rede fora não vira um download por run. */
+export const PRICING_REFRESH_RETRY_MS = 6 * 3_600_000;
+/** O download automático não precisa do teto do manual: é em segundo plano e opcional. */
+export const PRICING_REFRESH_TIMEOUT_MS = 30_000;
+/** Marca da última tentativa automática (também trava duas renovações simultâneas). */
+export const PRICING_REFRESH_MARKER = "pricing.refresh";
+
+export interface PricesRefreshDeps {
+  hxHome: string;
+  fetch: FetchLike;
+  now?: Date;
+  /** `--offline` do comando: sem rede. */
+  offline?: boolean;
+  /** Padrão `process.env`; `HX_NO_PRICES_REFRESH=1` desliga a renovação. */
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+}
+
+export type PricesRefreshOutcome =
+  | "desligado"
+  | "em-dia"
+  | "tentativa-recente"
+  | "atualizado"
+  | "falhou";
+
+function lastAttempt(hxHome: string): number | null {
+  try {
+    const t = Date.parse(readFileSync(join(hxHome, PRICING_REFRESH_MARKER), "utf8").trim());
+    return Number.isNaN(t) ? null : t;
+  } catch {
+    return null;
+  }
+}
+
+/** Decide sem efeito colateral se cabe renovar agora (ausente/velho, sem tentativa recente). */
+export function pricesRefreshDecision(
+  deps: PricesRefreshDeps,
+): "desligado" | "em-dia" | "tentativa-recente" | "renovar" {
+  const env = deps.env ?? process.env;
+  if (deps.offline || env.HX_NO_PRICES_REFRESH === "1") return "desligado";
+  const now = deps.now ?? new Date();
+  const cache = readPricingCache(pricingPath(deps.hxHome));
+  if (cache && cacheAgeDays(cache, now) <= PRICING_REFRESH_DAYS) return "em-dia";
+  const last = lastAttempt(deps.hxHome);
+  if (last !== null && now.getTime() - last >= 0 && now.getTime() - last < PRICING_REFRESH_RETRY_MS)
+    return "tentativa-recente";
+  return "renovar";
+}
+
+/**
+ * ADR-0048 sem timer (Windows, máquina sem systemd): o `hx run` renova um `pricing.json` ausente
+ * ou com mais de uma semana. O chamador não espera (`void`); nunca lança, e a falha só fica na
+ * marca de tentativa, que segura a próxima por 6 h. Grava atômico pelo mesmo `updatePricing`.
+ */
+export async function refreshPricesIfStale(deps: PricesRefreshDeps): Promise<PricesRefreshOutcome> {
+  try {
+    const decision = pricesRefreshDecision(deps);
+    if (decision !== "renovar") return decision;
+    const now = deps.now ?? new Date();
+    mkdirSync(deps.hxHome, { recursive: true });
+    writeFileSync(join(deps.hxHome, PRICING_REFRESH_MARKER), `${now.toISOString()}\n`);
+    const r = await updatePricing({
+      path: pricingPath(deps.hxHome),
+      fetch: deps.fetch,
+      now,
+      timeoutMs: deps.timeoutMs ?? PRICING_REFRESH_TIMEOUT_MS,
+    });
+    return r.ok ? "atualizado" : "falhou";
+  } catch {
+    return "falhou";
+  }
 }
 
 export interface ModelPriceRow {

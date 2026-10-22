@@ -122,6 +122,7 @@ export class SSHOperations implements Operations {
         // processo. Passar o ambiente explicitamente respeita mutações em
         // runtime a process.env.PATH (como o ssh fake dos testes).
         env: process.env,
+        windowsHide: true,
       });
       if (p.exitedDueToTimeout) {
         return {
@@ -183,6 +184,7 @@ export class SSHOperations implements Operations {
       stdout: "pipe",
       stderr: "pipe",
       env: process.env,
+      windowsHide: true,
     });
     return awaitProc(proc, timeoutS, () => proc.kill(), signal);
   }

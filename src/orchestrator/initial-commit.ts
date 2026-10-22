@@ -36,6 +36,7 @@ function git(root: string, args: string[], env: Record<string, string> = {}) {
       stderr: "pipe",
       env: clean,
       timeout: 30_000,
+      windowsHide: true,
     });
     return { code: p.exitCode ?? -1, out: p.stdout.toString(), err: p.stderr.toString() };
   } catch (e) {

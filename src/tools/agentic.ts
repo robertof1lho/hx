@@ -40,7 +40,13 @@ function hostGitConfig(root: string, key: string): string | undefined {
     ["git", "config", "--global", key],
   ]) {
     try {
-      const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore", env, timeout: 5000 });
+      const p = Bun.spawnSync(argv, {
+        stdout: "pipe",
+        stderr: "ignore",
+        env,
+        timeout: 5000,
+        windowsHide: true,
+      });
       const value = p.exitCode === 0 ? p.stdout.toString().trim() : "";
       if (value) return value;
     } catch {

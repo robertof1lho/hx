@@ -135,6 +135,7 @@ export function gitHead(root: string): string | null {
   const r = Bun.spawnSync(["git", "-C", root, "rev-parse", "-q", "--verify", "HEAD"], {
     stdout: "pipe",
     stderr: "ignore",
+    windowsHide: true,
   });
   const sha = r.exitCode === 0 ? r.stdout.toString().trim() : "";
   return sha || null;
@@ -399,6 +400,32 @@ export function assertRunId(runId: string): void {
 }
 
 /**
+ * Run sem `state.json`: parou antes do primeiro checkpoint (o estado é gravado no fim de cada fase),
+ * então não há de onde retomar. A mensagem diz isso e aponta a tarefa, tirada do `run_start`, para
+ * o operador rodar de novo com `hx run`.
+ */
+export function noStateMessage(runDir: string): string {
+  let task = "";
+  try {
+    for (const line of readFileSync(join(runDir, "events.jsonl"), "utf8").split("\n")) {
+      if (!line.includes('"run_start"')) continue;
+      const ev = JSON.parse(line) as { kind?: unknown; task?: unknown };
+      if (ev.kind === "run_start" && typeof ev.task === "string") {
+        task = ev.task;
+        break;
+      }
+    }
+  } catch {
+    // sem events.jsonl legível: a mensagem fica sem o começo da tarefa
+  }
+  const first = task.trim().split("\n")[0]?.slice(0, 100) ?? "";
+  const hint = first
+    ? ` A tarefa começa com "${first}"; o texto completo está no evento run_start de ${join(runDir, "events.jsonl")}.`
+    : "";
+  return `run sem state.json: ${runDir} parou antes de gravar o primeiro checkpoint (o estado é salvo no fim de cada fase), então não há de onde retomar. Rode a mesma tarefa de novo com \`hx run\`.${hint}`;
+}
+
+/**
  * Lê `state.json` de `runDir`. Recusa run concluído (`DONE` ou report `completed*`) e run
  * encerrado em `FAIL` por desfecho não retomável. Run em `FAIL` por desfecho retomável
  * (`RESUMABLE`) volta à última fase registrada no histórico. A retomada é na fronteira de
@@ -406,7 +433,7 @@ export function assertRunId(runId: string): void {
  */
 export function loadResumeState(runDir: string): ResumeState {
   const path = join(runDir, "state.json");
-  if (!existsSync(path)) throw new Error(`run sem state.json: ${runDir}`);
+  if (!existsSync(path)) throw new Error(noStateMessage(runDir));
   const raw = JSON.parse(readFileSync(path, "utf8")) as RunState & {
     spend?: Record<string, unknown>;
     resumedFrom?: string;
@@ -494,7 +521,7 @@ export function isAgenticRunDir(runDir: string): boolean {
  */
 export function loadAgenticResume(runDir: string): AgenticResumeState {
   const path = join(runDir, "state.json");
-  if (!existsSync(path)) throw new Error(`run sem state.json: ${runDir}`);
+  if (!existsSync(path)) throw new Error(noStateMessage(runDir));
   const raw = JSON.parse(readFileSync(path, "utf8")) as AgenticCheckpoint & {
     spend?: Record<string, unknown>;
   };

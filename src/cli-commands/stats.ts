@@ -274,7 +274,12 @@ export function parseSince(spec: string): number {
 }
 
 function git(cwd: string, args: string[]): string | null {
-  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+    windowsHide: true,
+  });
   return r.exitCode === 0 ? r.stdout.toString() : null;
 }
 
@@ -289,6 +294,7 @@ function inHeadHistory(projectRoot: string, sha: string): boolean {
       cwd: projectRoot,
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     }).exitCode === 0
   );
 }

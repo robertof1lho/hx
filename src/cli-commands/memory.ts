@@ -105,7 +105,12 @@ export function realMemorySystem(hxHome: string, hx: readonly string[]): MemoryS
     hx,
     run: async (cmd) => {
       try {
-        const p = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+        const p = Bun.spawn(cmd, {
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin: "ignore",
+          windowsHide: true,
+        });
         const [stdout, stderr, code] = await Promise.all([
           new Response(p.stdout).text(),
           new Response(p.stderr).text(),

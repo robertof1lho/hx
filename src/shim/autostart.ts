@@ -62,6 +62,7 @@ export async function ensureUpstream(cfg: Config): Promise<EnsureResult> {
     stdin: "ignore",
     stdout: sink,
     stderr: sink,
+    windowsHide: true,
   });
   proc.unref();
 

@@ -15,7 +15,23 @@ export interface DoctorProblem {
 
 export const ACAO_MODELO = "rode `hx onboard` ou troque o modelo em .hx/config.toml";
 
-export function gatesProblem(): DoctorProblem {
+/** `detected`: portões que o `detectStack` já enxerga no projeto; com eles a linha diz o que pôr. */
+export function gatesProblem(
+  detected: readonly { name: string; cmd: string }[] = [],
+): DoctorProblem {
+  if (detected.length > 0) {
+    const cmds = detected.map((g) => `\`${g.cmd}\``).join(", ");
+    const toml = detected
+      .map(
+        (g) =>
+          `[[validation.gates]] name = ${JSON.stringify(g.name)} cmd = ${JSON.stringify(g.cmd)}`,
+      )
+      .join(" ");
+    return {
+      simples: `verificação: nenhum comando configurado para conferir o trabalho — o hx detectou ${cmds}: rode \`hx onboard\` ou acrescente em .hx/config.toml ${toml}`,
+      tecnico: `portões: nenhum em [validation].gates; detectados ${cmds} — declare ${toml} ou [validation] allow_no_gates = true`,
+    };
+  }
   return {
     simples:
       "verificação: nenhum comando configurado para conferir o trabalho (ex.: os testes) — rode `hx onboard` para configurar automaticamente",
@@ -29,6 +45,18 @@ export function keyProblem(apiKeyEnv: string, baseUrl: string): DoctorProblem {
     simples: `chave do LLM: a variável $${apiKeyEnv} está vazia — coloque nela a chave do endpoint de LLM (${baseUrl.replace(/\/+$/, "")}) (por exemplo no arquivo .env) ou troque a variável em [llm].api_key_env, e rode de novo`,
     tecnico: `chave do LLM: $${apiKeyEnv} vazia — exporte a variável ou ajuste [llm].api_key_env`,
   };
+}
+
+/** `host:porta` de um endpoint nesta máquina (127.0.0.1, localhost, ::1); null para os de rede. */
+export function localAddress(baseUrl: string): string | null {
+  try {
+    const u = new URL(baseUrl);
+    if (!["127.0.0.1", "localhost", "[::1]", "0.0.0.0"].includes(u.hostname)) return null;
+    const port = u.port || (u.protocol === "https:" ? "443" : "80");
+    return `${u.hostname}:${port}`;
+  } catch {
+    return null;
+  }
 }
 
 /** Falha do `GET /models` (mensagem técnica do `listModels`) em português simples. */
@@ -47,8 +75,11 @@ export function proxyProblem(
     };
   }
   if (/inacessível/.test(message)) {
+    const local = localAddress(baseUrl);
     return {
-      simples: `llm: ${quem} não respondeu — confira [llm].base_url e se o endpoint está no ar, e rode \`hx doctor\` de novo`,
+      simples: local
+        ? `llm: nada escuta em ${local}, onde está ${quem} — o servidor do endpoint não está rodando: suba-o (ou declare o comando que o sobe em [llm].start_cmd, e o hx o sobe sozinho) e rode \`hx doctor\` de novo`
+        : `llm: ${quem} não respondeu — confira [llm].base_url e se o endpoint está no ar, e rode \`hx doctor\` de novo`,
       tecnico,
     };
   }

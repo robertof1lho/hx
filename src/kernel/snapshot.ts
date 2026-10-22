@@ -46,6 +46,7 @@ function shadowGit(root: string, gitDir: string, args: string[], input?: string)
       stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     },
   );
   if (r.exitCode !== 0) {

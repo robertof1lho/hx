@@ -33,6 +33,7 @@ export function spawnRunner(cwd: string): Runner {
         stdin: opts.stdin === undefined ? "ignore" : new TextEncoder().encode(opts.stdin),
         stdout: "pipe",
         stderr: "pipe",
+        windowsHide: true,
       });
     } catch (e) {
       return { code: NOT_FOUND, stdout: "", stderr: e instanceof Error ? e.message : String(e) };

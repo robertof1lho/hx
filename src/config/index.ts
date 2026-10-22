@@ -38,6 +38,7 @@ import {
   parseOnEdit,
   parsePermissionMode,
   setupFromToml,
+  startCommand,
   systemPlacement,
   workflowStepsFromToml,
 } from "./sections.ts";
@@ -156,6 +157,11 @@ export interface Config {
     maxImageBytes: number;
     /** Sistema dentro da 1ª mensagem de usuário nos pedidos a Claude; `"auto"` = endpoint local padrão. */
     systemInFirstMessage: SystemPlacement;
+    /**
+     * ADR-0046 (emenda 2026-10-22): comando que sobe o endpoint quando `base_url` não responde;
+     * o hx o roda em segundo plano, pelo shell da plataforma, antes do run e do doctor.
+     */
+    startCmd?: string;
   };
   /** `[prices]`: modelo → preço (USD por 1M tokens); vence o cache e o catálogo embutido. */
   prices: Record<string, ModelPrice>;
@@ -342,6 +348,7 @@ interface RawConfig {
     extra_headers?: unknown;
     max_image_bytes?: number;
     system_in_first_message?: unknown;
+    start_cmd?: unknown;
   };
   prices?: Record<string, unknown>;
   quota?: Record<string, string>;
@@ -534,6 +541,7 @@ export async function loadConfig(root = ".", opts: { cwd?: string } = {}): Promi
       extraHeaders: stringMap(raw.llm?.extra_headers, "[llm].extra_headers"),
       maxImageBytes: raw.llm?.max_image_bytes ?? DEFAULT_MAX_IMAGE_BYTES,
       systemInFirstMessage: systemPlacement(raw.llm?.system_in_first_message),
+      ...startCommand(raw.llm?.start_cmd),
     },
     ...pricesFromToml(raw.prices),
     pricingCache: readPricingCache(pricingPath(home)),
