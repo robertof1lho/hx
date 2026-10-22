@@ -106,6 +106,24 @@ export interface TeamDeps {
   runContext?: (profile: AgentProfile, tools: ToolRegistry, isolation?: TeamIsolation) => string;
   /** `<project_instructions>` do filho que edita arquivos (ver `SubagentDeps`). */
   projectInstructions?: (profile: AgentProfile) => string | null;
+  /**
+   * Corpo da skill `conflitos-de-merge` (`CONFLICT_SKILL`), quando o projeto a tem: vai junto do
+   * 1º `CONFLICT:` do run, porque o gerente não tem `skill_open`. Ausente, nada é acrescentado.
+   */
+  conflictProcedure?: string;
+}
+
+/** A skill que resolve um patch recusado; o gerente a recebe com o 1º `CONFLICT:`. */
+export const CONFLICT_SKILL = "conflitos-de-merge";
+
+/**
+ * Bloco anexado ao resultado com `CONFLICT:`: o procedimento inteiro na 1ª vez do run (estas
+ * ferramentas são montadas por run), depois só a referência a ele.
+ */
+export function conflictProcedureBlock(body: string, first: boolean): string {
+  if (!first)
+    return `## conflict procedure\nFollow the \`${CONFLICT_SKILL}\` procedure given with the first CONFLICT: result above.`;
+  return `## conflict procedure\nA patch above was refused with CONFLICT: and none of it is in the tree. Integrate it by following this procedure (the \`${CONFLICT_SKILL}\` skill); it is given once per run.\n\n<skill name="${CONFLICT_SKILL}">\n${body.trim()}\n</skill>`;
 }
 
 type Assignment = { agent?: unknown; task?: unknown };
@@ -133,6 +151,8 @@ const SELECTION_FAILED_NOTE =
 
 export function teamTools(deps: TeamDeps): Tool[] {
   const { log, budget, depth, profiles, toolRegistry, skillsTools } = deps;
+  /** O procedimento de conflito já foi entregue neste run (`conflictProcedureBlock`). */
+  let procedureSent = false;
   const parentSpanId = deps.parentSpanId ?? newSpanId();
   const basePath = deps.agentPath ?? "manager";
   const delegable: Record<string, AgentProfile> = {};
@@ -510,6 +530,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
     const wts: (ChildWorktree | undefined)[] = [];
     let results: RunResult[];
     let applied: string[] = [];
+    let conflict = "";
     try {
       if (wtCfg) {
         for (const [idx, i] of items.entries()) {
@@ -552,6 +573,10 @@ export function teamTools(deps: TeamDeps): Tool[] {
         const outcomes = await applyPatches(wtCfg.repoRoot, patches);
         for (const o of outcomes) log.emit("worktree_patch", { label: o.label, ok: o.ok });
         applied = outcomes.map((o) => `patch ${o.label}: ${o.detail}`);
+        if (deps.conflictProcedure && outcomes.some((o) => o.detail.startsWith("CONFLICT:"))) {
+          conflict = conflictProcedureBlock(deps.conflictProcedure, !procedureSent);
+          procedureSent = true;
+        }
       }
     } finally {
       unsubscribe();
@@ -573,6 +598,7 @@ export function teamTools(deps: TeamDeps): Tool[] {
         return `## ${agent} ${ok ? "✓" : "✗"}${tags}\ntask: ${task.slice(0, 150)}\n${output}${ok ? "" : `${inferred}\n${FAILED_NOTE}`}`;
       })
       .concat(applied.length ? [`## patches\n${applied.join("\n")}`] : [])
+      .concat(conflict ? [conflict] : [])
       .join("\n\n");
   };
 

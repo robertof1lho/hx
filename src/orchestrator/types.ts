@@ -241,6 +241,8 @@ export interface OrchestratorWiring {
   registry(): ToolRegistry;
   profiles(): Record<string, AgentProfile>;
   skills(): Record<string, Skill>;
+  /** KIT X7: o run começou num merge parado (o `<merge_in_progress>`); dispara `STATE_ROUTES`. */
+  mergeInProgress?(): boolean;
   skillsTools(): Tool[];
   /** SPEC-0017: servidores LSP do run; os workers recebem `lsp_*` com o próprio escopo. */
   lspHub(): LspHub | undefined;

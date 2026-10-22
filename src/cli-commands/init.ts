@@ -342,6 +342,10 @@ main = "${DEFAULT_MAIN_MODEL}"
 # família do main e marca o run como julgamento sem independência; "strict" para o run (ADR-0030).
 family_guard = "prefer"
 
+# Esforço de raciocínio por modelo (ADR-0042): no Sonnet 5.5, low não perdeu acerto no hx eval.
+[model_effort]
+"claude-sonnet-5-5" = "low"
+
 # Reserva quando um modelo está sem cota (429), fora (5xx) ou lento: o hx tenta as alternativas
 # em ordem; o \`hx doctor\` mostra qual modelo responde agora. A cadeia do main fica na família
 # dele; a dos juízes (gpt-5.6-terra) só cai na família do main com family_guard = "prefer".

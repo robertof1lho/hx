@@ -25,7 +25,7 @@ import { type Tool, ToolRegistry } from "../tools/registry.ts";
 import { searchTools } from "../tools/search.ts";
 import { shellTools } from "../tools/shell.ts";
 import { editsProjectFiles, subagentTools } from "../tools/subagent.ts";
-import { teamTools } from "../tools/team.ts";
+import { CONFLICT_SKILL, teamTools } from "../tools/team.ts";
 import { type WebAccessLedger, proxyPorts, webTools } from "../tools/web.ts";
 import { noGates, runGates } from "../validation/gates.ts";
 import { type EnvSetup, setupNote } from "../validation/setup.ts";
@@ -128,6 +128,8 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
     reg.add(t);
   }
   for (const t of agenticTools(d.cfg, d.log, setup ? { setup } : {})) reg.add(t);
+  // `conflitos-de-merge` vai com o 1º `CONFLICT:` do `spawn_team` (o gerente não tem `skill_open`).
+  const conflictSkill = d.skills[CONFLICT_SKILL];
   for (const t of teamTools({
     log: d.log,
     budget: d.budget,
@@ -140,6 +142,7 @@ export function buildRunTools(d: RunToolsDeps): { registry: ToolRegistry; skills
     withEagerSkills: d.withEagerSkills,
     runContext: (p, tools, isolation) => d.childRunContext(p, tools, "team", isolation),
     projectInstructions,
+    ...(conflictSkill ? { conflictProcedure: conflictSkill.body } : {}),
     // Q30: isolamento por worktree só com backend local (o worktree vive em tmpdir,
     // fora do que ssh/container/jail enxergam). As ferramentas do filho ficam presas
     // ao worktree (Sandbox com realpath), com a mesma política de shell do pai;
