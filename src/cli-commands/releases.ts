@@ -154,7 +154,11 @@ export function platformBinary(
 }
 
 async function extractTarGz(archive: string, dest: string): Promise<void> {
-  const p = Bun.spawn(["tar", "-xzf", archive, "-C", dest], { stdout: "ignore", stderr: "pipe" });
+  const p = Bun.spawn(["tar", "-xzf", archive, "-C", dest], {
+    stdout: "ignore",
+    stderr: "pipe",
+    windowsHide: true,
+  });
   const code = await p.exited;
   if (code !== 0) {
     const err = (await new Response(p.stderr).text()).trim();

@@ -17,7 +17,10 @@ export type GitRunner = (args: string[]) => string | null;
 export function defaultGit(root: string): GitRunner {
   return (args) => {
     try {
-      const r = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], { cwd: root });
+      const r = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args], {
+        cwd: root,
+        windowsHide: true,
+      });
       return r.exitCode === 0 ? r.stdout.toString() : null;
     } catch {
       return null;

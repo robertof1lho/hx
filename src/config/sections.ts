@@ -270,6 +270,20 @@ export function authHeaderName(raw: unknown): string {
 }
 
 /**
+ * ADR-0046 (emenda 2026-10-22): `[llm].start_cmd` — o comando (texto, pelo shell da plataforma)
+ * que sobe o endpoint quando `base_url` não responde. Ausente = nenhum; vazio ou outro tipo falha.
+ */
+export function startCommand(raw: unknown): { startCmd?: string } {
+  if (raw === undefined) return {};
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new Error(
+      `[llm].start_cmd ${JSON.stringify(raw)}: esperado o comando (texto) que sobe o endpoint, ex.: "cli-proxy-api -config config.yaml"`,
+    );
+  }
+  return { startCmd: raw.trim() };
+}
+
+/**
  * `[llm].system_in_first_message`: `"auto"` (padrão: só no endpoint local padrão), `true` ou
  * `false`. Outro valor falha ao carregar.
  */

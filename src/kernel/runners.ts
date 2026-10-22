@@ -121,6 +121,7 @@ export class ClaudeAgentRunner implements Runner {
       stderr: "pipe",
       env: process.env,
       detached: true,
+      windowsHide: true,
     });
     let timedOut = false;
     const expire = () => {

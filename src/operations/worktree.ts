@@ -41,6 +41,7 @@ export async function git(
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(p.stdout).text(),
@@ -162,7 +163,12 @@ function formatBytes(n: number): string {
 async function runCopy(argv: string[]): Promise<boolean> {
   try {
     // env explícito: o PATH vigente (não o da partida do processo) resolve o `cp`
-    const p = Bun.spawn(argv, { env: { ...process.env }, stdout: "ignore", stderr: "ignore" });
+    const p = Bun.spawn(argv, {
+      env: { ...process.env },
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    });
     return (await p.exited) === 0;
   } catch {
     return false; // `cp` ausente

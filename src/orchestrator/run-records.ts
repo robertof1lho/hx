@@ -338,7 +338,10 @@ export class RunRecords {
 /** SPEC-0016 L1: HEAD do projeto (sha completo); undefined fora de repositório ou sem commit. */
 export function headCommit(root: string): string | undefined {
   try {
-    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], { cwd: root });
+    const r = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "HEAD^{commit}"], {
+      cwd: root,
+      windowsHide: true,
+    });
     const sha = r.stdout.toString().trim();
     return r.exitCode === 0 && sha !== "" ? sha : undefined;
   } catch {

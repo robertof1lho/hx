@@ -143,6 +143,7 @@ async function sh(cmd: string[], cwd: string, env: Record<string, string> = {}):
     env: { ...process.env, ...env },
     stdout: "pipe",
     stderr: "pipe",
+    windowsHide: true,
   });
   const [out, err, code] = await Promise.all([
     new Response(p.stdout).text(),

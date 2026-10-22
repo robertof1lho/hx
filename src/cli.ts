@@ -289,6 +289,29 @@ function budgetUsdOrExit(): number | undefined {
   return value;
 }
 
+/**
+ * ADR-0046 (emenda 2026-10-22): endpoint de LLM fora do ar antes do run/doctor → o hx sobe o
+ * `[llm].start_cmd` ou, sem systemd, o shim e o CLIProxy que instalou (endpoint-start.ts).
+ * `--offline` e `HX_NO_AUTOSTART=1` pulam; nunca falha o comando (o preflight diz o que faltou).
+ */
+async function endpointUp(cfg: Config): Promise<void> {
+  if (rest.includes("--offline")) return;
+  const { ensureEndpointUp } = await import("./cli-commands/endpoint-start.ts");
+  const { realProxyDeps } = await import("./cli-commands/proxy.ts");
+  const { selfCommand } = await import("./cli-commands/upgrade.ts");
+  // A sonda leva a chave como as chamadas do run (só no Bearer; outro cabeçalho vai sem chave).
+  const apiKey = cfg.llm.authHeader === "bearer" ? (process.env[cfg.llm.apiKeyEnv] ?? "") : "";
+  await ensureEndpointUp(
+    { ...cfg.llm, apiKey },
+    {
+      proxy: realProxyDeps(),
+      hxHome: globalConfigDir(),
+      hx: selfCommand(),
+      err: (l) => console.error(l),
+    },
+  );
+}
+
 /** Desfecho do run → código de saída: recurso esgotado é 75 (tente de novo depois). */
 function outcomeExit(outcome: string): number {
   if (outcome === "completed") return 0;
@@ -339,6 +362,7 @@ async function runOnboard(
             stdin: "inherit",
             stdout: "inherit",
             stderr: "inherit",
+            windowsHide: true,
           });
           return await child.exited;
         } finally {
@@ -378,7 +402,12 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   /** Pergunta sem eco no terminal (`stty -echo`); a chave nunca aparece na tela. */
   const askSecret = async (prompt: string): Promise<string> => {
     const stty = (arg: string) =>
-      Bun.spawnSync(["stty", arg], { stdin: "inherit", stdout: "ignore", stderr: "ignore" });
+      Bun.spawnSync(["stty", arg], {
+        stdin: "inherit",
+        stdout: "ignore",
+        stderr: "ignore",
+        windowsHide: true,
+      });
     stty("-echo");
     try {
       return (await asker?.ask(prompt)) ?? "";
@@ -428,6 +457,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
         stdout: "inherit",
         stderr: "inherit",
         env: { ...process.env, ...env },
+        windowsHide: true,
       });
       return child.exited;
     },
@@ -787,6 +817,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
       cwd: cfg.projectRoot,
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     runsRastreado = lsRuns.exitCode === 0 && lsRuns.stdout.toString().trim() !== "";
   } catch {
@@ -808,6 +839,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const problemas: import("./cli-commands/doctor-models.ts").DoctorProblem[] = [];
   const verbose = rest.includes("--verbose");
   const llmKey = process.env[cfg.llm.apiKeyEnv] ?? "";
+  await endpointUp(cfg);
   // Coleta de dados compartilhada (G5: mesmo cabeçalho de autenticação das chamadas reais)
   const listing = await listModels({
     baseUrl: cfg.llm.baseUrl,
@@ -837,12 +869,16 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     }
     return false;
   })();
-  if (cfg.gates.length === 0 && !allowNoGates) problemas.push(dm.gatesProblem());
+  if (cfg.gates.length === 0 && !allowNoGates) {
+    const { detectStack } = await import("./cli-commands/project-template.ts");
+    problemas.push(dm.gatesProblem(detectStack(cfg.projectRoot).gates));
+  }
   // ADR-0038: pilha, setup das dependências e ambiente pronto.
   const ambiente = (await import("./cli-commands/doctor-env.ts")).environmentReport(cfg);
   problemas.push(...ambiente.problems);
   if (!llmKey) problemas.push(dm.keyProblem(cfg.llm.apiKeyEnv, cfg.llm.baseUrl));
-  if (!listing.ok) {
+  // Variável vazia: o 401 do endpoint é consequência dela, e a linha dele só desviaria o operador.
+  if (!listing.ok && !(listing.failureClass === "config" && !llmKey)) {
     problemas.push(
       dm.proxyProblem(listing.failureClass, listing.message, cfg.llm.apiKeyEnv, cfg.llm.baseUrl),
     );
@@ -1271,6 +1307,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const yolo = yoloOrExit();
   const permissionMode = permissionModeOrExit();
   const cfg = await loadConfig(root);
+  await endpointUp(cfg);
   const resources = governOrExit(cfg, "resume");
   const orch = await Orchestrator.create(cfg, {
     yolo,
@@ -1405,6 +1442,15 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
   const permissionMode = permissionModeOrExit();
   const budgetUsd = budgetUsdOrExit();
   const cfg = await loadConfig(root);
+  // ADR-0048 sem timer: pricing.json ausente ou velho é renovado em segundo plano, sem esperar
+  // (vale para o próximo run; a falha fica muda e segura a próxima tentativa por 6 h).
+  void import("./cli-commands/prices.ts").then((p) =>
+    p.refreshPricesIfStale({
+      hxHome: globalConfigDir(),
+      fetch: (url, init) => fetch(url, init),
+      offline: rest.includes("--offline"),
+    }),
+  );
   if (budgetUsd !== undefined) (cfg.budget as { maxUsd: number }).maxUsd = budgetUsd;
   if (rest.includes("--no-review")) (cfg as { reviewEnabled: boolean }).reviewEnabled = false;
   // ADR-0044: `--integrate` liga `[integrate]` para este run; a fotografia do repositório sai
@@ -1422,6 +1468,7 @@ if (cmd === "help" || cmd === "--help" || cmd === "-h") {
     console.error(`hx: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(2);
   }
+  await endpointUp(cfg);
   const resources = governOrExit(cfg, "run");
   // SPEC-0013 Q56: o `hx_start` do MCP escolhe o runId antes de lançar este processo.
   const runIdFlag = flag("--run-id");

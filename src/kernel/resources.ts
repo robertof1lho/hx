@@ -430,7 +430,7 @@ export type ScopeStatus =
   | { cgroup: false; reason: string };
 
 function defaultSpawnSync(argv: string[]): { exitCode: number; stderr: string } {
-  const p = Bun.spawnSync(argv, { stdout: "ignore", stderr: "pipe" });
+  const p = Bun.spawnSync(argv, { stdout: "ignore", stderr: "pipe", windowsHide: true });
   return { exitCode: p.exitCode ?? -1, stderr: p.stderr.toString() };
 }
 

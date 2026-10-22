@@ -112,6 +112,7 @@ export async function installAiJail(deps: SandboxDeps): Promise<SandboxResult> {
     const tar = Bun.spawnSync(["tar", "-xzf", archive, "-C", out], {
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     if (tar.exitCode !== 0) {
       throw new Error(`não consegui extrair ${AI_JAIL_ASSET}: ${tar.stderr.toString().trim()}`);

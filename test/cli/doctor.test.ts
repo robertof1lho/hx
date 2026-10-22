@@ -103,6 +103,31 @@ test("R2: zero portões → sai 1 com a linha acionável; allow_no_gates = true 
   expect(liberado.code).toBe(0);
 }, 20_000);
 
+test("zero portões com teste detectável → a linha nomeia o comando e o config a acrescentar", async () => {
+  const d = projeto({ gates: "" });
+  writeFileSync(join(d, "package.json"), JSON.stringify({ scripts: { test: "node t.js" } }));
+  writeFileSync(join(d, "package-lock.json"), "{}");
+  const r = await doctor(d);
+  expect(r.code).toBe(1);
+  expect(r.falhas).toEqual([
+    'hx doctor: verificação: nenhum comando configurado para conferir o trabalho — o hx detectou `npm run test`: rode `hx onboard` ou acrescente em .hx/config.toml [[validation.gates]] name = "testes" cmd = "npm run test"',
+  ]);
+}, 20_000);
+
+test("gatesProblem: sem detecção mantém o texto; com detecção lista todos os portões", async () => {
+  const { gatesProblem } = await import("../../src/cli-commands/doctor-models.ts");
+  expect(gatesProblem().simples).toContain("rode `hx onboard` para configurar automaticamente");
+  const p = gatesProblem([
+    { name: "tipos", cmd: "bun run typecheck" },
+    { name: "testes", cmd: "bun test" },
+  ]);
+  expect(p.simples).toContain("o hx detectou `bun run typecheck`, `bun test`");
+  expect(p.simples).toContain(
+    '[[validation.gates]] name = "tipos" cmd = "bun run typecheck" [[validation.gates]] name = "testes" cmd = "bun test"',
+  );
+  expect(p.tecnico).toContain("allow_no_gates = true");
+});
+
 test("R2: modelo configurado ausente do /models → sai 1 com a dica de remapear", async () => {
   const r = await doctor(projeto({ main: "sumiu" }), {}, true);
   expect(r.code).toBe(1);
@@ -140,13 +165,12 @@ test("R2: fallback disponível cobre o modelo ausente", async () => {
   expect(r.code).toBe(0);
 }, 20_000);
 
-test("R2: chave do LLM vazia → sai 1 (e o endpoint recusa a chave: outra linha)", async () => {
+test("R2: chave do LLM vazia → sai 1 com a linha da variável, sem a do 401 que ela causa", async () => {
   // as linhas nomeiam o endpoint configurado, nunca a ferramenta do proxy
   const r = await doctor(projeto(), { HX_PROXY_KEY: "" });
   expect(r.code).toBe(1);
   expect(r.falhas).toEqual([
     `hx doctor: chave do LLM: a variável $HX_PROXY_KEY está vazia — coloque nela a chave do endpoint de LLM (${PROXY_URL}) (por exemplo no arquivo .env) ou troque a variável em [llm].api_key_env, e rode de novo`,
-    `hx doctor: llm: o endpoint de LLM (${PROXY_URL}) recusou a chave em $HX_PROXY_KEY — confira o valor da variável ([llm].api_key_env) e, se o provedor usa outro cabeçalho, [llm].auth_header`,
   ]);
   expect(r.stderr).not.toContain("CLIProxy");
 }, 20_000);
@@ -165,19 +189,24 @@ test("Q4: as linhas do endpoint nunca nomeiam o CLIProxy, nem com o base_url pad
       expect(p.simples).toContain(`o endpoint de LLM (${base})`);
     }
     expect(ps[1]?.simples).toContain("recusou a chave em $OPENAI_API_KEY");
-    expect(ps[2]?.simples).toContain("não respondeu — confira [llm].base_url");
+    expect(ps[2]?.simples).toContain(
+      base.includes("127.0.0.1")
+        ? "nada escuta em 127.0.0.1:8317"
+        : "não respondeu — confira [llm].base_url",
+    );
   }
 });
 
 test("R2: proxy inacessível → sai 1 com a linha acionável", async () => {
   const fora = Bun.serve({ port: 0, fetch: () => new Response("") });
-  const url = `http://127.0.0.1:${fora.port}/v1`;
+  const porta = fora.port;
+  const url = `http://127.0.0.1:${porta}/v1`;
   fora.stop(true);
   const r = await doctor(projeto({ baseUrl: url }));
   expect(r.code).toBe(1);
   expect(r.falhas).toHaveLength(1);
   expect(r.falhas[0]).toBe(
-    `hx doctor: llm: o endpoint de LLM (${url}) não respondeu — confira [llm].base_url e se o endpoint está no ar, e rode \`hx doctor\` de novo`,
+    `hx doctor: llm: nada escuta em 127.0.0.1:${porta}, onde está o endpoint de LLM (${url}) — o servidor do endpoint não está rodando: suba-o (ou declare o comando que o sobe em [llm].start_cmd, e o hx o sobe sozinho) e rode \`hx doctor\` de novo`,
   );
   // --verbose mostra a forma técnica logo abaixo
   const v = await doctor(projeto({ baseUrl: url }), {}, false, ["--verbose"]);

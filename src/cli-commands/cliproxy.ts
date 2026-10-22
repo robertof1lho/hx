@@ -212,6 +212,23 @@ export interface ProxyDeps {
   randomKey?: () => string;
   /** O CLIProxy embutido no hx; ausente ou null = baixar o release. */
   embedded?: () => Promise<EmbeddedCliproxy | null>;
+  /**
+   * Sobe um processo em segundo plano, sem janela de console, com stdout/stderr anexados a `log`;
+   * devolve null quando subiu ou o erro em texto. Ausente = o hx não sobe nada sozinho (só avisa).
+   */
+  spawnDetached?: (cmd: string[], opts: DetachedOptions) => string | null;
+}
+
+export interface DetachedOptions {
+  /** Arquivo de log (criado com a pasta; o processo só acrescenta). */
+  log: string;
+  cwd?: string;
+  /** Variáveis somadas ao ambiente do hx. */
+  env?: Record<string, string>;
+  /** Solto do hx (sessão/grupo próprio): sobrevive ao fim do processo que o subiu. */
+  detached: boolean;
+  /** `cmd.exe /s /c "<cmd>"` precisa da linha sem o escape de aspas do MSVCRT. */
+  windowsVerbatimArguments?: boolean;
 }
 
 export interface ProxyPaths {
@@ -423,6 +440,42 @@ async function waitUp(deps: ProxyDeps, ms = 15_000): Promise<boolean> {
   return false;
 }
 
+/** `$HX_HOME/logs`: onde ficam os logs do que o hx sobe em segundo plano. */
+export function hxLogsDir(deps: Pick<ProxyDeps, "env" | "homeDir">): string {
+  return join(deps.env.HX_HOME || join(deps.homeDir, ".hx"), "logs");
+}
+
+/**
+ * Sem systemd: sobe o CLIProxy solto do hx e sem janela (`<bin> -config <config>`, na pasta dele,
+ * como a unit), com o log em `$HX_HOME/logs/cliproxy.log`, e espera ele responder.
+ */
+export async function startProxyBackground(
+  deps: ProxyDeps,
+  paths: ProxyPaths,
+  waitMs = 15_000,
+): Promise<StepResult> {
+  if (!deps.spawnDetached)
+    return { ok: false, message: "este hx não sabe subir o CLIProxy em segundo plano" };
+  if (!existsSync(paths.bin))
+    return { ok: false, message: `CLIProxy ausente em ${paths.bin} (rode \`hx proxy install\`)` };
+  const log = join(hxLogsDir(deps), "cliproxy.log");
+  const err = deps.spawnDetached([paths.bin, "-config", paths.config], {
+    log,
+    cwd: paths.dir,
+    detached: true,
+  });
+  if (err) return { ok: false, message: `não consegui subir o CLIProxy (${paths.bin}): ${err}` };
+  if (!(await waitUp(deps, waitMs)))
+    return {
+      ok: false,
+      message: `o CLIProxy subiu mas não responde em ${healthUrl()} (veja ${log})`,
+    };
+  return {
+    ok: true,
+    message: `CLIProxy de pé em segundo plano em 127.0.0.1:${CLIPROXY_PORT} (log em ${log})`,
+  };
+}
+
 export async function systemctl(
   deps: ProxyDeps,
   ...args: string[]
@@ -462,12 +515,18 @@ export async function ensureProxy(deps: ProxyDeps, paths: ProxyPaths): Promise<E
   }
   const managed = await hasSystemd(deps);
   if (!managed) {
-    const up = await proxyUp(deps);
-    lines.push(
-      up
-        ? "✓ proxy respondendo em 127.0.0.1:8317"
-        : `⚠ sem systemd de usuário: suba o proxy você mesmo (cd ${paths.dir} && ./cli-proxy-api -config config.yaml)`,
-    );
+    // Sem systemd (Windows, macOS, Linux sem sessão de usuário): o hx sobe o proxy sozinho.
+    if (await proxyUp(deps)) lines.push("✓ proxy respondendo em 127.0.0.1:8317");
+    else if (!deps.spawnDetached)
+      lines.push(
+        `⚠ sem systemd de usuário: suba o proxy você mesmo (cd ${paths.dir} && ./cli-proxy-api -config config.yaml)`,
+      );
+    else {
+      const r = await startProxyBackground(deps, paths);
+      if (!r.ok)
+        return { ok: false, lines: [...lines, `✗ ${r.message}`], ...(key ? { key } : {}), managed };
+      lines.push(`✓ ${r.message}`);
+    }
     return { ok: true, lines, ...(key ? { key } : {}), managed };
   }
   if (!existsSync(paths.unit)) {
@@ -620,6 +679,17 @@ export function envFileValue(path: string, name: string): string {
     if (m) return (m[1] ?? "").trim();
   }
   return "";
+}
+
+/** Todas as variáveis `NOME=valor` de um arquivo de ambiente do próprio hx (sem comentários). */
+export function envFileVars(path: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!existsSync(path)) return out;
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line);
+    if (m?.[1]) out[m[1]] = (m[2] ?? "").trim();
+  }
+  return out;
 }
 
 /** Linhas do `hx proxy status`. */

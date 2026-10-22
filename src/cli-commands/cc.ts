@@ -72,6 +72,7 @@ export const shellStatusRunner: StatusRunner = async (command, stdin) => {
       stdout: "pipe",
       stderr: "ignore",
       env: process.env as Record<string, string>,
+      windowsHide: true,
     });
     const timer = setTimeout(() => proc.kill(), USER_STATUSLINE_TIMEOUT_MS);
     const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);

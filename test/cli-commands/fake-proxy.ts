@@ -5,7 +5,12 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PROVIDERS, type ProxyDeps, envFileValue } from "../../src/cli-commands/cliproxy.ts";
+import {
+  type DetachedOptions,
+  PROVIDERS,
+  type ProxyDeps,
+  envFileValue,
+} from "../../src/cli-commands/cliproxy.ts";
 
 export interface FakeMachine {
   deps: ProxyDeps;
@@ -19,9 +24,17 @@ export interface FakeMachine {
   systemd: boolean;
   /** O login falha (código ≠ 0) sem gravar credencial. */
   loginFails: boolean;
+  /** Cada processo subido em segundo plano (`spawnDetached`), na ordem. */
+  spawned: { cmd: string[]; opts: DetachedOptions }[];
 }
 
-export function fakeMachine(over: Partial<Pick<FakeMachine, "systemd">> = {}): FakeMachine {
+/**
+ * `spawn: true` dá à máquina o `spawnDetached`: o binário do CLIProxy liga `cliproxy.service`,
+ * `hx shim serve` liga `hx-shim.service` (o que o probe enxerga); nada roda de verdade.
+ */
+export function fakeMachine(
+  over: Partial<Pick<FakeMachine, "systemd">> & { spawn?: boolean } = {},
+): FakeMachine {
   const homeDir = mkdtempSync(join(tmpdir(), "hx-fake-home-"));
   const hxHome = join(homeDir, ".hx");
   mkdirSync(hxHome, { recursive: true });
@@ -34,6 +47,13 @@ export function fakeMachine(over: Partial<Pick<FakeMachine, "systemd">> = {}): F
     proxyKeys: new Set(),
     systemd: over.systemd ?? true,
     loginFails: false,
+    spawned: [],
+  };
+  const proxyConfig = join(homeDir, ".local", "bin", "cliproxy", "config.yaml");
+  const acceptConfigKeys = () => {
+    if (existsSync(proxyConfig))
+      for (const k of readFileSync(proxyConfig, "utf8").matchAll(/^\s+- "([^"]+)"/gm))
+        if (k[1]) m.proxyKeys.add(k[1]);
   };
   let n = 0;
   m.deps = {
@@ -89,6 +109,15 @@ export function fakeMachine(over: Partial<Pick<FakeMachine, "systemd">> = {}): F
     sleep: async () => {},
     randomKey: () => `chave-${++n}`,
   };
+  if (over.spawn)
+    m.deps.spawnDetached = (cmd, opts) => {
+      m.spawned.push({ cmd, opts });
+      if (/cli-proxy-api(\.exe)?$/.test(cmd[0] ?? "")) {
+        m.active.add("cliproxy.service");
+        acceptConfigKeys();
+      } else if (cmd.slice(-2).join(" ") === "shim serve") m.active.add("hx-shim.service");
+      return null;
+    };
   return m;
 }
 

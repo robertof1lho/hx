@@ -100,6 +100,7 @@ async function hxSha(): Promise<string> {
     cwd: HX_ROOT,
     stdout: "pipe",
     stderr: "ignore",
+    windowsHide: true,
   });
   const out = await new Response(proc.stdout).text();
   return (await proc.exited) === 0 ? out.trim() : "desconhecido";

@@ -76,6 +76,7 @@ function projectTrees(root: string): string[] {
       cwd: root,
       stdout: "pipe",
       stderr: "ignore",
+      windowsHide: true,
     });
     if (r.exitCode === 0) {
       const all = [...r.stdout.toString().matchAll(/^worktree (.+)$/gm)].map((m) => m[1] ?? "");

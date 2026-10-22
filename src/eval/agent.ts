@@ -121,6 +121,7 @@ export function hxAgent(
       env: { ...process.env, ...(env ?? {}) },
       stdout: "pipe",
       stderr: "pipe",
+      windowsHide: true,
     });
     const [stdout, stderr] = await Promise.all([
       new Response(proc.stdout).text(),

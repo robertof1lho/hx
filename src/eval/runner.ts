@@ -25,12 +25,17 @@ export interface RunSuiteOpts {
 
 async function diffFrom(dir: string, sha: string): Promise<string> {
   // `add -N`: arquivo novo do agente entra no diff sem mudar o índice de verdade
-  await Bun.spawn(["git", "add", "-N", "."], { cwd: dir, stdout: "ignore", stderr: "ignore" })
-    .exited;
+  await Bun.spawn(["git", "add", "-N", "."], {
+    cwd: dir,
+    stdout: "ignore",
+    stderr: "ignore",
+    windowsHide: true,
+  }).exited;
   const p = Bun.spawn(["git", "diff", sha, "--", ".", ":!node_modules"], {
     cwd: dir,
     stdout: "pipe",
     stderr: "ignore",
+    windowsHide: true,
   });
   const [out] = await Promise.all([new Response(p.stdout).text(), p.exited]);
   return out;

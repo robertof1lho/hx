@@ -33,6 +33,16 @@ test("[context] exploration_nudge: default tool_result, user_message lido do TOM
   );
 });
 
+test("[llm] start_cmd: ausente por padrão, lido do TOML; vazio ou não-texto falha", async () => {
+  expect((await loadConfig(withToml(""))).llm.startCmd).toBeUndefined();
+  const cfg = await loadConfig(withToml('[llm]\nstart_cmd = "  cli-proxy-api -config c.yaml "\n'));
+  expect(cfg.llm.startCmd).toBe("cli-proxy-api -config c.yaml");
+  await expect(loadConfig(withToml('[llm]\nstart_cmd = "  "\n'))).rejects.toThrow(
+    "[llm].start_cmd",
+  );
+  await expect(loadConfig(withToml("[llm]\nstart_cmd = 3\n"))).rejects.toThrow("[llm].start_cmd");
+});
+
 test("[llm] timeout_s: default 300 s e lido do TOML", async () => {
   expect((await loadConfig(withToml(""))).llm.timeoutS).toBe(300);
   expect((await loadConfig(withToml("[llm]\ntimeout_s = 90\n"))).llm.timeoutS).toBe(90);
